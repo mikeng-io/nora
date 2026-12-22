@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..domain.documents import DocumentAuthority
+from ..domain.lineage import PORTAL
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.models import PersonRef, TranscriptRow
@@ -206,6 +207,9 @@ class Room:
         return RoomView(available=True, people=(self._tagger,), degraded=True)
 
     async def _read(self) -> Roster:
+        if self._platform == PORTAL:
+            # Its people are its holder alone, resolved like any member: no roster is asked.
+            return Roster(available=True, members=(frozenset({self._conversation_id}),))
         source = self._roster_source
         if source is None:
             # An unwired roster provides no evidence that a room is empty.

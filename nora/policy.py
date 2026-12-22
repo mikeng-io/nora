@@ -29,6 +29,7 @@ from nora._policy_listings import (
 )
 from nora._policy_listings import PolicyError as PolicyError
 from nora.domain.access_contract import Statement, expand
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, allowed, check_denied
 from nora.domain.ports import ChannelDirectory
 from nora.domain.resource_registry import (
@@ -417,6 +418,11 @@ def _conversation_entries(
     by_id: dict[tuple[str, str], Conversation] = {}
     by_guild: dict[tuple[str, str], Conversation] = {}
     for entry in entries:
+        if entry.platform == PORTAL:
+            raise PolicyError(
+                "a [[conversations]] entry names the portal. A portal room is its "
+                "person's own and is never listed. Remove the entry."
+            )
         persons = None if entry.persons == EVERYONE else frozenset(entry.persons)
         if entry.guild is not None:
             # Disallow room-specific fields because a server entry expands into multiple rooms at

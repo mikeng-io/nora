@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from nora._file_access import check_file_scope
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
-from nora.domain.lineage import LineageSnapshot
+from nora.domain.lineage import PORTAL, LineageSnapshot
 from nora.domain.managed import (
     AccessQuestion,
     CheckResult,
@@ -21,6 +21,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
+    split_room_scope_id,
 )
 from nora.domain.managed_ports import (
     BindingStore,
@@ -211,6 +212,9 @@ class IdentityAccess:
 
     async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
         """Every matchable id value the person presents on `platform`."""
+        if platform == PORTAL:
+            holder = await self._portal_person(person_id)
+            return frozenset({holder}) if holder is not None else frozenset()
         if self._persons is not None:
             return self._persons.platform_ids(platform, person_id)
         return frozenset(
@@ -247,6 +251,8 @@ class IdentityAccess:
     async def direct_addresses(self, platform: str) -> frozenset[str]:
         """Every direct-message address on `platform` belonging to a known
         ACTIVE person — the outbound DM allowlist."""
+        if platform == PORTAL:
+            return frozenset(ref.person_id for ref in await self.person_refs())
         if self._persons is not None:
             return self._persons.direct_addresses(platform)
         out: set[str] = set()
@@ -335,6 +341,13 @@ class IdentityAccess:
     ) -> PersonRef | None:
         """Resolve the sender within the trusted name scope, returning None for an unmapped
         account."""
+        if platform == PORTAL:
+            holder = await self._portal_person(sender_id)
+            if holder is None:
+                return None
+            if self._persons is not None:
+                return self._persons.by_person[holder]
+            return await self.person_ref(holder, scope=scope)
         if self._persons is not None:
             return self._persons.resolve(platform, sender_id)
         account = await self._bindings.resolve(platform, sender_id)
@@ -359,7 +372,10 @@ class IdentityAccess:
         self, platform: str, conversation_id: str
     ) -> tuple[PersonRef, ...]:
         """List room-scoped names from declared or recorded membership. Open file rooms have no
-        enumerable roster."""
+        enumerable roster; a portal room's people are its holder alone."""
+        if platform == PORTAL:
+            holder = await self.resolve_ref(platform, conversation_id)
+            return (holder,) if holder is not None else ()
         if self._persons is not None:
             if self._policy is None:
                 raise RuntimeError("file room authority is unavailable")
@@ -379,6 +395,17 @@ class IdentityAccess:
         if self._persons is not None:
             return self._persons.subject_id_for(person_id)
         return await self._bindings.canonical_person(person_id)
+
+    async def _portal_person(self, person_id: str) -> str | None:
+        """On the portal an address is a person id: its canonical person while known and
+        active, else nobody."""
+        canonical = await self.canonical_person(person_id)
+        if canonical is None or (
+            self._persons is not None and canonical not in self._persons.by_person
+        ):
+            return None
+        lifecycle = await self.person_lifecycle(canonical)
+        return canonical if lifecycle is PersonLifecycle.ACTIVE else None
 
     async def refresh_aliases(self, *, ttl_seconds: float = 60.0) -> None:
         """Refresh stale managed aliases and propagate outages. File lookups fold aliases live."""
@@ -545,6 +572,8 @@ class IdentityAccess:
         """Whether the room itself is admitted — `policy.conversation`'s
         selected-backend form. Topology answers both backends: the file
         topology reads the same policy table, so semantics are identical."""
+        if platform == PORTAL and await self._portal_person(conversation_id) is None:
+            return False
         if self._policy is not None:
             return self._policy.conversation(platform, conversation_id) is not None
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
@@ -675,8 +704,10 @@ class IdentityAccess:
             circles = {}
         identities = await self._bindings.persons()
         askers = (None, *(identity.person_id for identity in identities))
+        # A portal room is asked nothing: its people are its holder alone.
+        asked = tuple(s for s in scopes if split_room_scope_id(s.id)[0] != PORTAL)
         verdicts = iter(await self._authority.check_many(tuple(
-            AccessQuestion(scope, asker, Action.VIEW) for scope in scopes for asker in askers)))
+            AccessQuestion(scope, asker, Action.VIEW) for scope in asked for asker in askers)))
         aliases = {}
         for identity in identities:
             for former in await self._bindings.former_persons(identity.person_id):
@@ -684,7 +715,13 @@ class IdentityAccess:
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
+        active = {identity.person_id for identity in identities}
         for scope in scopes:
+            if scope not in asked:
+                person = split_room_scope_id(scope.id)[1]
+                holder = aliases.get(person, person)
+                members[scope.id] = present[scope.id] = frozenset({holder} & active)
+                continue
             unresolved, *known = (next(verdicts) for _ in askers)
             members[scope.id] = None if unresolved.allowed or any(
                 v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)

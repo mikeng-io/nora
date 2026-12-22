@@ -300,18 +300,19 @@ async def test_the_primary_key_loads_and_changes_no_answer(shape):
         load_policy(path, channels=directory)
 
 
-def test_direct_rooms_are_registered_for_identities_allowed_direct(shape):
+def test_every_identitys_direct_room_answers_but_only_those_allowed_direct_are_registered(shape):
     path, _, directory = shape
     registry = load_policy(path, channels=directory).registry
     listed = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-c")
-    absent = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-a")
-    assert registry.lookup(listed) == RegisteredResource(listed, UNIT)
-    assert registry.direct_room_identity(listed) == Identity("person-c")
-    assert registry.lookup(absent) is None
-    assert registry.direct_room_identity(absent) is None
+    other = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-a")
+    for address, holder in ((listed, "person-c"), (other, "person-a")):
+        assert registry.lookup(address) == RegisteredResource(address, UNIT)
+        assert registry.direct_room_identity(address) == Identity(holder)
+    registered = {held.address for held in registry.registered()}
+    assert listed in registered and other not in registered
 
-    write_policy_shape(path, dm=False)
+    write_policy_shape(path, primary=(), dm=False)
     registry = load_policy(path, channels=directory).registry
-    assert registry.primary_unit() == UNIT
+    assert registry.primary_unit() is None
     assert registry.lookup(listed) is None
     assert registry.direct_room_identity(listed) is None

@@ -22,7 +22,7 @@ from sqlalchemy.sql.dml import Insert
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.identity import listed_units
-from nora.domain.lineage import room_key, room_ref
+from nora.domain.lineage import PORTAL, room_key, room_ref
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
@@ -346,6 +346,9 @@ class RegistrationScope:
     async def person_id(self, platform: str, account: str | None) -> str | None:
         if not account:
             return None
+        if platform == PORTAL:
+            # On the portal the account is the person.
+            return await self._canonical_person(account)
         if self._managed is not None:
             try:
                 bound = await self._managed.resolve_account(platform, account)
