@@ -53,7 +53,7 @@ function Deck({ music, told, say, act }: { music: Music; told: number; say: (d: 
   const now = music.now;
   const on = playing(music);
   const track = now?.song.track;
-  const levels = useQuery({ ...q.musicLevels(track ?? ""), enabled: !!track }).data?.payload;
+  const loud = useQuery({ ...q.musicLevels(track ?? ""), enabled: !!track }).data?.payload;
   // On the device that plays it is the sound itself that says where it is.
   const at = () => (!now ? 0 : mine ? position() : Math.min(now.song.seconds, now.at + (on ? (Date.now() - told) / 1000 : 0)));
   const play = () => {
@@ -64,7 +64,7 @@ function Deck({ music, told, say, act }: { music: Music; told: number; say: (d: 
   const alone = !music.player || music.player.quiet;
   return (
     <>
-      <Dance heard={() => (on && levels ? { levels, at: at() } : null)} />
+      <Dance heard={() => (on && loud ? { levels: loud.levels, at: at() } : null)} />
       {now ? (
         <div className="mus-song swap" key={now.song.id}>
           <h2>{now.song.title}</h2>

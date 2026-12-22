@@ -56,6 +56,13 @@ test("a song moves only while a device plays it, and goes on from there on anoth
   expect(step(moved, { do: "heard", device: "one", song: "a", at: 99 }, mei, T + 96_000)).toBe(moved);
 });
 
+test("a pause told late by a device that no longer plays does not stop the one that does", () => {
+  const s = after([add("a")], [{ do: "play_here", device: "one" }], [{ do: "play_here", device: "two" }]);
+  expect(step(s, { do: "pause", device: "one" }, mei, T)).toBe(s);
+  expect(step(s, { do: "pause", device: "two" }, mei, T).now!.paused).toBe(true);
+  expect(step(s, { do: "pause" }, mei, T).now!.paused).toBe(true);
+});
+
 test("a device that left before any song was added does not stay the one that plays", () => {
   const s = after([{ do: "play_here", device: "one" }]);
   expect([view(s, T + 5_000).player!.quiet, view(s, T + 20_000).player!.quiet]).toEqual([false, true]);
@@ -70,7 +77,7 @@ test("a device that falls silent is said to be quiet, and the song goes no furth
   expect(view(step(s, { do: "pause" }, theo, T + 5_000), T + 100_000)).toMatchObject({ player: { quiet: false }, now: { at: 5, paused: true } });
 });
 
-/** The same cases Nora's own rules are run by (tests/unit/music/test_group_music_rules.py). */
+/** The same cases Nora's own rules are run by. */
 test.each(shared.cases.map((c) => [c.name, c] as const))("shared: %s", (_, c) => {
   let s = silent(T);
   for (const [at, what, subject, more] of c.steps as [number, string, string, { song: string; at: number }?][]) {

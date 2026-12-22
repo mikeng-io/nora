@@ -1,6 +1,6 @@
 // The sample's music: invented songs, played by a few lines of arithmetic. With VITE_NORA_MUSIC
 // the development server answers instead, with songs that exist (../../../dev/music.ts).
-import { levels } from "../../music/levels";
+import { loudness, type Loudness } from "../../music/levels";
 import { pick, silent, step, view, wantsMore, type Do, type Found, type Music, type Song } from "../../music/queue";
 import { demo } from "../demo";
 import type { Read } from "../proposed";
@@ -38,7 +38,7 @@ export const sampleMusic = {
     return liveMusic ? ask("/state") : read(view(held, Date.now()));
   },
   async musicTell(d: Do): Promise<Read<Music>> {
-    if (liveMusic) return ask(`/state?screen=${document.hidden ? "off" : "on"}`, d);
+    if (liveMusic) return ask(`/state?${new URLSearchParams({ screen: document.hidden ? "off" : "on", page: import.meta.url.split("/").at(-1)! })}`, d);
     const was = held;
     held = step(held, d, you, Date.now()) as typeof held;
     if (wantsMore(held)) {
@@ -53,11 +53,13 @@ export const sampleMusic = {
     const words = text.toLowerCase().split(/\s+/);
     return read(SONGS.filter((s) => words.every((w) => `${s.title} ${s.by}`.toLowerCase().includes(w))).map(found));
   },
-  async musicLevels(track: string): Promise<Read<Uint8Array>> {
-    if (!liveMusic) return read(played(track).levels);
+  async musicLevels(track: string): Promise<Read<Loudness>> {
+    if (!liveMusic) return read(played(track).loudness);
     try {
       const answer = await fetch(`${DOOR}/levels/${track}`);
-      return answer.ok ? read(new Uint8Array(await answer.arrayBuffer())) : away;
+      if (!answer.ok) return away;
+      const [from, to] = answer.headers.get("X-Heard")!.split(" ").map(Number) as [number, number];
+      return read({ levels: new Uint8Array(await answer.arrayBuffer()), from, to });
     } catch {
       return away;
     }
@@ -68,12 +70,12 @@ export const sampleMusic = {
 export const soundOf = (track: string) => (liveMusic ? `${DOOR}/audio/${track}` : demo.offline.get() ? "" : played(track).url);
 
 const PER_SECOND = 22_050;
-const made = new Map<string, { url: string; levels: Uint8Array }>();
+const made = new Map<string, { url: string; loudness: Loudness }>();
 function played(track: string) {
   let one = made.get(track);
   if (!one) {
     const sound = compose(SONGS.find((s) => s.track === track) ?? SONGS[0]!);
-    made.set(track, (one = { url: URL.createObjectURL(wav(sound)), levels: levels(sound, PER_SECOND) }));
+    made.set(track, (one = { url: URL.createObjectURL(wav(sound)), loudness: loudness(sound, PER_SECOND) }));
   }
   return one;
 }
