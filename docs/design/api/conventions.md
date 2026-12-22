@@ -164,8 +164,11 @@ People talking with Nora come first, so a page never makes her slower to answer.
   the database while it asks another service.
 - **The public door has its own small share** of the database, with a time limit on each
   read.
-- **The API can be moved out.** It runs beside the loops, and needs nothing that only
-  their memory holds, so it can become a process of its own from the same image.
+- **The public door is served by the running Nora or by a process of its own** from
+  the same image, never both. Beside the loops it shares what she holds. On its own it
+  shares only her database, and lacks what only the loops hold: it lists no Discord
+  server's channels and answers no portal message, so those are unavailable there; it
+  records a sign-in code's request, which a running Nora sharing the database sends.
 
 ## Versions
 
