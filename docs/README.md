@@ -62,7 +62,7 @@
 | design | [design/media/generation.md](design/media/generation.md) | media generation, making an image or a video and the references it may use |
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
-| design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows from examples their owners confirmed |
+| design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows, learned from pictures Nora already holds |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
 | design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |

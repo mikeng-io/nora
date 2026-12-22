@@ -26,7 +26,7 @@ adds no memory, store or loop of its own: it is one item source of the
 | **custody** | holding the bytes under a content hash, in the room they arrived in, and promising only what it holds | [custody](custody.md) |
 | **reading** | one model pass that says what a held item shows, stored once and shared by every room | [comprehension](comprehension.md) |
 | **read lane** | reading long media in windows, with honest coverage, timeouts and cancellation | [reading](reading.md) |
-| **recognition** | naming the people and things a picture shows, from examples their owners confirmed | [recognition](recognition.md) |
+| **recognition** | naming the people and things a picture shows, learned from pictures Nora already holds | [recognition](recognition.md) |
 | **presentation** | putting a reading to the model and to people without retelling it as an inventory | [presentation](presentation.md) |
 | **generation** | making an image or a video, and the references it may use | [generation](generation.md) |
 
@@ -37,7 +37,7 @@ arrival ─ custody (inline) ─▶ media item + handle in the record
                 │
                 └─ reading (off the ingest path) ─▶ perception claim, cited to the item
                                                         │
-recognition (beside the reading) ─▶ sightings of confirmed people and things, per unit
+recognition (beside the reading) ─▶ sightings of the people and things she has learned, per unit
 
 every presentation ─ one join ─▶ handle + title + description        read tool ─▶ stored reading,
                                                                       or a fresh answer to a question
@@ -62,7 +62,7 @@ generation ─▶ provider job ─▶ finished bytes enter custody ─▶ delive
   custody completes.
 - A medium Nora cannot read is never described as if she had: unreadable,
   refused and truncated reads are unavailable, never a confident summary.
-- A person is named in a picture only from a face they confirmed, and doubt names nobody
+- Only a member is ever named in a picture, and doubt names nobody
   ([recognition](recognition.md)).
 - Same bytes, same reading, in every room; a reading's place and time of use
   decide only how it renders, never what it says.

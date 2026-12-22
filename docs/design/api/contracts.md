@@ -57,7 +57,7 @@ of several owners; a collection is never shared by two.
 | | activity | none | people |
 | `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
-| | media, what was sent, and what Nora generated; a person's own references and open [questions](../media/recognition.md#asking), read by them alone | none | media |
+| | media, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from) and possible matches, read by them alone | none | media |
 | `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
