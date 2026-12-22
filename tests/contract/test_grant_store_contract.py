@@ -21,6 +21,7 @@ from nora.domain.access_contract import (
     Question,
     RegisteredResource,
     ResourceAddress,
+    ResourceKind,
     Statement,
     derived_from,
     evaluate,
@@ -32,7 +33,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.people import GrantStore
-from nora.people.adapters.keto_grant_store import KetoGrantStore
+from nora.people.adapters.keto_grant_store import ANYONE_SUBJECT_ID, KetoGrantStore
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,
@@ -408,6 +409,131 @@ async def test_an_answer_overtaken_by_every_write_is_unavailable(
         ).status is OutcomeStatus.COMPLETE
         answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
         assert answer[0].verdict is Verdict.UNAVAILABLE
+
+
+# Two versions of the grants for each kind of write; the question is always id-a's on R.
+_BOTH = (allow(ID_A, Action.SPEAK, R), allow(ID_B, Action.SPEAK, R))
+_EXTRA_ROOM = ResourceAddress(ResourceKind.GROUP_ROOM, "r-extra")
+_WIDER = RegistryDescription((*TREE.resources, RegisteredResource(_EXTRA_ROOM, U)), TREE.primary)
+_WRITES: dict[str, tuple[tuple[RegistryDescription, tuple[Statement, ...]], ...]] = {
+    "another identity": ((TREE, _BOTH), (TREE, _BOTH[:1])),
+    "this identity": ((TREE, _BOTH), (TREE, (*_BOTH, deny(ID_A, Action.SPEAK, R)))),
+    "anyone": ((TREE, _BOTH), (TREE, (*_BOTH, allow(ANYONE, Action.SPEAK, R)))),
+    "containment": ((TREE, _BOTH), (_WIDER, _BOTH)),
+}
+
+
+@pytest.mark.parametrize("when", ["held in flight", "begun and ended while asked"])
+@pytest.mark.parametrize("write", list(_WRITES))
+async def test_a_write_makes_unavailable_only_the_answers_it_reaches(
+    keto_module: tuple[str, str], write: str, when: str,
+) -> None:
+    """Another identity's statement never reaches this identity's answer; this identity's own,
+    anyone's, or a containment change reaches it, and it still fails closed."""
+    read_url, write_url = keto_module
+    versions = _WRITES[write]
+
+    class _Client(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            if holding:
+                patching.set()
+                await released.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+        async def batch_check(self, tuples):
+            answers = await super().batch_check(tuples)
+            if overtaking:  # every try is overtaken by a whole write of the other version
+                flips.append(not flips[-1])
+                registry, statements = versions[1 if flips[-1] else 0]
+                assert (await store.rebuild(registry, statements)).status is (
+                    OutcomeStatus.COMPLETE)
+            return answers
+
+    holding, overtaking, flips = False, False, [False]
+    patching, released = asyncio.Event(), asyncio.Event()
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(_Client(session=session, read_url=read_url, write_url=write_url))
+        assert (await store.rebuild(*versions[0])).status is OutcomeStatus.COMPLETE
+        question = [ask(ID_A, Action.SPEAK, R)]
+        if when == "held in flight":
+            holding = True
+            writing = asyncio.create_task(store.rebuild(*versions[1]))
+            await patching.wait()
+            answer = await asyncio.wait_for(store.ask(question, TREE), 5)
+            released.set()
+            assert (await writing).status is OutcomeStatus.COMPLETE
+        else:
+            overtaking = True
+            answer = await asyncio.wait_for(store.ask(question, TREE), 5)
+            overtaking = False
+    if write == "another identity":
+        assert answer[0].verdict is Verdict.ALLOWED  # available, and right in both versions
+    else:
+        assert answer[0].verdict is Verdict.UNAVAILABLE
+
+
+# Entries Nora never wrote: a stray id, whoever may speak in another room, and `anyone` on
+# relations it cannot be asked about.
+_STRAY: dict[str, RelationTuple] = {
+    "id": RelationTuple("Room", "r", "grant_speak", subject_id="legacy-external"),
+    "set": RelationTuple("Room", "r", "grant_speak", subject_set=("Room", "r-extra"),
+                         subject_set_relation="grant_speak"),
+    "anyone manages": RelationTuple("Room", "r", "grant_manage_grants",
+                                    subject_id=ANYONE_SUBJECT_ID),
+    "anyone barred from managing": RelationTuple("Room", "r", "deny_manage_members",
+                                                 subject_id=ANYONE_SUBJECT_ID),
+    "anyone direct": RelationTuple("Unit", "u", "grant_direct", subject_id=ANYONE_SUBJECT_ID),
+    "anyone on an unknown relation": RelationTuple("Room", "r", "legacy",
+                                                   subject_id=ANYONE_SUBJECT_ID),
+}
+
+
+async def _while_cleared(
+    keto_module: tuple[str, str], stray: RelationTuple,
+) -> tuple[list[Verdict], list[Verdict]]:
+    """id-a and id-b asked about R while Nora clears `stray`, and again once she has."""
+    read_url, write_url = keto_module
+    patching, released = asyncio.Event(), asyncio.Event()
+
+    class _Holding(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            patching.set()
+            await released.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+    statements = (allow(ID_A, Action.SPEAK, R), allow(ID_B, Action.SPEAK, _EXTRA_ROOM))
+    asked = [ask(ID_A, Action.SPEAK, R), ask(ID_B, Action.SPEAK, R)]
+    async with aiohttp.ClientSession() as session:
+        client = KetoClient(session=session, read_url=read_url, write_url=write_url)
+        assert (await KetoGrantStore(client).rebuild(_WIDER, statements)
+                ).status is OutcomeStatus.COMPLETE
+        assert (await client.patch_tuples(inserts=[stray])).status is OutcomeStatus.COMPLETE
+        store = KetoGrantStore(_Holding(session=session, read_url=read_url, write_url=write_url))
+        clearing = asyncio.create_task(store.rebuild(_WIDER, statements))
+        await asyncio.wait_for(patching.wait(), 5)
+        during = await asyncio.wait_for(store.ask(asked, _WIDER), 5)
+        released.set()
+        assert (await clearing).status is OutcomeStatus.COMPLETE
+        after = await store.ask(asked, _WIDER)
+    return [a.verdict for a in during], [a.verdict for a in after]
+
+
+@pytest.mark.parametrize("stray", list(_STRAY))
+async def test_clearing_an_entry_nora_never_wrote_leaves_other_answers_available(
+    keto_module: tuple[str, str], stray: str,
+) -> None:
+    # The stray set names id-b, and still lets nobody speak in R.
+    settled = [Verdict.ALLOWED, Verdict.DENIED]
+    assert await _while_cleared(keto_module, _STRAY[stray]) == (settled, settled)
+
+
+@pytest.mark.parametrize("relation", ["grant_speak", "deny_speak", "grant_view", "deny_view"])
+async def test_clearing_an_entry_that_reaches_everyone_leaves_no_answer_until_it_is_whole(
+    keto_module: tuple[str, str], relation: str,
+) -> None:
+    planted = RelationTuple("Room", "r", relation, subject_id=ANYONE_SUBJECT_ID)
+    during, after = await _while_cleared(keto_module, planted)
+    assert during == [Verdict.UNAVAILABLE] * 2 and after == [Verdict.ALLOWED, Verdict.DENIED]
 
 
 async def test_keto_patch_applies_as_one_transaction(keto_module: tuple[str, str]) -> None:

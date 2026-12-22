@@ -104,6 +104,8 @@ class RowFacts:
     asserted_at: datetime | None = None
     window_end: datetime | None = None
     has_place_tag: bool = False
+    #: False for an aggregate only an earlier build holds.
+    current: bool = True
     output_kind: str | None = None
     deed_revision: int | None = None
     about_nora_only: bool = False

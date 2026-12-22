@@ -10,6 +10,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -44,13 +45,13 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
-from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings, build_door
 from nora.web.v1.changes_route import ChangeNotice
 from tests.fakes import ManualClock
+from tests.unit.test_live_change_streams import _SlowGrants
 
 TIMINGS = ChangeTimings(
     keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
@@ -65,18 +66,22 @@ SESSION = "sess-planted-0b2d"
 PLANTED = (PERSON, ROOM[1], TOKEN, SESSION, "Planted Room Label")
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+LONG = ChangeTimings(**{**TIMINGS.__dict__, "life": 10_000.0})  # room for 20 losses and gains
+SEAT = Statement(Identity(PERSON), Action.VIEW,
+                 ResourceAddress(ResourceKind.GROUP_ROOM, f"{ROOM[0]}/{ROOM[1]}"),
+                 Effect.ALLOW, authored())
 
 
 async def _noop() -> None:
     return None
 
 
-async def _world() -> dict[str, Any]:
+async def _world(timings: ChangeTimings = TIMINGS) -> dict[str, Any]:
     clock = ManualClock()
     scope = Scope(ScopeKind.ROOM, room_scope_id(*ROOM))
     topology = FakeTopologySource(rooms={scope.id: ("family", False)},
                                   units={"family": "home"}, workspaces={"home"})
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
     sessions = FakeSessionAuthority()
     authority = AuthorityService(bindings, statements, grants, topology)
     for person, token, session_id in ((PERSON, TOKEN, SESSION), (OTHER, OTHER_TOKEN, "s-2")):
@@ -93,11 +98,8 @@ async def _world() -> dict[str, Any]:
             session_id=session_id, external_id=person, authenticated_at=NOW,
             expires_at=NOW + timedelta(days=1), methods=("code",),
         ))
-    address = ResourceAddress(ResourceKind.GROUP_ROOM, f"{ROOM[0]}/{ROOM[1]}")
-    assert (await statements.change(
-        add=(Statement(Identity(PERSON), Action.VIEW, address, Effect.ALLOW, authored()),),
-        operation_id="seed",
-    )).status is OutcomeStatus.COMPLETE
+    assert (await statements.change(add=(SEAT,), operation_id="seed")
+            ).status is OutcomeStatus.COMPLETE
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
 
@@ -105,7 +107,7 @@ async def _world() -> dict[str, Any]:
         with trace.get_tracer("test.access").start_as_current_span("access.check"):
             return await named(person_id)
 
-    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(traced)}, TIMINGS, clock)
+    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(traced)}, timings, clock)
     hub.listening(True)
     metrics = Metrics()
     app = build_public_door(
@@ -114,7 +116,8 @@ async def _world() -> dict[str, Any]:
         changes=ChangesRoute(hub=hub, start=_noop, stop=_noop),
     )
     return {"app": app, "hub": hub, "clock": clock, "sessions": sessions, "grants": grants,
-            "metrics": metrics, "bindings": bindings}
+            "metrics": metrics, "bindings": bindings, "statements": statements,
+            "authority": authority}
 
 
 async def _frame(resp: Any) -> bytes:
@@ -207,6 +210,34 @@ async def test_every_refusal_answers_the_same_bytes(aiohttp_client: Any) -> None
         resp.close()
 
 
+@pytest.mark.parametrize("keto", ["failing", "slow"])
+async def test_an_unanswered_baseline_answers_the_same_bytes_as_every_refusal(
+    aiohttp_client: Any, keto: str,
+) -> None:
+    world = await _world()
+    client = await aiohttp_client(world["app"])
+    world["hub"].listening(False)
+    refused = await _refusal(client, HEADERS)
+    world["hub"].listening(True)
+    held = await client.get("/v1/changes", headers=HEADERS)  # one of the person's two slots
+    assert held.status == 200
+    world["grants"].down = keto == "failing"
+    world["grants"].delay = TIMINGS.check_timeout + 1 if keto == "slow" else 0.0
+    answer = asyncio.ensure_future(_refusal(client, HEADERS))
+    if keto == "slow":
+        for _ in range(500):  # the request crosses a real socket before its slot is claimed
+            if world["hub"]._total == 2:
+                break
+            await asyncio.sleep(0.01)
+        assert world["hub"]._total == 2 and not answer.done()  # no headers before a baseline
+        assert await _refusal(client, HEADERS) == refused  # the limit holds while it waits
+        await world["clock"].advance_to(TIMINGS.check_timeout)
+    assert await answer == refused
+    assert refused[0] == 503 and json.loads(refused[1]) == {"error": "unavailable"}
+    assert world["hub"]._total == 1  # the slot is free again
+    held.close()
+
+
 async def test_closing_the_door_ends_every_stream_and_leaves_no_task() -> None:
     world = await _world()
     stops: list[str] = []
@@ -257,18 +288,36 @@ async def _access_down(world: dict[str, Any]) -> None:
 
 
 async def _life_over(world: dict[str, Any]) -> None:
-    await world["clock"].advance_to(world["clock"].time() + TIMINGS.life)
+    await world["clock"].advance_to(world["clock"].time() + world["hub"].timings.life)
+
+
+async def _publish(world: dict[str, Any], **change: tuple[Statement, ...]) -> None:
+    assert (await world["statements"].change(**change, operation_id=f"op-{uuid4()}")
+            ).status is OutcomeStatus.COMPLETE
+    assert (await world["authority"].publish()).status is OutcomeStatus.COMPLETE
+
+
+async def _flap(world: dict[str, Any]) -> None:
+    """Lose the room, then regain it: an access changed, then a content changed, a check each."""
+    check = world["hub"].timings.check
+    await _publish(world, release=(SEAT,))
+    await world["clock"].advance_to(world["clock"].time() + check)
+    await _publish(world, add=(SEAT,))
+    await world["clock"].advance_to(world["clock"].time() + check)
 
 
 async def _stream_span(client: Any, world: dict[str, Any], exporter: InMemorySpanExporter,
-                       notices: int, fail: Failure) -> Any:
+                       notices: int, fail: Failure, *, flaps: int = 0) -> Any:
     exporter.clear()
     resp = await client.get("/v1/changes", headers=HEADERS)
     for _ in range(notices):
         await _notice(world, world["clock"].time())
+    for _ in range(flaps):
+        await _flap(world)
     await fail(world)
     raw = await asyncio.wait_for(resp.content.read(), 5)  # returns only at the end of the stream
-    assert raw.count(b"data: ") == notices * len(WRITTEN_COLLECTIONS)
+    assert raw.count(b"data: ") == (notices + 2 * flaps) * len(WRITTEN_COLLECTIONS)
+    assert raw.count(b'"access_changed"') == flaps * len(WRITTEN_COLLECTIONS)
     await asyncio.sleep(0)
     spans = exporter.get_finished_spans()
     mine = [s for s in spans if (s.attributes or {}).get("http.route") == "/v1/changes"
@@ -293,6 +342,28 @@ async def test_nothing_planted_reaches_spans_logs_or_metrics_and_the_span_does_n
     with caplog.at_level(logging.DEBUG):
         one, one_children = await _stream_span(client, world, exporter, 1, _life_over)
         many, many_children = await _stream_span(client, world, exporter, 20, fail)
+    assert len(one.attributes or {}) == len(many.attributes or {})
+    assert len(one.events) == len(many.events)
+    assert len(one_children) == len(many_children) == 0
+    assert [s for s in exporter.get_finished_spans() if s.name == "access.check"]  # they ran
+    text = caplog.text + world["metrics"].render() + repr(dict(many.attributes or {}))
+    assert not [p for p in PLANTED if p in text]
+    provider.shutdown()
+
+
+async def test_access_notices_reach_no_span_log_or_metric_and_the_span_does_not_grow(
+    aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    world = await _world(LONG)
+    client = await aiohttp_client(world["app"])
+    with caplog.at_level(logging.DEBUG):
+        one, one_children = await _stream_span(client, world, exporter, 1, _life_over, flaps=1)
+        many, many_children = await _stream_span(client, world, exporter, 20, _life_over,
+                                                 flaps=20)
     assert len(one.attributes or {}) == len(many.attributes or {})
     assert len(one.events) == len(many.events)
     assert len(one_children) == len(many_children) == 0

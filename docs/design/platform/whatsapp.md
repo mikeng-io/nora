@@ -39,7 +39,7 @@ design, not a configuration of this bridge.
   what [access](../identity/access.md) allows *anyone*.
 - A group room is the native group chat. A direct message travels on the resolved
   phone chat when known and the raw LID chat otherwise, and resolves through its
-  sender to that identity's [direct room](../identity/direct-messages.md).
+  sender to that identity's [account room](../identity/direct-messages.md).
   Addresses are normalised once before policy matching, so two spellings never
   make two rooms, a missed identity or a silent denial.
 - Rooms are denied by default. Admission does not imply location, tool,

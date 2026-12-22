@@ -1,4 +1,8 @@
 from nora.people import wire as wire
+from nora.people.adapters.issuer_api import (
+    register_issuer_hand_offs as register_issuer_hand_offs,
+)
+from nora.people.adapters.issuer_api import resource_metadata as resource_metadata
 from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
 from nora.people.adapters.kratos_sessions import (
     KratosSessionAuthority as KratosSessionAuthority,
@@ -40,6 +44,8 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
+from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
 from nora.people.app.fresh_proof import (
     FreshProofUnavailableError as FreshProofUnavailableError,
@@ -82,6 +88,7 @@ from nora.people.app.room_invocation import (
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.app.sign_in import CodeSignIn as CodeSignIn
 from nora.people.domain.grant_store import GrantStore as GrantStore
+from nora.people.domain.sessions import Issuer as Issuer
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes

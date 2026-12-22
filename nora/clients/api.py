@@ -197,13 +197,11 @@ def _handle_read_response(
     as_json: bool,
     out: TextIO,
     err: TextIO,
+    refused: str,
 ) -> int:
     """Emit stdout/stderr and map a collection read response to the CLI exit code."""
     if status == 401:
-        err.write(
-            "not signed in: operator credential rejected; check NORA_OPERATOR_TOKEN "
-            "matches Nora's running process\n",
-        )
+        err.write(refused)
         return EXIT_NOT_SIGNED_IN
     if status == 404:
         err.write(
@@ -251,8 +249,10 @@ def run_get(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    signed_in: bool = False,
 ) -> int:
-    """Fetch `/v1/contract`, locate `collection` by stable name, read it and print the answer."""
+    """Fetch `/v1/contract`, locate `collection` by stable name, read it and print the answer.
+    `signed_in` says the token is this device's sign-in rather than the operator credential."""
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
 
@@ -275,7 +275,14 @@ def run_get(
         err.write("wrong use: pass a collection name, for example 'nora get health'\n")
         return EXIT_WRONG_USE
 
-    err.write("using operator credential\n")
+    if signed_in:
+        err.write("using this device's sign-in\n")
+        refused = (f"not signed in: the sign-in at {base_url} was refused; "
+                   f"run 'nora login {base_url}'\n")
+    else:
+        err.write("using operator credential\n")
+        refused = ("not signed in: operator credential rejected; check NORA_OPERATOR_TOKEN "
+                   "matches Nora's running process\n")
 
     scheme, netloc = origin
     contract_url = _same_origin_url(scheme, netloc, CONTRACT_PATH)
@@ -287,10 +294,7 @@ def run_get(
         contract_url, token=token, timeout_seconds=timeout_seconds,
     )
     if status == 401:
-        err.write(
-            "not signed in: operator credential rejected; verify NORA_OPERATOR_TOKEN "
-            "matches Nora's running process\n",
-        )
+        err.write(refused)
         return EXIT_NOT_SIGNED_IN
     if status != 200 or not isinstance(contract_body, dict):
         reason = err_reason or (f"HTTP {status}" if status is not None else "connection failed")
@@ -344,4 +348,5 @@ def run_get(
         as_json=as_json,
         out=out,
         err=err,
+        refused=refused,
     )

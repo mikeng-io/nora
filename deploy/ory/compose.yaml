@@ -1,4 +1,4 @@
-# Disposable local/CI self-hosted Ory, pinned to the verified v26.2.0
+# Disposable local/CI self-hosted Ory (Keto, Kratos, Hydra), pinned to the verified v26.2.0
 # manifests (digests recorded in deploy/ory/README.md). Loopback listeners
 # only; sqlite persistence under named volumes so `down -v` wipes state.
 #
@@ -102,6 +102,47 @@ services:
       timeout: 3s
       retries: 30
 
+  hydra-data:
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    user: "0:0"
+    volumes:
+      - hydra-data:/var/lib/hydra
+    entrypoint: ["chown", "65532:65532", "/var/lib/hydra"]  # the image's nonroot user
+    restart: "no"
+
+  hydra-migrate:
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    depends_on:
+      hydra-data:
+        condition: service_completed_successfully
+    volumes:
+      - ./hydra:/etc/hydra:ro
+      - hydra-data:/var/lib/hydra
+    entrypoint: ["hydra", "migrate", "sql", "up", "-c", "/etc/hydra/hydra.dev.yaml", "--yes"]
+    restart: "no"
+
+  hydra:
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./hydra:/etc/hydra:ro
+      - hydra-data:/var/lib/hydra
+    environment:
+      SERVE_PUBLIC_HOST: 0.0.0.0
+      SERVE_ADMIN_HOST: 0.0.0.0
+    command: ["serve", "all", "--dev", "-c", "/etc/hydra/hydra.dev.yaml"]
+    ports:
+      - "127.0.0.1:4444:4444"
+      - "127.0.0.1:4445:4445"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4445/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   keto-data:
   kratos-data:
+  hydra-data:
