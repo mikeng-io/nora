@@ -87,7 +87,7 @@ async def _stopped_run(
     async def _started(_self: Any) -> None:
         return None
 
-    monkeypatch.setattr(public_door_process, "door_settings", lambda _cfg: (None, ""))
+    monkeypatch.setattr(public_door_process, "door_settings", lambda _cfg, _server: (None, ""))
     monkeypatch.setattr(PublicDoorProcess, "start", _started)
     process = PublicDoorProcess(None)  # type: ignore[arg-type]
     process.reload, process.readiness = object(), probing  # type: ignore[assignment]
