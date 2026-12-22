@@ -50,7 +50,8 @@ On a PR, ordinary docs use `scripts/affected_tests.py` to discover actual test
 readers, without Python static checks or CodeQL. Runtime Markdown under `nora/`
 selects Python checks; scanning runs when source or analysis inputs change.
 Executable MDX follows its component. The `portal` job runs npm check/build and
-`portal-browser` its browser journey; the Go bridge runs vet/test with its module
+`portal-browser` its browser journey. The Ory, browser and graph-reader jobs run when
+[their paths](../engineering/test-selection.md#what-a-path-reaches) are hit; the Go bridge runs vet/test with its module
 toolchain. Manifest changes also require dependency review, blocking
 high/critical vulnerable dependency introductions on PRs. A master push or
 manual dispatch selects every component, docs-only pushes included; graph-reader
