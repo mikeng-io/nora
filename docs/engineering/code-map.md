@@ -30,6 +30,7 @@ another only through its root. New code goes to its area.
 | `memory/` | what Nora remembers and recalls, held as the Cognitive Graph |
 | `people/` | identity, policy, access statements, units, who is online |
 | `location/` | presence, places, movement, routes, transit, parking, weather |
+| `music/` | a group's music: its list, its songs and their sound |
 | `media/` | images and video: custody, comprehension, generation |
 | `social/` | web search and fetch, the social networks |
 | `computer/` | the computer unit, its sessions, the browser, artifacts |

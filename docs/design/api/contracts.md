@@ -14,6 +14,7 @@ links:
   - {to: docs/design/documents/README.md, rel: uses}
   - {to: docs/design/platform/README.md, rel: uses}
   - {to: docs/design/social/README.md, rel: uses}
+  - {to: docs/design/web/music.md, rel: uses}
 ---
 
 # Contracts
@@ -32,6 +33,7 @@ name has no route to it, whatever network it is on.
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
 | `voice` | a voice connection, what it plays and what it reports ([voice](../voice/README.md)); a [venue](../web/venue.md) session | each audio controller, and the process that owns its connection | the app, a bridge that holds the connection, the controller for its reports only, people for their own part in a venue only |
+| `music` | the [music a group plays](../web/music.md): its list, the songs it has played, finding one and its sound | the app | people |
 | `computer` | the [computer](../computer/README.md)'s commands, browser and exports | the computer's own service | the app |
 
 **People** means a signed-in person, through the portal, the command line or any other
@@ -67,6 +69,7 @@ of several owners; a collection is never shared by two.
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
+| `music` | lists, one for a unit; songs, with their loudness; the sound of a song on the caller's list | add, go past, pause, resume, put next, remove, play on a device, stop on it, report | music |
 | `computer` | sessions, commands, files, exports | run, write, browse, import, export, cancel | computer |
 
 This table names the sets; the [contract document](conventions.md#versions) holds each

@@ -258,6 +258,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
+        # A group's music's list change and its store share these with other stores.
+        "remember", "write",
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.

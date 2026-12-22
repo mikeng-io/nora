@@ -211,7 +211,7 @@ source_modules = [
     "nora.domain",
     "nora.agenda.domain", "nora.computer.domain", "nora.conversation.domain",
     "nora.documents.domain", "nora.location.domain", "nora.media.domain",
-    "nora.memory.domain", "nora.people.domain", "nora.social.domain",
+    "nora.memory.domain", "nora.music.domain", "nora.people.domain", "nora.social.domain",
     "nora.subagents.domain", "nora.voice.domain",
 ]
 forbidden_modules = ["aiohttp", "strands", "sqlalchemy", "pydantic", "prometheus_client", "opentelemetry", "yaml", "openai"]
@@ -309,7 +309,7 @@ forbidden_modules = [
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
     "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
     "nora.agenda", "nora.computer", "nora.conversation", "nora.location",
-    "nora.media", "nora.memory", "nora.people", "nora.social",
+    "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
 allow_indirect_imports = "True"
@@ -397,6 +397,7 @@ containers = [
     "nora.location",
     "nora.media",
     "nora.memory",
+    "nora.music",
     "nora.people",
     "nora.social",
     "nora.subagents",
@@ -459,6 +460,14 @@ protected_modules = [
     "nora.memory.domain", "nora.memory.app", "nora.memory.adapters", "nora.memory.wire",
 ]
 allowed_importers = ["nora.memory"]
+
+[[tool.importlinter.contracts]]
+name = "nora.music is reachable only through its root"
+type = "protected"
+protected_modules = [
+    "nora.music.domain", "nora.music.app", "nora.music.adapters", "nora.music.wire",
+]
+allowed_importers = ["nora.music"]
 
 [[tool.importlinter.contracts]]
 name = "nora.people is reachable only through its root"

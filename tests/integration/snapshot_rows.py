@@ -536,6 +536,10 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
 #: One append-only row, number `n`, citing the stable key-0 parents.
 APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     **managed_rows.APPEND,
+    "music_operations": lambda n: {
+        "actor": "p", "id": _uuid("mo", n), "kind": "add", "unit": "u", "digest": f"{n:064x}",
+        "outcome": "complete", "revision": n,
+    },
     "graph_replay_receipt": lambda n: {
         "unit": "u", "pass_id": f"generated-replay-{n}", "clock": T0,
         "inputs": {f"generated-item-{n}": "generated-digest"},

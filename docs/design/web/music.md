@@ -37,7 +37,11 @@ the track source and no list.
   song always goes before a pick, and a pick is marked as hers. No model runs for it.
 - Going on names the song that is left, so two people who skip at once skip one song, and a
   song's end reported twice ends it once.
-- What was played stays on the list as played, with who added it, and can be added again.
+- What was played is kept as the group's songs, each once with who last added it, and can be added
+  again.
+- Only the people of the unit see or change it, and access is asked each time. To anyone else
+  there is no such list, song or sound.
+- A song is known by an id of Nora's own. A person adds a song she found, never an address.
 
 ## The playing device
 
@@ -46,18 +50,29 @@ the track source and no list.
   as an echo.
 - It starts by a touch on that device. Nothing else may make a person's phone sound.
 - **It is expected to be locked, in a pocket.** So it knows the next song before the current one
-  ends, holds it whole, and starts it in the same moment, without waiting for an answer; and it hears of changes
-  in the answer to its own report of where it is, because a page that is not looked at is sent no
-  [notices](../api/conventions.md#live-changes).
+  ends, holds it whole, and starts it in the same moment, without waiting for an answer. It hears
+  of changes in the answer to its own [report](../api/conventions.md#operations) of where it is,
+  because a page that is not looked at is sent no [notices](../api/conventions.md#live-changes).
+- Starting to play on a device begins one **playing**, and only the person who began it reports for
+  it. When another begins, the first one's next report is refused with how things stand, and it
+  falls silent.
 - A device that should be playing and is not heard from is said to be quiet, and the song goes no
   further than it was heard. Any other device may take over from there.
-- A song that cannot be had is passed over. When it is Nora who cannot be reached, the device
-  tries the same song again from where it was.
+- A sound that is not there yet, or Nora out of reach, is tried again from where it was. Only a song
+  that is no longer on the list is passed over.
 - The sound belongs to the person who started it: it ends when they sign out.
 
 ## The sound
 
 Nora sends the sound; the device never asks a music service for it, so none learns who listens.
+She fetches what sounds now and what comes next when the list changes, never because somebody asked
+to hear it. Until it is there the sound is unavailable. A song that can never be had is marked so and
+passed over. While the music service gives nothing at all, no song is lost: she asks ever less often, and
+a song that is already here sounds first while the one that has not come stays next. She then tries a few
+songs further down too. One that does not come though others do is gone past, and is not said to have
+been played.
+A song has a longest length.
+She also works out where it is first and last heard, and the silence at its two ends is not played.
 Nothing is kept once it is played.
 
 ## How it is drawn

@@ -54,6 +54,7 @@ from nora.memory import (
     intake_operations_route,
     threads_route,
 )
+from nora.music import DoorMusic, music_blob_route, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -328,6 +329,7 @@ def public_routes(
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
+    music: DoorMusic | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -422,6 +424,7 @@ def public_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
     )
+    routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
 
 
@@ -473,6 +476,7 @@ def public_operations(
     portal_answered: bool = False,
     transcript: TranscriptRows | None = None,
     screen: Callable[[str], str | None] | None = None,
+    music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
@@ -529,6 +533,8 @@ def public_operations(
                 ),
             )
         )
+    if music is not None:
+        routes.append(music_operations_route(music.operations, music.names))
     return tuple(routes)
 
 
@@ -539,6 +545,7 @@ def live_changes(
     authority: AuthorityService,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
+    music: ChangeAudience | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -547,8 +554,8 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, and its one listening connection,
-    which opens and closes with the door."""
+    is given, its holdings audience when the member graph is, its music audience when `music`
+    is, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -559,6 +566,8 @@ def live_changes(
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
+    if music is not None:
+        audiences[ChangeFeed.MUSIC] = music
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,
@@ -589,10 +598,12 @@ def public_blobs(
     authority: AuthorityService | None = None,
     blobs: BlobStore | None = None,
     exports: ComputerExportStore | None = None,
+    music: DoorMusic | None = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
+    sounds = (music_blob_route(music.reads),) if music is not None else ()
     if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
-        return ()
+        return sounds
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
     named_rooms = functools.partial(
@@ -606,7 +617,7 @@ def public_blobs(
             route,
             computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
         )
-    return (route,)
+    return (route, *sounds)
 
 
 async def open_private_door(

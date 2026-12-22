@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Do, HeldMusic } from "./queue";
+import type { Do as Asked, Music } from "./data";
+import type { Do, HeldMusic, Song } from "./queue";
 import { silent, step, view } from "./queue";
 
 const you = { id: "you", name: "Ines" };
@@ -12,18 +13,58 @@ let down = false;
 /** What a lock screen or a headset can press. */
 const keys: Record<string, () => void> = {};
 const freed: string[] = [];
+/** Between which seconds a song is heard, where Nora has said so. */
+let ends: Record<string, { from: number; to: number }> = {};
 
-vi.mock("../api/proposed", () => ({
-  soundOf: (track: string) => `/${track}`,
-  proposed: { musicTell: async (d: Do) => { if (down) return { outcome: "unavailable", when: "", payload: null }; said.push(d); held = step(held, d, you, Date.now()); const payload = view(held, Date.now()); await slow; return { outcome: "ok", when: "", payload }; } },
+/** The rest of what each request said, in order, whether it arrived or not. */
+const sent: { id: string; kind: string; playing?: string | null; number?: number }[] = [];
+/** While set, the group's music is no longer theirs. */
+let shut = false;
+let begun = "";
+
+/** The list as Nora answers it. */
+const list = (): Music => {
+  const { turn, now, next, player } = view(held, Date.now());
+  const entry = ({ track, ...rest }: Song) => ({ ...rest, song: track });
+  return { unit: "unit", revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
+};
+/** The same request by the rules' own names. */
+const rule = (d: Asked): Do => {
+  const device = held.player?.device ?? "";
+  switch (d.kind) {
+    case "add": throw new Error("not from here");
+    case "go_past": return { do: "past", song: d.entry };
+    case "pause": case "resume": return { do: d.kind, device: d.playing === begun ? device : "gone" };
+    case "put_next": return { do: "sooner", song: d.entry };
+    case "remove": return { do: "remove", song: d.entry };
+    case "play_on": begun = d.id; return { do: "play_here", device: d.device };
+    case "stop_on": return { do: "stop_here", device: d.device };
+    case "report": return { do: "heard", device: d.playing === begun ? device : "gone", song: d.entry ?? "", at: d.at };
+  }
+};
+
+vi.mock("./data", () => ({
+  soundOf: (song: string) => `/${song}`,
+  loudnessOf: async (song: string) => ({ payload: ends[song] ? { levels: new Uint8Array(), ...ends[song] } : null }),
+  change: async (_unit: string, d: Asked) => {
+    sent.push(d);
+    if (down) return { outcome: "unavailable", list: null };
+    if (shut) return { outcome: "rejected", list: null };
+    const does = rule(d);
+    said.push(does);
+    held = step(held, does, you, Date.now());
+    const now = list();
+    await slow;
+    return { outcome: "complete", list: now };
+  },
 }));
 
 /** An audio element as far as the speaker knows one. */
 class Sound extends EventTarget {
   static all: Sound[] = [];
-  src = ""; paused = true; ended = false; currentTime = 0; preload = "";
+  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; error: unknown = null;
   constructor() { super(); Sound.all.push(this); }
-  load() {}
+  load() { this.paused = true; }
   removeAttribute() { this.src = ""; }
   async play() { this.paused = false; this.ended = false; }
   pause() { this.paused = true; }
@@ -35,12 +76,12 @@ const add = (id: string) => { held = step(held, { do: "add", id, found: { track:
 beforeEach(() => {
   Object.defineProperty(navigator, "mediaSession", { configurable: true, value: { metadata: null, setActionHandler: (k: string, f: () => void) => { keys[k] = f; } } });
   vi.stubGlobal("MediaMetadata", class {});
-  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = Sound.all.length = 0; slow = null; down = false; freed.length = 0; held = silent(Date.now()); add("a"); add("b"); add("c"); });
+  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = sent.length = Sound.all.length = 0; slow = null; down = shut = false; freed.length = 0; ends = {}; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function started() {
   const speaker = await import("./speaker");
-  const done = speaker.playHere(view(held, Date.now()));
+  const done = speaker.playHere("unit", list());
   // The touch itself has to start the sound, before Nora has answered.
   expect(Sound.all[0]!).toMatchObject({ src: "/a", paused: false });
   expect(await done).toBe(true);
@@ -49,12 +90,12 @@ async function started() {
 
 test("the next song starts in the moment one ends, without waiting for an answer, and an old answer does not bring the last one back", async () => {
   const speaker = await started();
-  const old = view(held, Date.now());
+  const old = list();
   let answer = () => {};
   slow = new Promise((r) => { answer = r; });
   Sound.all[0]!.end();
   expect(Sound.all[0]!).toMatchObject({ src: "/b", paused: false });
-  speaker.follow({ ...old, turn: old.turn + 1 });
+  speaker.follow({ ...old, revision: old.revision + 1 });
   expect(Sound.all[0]!.src).toBe("/b");
   answer();
   await settle();
@@ -93,7 +134,7 @@ test("where a phone refuses the second element, the first one plays the song it 
   other.play = async () => { throw new DOMException("", "NotAllowedError"); };
   one.end();
   await settle();
-  expect([speaker.here.get(), one.src, one.paused]).toEqual([true, "blob:b", false]);
+  expect([speaker.here.get(), one.src, one.paused]).toEqual(["unit", "blob:b", false]);
 });
 
 test("a skip and a pause made on another phone are heard from the sound's own clock", async () => {
@@ -113,8 +154,8 @@ test("a skip and a pause made on another phone are heard from the sound's own cl
 test("it falls silent when the music is moved to another device", async () => {
   const speaker = await started();
   held = step(held, { do: "play_here", device: "other" }, you, Date.now() + 10);
-  speaker.follow(view(held, Date.now()));
-  expect([speaker.here.get(), Sound.all[0]!.paused]).toEqual([false, true]);
+  speaker.follow(list());
+  expect([speaker.here.get(), Sound.all[0]!.paused]).toEqual([null, true]);
   // Nor does a key on the lock screen bring it back.
   keys.play!();
   expect(Sound.all.map((a) => [a.src, a.paused])).toEqual([["", true], ["", true]]);
@@ -173,9 +214,27 @@ test("pressing Play here again on the device that plays keeps the next song it h
   fetching();
   const speaker = await started();
   await settle();
-  await speaker.playHere(view(held, Date.now()));
+  await speaker.playHere("unit", list());
   Sound.all[0]!.end();
   expect(Sound.all[1]).toMatchObject({ src: "blob:/b", paused: false });
+});
+
+test("the silence at the end of a song and at the start of the next is not played", async () => {
+  fetching();
+  ends = { a: { from: 0, to: 34 }, b: { from: 1.5, to: 200 } };
+  await started();
+  await settle();
+  const [one, other] = Sound.all as [Sound, Sound];
+  other.dispatchEvent(new Event("loadedmetadata"));
+  expect(other.currentTime).toBe(1.5);
+  one.currentTime = 33.9;
+  one.dispatchEvent(new Event("timeupdate"));
+  expect(other.paused).toBe(true);
+  one.currentTime = 34.1;
+  one.dispatchEvent(new Event("timeupdate"));
+  expect([one.paused, other.paused, other.currentTime]).toEqual([true, false, 1.5]);
+  await settle();
+  expect(held.now!.song.id).toBe("b");
 });
 
 test("a download of the next song that is cut off is tried again after a while", async () => {
@@ -184,16 +243,16 @@ test("a download of the next song that is cut off is tried again after a while",
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (url: unknown) => `blob:${url as string}`, revokeObjectURL: () => {} }));
   await started();
   await settle();
-  vi.setSystemTime(Date.now() + 10_000);
+  vi.setSystemTime(Date.now() + 5_000);
   await later();
   expect([tries, Sound.all[1]!.src]).toEqual([2, "blob:/b"]);
 });
 
 test("an answer older than the last one is not followed", async () => {
   const speaker = await started();
-  const old = view(held, Date.now());
+  const old = list();
   held = step(held, { do: "past", song: "a" }, you, Date.now() + 10);
-  speaker.follow(view(held, Date.now()));
+  speaker.follow(list());
   speaker.follow(old);
   expect(Sound.all[0]!.src).toBe("/b");
 });
@@ -203,7 +262,7 @@ test("the element that is not the one that sounds says nothing, and a song that 
   const speaker = await started();
   await settle();
   held = step(held, { do: "past", song: "a" }, you, Date.now() + 10);
-  speaker.follow(view(held, Date.now()));
+  speaker.follow(list());
   await settle();
   const [one, other] = Sound.all as [Sound, Sound];
   expect([one.src, other.src, other.paused]).toEqual(["blob:/c", "blob:/b", false]);
@@ -211,7 +270,7 @@ test("the element that is not the one that sounds says nothing, and a song that 
   for (const what of ["pause", "ended", "error", "timeupdate"]) one.dispatchEvent(new Event(what));
   await settle();
   expect([said.length, other.src]).toEqual([before, "blob:/b"]);
-  speaker.follow({ ...view(held, Date.now()), turn: held.turn + 1, player: null });
+  speaker.follow({ ...list(), revision: held.turn + 1, player: null });
   expect(freed).toEqual(["blob:/c", "blob:/b"]);
 });
 
@@ -219,13 +278,13 @@ test("the music ends when the person signs out, also before Nora has answered th
   const speaker = await started();
   const { session } = await import("../shell/session");
   session.set({ ...session.get(), person: "somebody" });
-  expect([speaker.here.get(), Sound.all[0]!.src]).toEqual([false, ""]);
+  expect([speaker.here.get(), Sound.all[0]!.src]).toEqual([null, ""]);
   let answer = () => {};
   slow = new Promise((r) => { answer = r; });
-  const done = speaker.playHere(view(held, Date.now()));
+  const done = speaker.playHere("unit", list());
   session.set({ ...session.get(), person: null });
   answer();
-  expect([await done, speaker.here.get(), Sound.all[0]!.src]).toEqual([false, false, ""]);
+  expect([await done, speaker.here.get(), Sound.all[0]!.src]).toEqual([false, null, ""]);
 });
 
 test("only a song Nora does not have is passed over; when she cannot answer it is tried again from where it was", async () => {
@@ -253,7 +312,64 @@ test("a next song that cannot be fetched is asked for again after a while, not a
   await started();
   await later();
   expect(asked).toEqual(["/b"]);
-  vi.setSystemTime(Date.now() + 10_000);
+  vi.setSystemTime(Date.now() + 5_000);
   await later();
   expect(asked).toEqual(["/b", "/b"]);
+});
+
+test("what is told again is the same request, and every report names this playing under a number that rises", async () => {
+  await started();
+  await settle();
+  down = true;
+  Sound.all[0]!.end();
+  await later();
+  down = false;
+  await later();
+  const ends = sent.filter((d) => d.kind === "go_past");
+  expect([ends.length > 1, new Set(ends.map((d) => d.id)).size]).toEqual([true, 1]);
+  await later();
+  await later();
+  const reports = sent.filter((d) => d.kind === "report");
+  expect(reports.map((d) => [d.playing, d.number])).toEqual(reports.map((_, i) => [begun, i + 1]));
+  expect(reports.length).toBeGreaterThan(2);
+});
+
+test("it falls silent when the group's music is no longer theirs, whether it reports or tells a song's end", async () => {
+  for (const by of [later, async () => { Sound.all[0]!.end(); await settle(); }]) {
+    vi.resetModules();
+    Sound.all.length = 0;
+    held = silent(Date.now()); add("a"); add("b");
+    shut = false;
+    const speaker = await started();
+    await settle();
+    shut = true;
+    await by();
+    expect([speaker.here.get(), Sound.all.map((a) => [a.src, a.paused])]).toEqual([null, [["", true], ["", true]]]);
+  }
+});
+
+test("a sound refused before Nora said this device plays is tried again", async () => {
+  let answer = () => {};
+  slow = new Promise((r) => { answer = r; });
+  const speaker = await import("./speaker");
+  const done = speaker.playHere("unit", list());
+  const one = Sound.all[0]!;
+  one.error = { code: 4 };
+  one.dispatchEvent(new Event("error"));
+  answer();
+  await done;
+  vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+  one.src = "broken";
+  await vi.advanceTimersByTimeAsync(3_100);
+  expect(one.src).toBe("/a");
+});
+
+test("another group's list is not followed, and playing for another group stops the first", async () => {
+  const speaker = await started();
+  const theirs = { ...list(), unit: "other", revision: held.turn + 9, now: null };
+  speaker.follow(theirs);
+  expect(Sound.all[0]!.paused).toBe(false);
+  await speaker.playHere("other", null);
+  expect(sent.map((d) => d.kind).filter((k) => k !== "report")).toEqual(["play_on", "stop_on", "play_on"]);
+  expect(speaker.here.get()).toBe("other");
 });
