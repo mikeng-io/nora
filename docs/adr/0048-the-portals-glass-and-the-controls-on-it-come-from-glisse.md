@@ -6,7 +6,7 @@ owns: []
 
 # 0048 · The portal's glass, and the controls on it, come from Glisse
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-22)
 - **Date:** 2026-12-22
 - **Supersedes in part:** [0047](0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md):
   its decision 1, for switches, a choice among a few, the phone's bar, and the buttons on the map and to open the conversation.
