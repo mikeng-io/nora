@@ -120,8 +120,7 @@ class DeliveryActs:
         author: str | None = None, from_pass: bool = True, fulfils: bool = False,
         identity_key: str | None = None,
     ) -> Act:
-        """An `identity_key` is also the key its destination holds once, so repeating the act adds
-        no second effect."""
+        """Its destination holds an `identity_key` once: repeating the act has no second effect."""
         unit = self._scope.room_unit(target.platform, target.conversation_id)
         person = await self._scope.person_id(target.platform, author)
         room = room_key(target.platform, target.conversation_id)
