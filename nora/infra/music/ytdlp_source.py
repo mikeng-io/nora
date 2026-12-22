@@ -224,8 +224,8 @@ def _is_playlist_page(parsed: SplitResult) -> bool:
 
 
 def _target_for(query_or_url: str) -> str | None:
-    """Words are a search. A link must name one video or one playlist on a YouTube host, and only
-    that id is used: a channel or a page of results would be resolved entry by entry."""
+    """Words are a search; a link is used only by the one video or playlist it names."""
+    # A channel or a page of results would be resolved entry by entry.
     parsed = urlsplit(query_or_url)
     if parsed.scheme not in ("http", "https"):
         return f"ytsearch1:{query_or_url}"
