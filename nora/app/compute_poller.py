@@ -421,17 +421,20 @@ async def recover(
 
 async def keep_leases(
     *, store: ComputeJobStore, metrics: Metrics, clock: Callable[[], datetime],
-    tell: Callable[[list[ComputeJob]], object], seconds: float,
+    tell: Callable[[list[ComputeJob]], object] | None, seconds: float,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> None:
-    """Every `seconds`, renew this process's leases and recover jobs whose lease expired, handing
-    each recovered job to `tell` once. A failed pass is logged and the next runs; when cancelled
-    at a clean stop, it gives up this process's leases so the next start need not wait."""
+    """Every `seconds`, renew this process's leases and, when it can `tell`, recover jobs whose
+    lease expired and hand each to `tell` once. A failed pass is logged and the next runs; when
+    cancelled at a clean stop, it gives up this process's leases so the next start need not wait."""
     try:
         while True:
             await asyncio.sleep(seconds)
             try:
                 await store.renew()
+                if tell is None:
+                    # A process that cannot speak leaves lost jobs to a peer that can.
+                    continue
                 lost = await recover(
                     store=store, metrics=metrics, now=clock(), durable_kinds=durable_kinds)
             except Exception:

@@ -606,13 +606,15 @@ async def test_the_compute_lease_keeper_runs_whether_or_not_a_poller_does(
     cfg, no_build_stamp, enabled,
 ):
     """Any process can open a job (a deferred computer delivery needs no poller), so its leases
-    are renewed in every configuration; neither config here spawns a poller."""
+    are renewed in every configuration; neither config here spawns a poller. It recovers only
+    where a fire path can tell, and never fails a video job, with or without its backend."""
     deps = await build_dependencies(override_config(
         cfg, {"compute.enabled": enabled, "heartbeat.enabled": False}))
     try:
-        keepers = [t for t in deps.background._tasks
-                   if t.get_coro().__qualname__ == "keep_leases"]
-        assert len(keepers) == 1
+        [keeper] = [t.get_coro().cr_frame.f_locals for t in deps.background._tasks
+                    if t.get_coro().__qualname__ == "keep_leases"]
+        assert (keeper["tell"] is not None) is enabled  # compute off wires no fire path
+        assert keeper["durable_kinds"] == {"video"}
         assert _spawned(deps, "ComputeJobPoller.run") == []
     finally:
         await deps.background.cancel_all()

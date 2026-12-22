@@ -1,7 +1,7 @@
 """`ComputeJobStore` over SQLAlchemy Core — the Nora Compute outbox's SQL
 implementation. Each open job has an owning process and a lease in `compute_job_lease`, compared
 on Postgres's clock: the owner renews it, and only a job whose lease expired, or that has none,
-is recovered or adopted. Every write on an owned job first locks its lease row.
+is recovered or adopted. Every write on an owned job first renews, and so locks, its lease.
 """
 
 from __future__ import annotations
@@ -47,7 +47,9 @@ class JobLease:
 
 
 def _until(lease: JobLease) -> Any:
-    return sa.func.now() + sa.literal(timedelta(seconds=lease.seconds), sa.Interval)
+    # The statement's time, not the transaction's: a lease written after an earlier statement
+    # waited on a lock (the filing inside `elect_delivery`) would otherwise start before the wait.
+    return sa.func.clock_timestamp() + sa.literal(timedelta(seconds=lease.seconds), sa.Interval)
 
 
 def _row_to_job(r: Row[*tuple[Any, ...]]) -> ComputeJob:
@@ -103,12 +105,13 @@ async def insert_owned(conn: AsyncConnection, job: ComputeJob, lease: JobLease) 
             job_id=values["id"], owner=lease.owner, leased_until=_until(lease)))
 
 
-async def _hold(conn: AsyncConnection, lease: JobLease, job_id: Any) -> bool:
-    """Lock this owner's lease on a job until the transaction ends; False when it is not ours."""
-    held = await conn.execute(
-        sa.select(_LEASE.job_id).where(_LEASE.job_id == job_id, _LEASE.owner == lease.owner)
-        .with_for_update())
-    return held.first() is not None
+async def _hold(conn: AsyncConnection, lease: JobLease, *where: Any) -> set[UUID]:
+    """Renew, and so lock, this owner's leases matching `where`; the ids still ours."""
+    stmt = (
+        sa.update(COMPUTE_JOB_LEASE).where(_LEASE.owner == lease.owner, *where)
+        .values(leased_until=_until(lease)).returning(_LEASE.job_id)
+    )
+    return set((await conn.execute(stmt)).scalars())
 
 
 class SqlComputeJobStore:
@@ -147,6 +150,7 @@ class SqlComputeJobStore:
 
     def _adopt(self, pending: Any, kinds: frozenset[str]) -> Any:
         """Take free or expired leases of pending `kinds`; racing peers conflict on the key."""
+        # Skipping live leases keeps a peer's poll from waiting on their owners' locks.
         live = sa.exists().where(
             _LEASE.job_id == COMPUTE_JOBS.c.id, _LEASE.leased_until >= sa.func.now())
         free = sa.select(
@@ -160,17 +164,11 @@ class SqlComputeJobStore:
         )
 
     async def renew(self, job_ids: Collection[UUID] | None = None) -> set[UUID]:
-        stmt = (
-            sa.update(COMPUTE_JOB_LEASE)
-            .where(_LEASE.owner == self.lease.owner, _LEASE.job_id == COMPUTE_JOBS.c.id,
-                   COMPUTE_JOBS.c.state.in_(_OPEN))
-            .values(leased_until=_until(self.lease))
-            .returning(_LEASE.job_id)
-        )
+        where = [_LEASE.job_id == COMPUTE_JOBS.c.id, COMPUTE_JOBS.c.state.in_(_OPEN)]
         if job_ids is not None:
-            stmt = stmt.where(_LEASE.job_id.in_(list(job_ids)))
+            where.append(_LEASE.job_id.in_(list(job_ids)))
         async with self._engine.begin() as conn:
-            return set((await conn.execute(stmt)).scalars())
+            return await _hold(conn, self.lease, *where)
 
     async def release(self) -> None:
         async with self._engine.begin() as conn:
@@ -213,20 +211,16 @@ class SqlComputeJobStore:
         # ponytail: matched by `backend_job_id` with no index; the table holds a handful of
         # rows a day and only pending ones are touched.
         stamp = ensure_utc_job(at, field="checkpoint_at")
-        ours = (
-            sa.select(_LEASE.job_id)
-            .where(_LEASE.owner == self.lease.owner, _LEASE.job_id == COMPUTE_JOBS.c.id,
-                   COMPUTE_JOBS.c.backend_job_id == backend_job_id,
-                   COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
-            .with_for_update(of=COMPUTE_JOB_LEASE)
-        )
         async with self._engine.begin() as conn:
-            held = list((await conn.execute(ours)).scalars())
+            held = await _hold(
+                conn, self.lease, _LEASE.job_id == COMPUTE_JOBS.c.id,
+                COMPUTE_JOBS.c.backend_job_id == backend_job_id,
+                COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
             if not held:
                 return False
             result = await conn.execute(
                 sa.update(COMPUTE_JOBS)
-                .where(COMPUTE_JOBS.c.id.in_(held),
+                .where(COMPUTE_JOBS.c.id.in_(list(held)),
                        COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
                 .values(checkpoint=dict(checkpoint), checkpoint_at=stamp))
         return bool(result.rowcount)
@@ -241,7 +235,7 @@ class SqlComputeJobStore:
             .values(state=ComputeJobState.FIRING.value)
         )
         async with self._engine.begin() as conn:
-            if not await _hold(conn, self.lease, job_id):
+            if not await _hold(conn, self.lease, _LEASE.job_id == job_id):
                 return False
             result = await conn.execute(stmt)
         return bool(result.rowcount)
@@ -278,7 +272,7 @@ class SqlComputeJobStore:
                 values["checkpoint_at"] = ensure_utc_job(checkpoint_at, field="checkpoint_at")
         stmt = sa.update(COMPUTE_JOBS).where(COMPUTE_JOBS.c.id == job_id).values(**values)
         async with self._engine.begin() as conn:
-            if not await _hold(conn, self.lease, job_id):
+            if not await _hold(conn, self.lease, _LEASE.job_id == job_id):
                 return False
             result = await conn.execute(stmt)
             if state in _ENDED:

@@ -11,7 +11,7 @@ import asyncio
 import os
 import signal
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -276,6 +276,113 @@ async def test_the_keeper_tells_about_an_expired_job_once_and_outlives_a_failed_
             await keeper
         await gone.aclose()
         await b.aclose()
+
+
+async def test_a_keeper_that_cannot_tell_anyone_only_renews(clean_pg_url):
+    gone, b = _store(clean_pg_url, "gone"), _store(clean_pg_url, "b")
+    counted = _Counted(b)
+    keeper = asyncio.create_task(keep_leases(
+        store=counted, metrics=Metrics(), clock=lambda: NOW, tell=None, seconds=0.01))
+    try:
+        own, lost = _job(), _job()
+        await b.create(own)
+        await gone.create(lost)  # then its owner dies
+        await _age(clean_pg_url, "gone")
+        await _age(clean_pg_url, "b")
+
+        async def three_passes() -> bool:
+            return counted.passes >= 3
+
+        await _until(three_passes)
+        assert (await _row(clean_pg_url, lost.id)).state is ComputeJobState.PENDING
+        assert await _sql(clean_pg_url, "SELECT leased_until > now() FROM compute_job_lease"
+                                        " WHERE job_id = :id", id=own.id) == [(True,)]
+    finally:
+        keeper.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await keeper
+        await gone.aclose()
+        await b.aclose()
+
+
+def _waiting(url: str, prefix: str):
+    """A check that some statement starting with `prefix` waits on a lock."""
+    async def check() -> bool:
+        return bool(await _sql(url, "SELECT 1 FROM pg_stat_activity WHERE"
+                               " wait_event_type = 'Lock' AND query LIKE :p", p=prefix + "%"))
+    return check
+
+
+async def test_a_peer_never_adopts_a_job_its_stalled_owner_is_claiming(clean_pg_url):
+    a, b = _store(clean_pg_url, "a"), _store(clean_pg_url, "b")
+    locker = create_sql_engine(clean_pg_url)
+    try:
+        clip = _job(kind="video")
+        await a.create(clip)
+        await _age(clean_pg_url, "a")  # A stalls past its lease and nobody sweeps it
+        async with locker.connect() as held:
+            await held.execute(sa.text(
+                "SELECT 1 FROM compute_jobs WHERE id = :id FOR UPDATE"), {"id": clip.id})
+            claim = asyncio.create_task(a.claim(clip.id))  # holds A's lease, waits on the job
+            await _until(_waiting(clean_pg_url, "UPDATE compute_jobs"))
+            adopt = asyncio.create_task(b.pending(limit=10, adopt_kinds=VIDEO))  # sees it expired
+            await _until(_waiting(clean_pg_url, "INSERT INTO compute_job_lease"))
+            await held.rollback()
+
+        assert await claim
+        assert await adopt == []
+        assert await _owner(clean_pg_url, clip.id) == "a"
+        assert await a.mark(clip.id, ComputeJobState.DONE, completed_at=NOW)
+    finally:
+        await a.aclose()
+        await b.aclose()
+        await locker.dispose()
+
+
+async def test_a_peers_poll_never_waits_on_a_live_owners_lease(clean_pg_url):
+    a = _store(clean_pg_url, "a")
+    b = SqlComputeJobStore(create_sql_engine(
+        clean_pg_url, session_settings={"lock_timeout": "2s"}), lease=JobLease(owner="b"))
+    locker = create_sql_engine(clean_pg_url)
+    try:
+        clip = _job(kind="video")
+        await a.create(clip)
+        async with locker.connect() as held:  # A is mid-renewal
+            await held.execute(sa.text(
+                "SELECT 1 FROM compute_job_lease WHERE job_id = :id FOR UPDATE"), {"id": clip.id})
+            assert await b.pending(limit=10, adopt_kinds=VIDEO) == []
+            await held.rollback()
+    finally:
+        await a.aclose()
+        await b.aclose()
+        await locker.dispose()
+
+
+async def test_a_lease_filed_after_a_wait_runs_from_when_it_was_written(clean_pg_url):
+    """The deferred filing's election may wait on its task row; the lease it then writes
+    counts from that moment, not from when the transaction began."""
+    a = _store(clean_pg_url, "a")
+    engine, locker = create_sql_engine(clean_pg_url), create_sql_engine(clean_pg_url)
+    tasks = SqlComputerTaskStore(engine, job_lease=JobLease(owner="a"))
+    try:
+        task = _computer_task()
+        await tasks.enqueue(task)
+        async with locker.connect() as held:
+            await held.execute(sa.text(
+                "SELECT 1 FROM computer_tasks WHERE id = :id FOR UPDATE"), {"id": task.id})
+            filing = asyncio.create_task(
+                deliver_computer_task(task, jobs=a, tasks=tasks, clock=lambda: NOW))
+            await _until(_waiting(clean_pg_url, "UPDATE computer_tasks"))
+            [(waited_until,)] = await _sql(clean_pg_url, "SELECT clock_timestamp()")
+            await held.rollback()
+        await filing
+
+        [(until,)] = await _sql(clean_pg_url, "SELECT leased_until FROM compute_job_lease")
+        assert until > waited_until + timedelta(seconds=a.lease.seconds)
+    finally:
+        await a.aclose()
+        await engine.dispose()
+        await locker.dispose()
 
 
 async def test_a_durable_job_waits_for_its_live_owner_then_is_delivered_once(clean_pg_url):
