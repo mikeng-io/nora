@@ -384,3 +384,109 @@ async def test_two_peoples_turns_do_not_wait_for_each_other(world):
         await other.close()
     assert [line["body"] for line in await portal_lines(world, OTHER) if line["is_nora"]] == [
         "reply-to-Fixture theirs"]
+
+
+HEADS_UP = {"text": "Fixture one moment", "heads_up": True}
+ANSWER = {"text": "Fixture answer"}
+
+
+class _Scripted(Echo):
+    """Each call takes the next script: says its lines (the arguments of `message_send`), then
+    fails, or stops where it stands once `reached` is set. Past its scripts, it answers."""
+
+    def __init__(self, *scripts: tuple[tuple[dict, ...], str]) -> None:
+        super().__init__()
+        self.scripts, self.reached = list(scripts), asyncio.Event()
+
+    async def invoke(self, *, tools, guard, ctx, **kwargs):
+        if not self.scripts:
+            return await super().invoke(tools=tools, guard=guard, ctx=ctx, **kwargs)
+        self.invocations += 1
+        lines, then = self.scripts.pop(0)
+        send = {t.tool_name: t for t in tools}["message_send"]
+        for arguments in lines:
+            assert (await send(**arguments))["status"] == "ok"
+            guard.record("message_send")
+        if then == "dies":
+            self.reached.set()
+            await asyncio.Event().wait()
+        raise RuntimeError("model unreachable")
+
+
+async def _runs_again(world, turn_id: int, said: tuple[dict, ...], then: str) -> list[Echo]:
+    """The turn's first run says `said` and then fails or dies; the turn is then run again. The
+    models that ran it."""
+    first = process(world, _Scripted((said, then)))
+    if then == "fails":
+        try:
+            await first.run_next()
+            assert (await turn_row(world, turn_id))["state"] == "retryable_failure"
+            await due(world, turn_id)
+            assert (await first.run_next()).id == turn_id
+        finally:
+            await first.close()
+        return [first.model]
+    running = asyncio.create_task(first.run_next())
+    again = process(world, Echo())
+    try:
+        await asyncio.wait_for(first.model.reached.wait(), timeout=30)
+        await died(world, first, turn_id)
+        assert (await again.run_next()).id == turn_id
+    finally:
+        running.cancel()
+        with contextlib.suppress(BaseException):
+            await running
+        await first.close()
+        await again.close()
+    return [first.model, again.model]
+
+
+@pytest.mark.parametrize("then", ["fails", "dies"])
+async def test_a_heads_up_alone_leaves_the_turn_owed_so_it_runs_again_and_answers(world, then):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    models = await _runs_again(world, turn_id, (HEADS_UP,), then)
+    lines = await portal_lines(world)
+    row = await turn_row(world, turn_id)
+    assert sum(model.invocations for model in models) == 2
+    assert _said(lines) == [("Fixture question", "sent"), ("Fixture one moment", "sent"),
+                            ("reply-to-Fixture question", "sent")]
+    # The rerun numbers its line after the heads-up, and saw it as a line of the room.
+    assert [line["platform_message_id"] for line in lines[1:]] == [
+        f"turn:{turn_id}:0", f"turn:{turn_id}:1"]
+    assert "Fixture one moment" in models[-1].shown[-1]["prompt"]
+    assert await reply_acts(world, row["payload"]["tag_id"]) == ["done", "done"]
+    assert row["state"] == "done" and row["result"]["disposition"] == "message_send"
+
+
+@pytest.mark.parametrize("then", ["fails", "dies"])
+@pytest.mark.parametrize("said", [(ANSWER,), (HEADS_UP, ANSWER), ({**ANSWER, "more": True},)],
+                         ids=["answer", "heads-up and answer", "answer with more"])
+async def test_a_turn_that_answered_and_then_failed_ends_answered_without_a_model_call(
+    world, said, then,
+):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    models = await _runs_again(world, turn_id, said, then)
+    lines = await portal_lines(world)
+    row = await turn_row(world, turn_id)
+    assert sum(model.invocations for model in models) == 1
+    assert _said(lines) == [("Fixture question", "sent")] + [
+        (line["text"], "sent") for line in said]
+    assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"] * len(said)
+    assert row["state"] == "done" and row["result"]["disposition"] == "answered"
+
+
+async def test_a_heads_up_then_failures_to_the_last_attempt_end_the_turn_failed_not_answered(
+    world,
+):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    nora = process(world, _Scripted(((HEADS_UP,), "fails"), *[((), "fails")] * 9))
+    try:
+        while await nora.run_next() is not None:
+            await due(world, turn_id)
+    finally:
+        await nora.close()
+    row = await turn_row(world, turn_id)
+    assert row["state"] == "failed_retained"
+    assert nora.model.invocations == row["attempts"] > 1  # every claim called the model
+    assert _said(await portal_lines(world)) == [
+        ("Fixture question", "sent"), ("Fixture one moment", "sent")]
