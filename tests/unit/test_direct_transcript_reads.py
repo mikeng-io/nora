@@ -138,7 +138,7 @@ async def test_an_unowned_line_of_the_viewers_makes_the_answer_incomplete(hits) 
         "alice", room="accounts")
 
     assert read.outcome is ReadOutcome.OK and read.complete is False
-    assert read.payload is not None and read.payload.complete
+    assert read.payload is not None and read.payload.complete is False
     assert [m.text for m in read.payload.items] == [h.row.body for h in hits]
 
 

@@ -59,7 +59,8 @@ refactor, threshold, prompt or doctrine wording, eval case) goes straight to
 code. `nora-design` owns the procedure.
 
 **Git and GitHub are the log.** Commits and PRs record what changed and why;
-GitHub Project owns roadmap; Linear owns execution; GitHub Issues hold reports. The ADRs are
+GitHub Project owns roadmap; [work issues](docs/engineering/conventions.md#work-issues) own
+execution; this repository's GitHub Issues hold reports. The ADRs are
 the one decision record kept as history; `docs/design/decisions.md` lists
 the decisions that hold now, each with its test or `NOT ENFORCED` (`nora-decision`).
 

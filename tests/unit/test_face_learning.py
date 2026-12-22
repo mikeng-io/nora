@@ -229,8 +229,7 @@ def _withheld_album() -> Album:
     return album
 
 
-def test_someone_off_or_not_yet_told_is_weighed_but_named_for_nobody() -> None:
-    """Off and not yet told reach learning the same way, as withheld."""
+def test_someone_off_is_weighed_but_named_for_nobody() -> None:
     album = _withheld_album()
     assert "a" in _shown(album, learn(album.faces, SETTINGS))
 

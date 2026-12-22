@@ -1,12 +1,7 @@
 """The portal-browser job cannot disappear behind a successful aggregate.
 
-NOR-1 item 5 names `tests/integration/test_managed_portal_browser.py` and
-counts it only when it runs — not skips — in a job on every PR head. The
-job needs what a `skipped` report would hide: a built Next app, the
-pinned Chromium the stdio driver launches, and the journey's pinned
-images (`--pull=never` means an absent image fails the fixture, but a
-forgotten step here would surface as a fixture error, not a skipped
-test — the pins keep that ordering honest).
+A skipped journey would report success, so the job must install what the journey
+needs, in order, before it starts.
 """
 
 from pathlib import Path
@@ -35,7 +30,7 @@ def test_the_portal_browser_job_runs_the_named_module_on_pr_heads():
     assert journey["run"] == (
         "uv run python -m scripts.pytest_gate tests/integration/test_managed_portal_browser.py"
     )
-    assert "if" not in journey  # every event runs the named module
+    assert "if" not in journey  # a started job always runs the named module
     install = next(s for s in steps if "playwright install" in (s.get("run") or ""))
     baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     images = next(s for s in steps if "scripts.ci_images pull" in (s.get("run") or ""))

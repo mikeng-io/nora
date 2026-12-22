@@ -31,18 +31,16 @@ class LearnedErasure(Protocol):
 
 
 def shown_state(
-    choices: Sequence[RecognitionChoice], told: dict[str, datetime],
+    choices: Sequence[RecognitionChoice], *, running: bool,
 ) -> tuple[ShownState, datetime | None]:
-    """What the holder is shown: any id that is off keeps them off; on needs a notice in at
-    least one unit, since the earliest notice or the later time they turned it on again."""
+    """What the holder is shown: any id that is off keeps them off. Otherwise on while this
+    deployment recognises anyone, since the last time they turned it on, if they ever did."""
     offs = [c.set_at for c in choices if c.state == "off"]
     if offs:
         return "off", min(offs)
-    if not told:
+    if not running:
         return "not_started", None
-    since = min(told.values())
-    ons = [c.set_at for c in choices if c.state == "on"]
-    return "on", max([since, *ons])
+    return "on", max((c.set_at for c in choices if c.state == "on"), default=None)
 
 
 class RecognitionChoices(Protocol):

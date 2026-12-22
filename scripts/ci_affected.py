@@ -82,9 +82,7 @@ def expand(selection: list[str] | str, repo: Path) -> list[str]:
 
 def _all_cause(paths: list[str]) -> str:
     for path in paths:
-        if affected_tests._stays_all(path) or (
-            path.startswith("nora/") and not path.endswith(".py")
-        ):
+        if affected_tests._stays_all(path):
             return f"{path} selects every test"
     return "the selector returned ALL"
 
@@ -117,7 +115,9 @@ def plan(repo: Path, event: dict, sources: Sources | None = None) -> dict:
         result["release"] = True
         return result
     try:
-        result["changed"] = ci_plan.changed_paths(event, repo)
+        result["changed"] = affected_tests.git_changed_paths(
+            repo, result["base"], head=result["head"],
+        )
         selection, cause = _select(repo, result["changed"], sources)
     except Exception as exc:  # noqa: BLE001 -- an unreadable diff selects everything
         selection, cause = affected_tests.ALL, f"changed paths unavailable: {exc}"

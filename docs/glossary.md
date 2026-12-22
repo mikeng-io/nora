@@ -171,6 +171,7 @@
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
 | issuer | Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, and asks Nora who is signed in |  | [design/api/callers.md](design/api/callers.md) |
 | item | an observed row of something that happened, appended once and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | judge contract | the versioned input, output and citation contract one judge follows for a run |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -193,6 +194,7 @@
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
+| Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -330,6 +332,7 @@
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
+| status place | the part of Manage that shows every part of Nora that is switched on as working, slow, down or not to be checked |  | [design/web/status.md](design/web/status.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |

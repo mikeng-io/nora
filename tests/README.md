@@ -53,19 +53,17 @@ Shared modules at this level:
 `make test` is incremental; `make test-fast` and `make test-affected` are aliases.
 They compare staged, unstaged and untracked changes against HEAD, or the last
 commit (HEAD~1) when clean. Only exact generated untracked LFS post-hooks are
-ignored. `BASE=<ref>` overrides auto selection. Environment/shared-helper changes,
+ignored. `BASE=<ref>` overrides auto selection. Environment changes,
 a missing or unusable dependency record, and selector errors run the full suite;
 the command reports its base and scope.
 `make test-all` explicitly runs the full serial suite. For a named file/function,
 use `uv run python -m scripts.pytest_gate <file-or-node>`.
 
-Selection comes from `scripts/affected_tests.py`, three sources combined: the
-static import closure (what a test file imports, including collection-time
-imports the record never sees); the recorded dependency map (pytest-testmon,
-`.testmondata`: what a test executed, including dynamic imports the closure
-cannot see) for `.py` outside `tests/`; and the reader scan for everything else,
-including a `.py` a test runs only as a subprocess. No one source is sufficient
-alone. `nora/` non-`.py`, build and environment files stay ALL. When a change
+Selection comes from `scripts/affected_tests.py`, which combines what each test ran
+(pytest-testmon, `.testmondata`), what it opened and which fixtures it used
+(`.fixture-usage.json`), and what it imports or names. A path that nothing reaches
+runs nothing; [test selection](../docs/engineering/test-selection.md#what-a-path-reaches)
+lists what each kind of path reaches. When a change
 needs the record, a missing, corrupt or environment-mismatched record is ALL,
 never NONE. Local `make test` and `make gate` fetch the newest matching
 `testmon-data` artifact (named for the commit and a hash of `uv.lock`,
