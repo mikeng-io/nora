@@ -273,6 +273,8 @@ class Dependencies:
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
+    # A group's music's fetching; App.run starts it.
+    music_fetching: Any = None
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
 
@@ -1026,12 +1028,10 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp,
-        otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
-        social_poller=social_poller,
-        social_perception=social_perception,
-        story_expiry=story_expiry,
+        social_poller=social_poller, social_perception=social_perception, story_expiry=story_expiry,
+        music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),
