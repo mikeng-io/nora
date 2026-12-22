@@ -36,26 +36,25 @@ def _silence(unit: sa.ColumnElement, pass_id: sa.ColumnElement, reason: sa.Colum
     ))
 
 
-def _latest_verdict() -> sa.ScalarSelect:
-    return (sa.select(_OUTCOMES.verdict).where(_OUTCOMES.act_id == A.id, _OUTCOMES.unit == A.unit)
-            .order_by(_OUTCOMES.id.desc()).limit(1).scalar_subquery())
-
-
 def _look_told() -> sa.ColumnElement[bool]:
     """A repeating look that has told its person, before the matcher has ended it."""
+    latest = (sa.select(_OUTCOMES.verdict).where(_OUTCOMES.act_id == A.id, _OUTCOMES.unit == A.unit)
+              .order_by(_OUTCOMES.id.desc()).limit(1).scalar_subquery())
     stops = _INTENTIONS.trigger["recurrence"]["stop_after_delivery"].as_boolean()
     return sa.and_(sa.func.coalesce(stops, False), sa.exists(sa.select(1).where(
         A.unit == _INTENTIONS.unit, A.authority_intention == _INTENTIONS.id,
-        A.act_kind == "delivery", A.fulfils.is_(True), _latest_verdict() == "done",
+        A.act_kind == "delivery", A.fulfils.is_(True), latest == "done",
     )))
 
 
 def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.ColumnElement[bool]:
+    latest = (sa.select(_OUTCOMES.verdict).where(_OUTCOMES.act_id == A.id, _OUTCOMES.unit == A.unit)
+              .order_by(_OUTCOMES.id.desc()).limit(1).scalar_subquery())
     return sa.or_(
         _silence(unit, pass_id, P.silence_reason.is_distinct_from(RECHECK_UNAVAILABLE)),
         sa.exists(sa.select(1).where(A.unit == unit, A["pass"] == pass_id,
                                      A.act_kind == "delivery", A.fulfils.is_not(False),
-                                     sa.func.coalesce(_latest_verdict(), "uncertain") != "failed")),
+                                     sa.func.coalesce(latest, "uncertain") != "failed")),
     )
 
 
