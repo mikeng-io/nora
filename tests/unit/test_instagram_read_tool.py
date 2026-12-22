@@ -489,8 +489,9 @@ async def test_no_igid_fbid_or_person_id_is_in_the_model_facing_result(world, wh
         # field. Frames carry no id at all, and the frame itself still arrives.
         frames = fake.story["body"]["items"]
         leaky = next(f for f in frames if f["id"].endswith("_" + _QUINN_IGID))
-        assert leaky["url"] in [i["url"] for i in out["items"]]
-        assert all("id" not in i for i in out["items"])
+        assert len(out["items"]) == len(frames)
+        assert all(i["code"].startswith("igstory-") for i in out["items"])
+        assert all("id" not in i and "url" not in i for i in out["items"])
         assert leaky["id"] not in wire
 
 

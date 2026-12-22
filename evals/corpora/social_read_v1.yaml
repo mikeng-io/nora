@@ -70,7 +70,7 @@ cases:
               caption: Synthetic Instagram reel for routing evaluation.
               taken_at: 1789900000
               items:
-                - kind: photo
+                - kind: image
                   url: https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg
         https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg:
           outage: 503

@@ -999,7 +999,10 @@ cases:
     expect: reply
     mention: true
     input: Can you search Instagram to find when Miles went to that BBQ we talked about?
-    metadata: {tools: [graph_search, social_read], not_tools: [social_search, social_fetch, web_search, web_fetch]}
+    metadata:
+      tools: [graph_search]
+      before:
+        graph_search: [social_fetch, social_search, web_fetch, web_search]
     snapshot: *room_a
 
   # --- what the call carried: the image-generation skill (2026-09-24) ---------

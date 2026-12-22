@@ -180,6 +180,33 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
     assert missed["status"] == "nothing_found", missed
 
 
+@pytest.mark.parametrize("asked", [
+    {"platform": "instagram", "person": "generatedsubject", "what": "story"},
+    {"link": "https://www.instagram.com/stories/generatedsubject/"},
+    {"url": "https://www.instagram.com/stories/generatedsubject/101/"},
+])
+async def test_a_story_read_without_a_story_result_keeps_no_subject(scenario, asked):
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    failed = {"status": "unavailable", "note": "I couldn't open generatedsubject just now."}
+    profile = {"platform": "instagram", "person": "generatedcontrol", "what": "profile"}
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        for key, arguments in (("story", asked), ("profile", profile)):
+            call = event(tool_use("social_fetch", key=f"use-{key}", **arguments), failed)
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert len(receipts) == 2 and all(r["status"] == "unavailable" for r in receipts)
+    assert {} in [r["arguments"] for r in receipts]
+    assert profile in [r["arguments"] for r in receipts]
+    story = next(r for r in receipts if r["arguments"] != profile)
+    assert "generatedsubject" not in json.dumps(story)
+
+
 async def test_interactive_story_media_fetch_followup_is_never_searchable(scenario):
     """A story frame look keeps only the receipt whether it answered, was cancelled or crashed:
     the code and the question go with the content, even with no `source_kind` to read."""

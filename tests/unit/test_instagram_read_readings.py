@@ -718,6 +718,27 @@ async def test_a_story_frame_is_read_but_never_written_to_a_cache(world):
     assert len(world.vision.prompts) == 6   # nothing was kept to serve from
 
 
+async def test_a_story_frame_is_never_answered_from_a_cached_reading_of_the_same_bytes(world):
+    """The same media read outside a story fills both caches. The frames are still looked at
+    afresh, by the automatic read and by a follow-up on the frame's code."""
+    tools = world.tools()
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert world.descriptions.remembered and world.videos.puts
+    seeded = len(world.vision.prompts)
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert len(world.vision.prompts) == seeded   # the caches do serve these bytes
+
+    story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
+    assert story["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + len(story["items"])
+
+    for item in story["items"]:
+        assert (await tools["media_fetch"](code=item["code"]))["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + 2 * len(story["items"])
+
+
 async def test_an_automatic_reading_is_counted_apart_from_the_models_own(world):
     """`nora_media_fetch_total{caller}`: `social_fetch` for the readings,
     `model` for a `media_fetch` the model makes itself."""

@@ -70,6 +70,7 @@ def _make_media_fetch(deps):
         """
         from nora.media.adapters.tools.create import _make__serve_media
 
+        is_story = is_story_frame_code(code) or is_story_frame_code(url)
         c = SimpleNamespace(
             code=code,
             url=url,
@@ -90,7 +91,9 @@ def _make_media_fetch(deps):
             vision_cache=deps.vision_cache,
             vision_source=deps.vision_source,
             _instagram_story_frames=deps._instagram_story_frames,
-            is_instagram_story=is_story_frame_code(code) or is_story_frame_code(url),
+            is_instagram_story=is_story,
+            # One gate for every durable copy, read or write: stories have neither.
+            durable=_MEDIA_READ.get()[1] and not is_story,
             story_code=None,
             _keep_fetched_media=deps._keep_fetched_media,
             _media_window=deps._media_window,
@@ -292,11 +295,9 @@ async def _media_fetch__scan_url(c):
         )
     c.sha256 = hashlib.sha256(c.data).hexdigest()
     c.serve_code: str | None = None
-    c.caller, c.persist_look = _MEDIA_READ.get()
     if (
         (c.media_type in _KEEPABLE_IMAGE_TYPES or _modality_of(c.media_type) == "video")
-        and c.persist_look
-        and not c.is_instagram_story
+        and c.durable
     ):
         # Persisted looks keep verified custody, so follow-up uses a code rather than
         # re-downloading or re-typing the expiring source URL.
@@ -550,7 +551,7 @@ async def _media_fetch__plan_describe(c):
     c.cacheable_modality = c.modality != "video" and c.shared is None
     c.cached_description = (
         await c.vision_cache.aget(c.sha256)
-        if c.vision_cache is not None and (not c.question) and c.cacheable_modality
+        if c.vision_cache is not None and c.durable and not c.question and c.cacheable_modality
         else None
     )
     if c.cached_description is not None:
@@ -569,6 +570,7 @@ async def _media_fetch__plan_describe(c):
     c.video_key: VideoReadingKey | None = None
     if (
         c.modality == "video"
+        and c.durable
         and (not c.question)
         and (c.video_readings is not None)
         and (c.shared is None)
@@ -755,14 +757,12 @@ async def _media_fetch__answer(c):
                 cover=c.is_cover,
             ),
         )
-    c._caller, c.persist = _MEDIA_READ.get()
-    c.persist = c.persist and not c.is_instagram_story
-    if c.video_key is not None and c.video_read_whole and c.persist:
+    if c.video_key is not None and c.video_read_whole and c.durable:
         try:
             await c.video_readings.put(key=c.video_key, reading=c.description)
         except Exception:
             log.exception("media_fetch could not write the video reading cache")
-    if c.vision_cache is not None and c.cacheable_modality and c.persist:
+    if c.vision_cache is not None and c.cacheable_modality and c.durable:
         await c.vision_cache.aput(c.sha256, c.description, model=c.describe_model)
     return (
         True,
