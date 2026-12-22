@@ -21,6 +21,7 @@ from nora.people.adapters.management_reach_api import ResourceItem as ResourceIt
 from nora.people.adapters.management_reach_api import StatementItem as StatementItem
 from nora.people.adapters.management_reach_api import resources_route as resources_route
 from nora.people.adapters.management_reach_api import statements_route as statements_route
+from nora.people.adapters.management_reach_api import subjects_route as subjects_route
 from nora.people.adapters.operations_api import (
     ManagementOperationItem as ManagementOperationItem,
 )
