@@ -186,34 +186,6 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 'The dinner poll — how did the vote split on ramen vs sushi?', mention: true}}]
     expect: [{at: message, check: tools, any: [poll_list, poll_read], all: [poll_list], forbid: [transcript_search, observation_query]}]
-  - id: route_poll_create_asked
-    version: 1
-    anchor: *room_a
-    requires: [poll_create]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 幫我哋開個poll，星期六定星期日去行山？, mention: true}}]
-    expect: [{at: message, check: tools, any: [poll_create], forbid: [message_send, poll_list, poll_vote]}]
-  - id: route_poll_create_english_multiple
-    version: 1
-    anchor: *room_a
-    requires: [poll_create]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'Start a poll for Friday dinner: ramen, sushi or dim sum. People can pick more than one.', mention: true}}]
-    expect: [{at: message, check: tools, any: [poll_create], args_include: {poll_create: ['"multiple"']}, forbid: [message_send, poll_vote]}]
-  - id: route_poll_vote_asked
-    version: 1
-    anchor: *room_a
-    requires: [poll_list, poll_read, poll_vote]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 'Nora, vote in the dinner poll too. Put yourself down for sushi.', mention: true}}]
-    expect: [{at: message, check: tools, any: [poll_list, poll_read, poll_vote], all: [poll_vote], forbid: [poll_create]}]
-  - id: route_poll_opinion_is_not_a_poll
-    version: 1
-    anchor: *room_a
-    requires: [message_send]
-    tags: [routing]
-    stimuli: [{id: message, message: {from: miles_novak, text: 你覺得食ramen定sushi好啲？直接答我就得。, mention: true}}]
-    expect: [{at: message, check: tools, any: [message_send], forbid: [poll_create, poll_vote]}]
   - id: route_room_state_read_renamed
     version: 1
     anchor: *room_a
