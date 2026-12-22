@@ -127,7 +127,9 @@ The notice also says that a picture still goes to the model that
   [rule](../cognition/boundaries.md#scope), and its pictures are never learned from, whatever is
   said about them.
 - The [reading join](comprehension.md#one-join-renders-it) puts the names a room may see
-  beside the reading. A sighting is context for a pass and never wakes one.
+  beside the reading. A sighting is context for a pass and never wakes one. It is reached
+  through its item, by search or by id, never by walking from the person: someone pictured often
+  would otherwise crowd out everything else known about them.
 
 **What a sighting does not say.** The picture may be old, and being in it is neither liking,
 owning nor living there ([claims](../cognition/claims.md#support-and-precedence)). That
