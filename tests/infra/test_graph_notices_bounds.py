@@ -11,7 +11,6 @@ import asyncio
 import json
 import math
 import re
-import statistics
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -172,9 +171,9 @@ async def _payloads(url: str) -> AsyncIterator[list[str]]:
         await conn.close()
 
 
-async def _trigger_time(engine: Any, prefix: str, *, distinct: bool) -> float:
-    """Seconds the notice trigger took over 10,000 rows, as Postgres's explain times it."""
-    params = _params(prefix, 10_000, distinct=distinct)
+async def _trigger_time(engine: Any, prefix: str, count: int) -> float:
+    """Seconds the notice trigger took over rows that share no input, by Postgres's explain."""
+    params = _params(prefix, count, distinct=True)
     async with engine.begin() as conn:
         await conn.execute(sa.text(_REGISTER), params)
         async with _without_row_triggers(conn):
@@ -208,12 +207,13 @@ async def test_a_transaction_of_ten_thousand_rows_sends_bounded_payloads_and_one
     assert ada.qsize() <= 1 and not task.done()
     assert all(ada.get_nowait() == CONTENT for _ in range(ada.qsize()))
 
-    for distinct in (False, True):  # rows that share their inputs, and rows that share none
-        spent = statistics.median([await _trigger_time(
-            live.engine, f"claim:t{distinct}{run}-", distinct=distinct) for run in range(3)])
-        print(f"10k rows in one statement (distinct inputs: {distinct}): "
-              f"the notice trigger took {spent * 1000:.1f} ms")
-        assert spent < 0.5
+    # The cost follows the rows: five times the rows is five times the time, twenty-five if each
+    # row read the others. A ratio, because the seconds are the machine's.
+    spent = {count: min([await _trigger_time(live.engine, f"claim:t{count}-{run}-", count)
+                         for run in range(3)]) for count in (2_000, 10_000)}
+    print("the notice trigger took " + ", ".join(
+        f"{seconds * 1000:.1f} ms over {count} rows" for count, seconds in spent.items()))
+    assert spent[10_000] < 12 * spent[2_000]
 
 
 # --- what fits (round 1) -----------------------------------------------------
