@@ -88,6 +88,9 @@ channel id.
   room starts without tools, location disclosure or ambient recording.
 - **The configuration wins.** Once it declares such a room, the declaration holds it and
   the registration from the chat has ended, so deleting the declaration removes the room.
+- **A group its platform moves to a new id stays the same room.** For a room registered
+  from a chat, the registry records the new id beside the old one when the platform itself
+  reports the move, as Telegram does. Nothing else links two ids.
 - **A removed room comes back only to the unit that held it.** Its history belongs to
   that unit; placing it in another takes the operator's configuration.
 - An excluded channel is never registered, so no statement can reach it.
@@ -95,10 +98,10 @@ channel id.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
   unavailable, never empty. Only a complete, fresh read that no longer shows a
   channel retires it.
-- **A retired resource keeps its statements, inert**, except that a room an administrator
-  [removes](administration.md#registering-a-room) loses its allow for *anyone*. They match nothing while it is
-  retired and apply again if the same address returns; a retired room's history
-  stays where it was.
+- **A retired resource keeps its statements, inert**, except that a room registered from a
+  chat loses its [allow for *anyone*](administration.md#registering-a-room). They match
+  nothing while it is retired and apply again if the same address returns; a retired
+  room's history stays where it was.
 - In a Discord space, text, announcement and forum channels are rooms. Channels
   with the same display name have independent room ids.
 - A thread, including a forum post, is never a resource. Its messages belong to the

@@ -150,6 +150,10 @@ statements in force and the registry's containment.
   operator names. They carry no speak, view or `direct`; those are separate
   statements, given through the [management boundary](#one-management-boundary) like
   everyone else's.
+- **On a fresh installation the order is fixed.** With the bridge running, the operator
+  registers the first person's account and allows them `direct`, which is enough for Nora
+  to start. That person signs in and adds a passkey or a second factor. The operator then
+  gives them the management actions.
 - An installation that held people and grants in files is converted once into
   identities, bindings and statements. The same questions are asked before and after,
   and a different answer stops the conversion. There is no compatibility layer.
@@ -207,8 +211,8 @@ success is claimed only on read-back.
 ## Roster synchronisation
 
 An operator approves which platform collections may be onboarded. Registering a group
-room from a chat approves that room for registering its people, and derives no statement
-from its roster. A bridge reports
+room from a chat approves that room for registering its people and, where its member list
+is used, derives view on that room from it. A bridge reports
 accounts and membership with the provenance to interpret them; it cannot grant
 beyond that scope. Join, leave and role events keep membership current and
 reconciliation repairs missed events.
@@ -253,8 +257,9 @@ by the kind and size of the collection, never by which platform it is on:
 - It says who spoke, never who else is present. A member who is not registered still counts
   in a room's audience as somebody unknown.
 - **Where the list is not used, no statement is derived from it.** A large server is opened
-  with one authored statement for *anyone* on its space or a channel, never with one for
-  each member.
+  with one authored statement that lets *anyone* speak on its space or a channel, never
+  with one for each member. Letting *anyone* view as well shows it in the portal to
+  everybody Nora knows, so it is a choice of its own.
 - **A collection that grows past the limit** keeps everybody already registered and
   registers the rest as they speak. A statement derived earlier still ends when its
   identity leaves.

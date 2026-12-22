@@ -38,7 +38,8 @@ the same answer whoever it belongs to.
   opened.
 - Nora records which account each session was opened with. Where an act needs proof
   of one exact account, as [linking](../identity/linking.md) does, a session opened
-  another way is not that proof.
+  another way is not that proof. The one exception is an
+  [administrator's own side of a link](../identity/linking.md#carrying-a-code).
 
 ## A sign-in code
 
@@ -48,7 +49,7 @@ have Kratos open a session for that person.
 - A request answers the same, at the same pace, whether or not the account is known, so
   the roster cannot be probed. The answer never waits for the sending.
 - A code is short-lived, used once, limited in attempts and sent only to an account
-  already bound. Sending one is a deterministic notification, and it never appears in a
+  already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a
   transcript a pass reads.
 - The account is checked again when the code comes back. A binding or a person that changed
   meanwhile opens nothing.

@@ -84,7 +84,7 @@ read by code ([linking](linking.md#carrying-a-code)).
 | change | needs, on the target |
 |---|---|
 | register an observed account | manage members |
-| give a person speak, view or direct, or take it back | manage grants |
+| give a person speak, view or direct, or [take it away](#taking-access-away) | manage grants |
 | register a room, or remove one registered from a chat | manage rooms |
 | change a room on its platform, such as its name | manage rooms, through a [platform operation](../platform/administration.md) |
 
@@ -102,6 +102,12 @@ A phone in the wrong hands can therefore do what its owner may do from a chat, a
 more. What it changed is answered where it was asked, recorded under its owner, and can be
 taken back by any administrator.
 
+### Taking access away
+
+Where another statement would still let the person in, such as an allow for *anyone*,
+taking access away writes a deny, and giving it back retracts that deny. She answers with
+what the person may do now, not with what was written.
+
 ## Registering a room
 
 Nora can be added to a group by anyone in it. That places her in the group and in nothing
@@ -118,16 +124,22 @@ else: until the group is a registered room she records nothing there and answers
   in the unit, and nobody can join without being let in, it is done at once. Otherwise she
   asks once: how many people are new to the unit, whether a link lets others in, what the
   platform cannot tell her, and that all of them will share the unit.
-- **A group chat is open to its members**: the registration also allows *anyone* to speak
-  and view there, because the group decides who is in it. That is a grant, so it needs
+- **A group chat's members may speak there**: the registration also allows *anyone* to
+  speak, because only the group's members can write in it. That is a grant, so it needs
   manage grants as well; without it the room is registered without one, and she says so.
+- **It never allows *anyone* to view.** *Anyone* is everybody Nora meets, not the group, so
+  the portal would show the room to people who were never in it. Where the
+  [member list is used](access.md#who-is-registered-and-when), each member is allowed view
+  from it, under the same manage grants, and loses it on leaving. Elsewhere view is given
+  to a person by name.
 - **A channel of a server, and a group its platform marks as public, get no such
   statement**, because strangers can walk in. Only those already allowed on the unit or
   the server may speak there. A group that later becomes public, or whose link is opened
   after it was registered without one, loses the statement, and she says so.
 - A private chat, a private thread and an excluded channel are never registered.
 - **Removing a room retires it**: capture stops and its history stays where it was. The
-  allow for *anyone* ends with it. Every other statement on it stays, inert, so removing a
+  allow for *anyone* ends whenever such a room retires, by this route or by its
+  configuration being deleted, so registering it again decides afresh. Every other statement on it stays, inert, so removing a
   room and registering it again lifts nobody's deny and unseats no administrator.
 
 How such a room sits beside the configured ones is in

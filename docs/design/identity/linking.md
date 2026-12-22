@@ -54,9 +54,10 @@ chat of an account they hold:
   the first, a person could be talked into sending a stranger's code; without the second,
   a code that leaked would let a stranger in.
 - **An identity that holds a management action links from no chat.** Its side is given in
-  the portal with the passkey or second factor an
-  [administrator](../web/sign-in.md#fresh-proof) always has, which a phone's chats can
-  neither supply nor add.
+  the portal, which can both show a link code and take one, with the passkey or second
+  factor an [administrator](../web/sign-in.md#fresh-proof) always has. That proof stands
+  for any account already bound to their identity, and a phone's chats can neither supply
+  nor add it.
 - These private messages are read from any account, whether or not it is allowed a
   [direct room](direct-messages.md#admission), and they open none.
 - An account that is not registered is first registered as an identity of its own, then

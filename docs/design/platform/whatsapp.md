@@ -38,7 +38,8 @@ design, not a configuration of this bridge.
   address matches no identity and fails closed; in a group room it matches only
   what [access](../identity/access.md) allows *anyone*.
 - A group room is the native group chat. A direct message travels on the resolved
-  phone chat when known and the raw LID chat otherwise, and resolves through its
+  phone chat when known to be [still that account's](../identity/identity.md#identifiers),
+  and the raw LID chat otherwise, and resolves through its
   sender to that identity's [account room](../identity/direct-messages.md).
   Addresses are normalised once before policy matching, so two spellings never
   make two rooms, a missed identity or a silent denial.

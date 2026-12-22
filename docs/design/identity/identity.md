@@ -105,6 +105,10 @@ an account name reaches a person entry through its verified binding.
   resolves nobody until that is done, by code or by the operator.
   A sender whose permanent identifier is not the recorded one is unresolved, whatever else
   the message carries.
+- **The same holds for what Nora sends in private.** It goes to the recorded permanent
+  identifier. Where a platform is addressed by another one, such as a phone number, it is
+  sent only once the platform confirms that this still names the same account; otherwise it
+  is refused.
 - Resolving an identifier returns the exact account it names, never a preferred
   account of the identity, because that account is what a proof binds to.
 - The identifier Nora receives and the one an operator can read are often
