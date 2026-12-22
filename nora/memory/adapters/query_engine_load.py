@@ -189,7 +189,6 @@ async def _load_rows(
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=linked.stop.cause if linked.stop else None,
                 source_rooms=_source_rooms(image),
-                withdrawn=bool(image.get("media_withheld")),
             )
         )
     return tuple(rows)

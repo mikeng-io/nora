@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.clock import utc_now
 from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
+from nora.domain.lineage import room_key
 from nora.domain.observations import object_handle
 from nora.domain.ports import InstagramAccountLookup, SocialSubjectIndex
 from nora.domain.social_actions import (
@@ -483,7 +484,10 @@ class SocialActionExecutor:
             _EXECUTOR,
             f"{authority.network}:{authority.account}:{verb.value}:{authority.canonical_target_id}",
             event=event_id, identity_key=event_id,
-            authority=ActAuthority(unit=ctx.unit_id, identity=authority.caller, room=ctx.room_id),
+            authority=ActAuthority(
+                unit=ctx.unit_id, identity=authority.caller,
+                room=room_key(ctx.platform, ctx.room_id) if ctx.platform and ctx.room_id else None,
+            ),
             guarantee=guarantee,
             key=event_id if guarantee == "idempotent_effect" else None,
         )

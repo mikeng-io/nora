@@ -258,6 +258,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
+        # The change listener opens and closes with the door, like every other lifecycle.
+        "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
@@ -325,7 +327,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
-        "decision_log.py", "documents.py",
+        "changes.py", "decision_log.py", "documents.py",
         "fetched_pages.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",

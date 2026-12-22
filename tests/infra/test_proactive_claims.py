@@ -71,7 +71,7 @@ class Delivery:
             if self.fails_first and len(self.seen) == 1:
                 raise RuntimeError("generated failure before delivery")
             context = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
-            authority = ActAuthority(UNIT, intention=claim.due.intention, room=ROOM,
+            authority = ActAuthority(UNIT, intention=claim.due.intention, room=context.room,
                                      pass_context=context)
             act = Act(ActIdentity("platform.reply", claim.pass_id, 0), "delivery",
                       f"signal:{ROOM}", authority, "unknown", fulfils=True)
@@ -168,7 +168,7 @@ async def test_restart_releases_stale_claims_and_rejects_the_old_act_identity(sc
     _, acts = wiring(scenario)
     context = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
     act = Act(ActIdentity("platform.reply", claim.pass_id, 0), "delivery",
-              f"signal:{ROOM}", ActAuthority(UNIT, intention=due.intention, room=ROOM,
+              f"signal:{ROOM}", ActAuthority(UNIT, intention=due.intention, room=context.room,
                                              pass_context=context), "unknown")
     assert not await acts.reserve(act)
 

@@ -22,7 +22,14 @@ from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
-from nora.clients import EXIT_NOT_SIGNED_IN, run_get
+from nora.clients import (
+    EXIT_NOT_SIGNED_IN,
+    add_sign_in_subcommands,
+    run_get,
+    run_login,
+    run_logout,
+    signed_in_token,
+)
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
@@ -250,6 +257,15 @@ def _add_get_subcommand(
         help=f"Nora API base address (default {PRIVATE_API_BASE_URL})",
     )
     get_cmd.set_defaults(func=cmd_get)
+    add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
+
+
+async def cmd_login(args: argparse.Namespace) -> int:
+    return await asyncio.to_thread(run_login, server=str(args.server))
+
+
+async def cmd_logout(args: argparse.Namespace) -> int:
+    return await asyncio.to_thread(run_logout, server=str(args.server))
 
 
 def _read_operator_token(config_arg: str) -> str:
@@ -258,9 +274,16 @@ def _read_operator_token(config_arg: str) -> str:
 
 
 async def cmd_get(args: argparse.Namespace) -> int:
-    """Read a collection or one item through Nora's API without loading config.toml."""
+    """Read a collection or one item through Nora's API without loading config.toml, with this
+    device's sign-in at that address when there is one, else the operator credential."""
+    signed_in, why, code = await asyncio.to_thread(signed_in_token, str(args.url))
+    if why is not None:
+        print(f"not signed in: {why}" if code == EXIT_NOT_SIGNED_IN else f"unavailable: {why}",
+              file=sys.stderr)
+        return code
     try:
-        token = await asyncio.to_thread(_read_operator_token, str(args.config))
+        token = (signed_in if signed_in is not None
+                 else await asyncio.to_thread(_read_operator_token, str(args.config)))
     except SecretError as exc:
         print(f"not signed in: {exc}", file=sys.stderr)
         return EXIT_NOT_SIGNED_IN
@@ -271,6 +294,7 @@ async def cmd_get(args: argparse.Namespace) -> int:
         collection=str(args.collection),
         item_id=args.item_id,
         as_json=bool(args.as_json),
+        signed_in=signed_in is not None,
     )
 
 

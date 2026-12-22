@@ -41,6 +41,7 @@ __all__ = [
     "own_room_lineage",
     "room_aliases",
     "room_key",
+    "room_ref",
     "social_subjects",
     "split_room",
     "unresolved",
@@ -207,6 +208,13 @@ def split_room(ref: str) -> tuple[str | None, str]:
     if sep and platform in PLATFORMS and conversation_id:
         return platform, conversation_id
     return None, ref
+
+
+def room_ref(platform: str | None, room: str | None) -> str | None:
+    """The room a row records: a bare id gains its platform when the writer knows it."""
+    if not room or not platform or split_room(room)[0] is not None:
+        return room or None
+    return room_key(platform, room)
 
 
 def social_subjects(lineage: Lineage) -> frozenset[str]:

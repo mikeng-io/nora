@@ -39,6 +39,7 @@ from nora.memory.domain.acts import (
     Guarantee,
     Outcome,
     Verdict,
+    require_full_room,
 )
 from nora.memory.domain.authored_output import without_reasoning
 from nora.memory.domain.deeds import DeedItem, FoldedDeed, fold_deed
@@ -88,6 +89,7 @@ class SqlActStore:
 
     async def reserve(self, act: Act) -> bool:
         identity, authority = act.identity, act.authority
+        require_full_room(authority)
         stmt = insert(ACT).values(
             id=identity.id, executor=identity.executor, trigger_id=identity.trigger_id,
             ordinal=identity.ordinal, act_kind=act.kind, destination=act.destination,

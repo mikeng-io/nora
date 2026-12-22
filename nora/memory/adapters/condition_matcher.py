@@ -285,9 +285,8 @@ class SqlIntentionBatch:
                 if not key.proved:
                     unproved = True  # An unproved event proves nothing either way.
                     continue
-                if not (row.image or {}).get("media_withheld"):
-                    return Evaluation("true", Witness(
-                        key.graph_id, key.asserted_at, {}, family.table.name))
+                return Evaluation("true", Witness(
+                    key.graph_id, key.asserted_at, {}, family.table.name))
             # Items this room may not show stay unfired, so the next page looks past them.
             page = len(keys) == _ITEM_PAGE
             last = keys[-1] if keys else None

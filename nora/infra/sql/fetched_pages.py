@@ -14,6 +14,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
+from nora.domain.lineage import room_ref
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
@@ -64,8 +65,11 @@ class SqlFetchedPageStore:
             async with self._engine.begin() as conn:
                 reg = self._registration
                 values = await reg.planes(
-                    conn, FETCHED_PAGES, unit=reg.scope.unqualified_room_unit(page.conversation_id),
-                    room=page.conversation_id, occurred_at=page.fetched_at,
+                    conn, FETCHED_PAGES,
+                    unit=reg.scope.room_unit(page.platform, page.conversation_id)
+                    if page.platform else None,
+                    room=room_ref(page.platform, page.conversation_id) if page.platform else None,
+                    occurred_at=page.fetched_at,
                     key=(page.conversation_id, page.url),
                 ) if reg else {}
                 await conn.execute(self._put_statement(page, values))

@@ -3,6 +3,7 @@ transport or decoding failures.
 """
 
 from nora.infra.ory.http import HttpResult, HttpStatus, OryTransportError, request
+from nora.infra.ory.hydra import HydraClient
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.infra.ory.kratos import (
     KratosClient,
@@ -16,6 +17,7 @@ __all__ = [
     "DEFAULT_MAX_BATCH_CHECK_SIZE",
     "HttpResult",
     "HttpStatus",
+    "HydraClient",
     "KetoClient",
     "KratosClient",
     "KratosIdentity",

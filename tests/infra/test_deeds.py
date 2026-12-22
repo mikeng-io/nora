@@ -88,8 +88,8 @@ from tests.unit.test_engagement_pipeline import (
 
 
 def _pass_authority(pass_id: str, *, room: str | None = ROOM) -> ActAuthority:
-    ctx = replace(CONTEXT, pass_id=pass_id, room=room)
-    return ActAuthority(UNIT, room=room, pass_context=ctx)
+    ctx = replace(CONTEXT, pass_id=pass_id, room=f"signal:{room}" if room else None)
+    return ActAuthority(UNIT, room=ctx.room, pass_context=ctx)
 
 
 async def _all_deeds(scenario) -> list[dict]:

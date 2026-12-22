@@ -99,14 +99,13 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   helper or ad hoc circles, each still its own boundary. A person's DM with
   Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
   primary unit.
-- **origin room** — where the row was established, which governs where it may
-  render and where an act about it lands. A row reflection writes
-  takes its room and limits from everything it cites, rests on, draws on or
-  serves, and names at least one source. A person, room, unit, Nora or source
-  pointer entity identifies what a row is about and supplies no evidence.
-  Evidence from multiple rooms, or only from roomless sources, gives the row
-  no origin room. DM evidence keeps its DM. An intention that delivers names
-  its destination room.
+- **origin room** — where the row was established, which governs where it may render and where
+  an act about it lands. A row records it as the full room, platform and id, when it is written.
+  A row reflection writes takes its room and limits from everything it cites, rests on, draws
+  on or serves, and names at least one source. A person, room, unit, Nora or source pointer
+  entity identifies what a row is about and supplies no evidence. Evidence from multiple rooms,
+  or only from roomless sources, gives the row no origin room. DM evidence keeps its DM. An
+  intention that delivers names its destination room.
 - **persons** — the people it concerns, by id.
 - **lineage** — the restrictions inherited from its sources: what a
   row may be rendered as, where, and to whom. Exposure always inherits. For

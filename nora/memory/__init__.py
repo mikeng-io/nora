@@ -69,6 +69,14 @@ from nora.memory.domain.member_scope import deed_account_permits as deed_account
 from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
 from nora.memory.domain.member_scope import member_permits as member_permits
 from nora.memory.domain.member_scope import place_room as place_room
+from nora.memory.domain.operations import ClaimActing as ClaimActing
+from nora.memory.domain.operations import (
+    MemoryCommitUncertainError as MemoryCommitUncertainError,
+)
+from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn
+from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperationRecord
+from nora.memory.domain.operations import MemoryOperations as MemoryOperations
+from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
@@ -166,6 +174,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.api", __name__), name)
     if name == "threads_route":
         return getattr(import_module(".adapters.threads_api", __name__), name)
+    if name == "intake_operations_route":
+        return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

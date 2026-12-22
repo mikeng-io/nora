@@ -30,10 +30,19 @@ these outcomes.
 
 ## Disposable local/CI stack
 
-`compose.yaml` runs both services pinned by digest:
+`compose.yaml` runs the three services pinned by digest:
 
 - `oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2`
 - `oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643`
+- `oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9`
+
+Hydra is the issuer of client sign-ins (`docs/design/api/callers.md`).
+`hydra/hydra.dev.yaml` enables dynamic client registration, publishes its
+registration endpoint and points login, consent and the device code at the
+portal's pages, which post each hand-off to Nora's public door. Its system
+secret is a published development value. Hydra's image runs as `nonroot`
+(65532), so its data service hands the volume to that user. This stack is the
+only place Hydra runs: no installed release carries it yet.
 
 ```bash
 docker compose -f deploy/ory/compose.yaml up -d --wait   # migrate, then serve
@@ -42,7 +51,8 @@ docker compose -f deploy/ory/compose.yaml down -v        # wipe all state
 
 Published ports are loopback-only:
 Keto read `127.0.0.1:4466`, write `127.0.0.1:4467`; Kratos public
-`127.0.0.1:4433`, admin `127.0.0.1:4434`. Two container-side adjustments ride
+`127.0.0.1:4433`, admin `127.0.0.1:4434`; Hydra public `127.0.0.1:4444`,
+admin `127.0.0.1:4445`. Two container-side adjustments ride
 on environment variables so the committed `*.dev.yaml` files stay correct for
 a host-side process: `SERVE_*_HOST=0.0.0.0` (the configs' `127.0.0.1` bind is
 the container's own loopback) and sqlite DSN overrides under `/home/ory/data`

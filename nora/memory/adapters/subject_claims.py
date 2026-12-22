@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
@@ -10,12 +11,68 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.access import IdentityAccess
 from nora.domain.lineage import Lineage, split_room
 from nora.infra.sql.audit import transcript_select
-from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE
+from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
+from nora.memory.app.subject_claims import _SHOWN_PARTS
+from nora.memory.domain.operations import MemoryOperationKind
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+
+_OWN_DISPUTE = DISPUTE.alias("own_dispute")
+_CLAIM_REGISTRY = REGISTRY.alias("claim_registry")
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimRows:
+    """Which claim rows a person may see or act on: the rows to select from and the predicate.
+    The claims read and the locked check of a dispute or forget evaluate the same one."""
+
+    source: sa.FromClause
+    allowed: sa.ColumnElement[bool]
+
+
+def _about(person: str) -> sa.ColumnElement[bool]:
+    return sa.and_(
+        sa.any_(CLAIM.c.identities) == person, CLAIM.c.exposure == "external",
+        CLAIM.c.state != "superseded",
+    )
+
+
+def readable_claims(viewer: str) -> ClaimRows:
+    """The claims the claims read shows `viewer`, before its room and lineage rules."""
+    return ClaimRows(CLAIM, sa.and_(_about(viewer), visible_to_reads(CLAIM)))
+
+
+def actionable_claims(kind: MemoryOperationKind, actor: str) -> ClaimRows:
+    """The state part of `can_act`: a claim the read shows `actor`, or for a forget one that
+    `actor`'s own visible dispute of this very id hid; in both, one the list shows (the read
+    itself returns `grade` rows) and no revision of which is forgotten."""
+    source: sa.FromClause = CLAIM
+    shown = visible_to_reads(CLAIM)
+    if kind == "forget":
+        registry, dispute = _CLAIM_REGISTRY.c, _OWN_DISPUTE.c
+        source = CLAIM.outerjoin(_CLAIM_REGISTRY, sa.and_(
+            registry.unit == CLAIM.c.unit, registry.id == CLAIM.c.id, registry.state == "live",
+        )).outerjoin(_OWN_DISPUTE, sa.and_(
+            dispute.unit == CLAIM.c.unit, dispute.claim_id == CLAIM.c.id,
+            dispute.author == actor,
+        ))
+        shown = sa.or_(shown, sa.and_(
+            CLAIM.c.state == "hidden", registry.id.is_not(None), dispute.id.is_not(None),
+            visible_to_reads(_OWN_DISPUTE),
+        ))
+    return ClaimRows(source, sa.and_(
+        _about(actor), shown, CLAIM.c.part.in_(tuple(_SHOWN_PARTS)),
+        ~sa.func.nora_graph_claim_forgotten(CLAIM.c.unit, CLAIM.c.id),
+    ))
+
+
+@dataclass(frozen=True, slots=True)
+class _Acting:
+    kind: MemoryOperationKind
+    claim_id: str
 
 
 class SqlSubjectClaims:
@@ -39,10 +96,27 @@ class SqlSubjectClaims:
                 raise RetrievalUnavailableError("access_view_unavailable") from exc
         return cache[origin]
 
+    async def can_act(
+        self, *, kind: MemoryOperationKind, actor: str, unit: str, claim_id: str,
+        viewer_rooms: Collection[tuple[str, str]],
+    ) -> bool:
+        """Whether `actor` may dispute or forget this claim now: `actionable_claims` and the
+        read's room and lineage rules. Answers no content."""
+        return bool(await self.read(
+            unit=unit, viewer=actor, viewer_rooms=viewer_rooms,
+            acting=_Acting(kind, claim_id),
+        ))
+
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
+        acting: _Acting | None = None,
     ) -> tuple[dict[str, Any], ...]:
         # design/cognition/claims.md:60 gives the subject this inspection read.
+        # `acting` is `can_act`'s alone: this select is the one pinned claims read.
+        rows = (
+            readable_claims(viewer) if acting is None
+            else actionable_claims(acting.kind, viewer)
+        )
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             claims = (await conn.execute(sa.select(
@@ -50,10 +124,9 @@ class SqlSubjectClaims:
                 CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade,
                 _is_dm_origin(unit).label("room_kinds"),
-            ).where(
-                CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
-                CLAIM.c.exposure == "external",
-                CLAIM.c.state != "superseded", visible_to_reads(CLAIM),
+            ).select_from(rows.source).where(
+                CLAIM.c.unit == unit, rows.allowed,
+                *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
                 return ()
@@ -75,8 +148,8 @@ class SqlSubjectClaims:
                         origin_is_dm = is_dm
                 else:
                     visible.append((claim, origin_is_dm))
-            if not visible:
-                return ()
+            if not visible or acting is not None:
+                return tuple({"id": claim["id"]} for claim, _ in visible)
             kept = tuple(claim for claim, _ in visible)
             ids = tuple(claim["id"] for claim in kept)
             citations = (await conn.execute(_citations(unit, ids, viewer_rooms))).mappings()

@@ -82,6 +82,9 @@ async def _legacy_fixture(engine):
     await _Writer(engine, reg, room="generated-outside").write("messages")
     async with engine.begin() as conn:
         expected = await _snapshots(conn)
+        # A stored page has no platform column, so its preparation keeps the bare room.
+        for page in expected["fetched_pages"].values():
+            page["origin_room"] = page["origin_room"].removeprefix("signal:")
         for name in TABLES:
             table = METADATA.tables[name]
             check = conn.dialect.identifier_preparer.quote_identifier(f"ck_{name}_graph_pair")
@@ -591,9 +594,9 @@ async def test_items_link_to_the_same_computed_author_and_room_pointers(
         ).join(EDGE, sa.and_(EDGE.c.src_id == MESSAGES.c.graph_id,
                              EDGE.c.unit == MESSAGES.c.unit)).where(EDGE.c.type == "about"))).all())
     assert [tuple(row)[:4] for row in messages] == [
-        ("reader", _UNIT, ROOM, ["reader"]),
-        ("unresolved", _UNIT, ROOM, []),
-        ("writer", _UNIT, ROOM, ["writer"]),
+        ("reader", _UNIT, f"signal:{ROOM}", ["reader"]),
+        ("unresolved", _UNIT, f"signal:{ROOM}", []),
+        ("writer", _UNIT, f"signal:{ROOM}", ["writer"]),
     ]
     assert len({row.graph_id for row in messages if row.graph_id is not None}) == 3
     expected = {

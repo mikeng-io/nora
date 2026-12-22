@@ -215,7 +215,7 @@ def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
     claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
     output_kind: Any = None, content: Any = None, authority_intention: Any = None,
-    deed: tuple[Any, Any, Any] | None = None,
+    deed: tuple[Any, Any, Any] | None = None, post: tuple[Any, Any] | None = None,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
@@ -224,6 +224,8 @@ def _row_revoked(
         revoked |= handoff_note_revoked(unit, output_kind, content, authority_intention)
     if source == "graph_deed" and deed is not None:
         revoked |= sa.func.nora_deed_revoked(unit, *deed)
+    if post is not None:
+        revoked |= social_item_hidden(*post)  # Removed at its source, whatever the read clock.
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
     if source == "media_item" or (source in _TOUCHES and replay is not True):
@@ -372,13 +374,8 @@ def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
         attempts.order_by(p.recorded_at.desc(), p.id.desc()).limit(1)
         .correlate_except(SOCIAL_PERCEPTION).scalar_subquery()
     )
-    details = sa.func.jsonb_build_object(
+    return sa.func.jsonb_build_object(
         "location", current_place(c, at=at), "media", media, "media_outcome", outcome, type_=JSONB,
-    )
-    return sa.case(
-        (social_item_hidden(c["network"], c["item_id"]),
-         sa.cast({"media_withheld": True, "location": None}, JSONB)),
-        else_=details,
     )
 
 
@@ -494,6 +491,7 @@ def _live_rows(
         replay=event_ceiling is not None,
         output_kind=c.get("output_kind"), content=c.get("content"),
         authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
+        post=(c.network, c.item_id) if source == "social_item" else None,
     )
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
@@ -584,6 +582,7 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
         replay=ROUTE_REPLAY,
         output_kind=c.get("output_kind"), content=c.get("content"),
         authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
+        post=(c.network, c.item_id) if source == "social_item" else None,
     )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).select_from(
         joined,
@@ -714,6 +713,10 @@ def _history_rows(
             image.op("->>")(sa.literal_column("'started_by'")),
             image.op("->>")(sa.literal_column("'intention_id'")), image["items"],
         ) if source == "graph_deed" else None,
+        post=(
+            image.op("->>")(sa.literal_column("'network'")),
+            image.op("->>")(sa.literal_column("'item_id'")),
+        ) if source == "social_item" else None,
     )
     if source == "graph_exchange":
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))

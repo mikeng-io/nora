@@ -26,7 +26,7 @@ is found.
 | **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
 | **access** | one contract of who may do what on which resource, as statements a grant store evaluates | [access](access.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
-| **direct messages** | one person's private conversation across their accounts | [direct messages](direct-messages.md) |
+| **direct messages** | one person's two private conversations with Nora: across their accounts, and on her own surface | [direct messages](direct-messages.md) |
 
 ## Connections
 

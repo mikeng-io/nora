@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Any, Protocol
 
 from nora.domain.actions import ActionOwner
+from nora.domain.lineage import room_ref
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.platform.bridge import telemetry as bt
@@ -357,7 +358,7 @@ class DurableActionService:
         executor = "bridge.typing" if action["op"] == "typing" else "bridge.delivery"
         return await self._effects.invoke(
             executor, f"{self._platform}:{room}", str(action["action_id"]),
-            ActAuthority(unit, room=room), lambda: self._execute(action),
+            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: self._execute(action),
             judge=lambda result: Outcome(
                 "done" if result.state == "confirmed"
                 else "failed" if result.state == "rejected" else "uncertain"

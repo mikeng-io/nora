@@ -2483,7 +2483,7 @@
       "to": "excused",
       "reason": "The newly stored exact observation supplies its scope planes for the head write.",
       "proof_kind": "write-base",
-      "owner": "75cb986f62665bf834db"
+      "owner": "4ccff414b621e12927f5"
     }
   },
   {
@@ -5242,11 +5242,11 @@
   },
   {
     "module": "nora.memory.adapters.memory_intake",
-    "symbol": "SqlMemoryIntake.dispute",
-    "fingerprint": "5d997496165324bc0dac",
+    "symbol": "_lock_claim",
+    "fingerprint": "6002ba50f96c6cb64e51",
     "count": 1,
     "tables": "claim, E via dependent_claims",
-    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged. Dependent edges are separate evidence.",
+    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged; an intake dispute or forget locks the row only while the shared claim rule holds on it. Dependent edges are separate evidence.",
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact claim whose subject authority and current lifecycle are checked before the dispute write."
@@ -5793,9 +5793,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "60f40eda2ac88b51f12f",
-    "replaces": "fa64f39ca018afb6918f",
-    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
+    "fingerprint": "80b874ac4e8ed17fd075",
+    "replaces": "60f40eda2ac88b51f12f",
+    "replacement_reason": "The claim heads take their rows and predicate from the shared claim rule; can_act narrows them to one claim the actor may dispute or forget.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -7525,7 +7525,7 @@
     "symbol": "_collect_and_assign_history_ids",
     "fingerprint": "0ace22877352b7b91792",
     "count": 1,
-    "owner": "717ad983ced4a05b1f51",
+    "owner": "c4adccb001c6a6be49ab",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7536,7 +7536,7 @@
     "symbol": "_collect_and_assign_history_ids",
     "fingerprint": "22eba2ef0d831e075226",
     "count": 1,
-    "owner": "717ad983ced4a05b1f51",
+    "owner": "c4adccb001c6a6be49ab",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7547,7 +7547,7 @@
     "symbol": "_collect_and_assign_history_ids",
     "fingerprint": "508a1e73ae12d0c4a1cc",
     "count": 1,
-    "owner": "717ad983ced4a05b1f51",
+    "owner": "c4adccb001c6a6be49ab",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7558,7 +7558,7 @@
     "symbol": "_collect_and_assign_history_ids",
     "fingerprint": "6a9a9c0b3af612485a0a",
     "count": 1,
-    "owner": "717ad983ced4a05b1f51",
+    "owner": "c4adccb001c6a6be49ab",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,

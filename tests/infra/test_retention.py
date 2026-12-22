@@ -117,7 +117,10 @@ async def test_protected_item_sources_match_postgres_delete_guards(engine):
 
 
 def _page(*, expires=_AT):
-    return FetchedPage(_ROOM, "https://example.invalid/page", "generated-key", _AT, expires, {})
+    return FetchedPage(
+        _ROOM, "https://example.invalid/page", "generated-key", _AT, expires, {},
+        platform="signal",
+    )
 
 
 async def _registry(engine, graph_id, unit=_UNIT):

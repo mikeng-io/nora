@@ -169,12 +169,15 @@ async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
     (due,) = await claims.due_intentions(now)
     claim = await claims.claim(due, AT)
     assert claim is not None
-    context = replace(PASS, unit=UNIT, room=room, occasion="proactive", pass_id=claim.pass_id)
+    context = replace(
+        PASS, unit=UNIT, room=f"signal:{room}", occasion="proactive", pass_id=claim.pass_id,
+    )
     scope = RegistrationScope(scenario.policy, scenario.persons)
     registration = SqlItemRegistration(scope, _Revisions(), clock=lambda: now)
     store = SqlActStore(scenario.engine, registration)
     act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery", f"signal:{room}",
-              ActAuthority(UNIT, PERSON, "series", room, context), "unknown", fulfils=fulfils)
+              ActAuthority(UNIT, PERSON, "series", context.room, context), "unknown",
+              fulfils=fulfils)
     assert await store.reserve(act)
     if verdict is not None:
         await store.observe(act, Outcome(verdict))

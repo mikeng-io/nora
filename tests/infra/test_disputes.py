@@ -141,7 +141,7 @@ async def test_forget_request_hides_every_named_row_without_deleting(engine):
 async def test_delete_now_tombstones_a_page_and_refetch_remains_hidden(engine):
     pages = SqlFetchedPageStore(engine, registration=_registration())
     initial = FetchedPage(_ROOM, "https://example.invalid/path", "generated-key",
-                          _AT, _AT + timedelta(days=1), {})
+                          _AT, _AT + timedelta(days=1), {}, platform="signal")
     await pages.put(page=initial)
     (graph_id,) = await _visible(engine, FETCHED_PAGES)
     result = await memory_intake(engine, _registration()).forget(
