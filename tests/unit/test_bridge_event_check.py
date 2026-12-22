@@ -127,6 +127,21 @@ async def test_the_six_characters_of_an_escaped_nul_in_a_text_are_taken_and_a_re
     assert await _answer(real) == (OperationOutcome.REJECTED, "broken")
 
 
+def _nested(levels: int) -> dict:
+    value: dict = {}
+    for _ in range(levels):
+        value = {"in": value}
+    return value
+
+
+@pytest.mark.parametrize("field, value", [
+    ("message.body", "cut in an emoji \ud83d"), ("message.raw", _nested(40)),
+    ("message.raw", {"size": 2**64}), ("message.raw", {"ratio": float("nan")}),
+], ids=["lone-surrogate", "deep", "past-64-bits", "nan"])
+async def test_nora_refuses_what_she_cannot_store_whatever_the_bridge_checked(field, value) -> None:
+    assert await _answer(_set(_message(), field, value)) == (OperationOutcome.REJECTED, "broken")
+
+
 @pytest.mark.parametrize("value", [2**70, 2**63, -1, "1767000000000", 1.5, None])
 async def test_a_message_time_out_of_a_bigint_or_not_an_integer_is_broken(value) -> None:
     fields = _set(_message(), "message.timestamp", value)

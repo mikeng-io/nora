@@ -29,6 +29,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.directory import ids_of
 
 log = logging.getLogger("nora.platform.bridge.client")
@@ -360,6 +361,9 @@ class BridgeMediaSource:
 
     async def fetch(self, *, ref: Any) -> Any:
         from nora.domain.media import MediaBytes
+        if not attachment_key_ok(ref.platform_id):
+            # No bridge holds bytes under such a key, and it could name another path of the bridge.
+            return MediaBytes(available=False, reason="absent")
         try:
             async with aiohttp.ClientSession(headers={
                     "Authorization": f"Bearer {self._endpoint.token}"}) as s, s.get(
