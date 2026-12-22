@@ -485,6 +485,36 @@ async def test_after_a_rollback_and_a_new_start_no_answer_opens(
         assert _parts(await _stamps(writer))[1] == {"none"}
 
 
+async def test_a_stamp_an_older_version_clears_inside_a_round_hides_no_write(
+    keto_module: tuple[str, str],
+) -> None:
+    """No stamp at first: one publish reaches id-a, an older version clears its stamp, and the
+    next, bob's, says it replaced none, as if nothing had happened between."""
+    old, new = _MIXED["anyone and a deny withdrawn"]
+    bob = allow(ID_B, Action.SPEAK, R)
+    rounds = [0]
+
+    class _ThreePublishes(KetoClient):
+        async def batch_check(self, tuples):
+            rounds[0] += 1
+            if rounds[0] > 1:
+                return await super().batch_check(tuples)
+            head = await super().batch_check(tuples[:-1])
+            assert (await writer.rebuild(*new)).status is OutcomeStatus.COMPLETE
+            await _publish_as_older(writer, new)
+            tail = await super().batch_check(tuples[-1:])
+            assert (await writer.rebuild(new[0], (*new[1], bob))).status is (
+                OutcomeStatus.COMPLETE)
+            return (*head, *tail)
+
+    async with _stores(keto_module, _ThreePublishes) as (asker, writer):
+        assert (await writer.rebuild(*old)).status is OutcomeStatus.COMPLETE
+        await _publish_as_older(writer, old)
+        answer = await asyncio.wait_for(asker.ask(_SPEAK, TREE), 5)
+    assert [a.verdict for a in answer] == [Verdict.DENIED]
+    assert rounds == [2]
+
+
 @pytest.mark.parametrize("case", VERDICT_CASES, ids=lambda case: f"{case.group.name}:{case.name}")
 async def test_stamps_change_no_answer_in_the_conformance_set(
     keto_module: tuple[str, str], case: VerdictCase,

@@ -33,6 +33,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.people import GrantStore
+from nora.people.adapters import keto_grant_store
 from nora.people.adapters.keto_grant_store import ANYONE_SUBJECT_ID, KetoGrantStore
 from nora.testing.access_conformance import (
     ID_A,
@@ -383,6 +384,44 @@ async def test_an_answer_waits_for_no_write_in_flight(keto_module: tuple[str, st
         assert answer[0].verdict is Verdict.UNAVAILABLE
         assert (await writing).status is OutcomeStatus.COMPLETE
         assert (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].verdict is Verdict.DENIED
+
+
+async def test_an_answer_that_waited_for_a_write_is_kept_once_it_lands(
+    keto_module: tuple[str, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The write is in flight through two tries and lands before the last, which overlaps none."""
+    read_url, write_url = keto_module
+    patching, released = asyncio.Event(), asyncio.Event()
+    pauses, sleep = [0], asyncio.sleep
+
+    class _SlowPatchClient(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            patching.set()
+            await released.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+    async def _paused(delay: float, *args: Any) -> Any:
+        if delay != keto_grant_store._ASK_RETRY_PAUSE_SECONDS:
+            return await sleep(delay, *args)
+        pauses[0] += 1
+        if pauses[0] == 2:
+            released.set()
+            assert (await writing).status is OutcomeStatus.COMPLETE
+
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(
+            _SlowPatchClient(session=session, read_url=read_url, write_url=write_url)
+        )
+        released.set()
+        open_room = (allow(ID_A, Action.SPEAK, R),)
+        assert (await store.rebuild(TREE, open_room)).status is OutcomeStatus.COMPLETE
+        released.clear()
+        patching.clear()
+        writing = asyncio.create_task(store.rebuild(TREE, ()))
+        await patching.wait()
+        monkeypatch.setattr(asyncio, "sleep", _paused)
+        answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
+    assert (answer[0].verdict, pauses[0]) == (Verdict.DENIED, 2)
 
 
 async def test_an_answer_overtaken_by_every_write_is_unavailable(

@@ -53,6 +53,8 @@ _STAMP = ("Identity", "grants", "stamp")
 _STAMP_FILTER = dict(zip(("namespace", "object", "relation"), _STAMP, strict=True))
 #: More subjects than this are marked as everyone, so the stamp stays one small read.
 _STAMP_MAX_SUBJECTS = 50
+#: What a publish says it replaced when it found no stamp, or entries that do not agree.
+_NO_VALUE = "none"
 #: The write counter every question reads: a write moves it when its change reaches everyone.
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
@@ -157,13 +159,8 @@ class _Stamp:
     keys: frozenset[str]
 
 
-_NO_STAMP = _Stamp("none", "", frozenset())
-
-
 def _stamp_of(rows: frozenset[RelationTuple]) -> _Stamp | None:
-    """The stamp these entries make, or None when they do not agree with each other."""
-    if not rows:
-        return _NO_STAMP
+    """The one stamp these entries make, or None: there is none, or they do not agree."""
     parts: set[tuple[str, str]] = set()
     keys: set[str] = set()
     for row in rows:
@@ -195,6 +192,7 @@ def _passed_by(
     before: frozenset[RelationTuple], after: frozenset[RelationTuple], mine: frozenset[str]
 ) -> bool:
     """One publish landed between the reads, and it reached none of these keys."""
+    # Never true from no stamp: «replaced none» can repeat, once an older version clears one.
     earlier, later = _stamp_of(before), _stamp_of(after)
     return (
         earlier is not None and later is not None and later.replaced == earlier.value
@@ -252,23 +250,22 @@ class KetoGrantStore(GrantStore):
             return _answers((), plan)
         keys = (_EVERYONE, *sorted(asked))
         mine = frozenset(_stamp_key(key) for key in keys)
-        stamp = await self._client.all_tuples(**_STAMP_FILTER)
         for attempt in range(_ASK_TRIES):
             if attempt:
                 await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
             start = self._counts(keys)
             if any(count % 2 for count in start):
                 continue
-            if isinstance(stamp, CheckResult):
-                break
+            # Read anew each try: one from before the pause would refuse the write it waited for.
+            before = await self._client.all_tuples(**_STAMP_FILTER)
+            if isinstance(before, CheckResult):
+                return _answers(tuple(before for _ in pending), plan)
             checked = await self._check(pending)
-            before, stamp = stamp, await self._client.all_tuples(**_STAMP_FILTER)
-            if isinstance(stamp, CheckResult):
-                break
-            if self._counts(keys) == start and (stamp == before or _passed_by(before, stamp, mine)):
+            after = await self._client.all_tuples(**_STAMP_FILTER)
+            if isinstance(after, CheckResult):
+                return _answers(tuple(after for _ in pending), plan)
+            if self._counts(keys) == start and (after == before or _passed_by(before, after, mine)):
                 return _answers(checked, plan)
-        if isinstance(stamp, CheckResult):
-            return _answers(tuple(stamp for _ in pending), plan)
         return tuple(check_unavailable("grants-changing") for _ in questions)
 
     def _plan(
@@ -341,10 +338,10 @@ class KetoGrantStore(GrantStore):
         stamp = _stamp_of(stamps)
         to_delete = current - stamps - desired
         to_insert = desired - current
-        if not to_delete and not to_insert and stamp is not None:
+        if not to_delete and not to_insert and (stamp is not None or not stamps):
             return complete()
         reached = _reach(to_insert | to_delete)
-        fresh = _stamp_rows(reached, stamp.value if stamp is not None else _NO_STAMP.value)
+        fresh = _stamp_rows(reached, stamp.value if stamp is not None else _NO_VALUE)
         desired |= fresh
         async with self._writing:
             self._moved(reached)
