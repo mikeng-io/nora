@@ -24,6 +24,7 @@ __all__ = [
     "PERCEPTION",
     "PLATFORMS",
     "PLAY",
+    "PORTAL",
     "PRESENCE",
     "REASONING_MODES",
     "ROW",
@@ -192,6 +193,9 @@ class Lineage:
             sections[name] = [LineageEntry.from_json(e, origin=origin) for e in entries]
         return cls.of(sections)
 
+
+#: The platform of what is said on Nora's own surface, whichever client says it.
+PORTAL = "portal"
 
 #: The platforms a room key may start with. A reference whose prefix is not one
 #: of these is a bare conversation id.

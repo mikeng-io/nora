@@ -62,10 +62,10 @@ async def test_the_door_pages_the_signed_in_persons_direct_room(aiohttp_client: 
         hit(3, "thanks"),
     ))
 
-    first = await client.get("/v1/graph/messages?limit=2", headers=HEADERS)
+    first = await client.get("/v1/graph/messages?room=accounts&limit=2", headers=HEADERS)
     body = (await first.json())["payload"]
     rest = await client.get(
-        f"/v1/graph/messages?limit=2&cursor={body['next_cursor']}", headers=HEADERS)
+        f"/v1/graph/messages?room=accounts&limit=2&cursor={body['next_cursor']}", headers=HEADERS)
     older = (await rest.json())["payload"]
 
     assert first.status == 200 and rest.status == 200
@@ -85,7 +85,7 @@ async def test_the_door_refuses_a_caller_who_is_not_signed_in(
 ) -> None:
     client = await _door(aiohttp_client, (hit(1, "photo", media_json=PNG),))
 
-    resp = await client.get("/v1/graph/messages", headers=headers)
+    resp = await client.get("/v1/graph/messages?room=accounts", headers=headers)
 
     assert resp.status == 401
 
@@ -93,9 +93,18 @@ async def test_the_door_refuses_a_caller_who_is_not_signed_in(
 async def test_a_malformed_cursor_is_a_bad_request(aiohttp_client: Any) -> None:
     client = await _door(aiohttp_client, (hit(1, "photo", media_json=PNG),))
 
-    resp = await client.get("/v1/graph/messages?cursor=e30", headers=HEADERS)
+    resp = await client.get("/v1/graph/messages?room=accounts&cursor=e30", headers=HEADERS)
 
     assert resp.status == 400
+
+
+@pytest.mark.parametrize("query", ["", "?room=", "?room=group", "?room=portal&room=accounts"])
+async def test_a_reader_names_one_of_their_two_direct_rooms(
+    aiohttp_client: Any, query: str,
+) -> None:
+    client = await _door(aiohttp_client, (hit(1, "photo", media_json=PNG),))
+
+    assert (await client.get(f"/v1/graph/messages{query}", headers=HEADERS)).status == 400
 
 
 def test_partial_messages_wiring_is_refused() -> None:
