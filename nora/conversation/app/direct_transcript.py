@@ -260,8 +260,8 @@ class DirectTranscriptReads:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
         """The next `limit` lines older than `cursor`, each as it is now; the cursor's place keeps
-        the walk stable. Incomplete while a line the viewer wrote has no recorded owner, or their
-        portal lines' answers cannot be read."""
+        the walk stable. The page is incomplete while a line the viewer wrote has no recorded
+        owner, and the read also while their portal lines' answers cannot be read."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
