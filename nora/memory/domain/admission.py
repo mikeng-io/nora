@@ -52,8 +52,7 @@ FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
     "illegal_transition", "citation_not_shown", "unrooted_citation", "missing_evidence",
     "invalid_reasoning", "invalid_confidence", "told_without_identity", "wrong_unit",
-    "scope_widening", "unresolved_room", "unresolved_identity", "unresolved_match",
-    "pointer_entity",
+    "scope_widening", "unresolved_room", "unresolved_identity", "pointer_entity",
     "orphan_entity", "invalid_merge", "trigger_without_evidence", "date_move_bound",
     "occasion_basis",
     "invalid_field", "unbacked_page_reference", "unpollable_watch_target",
@@ -61,7 +60,8 @@ FormRefusal = Literal[
 ]
 WriteRefusal = Literal[
     "stale_base", "credential", "doctrine", "content", "unsafe_page_reference",
-    "not_open", "closing_evidence_not_met", "untyped_condition", "duplicate_delivery",
+    "unresolved_match", "not_open", "closing_evidence_not_met", "untyped_condition",
+    "duplicate_delivery",
     "already_delivered", "uncertain_prior",
     "not_this_delivery", "passive_commit_only", "citation_outside_pass",
     "not_a_commit", "room_busy", "occasion_part",

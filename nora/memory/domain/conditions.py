@@ -52,10 +52,9 @@ Op = Literal["equals", "present"]
 
 @dataclass(frozen=True, slots=True)
 class MatchFamily:
-    """What one item family offers a trigger: the fields it may compare, and its kinds."""
+    """What one item family offers a trigger: its kinds, each with the fields its items carry."""
 
-    fields: frozenset[str]
-    kinds: frozenset[str]
+    kinds: Mapping[str, frozenset[str]]
     #: Its items are location rows: a trigger on it delivers only where location is on.
     location: bool = False
     #: Its items are a person's, so a trigger names that person's identity; else an entity.
@@ -65,19 +64,14 @@ class MatchFamily:
 #: The closed registry of item families an item match reads. A new source is one entry here.
 MATCH_FAMILIES: Mapping[str, MatchFamily] = {
     "presence": MatchFamily(
-        frozenset({"place"}),
-        frozenset({"stay_began", "stay_ended", "trip_began", "trip_ended"}), location=True,
+        {"stay_began": frozenset({"place"}), "stay_ended": frozenset({"place"}),
+         "trip_began": frozenset(), "trip_ended": frozenset()}, location=True,
     ),
     "social": MatchFamily(
-        frozenset({"network"}),
-        frozenset({"story_frame", "post", "reel", "thread_post"}),
+        dict.fromkeys(("story_frame", "post", "reel", "thread_post"), frozenset({"network"})),
     ),
-    "watch": MatchFamily(frozenset(), frozenset({"changed"}), by_identity=False),
+    "watch": MatchFamily({"changed": frozenset()}, by_identity=False),
 }
-
-
-def declares(family: MatchFamily, field: str) -> bool:
-    return field in family.fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +129,7 @@ def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:
         comparison, leaf = _comparison(entry)
         if comparison is None:
             return None, f"value.where.{index}{leaf}"
-        if not declares(family, comparison.field):
+        if comparison.field not in family.kinds[kind[0]]:
             return None, f"value.where.{index}.field"
         where.append(comparison)
     return ItemMatch(str(value["family"]), str(value["about"]), kind[0], tuple(where)), ""

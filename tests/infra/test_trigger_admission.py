@@ -6,9 +6,10 @@ from dataclasses import replace
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nora.config_reload import LivePolicy
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
@@ -56,33 +57,54 @@ async def test_a_trigger_names_the_identity_its_items_are_recorded_under(engine)
         Refusal("unresolved_identity", "trigger.value.about"),)
 
 
-async def _place(engine, graph_id: str, person: str) -> None:
+async def _place(engine, graph_id: str, person: str, build: int, **values: object) -> None:
     async with engine.begin() as conn:
-        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
-            code_version="generated", params_sha256="", status="superseded",
-        ).returning(ROLLUP_BUILD.c.id))
-        await conn.execute(sa.insert(REGISTRY).values(
-            id=graph_id, unit=PASS.unit, kind="aggregate", table_name="presence_derived_places"))
+        await conn.execute(pg_insert(REGISTRY).values(
+            id=graph_id, unit=PASS.unit, kind="aggregate", table_name="presence_derived_places",
+        ).on_conflict_do_nothing())
         await conn.execute(sa.insert(PRESENCE_DERIVED_PLACES).values(
             subject_id=person, circle_id="generated", lat=0.0, lng=0.0, radius_m=50.0,
             source_kind="home", place_confidence=1.0, first_seen_ts=1, last_seen_ts=1,
             build_id=build, build_lineage={}, graph_id=graph_id, unit=PASS.unit,
-            identities=[person]))
+            identities=[person], **values))
 
 
 @pytest.mark.parametrize(("value", "admitted"), [
     ("own-home", True), ("Generated Home", False), ("other-home", False), ("item-1", False),
-], ids=["its-place", "a-name", "another-persons-place", "not-a-place"])
+    ("earlier-home", False), ("tombstoned-home", False),
+], ids=["its-place", "a-name", "another-persons-place", "not-a-place", "only-in-an-earlier-build",
+        "not-live"])
 async def test_a_trigger_names_a_place_its_items_can_carry(engine, value, admitted) -> None:
-    """Items carry a place's graph ID: a trigger naming its label was admitted and never fired."""
-    await _place(engine, "own-home", PERSON.person_id)
-    await _place(engine, "other-home", "generated-other")
+    """Items carry a current place's graph ID: a trigger naming its label was admitted and
+    never fired."""
+    async with engine.begin() as conn:
+        now, before = [await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="", status=status,
+        ).returning(ROLLUP_BUILD.c.id)) for status in ("current", "superseded")]
+    person = PERSON.person_id
+    for build in (now, before):  # A rebuild keeps the graph ID of a place it finds again.
+        await _place(engine, "own-home", person, build)
+    await _place(engine, "other-home", "generated-other", now)
+    await _place(engine, "earlier-home", person, before)
+    await _place(engine, "tombstoned-home", person, now, state="tombstoned")
     assert await _admit_trigger(engine, where=[
         {"field": "place", "op": "equals", "value": value}]) == (
         (Stored("arrival"),) if admitted
         else (Refusal("unresolved_match", "trigger.value.where"),))
 
 
-async def test_a_watch_trigger_names_an_entity(engine) -> None:
-    assert await _admit_trigger(engine, family="watch", kind="changed", about="The event page") == (
-        Refusal("unresolved_match", "trigger.value.about"),)
+@pytest.mark.parametrize(("about", "admitted"), [
+    ("admitted-page", True), ("retired-page", False), ("The event page", False),
+])
+async def test_a_watch_trigger_names_an_entity(engine, about, admitted) -> None:
+    async with engine.begin() as conn:
+        for id_, state in (("admitted-page", "admitted"), ("retired-page", "retired")):
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=id_, unit=PASS.unit, kind="entity", table_name="entity"))
+            await conn.execute(sa.insert(ENTITY).values(
+                id=id_, unit=PASS.unit, kind="entity", basis="computed", name="Generated page",
+                state=state, exposure="external", identities=[], lineage={}, writer="fixture",
+                source_ref_kind="page", source_ref_value="https://public.example/x"))
+    assert await _admit_trigger(engine, family="watch", kind="changed", about=about) == (
+        (Stored("arrival"),) if admitted
+        else (Refusal("unresolved_match", "trigger.value.about"),))

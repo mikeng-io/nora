@@ -435,9 +435,9 @@ def _invalid_field(field: str, raw: dict) -> str:
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
-        return "Compare a field the family declares, equals to a text value: " + "; ".join(
-            f"{name}: {', '.join(sorted(family.fields)) or 'none'}"
-            for name, family in MATCH_FAMILIES.items()
+        return "Compare a field the kind carries, equals to a text value: " + "; ".join(
+            f"{kind}: {', '.join(sorted(fields)) or 'none'}"
+            for family in MATCH_FAMILIES.values() for kind, fields in family.kinds.items()
         ) + "."
     if field == "trigger.value.kind":
         return "Use the family's item kind, such as stay_began for presence or post for social."

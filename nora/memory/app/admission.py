@@ -476,7 +476,7 @@ class AdmissionService:
         return await self._unmatched(choice.row, about) or choice
 
     async def _unmatched(self, row: RowFacts, about: str | None) -> Refusal | None:
-        """Items carry graph IDs: a trigger naming a place or entity any other way never fires."""
+        """Items carry the graph IDs of current rows: a trigger naming anything else never fires."""
         places, entity = trigger_places(row.trigger), trigger_entity(row.trigger)
         ids = frozenset((*places, *((entity,) if entity is not None else ())))
         if not ids:
@@ -484,11 +484,12 @@ class AdmissionService:
         found = await self._store.read(row.unit, ids)
         for place in places:
             held = found.get(place)
-            if (held is None or held.table != "presence_derived_places"
-                    or about not in held.identities):
+            if (held is None or held.table != "presence_derived_places" or held.state != "live"
+                    or not held.current or about not in held.identities):
                 return Refusal("unresolved_match", "trigger.value.where")
         if entity is not None and (
             (held := found.get(entity)) is None or held.kind != "entity"
+            or held.state != "admitted"
         ):
             return Refusal("unresolved_match", "trigger.value.about")
         return None
