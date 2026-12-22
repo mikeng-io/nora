@@ -474,12 +474,7 @@ def changed_paths(event: dict, repo: Path) -> list[str]:
     # SHAs are argv values, never shell or git options.
     if any(len(ref) != 40 or any(c not in "0123456789abcdef" for c in ref) for ref in (base, head)):
         raise ValueError("Expected immutable commit SHAs")
-    merge = subprocess.check_output(["git", "merge-base", base, head], cwd=repo, text=True).strip()  # noqa: S603,S607
-    data = subprocess.check_output(  # noqa: S603 -- fixed argv, validated refs
-        ["git", "diff", "--name-only", "--no-renames", "-z", merge, head],  # noqa: S607
-        cwd=repo,
-    )
-    return [p.decode("utf-8") for p in data.split(b"\0") if p]
+    return affected_tests.git_changed_paths(repo, base, head=head)
 
 
 def codeql_findings(event: dict, repo: Path, directory: Path) -> int:
@@ -577,8 +572,7 @@ def _change_reached(repo: Path):
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
-        diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
-        paths = list(filter(None, diff.split("\0")))
+        paths = affected_tests.git_changed_paths(repo, base)
     testmon_record.fetch(repo)
     if any(affected_tests.needs_record(path) for path in paths):
         testmon_record.fetch_fixtures(repo)

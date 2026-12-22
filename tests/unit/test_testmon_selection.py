@@ -109,6 +109,8 @@ def test_a_docstring_edit_selects_tests_that_never_call_the_function(recorded):
 
 @pytest.mark.parametrize(("body", "importer", "seen"), [
     ("def make(): return 2\n", "", False),
+    ("class R:\n    def __init_subclass__(cls): cls.n = 2\n", "", True),
+    ("def make(): return 2\nclass R:\n    def __set_name__(self, *_): make()\n", "", True),
     ("def make(): return 2\nTABLE = make()\n", "", True),
     ("def make(): return 2\ndef build(): return make()\nTABLE = build()\n", "", True),
     ("class R:\n    def make(self): return 2\nTABLE = R()\n", "", True),
@@ -117,8 +119,8 @@ def test_a_docstring_edit_selects_tests_that_never_call_the_function(recorded):
     ("def make(): return 2\n", "from m import make\ndef run(): return make()\n", False),
     ("def make(): return 2\n", "from m import make\nLATER = lambda: make()\n", False),
     ("def make(): return 2\n", "from m import make\nTABLE = {'a': make}\n", False),
-], ids=["uncalled", "constant", "through-helper", "class", "decorator", "default",
-        "called-later", "lambda", "table"])
+], ids=["uncalled", "class-hook", "through-a-class-hook", "constant", "through-helper", "class",
+        "decorator", "default", "called-later", "lambda", "table"])
 def test_a_function_that_runs_while_a_module_loads_counts_as_import_time(body, importer, seen):
     assert shows_at_import(body.replace("2", "1"), body, [importer]) is seen
 

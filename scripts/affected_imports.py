@@ -7,6 +7,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
+# Python calls these itself while a class body is built, so no call names them.
+_CLASS_HOOKS = {"__init_subclass__", "__set_name__"}
 
 
 def _functions(tree: ast.AST, owners: tuple[str, ...] = ()) -> Iterator[tuple[str, _Function]]:
@@ -69,5 +71,7 @@ def shows_at_import(old: str, new: str, importers: Iterable[str]) -> bool:
                    for part in name.split(".")}
         grown = bool(callers - changed)
         changed |= callers
+    if changed & _CLASS_HOOKS:
+        return True
     # ponytail: direct importers only; Complete covers a function passed on before the call.
     return any(_called_at_import(ast.parse(source)) & changed for source in (new, *importers))

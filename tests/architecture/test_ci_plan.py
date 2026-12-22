@@ -101,6 +101,8 @@ def test_full_git_diff_includes_deleted_and_both_renamed_paths_without_file_cap(
     )
     paths = ci_plan.changed_paths(event, tmp_path)
     assert len(paths) == 353
+    # Without the base, the selector would report every edit as an import-time change.
+    assert (paths.base, paths.removed) == (base, {"nora/old.py", "deleted.py"})
     assert {"nora/old.py", "ordinary.md", "deleted.py"} <= set(paths)
     assert ci_plan.classify(paths)["python"]
 
