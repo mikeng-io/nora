@@ -131,15 +131,14 @@ description = "a games room; 2200 is when people log on, not an appointment"
                              # block.
 
 # WhatsApp: `id` is the group JID as the bridge reports it, `...@g.us`. Find it
-# in the audit DB or the bridge logs once the room has spoken. 1:1 chats
-# (`...@s.whatsapp.net`) are denied by default; listing one here admits it, so
-# do not.
+# in the audit DB or the bridge logs once the room has spoken.
+
+# A private chat (a phone number, a Signal UUID, `...@s.whatsapp.net`, `...@lid`)
+# is never a room: a file that lists one is refused.
+
 # [[conversations]]
 # platform  = "whatsapp"
 # id        = "152099000000000000@g.us"
-# unit = "family"         # same people again
-# persons  = ["miles", "ada"]
-# tools and location are omitted: denied by default.
 
 [[conversations]]
 platform = "telegram"

@@ -1,6 +1,6 @@
 """Every direct line records, when it is written, the person who holds its address: the person's
-own line on either ingest path and Nora's every send, never a group line. An unknown or
-unreadable holder leaves the line stored, unowned and counted. Placeholders."""
+own line and Nora's every send, never a group line. An unknown or unreadable holder leaves the
+line stored, unowned and counted. A private message from outside is not stored. Placeholders."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ async def _only_row(engine) -> int:
 
 
 @pytest.mark.parametrize("durable", [False, True], ids=["inline", "bridge-queue"])
-async def test_a_persons_direct_line_records_them_as_its_owner_on_either_ingest_path(
+async def test_a_private_message_from_a_known_person_leaves_no_line_on_either_ingest_path(
     engine, world, durable,
 ):
     policy, access = world
@@ -64,8 +64,9 @@ async def test_a_persons_direct_line_records_them_as_its_owner_on_either_ingest_
         *ADA_SIGNAL, "dm", ADA_SIGNAL[1], "Ada", T0, "hello", {},
     ), durable=durable)
 
-    assert result.outcome not in {"scope_refused", "audit_failed"}
-    assert await _owner(engine, await _only_row(engine)) == "p1"
+    assert result.outcome == "scope_refused"
+    async with engine.connect() as conn:
+        assert (await conn.execute(sa.select(MESSAGES.c.id))).all() == []
 
 
 def _doctrine() -> Doctrine:

@@ -310,10 +310,23 @@ async def test_observation_only_scope_refused_is_intentional_skip(
     assert await _pending(redis_client, stream) == 0
 
 
+@pytest.mark.parametrize(("chat", "state", "stored"), [
+    ("dm", "intentional_skip", 0), ("group", "done", 1),
+])
+async def test_an_observation_from_a_private_chat_is_never_stored_even_in_a_listed_room(
+        bridge, redis_client, harness, chat, state, stored):
+    store, _, stream = bridge
+    env = replace(_obs_envelope("obs-private", _obs(received_ms=6400)), conversation_type=chat)
+    sid = await _produce(redis_client, stream, env)
+    reader = _reader(redis_client, store, stream)
+    runner = _runner(store, redis_client, harness, allowlist=permissive_policy(),
+                     observations=SqlObservationStore(store._engine))
+    await _register(reader, env, sid)
+    await _claim_run(store, runner)
 
-
-
-
+    event = await store.event(env.event_id)
+    assert event["state"] == state
+    assert len(await _obs_rows(store)) == stored
 
 
 async def test_target_uniqueness_is_measured_after_author_filtering(bridge):

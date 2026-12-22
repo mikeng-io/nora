@@ -828,7 +828,7 @@ class WorkRunner:
         room = (self._allowlist.conversation(
                     work.platform, work.conversation_id)
                 if self._allowlist is not None else None)
-        if room is None or not room.absorbed:
+        if envelope.conversation_type == "dm" or room is None or not room.absorbed:
             await finish("intentional_skip",
                          {"reason": "scope_refused"}, reason="scope_refused")
             return
