@@ -73,6 +73,6 @@ export function useReach(unit: Place, places: Place[], named: string) {
     people, statements, stands, whole, next, ready, reading: list.isFetchingNextPage, searching: asks && found.isPending,
     /** Whether nobody of that name is there, which only an answer can say. */
     nobody: ready && named !== "" && !people.length && (whole || answered),
-    error: (list.isFetchNextPageError ? null : list.error) ?? (asks ? found.error : null) ?? around.error, stuck: list.isFetchNextPageError ? list.error : null, shownAt: ready ? list.dataUpdatedAt : undefined, unlisted: there.error,
+    error: (list.isFetchNextPageError ? null : list.error) ?? (asks && !answered ? found.error : null) ?? around.error, stuck: list.isFetchNextPageError ? list.error : null, shownAt: ready ? list.dataUpdatedAt : undefined, unlisted: there.error,
   };
 }

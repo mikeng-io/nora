@@ -678,7 +678,7 @@ export const hans: Catalogue = {
   "manage.suspended": "已暂停",
   "manage.anyone": "其他任何人",
   "manage.anyoneNote": "包括陌生人",
-  "manage.unnamedPlace": "这个地方",
+  "manage.unnamedPlace": "未命名的地方",
   "manage.unnamed": "没有名字的人",
   "manage.where": "在哪里",
   "manage.notShown": "你看不到",

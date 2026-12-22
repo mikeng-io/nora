@@ -302,6 +302,15 @@ test("a name that could not be asked for is not said to be nobody's", async () =
   expect(said()).toEqual([]);
 });
 
+test("that no more of those with a name can be read is said once, where the button is", async () => {
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"cursor":"') ? new Response("", { status: 503 }) : null));
+  await find("person");
+  await sees(() => expect(said()).toEqual([]));
+  await press(button(box, "Show more people"));
+  await sees(() => expect(box.querySelectorAll(".blk .note.bad")).toHaveLength(1));
+  expect(button(box, "Show more people")!.previousElementSibling!.className).toBe("note bad");
+});
+
 test("where it cannot be read who looks after the unit, that is said", async () => {
   await real({}, (url) => (url.searchParams.has("action") ? new Response("", { status: 503 }) : null));
   await sees(() => expect(box.querySelector(".top .note.bad")!.textContent).toBe("Who looks after it can't be read right now."));
