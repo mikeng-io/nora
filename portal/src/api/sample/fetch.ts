@@ -2,6 +2,7 @@
 import { demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import * as merged from "./merged";
+import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
 
@@ -32,6 +33,12 @@ const routes: [string, RegExp, Handler][] = [
     if (op.subject === "session-here") demo.signedIn.set(false);
     announce("you");
     return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome: "complete", reason: null }), outcome: "complete" });
+  }],
+  ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
+  ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
+    const { kind, ...said } = (await r.json()) as Parameters<typeof sampleSay>[0] & { kind: string };
+    const { line, at } = sampleSay(said);
+    return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/graph\/threads$/, () => {
     const items = sampleThreads()

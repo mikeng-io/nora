@@ -1,0 +1,45 @@
+import { afterEach, expect, test, vi } from "vitest";
+
+/** The room as Nora herself answers it. `asked` keeps what was sent to her. */
+async function room(answers: [number, unknown][]) {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const asked: { url: URL; body: unknown; person: string | null }[] = [];
+  vi.stubGlobal("fetch", async (r: Request) => {
+    asked.push({ url: new URL(r.url), body: r.method === "POST" ? await r.json() : null, person: r.headers.get("Nora-Person") });
+    const [status, body] = answers.shift()!;
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  });
+  return { asked, ...(await import("./messages")), SignedOut: (await import("./client")).SignedOut };
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+const from = { source: "conversation.messages", complete: true, failed: [] };
+const item = (id: string, said_by: string, text: string | null, attachments: unknown[] = []) => ({ id, said_by, text, said_at: "2026-12-22T10:00:00Z", platform: "portal", person_id: null, attachments });
+const said = { id: "op", text: "hello", about: { kind: "thread" as const, id: "t", label: "Dinner" }, quote: null };
+
+test("the room is read newest first and shown in the order it was said", async () => {
+  const { portalLines, asked } = await room([[200, { outcome: "ok", when: "w", from, payload: { items: [item("b", "nora", null, [{ key: "k", media_type: "image/png" }]), item("a", "person", "hi")], order: "", complete: true, next_cursor: "older" } }]]);
+  const { payload } = await portalLines("here");
+  expect(payload!.lines.map((l) => [l.id, l.from, l.text, l.files])).toEqual([["a", "person", "hi", 0], ["b", "nora", "", 1]]);
+  expect(payload!.before).toBe("older");
+  expect(Object.fromEntries(asked[0]!.url.searchParams)).toEqual({ room: "portal", cursor: "here" });
+});
+
+test("a message goes in its writer's name with nothing Nora would refuse, and comes back with the room's name for it", async () => {
+  const { send, asked } = await room([[200, { outcome: "complete", when: "w", from, payload: { id: "op", kind: "message", message_id: "line-7", recorded_at: "w" } }]]);
+  await expect(send("a", said)).resolves.toEqual({ outcome: "complete", line: "line-7" });
+  expect(asked[0]).toMatchObject({ person: "a", body: { id: "op", kind: "message", text: "hello" } });
+  expect(asked[0]!.body).not.toHaveProperty("about");
+});
+
+test("one she would not take is refused, one she could not take may be sent again, and never in another's name", async () => {
+  const { send, SignedOut } = await room([
+    [200, { outcome: "denied", when: "w", from, payload: null }], [400, { error: "bad_request" }],
+    [503, { outcome: "unavailable", when: "w", from, payload: null }], [403, { error: "different_person" }],
+  ]);
+  await expect(send("a", said)).resolves.toEqual({ outcome: "denied" });
+  await expect(send("a", said)).resolves.toEqual({ outcome: "rejected" });
+  await expect(send("a", said)).resolves.toEqual({ outcome: "unavailable" });
+  await expect(send("a", said)).rejects.toBeInstanceOf(SignedOut);
+});

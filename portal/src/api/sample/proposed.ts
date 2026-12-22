@@ -1,11 +1,12 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
-  Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
+  Offer, Passkey, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
+import type { SaidLine } from "../messages";
 import { demo } from "../demo";
-import { ago, at, people, rooms } from "./common";
+import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
@@ -27,10 +28,10 @@ type Said = { text: string; about: AskedAbout | null; quote: Quoted | null };
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
 
-const line = (id: string, from: PortalLine["from"], at: string, text: string, more: Partial<PortalLine> = {}): PortalLine =>
-  ({ id, from, at, text, about: null, quote: null, card: null, ...more });
+const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], ...more });
 
-let lines: PortalLine[] = [
+let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
   line("h2", "nora", ago(24 * 10 + 1.98), "He signed the lease this morning. February it is. I can find an evening for all of you before he leaves, when you want one."),
   line("h3", "person", ago(24 * 10 + 1.9), "not yet, let him pack first"),
@@ -104,6 +105,25 @@ async function answer(said: Said) {
   announce("conversation");
 }
 
+/** A page of the room, newest first, back from a line. */
+export function sampleLines(cursor: string | null) {
+  const end = cursor ? lines.findIndex((l) => l.id === cursor) : lines.length;
+  const from = Math.max(0, end - PAGE);
+  return { ...page(lines.slice(from, end).reverse(), "said_newest"), next_cursor: from > 0 ? lines[from]!.id : null };
+}
+
+/** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
+export function sampleSay({ id, text, about = null, quote = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
+  const own = `said-${id}`;
+  const had = lines.find((l) => l.id === own);
+  if (had) return { line: own, at: had.said_at };
+  const at = clockNow().toISOString();
+  lines = [...lines, line(own, "person", at, text, { about, quote })];
+  announce("conversation");
+  void answer({ text, about, quote });
+  return { line: own, at };
+}
+
 /* threads */
 
 const roomName = (id: string | null) => Object.values(rooms).find((r) => r.id === id)?.name ?? null;
@@ -125,22 +145,8 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async portalLines(before: string | null): Promise<Read<PortalLines>> {
-    const end = before ? lines.findIndex((l) => l.id === before) : lines.length;
-    const from = Math.max(0, end - PAGE);
-    return read({ lines: lines.slice(from, end), earlier: from > 0 });
-  },
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
-  },
-  /** Records the message, then the sample answers it the way a pass would: step by step, then whole. */
-  async sendMessage({ id, ...said }: Said & { id: string }): Promise<Act> {
-    if (demo.offline.get()) return { outcome: "unavailable" };
-    if (lines.some((l) => l.id === id)) return complete;
-    lines = [...lines, line(id, "person", clockNow().toISOString(), said.text, { about: said.about, quote: said.quote })];
-    announce("conversation");
-    void answer(said);
-    return complete;
   },
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);

@@ -60,9 +60,10 @@ export async function read<T extends { outcome: ReadOutcome; when: string }>(
 }
 
 /** What became of an operation. Whatever is neither done nor refused may still have happened, so it is said as unanswered. */
-export async function acted(call: Promise<Answer<{ payload: { outcome: Schemas["OperationOutcome"] } | null }>>): Promise<Act> {
+export async function acted(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"] }>>): Promise<Act> {
   const { data, error, response } = await call;
   if (response.status === 401 || (error as { error?: string } | undefined)?.error === "different_person") throw new SignedOut();
-  const outcome = data?.payload?.outcome;
+  // One she could not read was never taken, and the same again would not be either.
+  const outcome = response.status === 400 || response.status === 413 ? "rejected" : data?.outcome;
   return { outcome: outcome === "complete" || outcome === "denied" || outcome === "rejected" ? outcome : "unavailable" };
 }

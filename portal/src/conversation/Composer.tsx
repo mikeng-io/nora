@@ -8,7 +8,7 @@ import { t, type MessageKey } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { matching, useRecord, useRecords } from "../shell/records";
 import { useMe } from "../shell/session";
-import { talk } from "./state";
+import { pointAt, talk } from "./state";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -110,7 +110,8 @@ function Pointing() {
     <ComposerPrimitive.TriggerPopover char="@" adapter={adapter} className="points" aria-label={t("talk.point")}>
       <ComposerPrimitive.TriggerPopover.Action
         removeOnExecute
-        onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
+        // What was typed after the @ is taken out first.
+        onExecute={(item) => void setTimeout(() => pointAt({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label }))}
       />
       <ComposerPrimitive.TriggerPopoverItems>
         {(items) => <><Glaze className="sheen" aria-hidden="true" />{items.length ? items.map((item, index) => {

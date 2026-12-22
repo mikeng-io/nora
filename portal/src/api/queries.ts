@@ -2,7 +2,8 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { join } from "../conversation/lines";
-import { proposed, type Me, type PortalLines, type Read } from "./proposed";
+import { portalLines, type PortalLines } from "./messages";
+import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -49,14 +50,15 @@ export const q = {
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
   portalLines: queryOptions({
     queryKey: ["portal-lines"],
-    queryFn: () => proposal(proposed.portalLines(null)),
+    queryFn: () => portalLines(null),
     structuralSharing: (old, fresh) => join(old as Read<PortalLines> | undefined, fresh as Read<PortalLines>),
   }),
-  portalEarlier: (first: string) => infiniteQueryOptions({
+  /** What was said before the first line here, page by page. */
+  portalEarlier: (first: string, before: string | null) => infiniteQueryOptions({
     queryKey: ["portal-earlier", first],
-    queryFn: ({ pageParam }) => proposal(proposed.portalLines(pageParam)),
-    initialPageParam: first,
-    getNextPageParam: (page) => (page.payload?.earlier ? page.payload.lines[0]!.id : null),
+    queryFn: ({ pageParam }) => portalLines(pageParam),
+    initialPageParam: before,
+    getNextPageParam: (page) => page.payload?.before ?? null,
     staleTime: Infinity,
   }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),

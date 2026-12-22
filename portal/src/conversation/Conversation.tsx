@@ -1,21 +1,21 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Reply, X } from "lucide-react";
-import { q } from "../api/queries";
+import { LONGEST, refers } from "../api/messages";
 import { CardView } from "../cards/CardView";
 import { t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
 import { About, Composer } from "./Composer";
 import { Rosette } from "../thread/Rosette";
+import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
 import { drop, say, unsent } from "./unsent";
 import { Working } from "./Working";
 
 export default function Conversation({ onClose }: { onClose: () => void }) {
   const { sure } = session.use();
-  const progress = useQuery(q.progress).data?.payload;
-  const { runtime, unavailable } = useConversation(useOffline() || !sure);
+  const step = useProgress();
+  const { runtime, unavailable, over } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
@@ -35,16 +35,15 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
-          {progress && (
-            <Working step={progress.step} />
-          )}
+          {step && <Working step={step} />}
         </ThreadPrimitive.Viewport>
-        <SelectionToolbarPrimitive.Root className="onsel">
+        {refers && <SelectionToolbarPrimitive.Root className="onsel">
           <SelectionToolbarPrimitive.Quote className="b sm">
             <Reply className="i" aria-hidden="true" />
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
-        </SelectionToolbarPrimitive.Root>
+        </SelectionToolbarPrimitive.Root>}
+        {over > 0 && <p className="small danger over" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
         <Composer />
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
@@ -53,11 +52,11 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about, refused, fresh } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused, fresh, settled } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
-      <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : "swap"}`}>
+      <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : settled ? "" : "swap"}`}>
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{({ text }) => <span className="about"><Reply className="i" aria-hidden="true" /><q>{text}</q></span>}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
@@ -98,7 +97,7 @@ function Doing() {
         <AuiIf condition={(s) => s.message.isCopied}><Check className="i" role="img" aria-label={t("talk.copied")} /></AuiIf>
         <AuiIf condition={(s) => !s.message.isCopied}><Copy className="i" aria-hidden="true" /></AuiIf>
       </ActionBarPrimitive.Copy>
-      <button
+      {refers && <button
         type="button" className="ib" aria-label={t("talk.quote")}
         onClick={() => {
           const { id, content } = aui.message.getState();
@@ -108,7 +107,7 @@ function Doing() {
         }}
       >
         <Reply className="i" aria-hidden="true" />
-      </button>
+      </button>}
     </ActionBarPrimitive.Root>
   );
 }

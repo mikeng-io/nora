@@ -6,8 +6,8 @@ import { attempt, store } from "../shell/store";
 /** Something said that no read has shown yet. Its id makes sending it twice the same as once. */
 export type Waiting = {
   id: string; text: string; about: AskedAbout | null; quote: Quoted | null; at: number;
-  /** When she took it: it leaves once a read shows it. One she would not take stays until its writer decides. */
-  sent?: number; refused?: boolean;
+  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take stays until its writer decides. */
+  sent?: number; line?: string; refused?: boolean;
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
 type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
@@ -51,8 +51,8 @@ export function say(text: string, about: AskedAbout | null, quote: Quoted | null
   keep(`said/${said.id}`, JSON.stringify(bare(said)));
 }
 
-export function took(id: string) {
-  change(id, { sent: Date.now() });
+export function took(id: string, line?: string) {
+  change(id, { sent: Date.now(), ...(line && { line }) });
   keep(`said/${id}`, null);
 }
 
