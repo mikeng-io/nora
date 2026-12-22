@@ -996,3 +996,38 @@ test('UNKNOWN (0) and out-of-vocabulary responses are coverage-stated, never con
   assert.equal('response' in byActor['+15550100033'].payload.metadata, false);
   assert.equal(byActor['+15550100033'].coverage.complete, false);
 });
+
+test('her own Baileys-built poll records its definition and a member vote on it decrypts', async () => {
+  const { generateWAMessageContent } = await import('@whiskeysockets/baileys');
+  const me = '15550100099@s.whatsapp.net';
+  const sent = {
+    key: { remoteJid: GROUP, fromMe: true, id: '3EB0OWNPOLL', participant: me },
+    message: await generateWAMessageContent(
+      { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 1 } }, {}),
+    messageTimestamp: 1790000800,
+  };
+  const cache = createRecentMessageCache(100);
+  cache.remember(sent);
+  const [own] = stanzaObservations(sent, { ...baseCtx, recentCache: cache });
+  assertWireObservation(own.observation, 'own poll');
+  assert.equal(own.observation.object_ref, 'poll:3EB0OWNPOLL');
+  assert.equal(own.observation.actor_id, '+15550100099');
+  assert.deepEqual(own.observation.payload.options.map((o) => o.label), ['Ramen', 'Sushi']);
+
+  // Baileys rewrites a received vote's creation key to her own perspective (fromMe: true).
+  const sushi = createHash('sha256').update('Sushi', 'utf8').digest();
+  const vote = {
+    key: { remoteJid: GROUP, fromMe: false, id: '3EB0VOTEOWN', participant: '15550100022@s.whatsapp.net' },
+    message: { pollUpdateMessage: {
+      pollCreationMessageKey: { remoteJid: GROUP, fromMe: true, id: '3EB0OWNPOLL', participant: me },
+      vote: encryptVote({ secret: cache.get('3EB0OWNPOLL').message_secret, pollMsgId: '3EB0OWNPOLL',
+        pollCreatorJid: me, voterJid: '15550100022@s.whatsapp.net', selected: [sushi] }),
+      senderTimestampMs: 1790000900000 } },
+    messageTimestamp: 1790000900,
+  };
+  const [ev] = stanzaObservations(vote, { ...baseCtx, recentCache: cache });
+  assert.equal(ev.observation.object_ref, 'poll:3EB0OWNPOLL');
+  assert.deepEqual(ev.observation.payload.selected, [sushi.toString('hex')]);
+  const sushiRef = own.observation.payload.options.find((o) => o.label === 'Sushi').ref;
+  assert.equal(sushiRef, sushi.toString('hex'));
+});

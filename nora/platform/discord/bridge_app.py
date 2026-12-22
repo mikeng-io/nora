@@ -89,6 +89,7 @@ from .parser import (
     parse_discord_thread_delete,
     parse_discord_thread_update,
 )
+from .poll_action import create_poll
 from .react import DiscordReactor
 from .roster import held_member_rows, held_roster
 from .self_id import render_handle
@@ -1691,6 +1692,8 @@ class DiscordRestActionService:
                     "rejected",
                     kind="rate_limited" if result.retryable else "send_failed",
                     message="send refused")
+            if op == "poll":
+                return await create_poll(bridge, target, r, aid)
             if op == "react":
                 reacted = await bridge._reactor.react(
                     target=target, emoji=str(r.get("emoji") or ""),
@@ -1699,12 +1702,8 @@ class DiscordRestActionService:
                 if reacted.ok:
                     return ActionReply("confirmed")
                 if not reacted.supported:
-                    return ActionReply(
-                        "rejected", kind="unsupported",
-                        message="no message id")
-                # `ReactionResult` collapses every non-204 into ok=False;
-                # whether the emoji landed cannot be proven here, so the
-                # honest state is `uncertain`, never `confirmed`.
+                    return ActionReply("rejected", kind="unsupported", message="no message id")
+                # Every non-204 is ok=False and the emoji may still have landed.
                 return ActionReply("uncertain", kind="reaction_failed")
             if op == "edit":
                 channel = self._target_channel(target)

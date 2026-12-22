@@ -104,6 +104,12 @@ lane cannot repeat an effect under a stale claim.
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
   or a reaction a platform cannot carry fails visibly and never fakes success.
+- A bridge can create a native poll and cast Nora's vote in one, where its
+  platform allows. A poll is speech: its question and options pass the same
+  outbound checks as a reply. Each platform's own limits are checked before the
+  call, and a platform that cannot carry the act refuses it before any effect.
+  A confirmed poll or vote of hers is captured by its bridge as the
+  [observation](observations.md) a member's would be.
 - Roster, channel and presence reads carry their observation time. A roster
   that cannot be read in full is unavailable, never a smaller list.
 
