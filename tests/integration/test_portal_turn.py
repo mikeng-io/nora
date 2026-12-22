@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 
 import pytest
@@ -26,6 +27,7 @@ from tests.integration.portal_world import (
     build_world,
     died,
     due,
+    leaks,
     owe,
     policy,
     portal_lines,
@@ -36,7 +38,7 @@ from tests.integration.portal_world import (
 
 pytestmark = pytest.mark.integration
 
-MS = 1_800_000_000_000
+MS = 1_760_000_000_000  # in the past: a turn reads lines said before it
 
 
 @pytest.fixture
@@ -47,6 +49,21 @@ async def world(clean_pg_url, tmp_path, monkeypatch) -> AsyncIterator[World]:
         yield built
     finally:
         await built.engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+async def stays_private(world, caplog, exported_spans) -> AsyncIterator[None]:
+    """Over every turn here: no log, metric label or span names the person, the room, an id or
+    the text of a `dm` turn."""
+    caplog.set_level(logging.DEBUG)
+    yield
+    spans = exported_spans.get_finished_spans()
+    records = caplog.get_records("call")
+    logs = "\n".join(logging.Formatter("%(name)s %(message)s").format(r) for r in records)
+    assert "tag start" in logs or "direct_denied" in str(spans) or not any(
+        m.get("nora_engagement_outcomes_total") for m in world.metrics)  # never vacuous
+    assert any(span.name == "engagement.turn" for span in spans) or "tag start" not in logs
+    assert leaks(world, logs, spans) == []
 
 
 async def test_an_owed_portal_turn_answers_once_in_its_room_and_nowhere_else(world):

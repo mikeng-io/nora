@@ -58,13 +58,15 @@ DIRECT_TOOLS, DIRECT_TOOL = "fixture-direct", "fixture_direct_lookup"
 
 
 class Echo(FakeAgentRunner):
-    """Answers `reply-to-<body>` through the real `message_send`, once per call. Records what
-    each call was shown; a call waits on `hold` when one is set."""
+    """Answers `reply-to-<body>`, or says each of `texts`, through the real `message_send`.
+    Records what each call was shown; a call waits on `hold` when one is set. Unguarded, it
+    skips the reply guard's own check so the deliverer's guards are what refuse."""
 
-    def __init__(self, *, hold: asyncio.Event | None = None, text: str | None = None) -> None:
+    def __init__(self, *, hold: asyncio.Event | None = None, texts: tuple[str, ...] = (),
+                 guarded: bool = True) -> None:
         super().__init__([])
         self.shown: list[dict[str, Any]] = []
-        self.hold, self.text = hold, text
+        self.hold, self.texts, self.guarded = hold, texts, guarded
         self.entered = asyncio.Event()  # set once a call has begun
 
     async def invoke(self, *, tools, guard, ctx, **kwargs):
@@ -76,9 +78,10 @@ class Echo(FakeAgentRunner):
         if self.hold is not None:
             await self.hold.wait()
         send = {t.tool_name: t for t in tools}["message_send"]
-        args = {"text": self.text if self.text is not None else f"reply-to-{ctx.message.body}"}
-        if guard.evaluate("message_send", args) is None:
-            result = send(**args)
+        for text in self.texts or (f"reply-to-{ctx.message.body}",):
+            if self.guarded and guard.evaluate("message_send", {"text": text}) is not None:
+                continue
+            result = send(text=text)
             if hasattr(result, "__await__"):
                 await result
             guard.record("message_send")
@@ -108,7 +111,9 @@ class World:
     policy: Policy
     doctrine: DoctrineStore
     bridge: SqlBridgeStore
-    stores: list[SqlRecordStore] = field(default_factory=list)
+    #: Every process's metrics, and every operation id owed, for the privacy checks.
+    metrics: list[Metrics] = field(default_factory=list)
+    operations: list[str] = field(default_factory=list)
 
     def access(self) -> IdentityAccess:
         return IdentityAccess.for_files(self.persons, self.policy)
@@ -166,6 +171,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
             access: Any = None) -> Process:
     """One Nora process: its own slots and pipeline over the world's database."""
     metrics = Metrics()
+    world.metrics.append(metrics)
     store = world.record_store(acts)
     sink = SinkSender()
     access = access or world.access()
@@ -183,20 +189,30 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         adapters={sink.platform: sink, PORTAL: PortalSurface()}, metrics=metrics,
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),
-        portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts))
+        portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts,
+                           lines=SqlTranscriptHistory(world.engine)))
     return Process(runner, model, sink, metrics, store, background)
 
 
 async def owe(world: World, text: str, *, person: str = PERSON, at_ms: int) -> int:
     """The person's line and the turn it is owed, in one write, as the portal's intake records
     them; the id of the turn row."""
+    operation = str(uuid.uuid4())
+    world.operations.append(operation)
+    return await owe_on(world.record_store(), world.bridge, text, person=person, at_ms=at_ms,
+                        operation=operation, unit=UNIT)
+
+
+async def owe_on(record: SqlRecordStore, bridge: SqlBridgeStore, text: str, *, person: str,
+                 at_ms: int, operation: str, unit: str) -> int:
+    """`owe` on a given record store and bridge store, a composed app's included."""
     line = NormalizedMessage(
-        PORTAL, person, "dm", person, None, at_ms, text, {}, message_id=str(uuid.uuid4()),
-        admitted_unit=UNIT)
+        PORTAL, person, "dm", person, None, at_ms, text, {}, message_id=operation,
+        admitted_unit=unit)
     tag_id = uuid.uuid4().hex[:12]
 
     async def turn(conn: Any, row_id: int) -> None:
-        await world.bridge.enqueue_work(
+        await bridge.enqueue_work(
             conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
             conversation_id=person, payload={
                 "tag_id": tag_id, "message": message_to_dict(line), "message_row_id": row_id,
@@ -204,10 +220,23 @@ async def owe(world: World, text: str, *, person: str = PERSON, at_ms: int) -> i
                 "occasion": "tag", "admission": None,
             })
 
-    await world.record_store().append(
+    await record.append(
         message=line, person_id=person, delivery_status=DeliveryStatus.SENT, tx_hook=turn)
-    async with world.engine.connect() as conn:
+    async with bridge._engine.connect() as conn:
         return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
+
+
+def leaks(world: World, logs: str, spans: Any) -> list[str]:
+    """What logs, span names and attributes, and metric labels say of a person, a room, an id or
+    a text: their ids, the bodies and replies (every one says `Fixture`), her lines' handles and
+    the operation ids."""
+    secrets = (PERSON, FORMER, OTHER, "Fixture", "reply-to-", "turn:", *world.operations)
+    said = [logs]
+    for span in spans:
+        said += [span.name, *map(str, (span.attributes or {}).values())]
+        said += [str(value) for event in span.events for value in (event.attributes or {}).values()]
+    said += [str(labels) for metrics in world.metrics for _, labels in metrics.snapshot()]
+    return sorted({secret for secret in secrets for text in said if secret in text})
 
 
 async def died(world: World, dead: Process, work_id: int, *, person: str = PERSON) -> None:

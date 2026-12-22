@@ -306,8 +306,7 @@ class TranscriptInjection:
     async def _portal_recent(
         self, msg: NormalizedMessage, as_of_ms: int | None,
     ) -> tuple[TranscriptRow, ...]:
-        """A portal room's own lines: its person's under their id or a former one, and never a
-        line of an account, a group or another person's room, whatever its id."""
+        """Its person's portal lines, under any of their ids; no other room's, whatever its id."""
         try:
             if self._portal_lines is None:
                 raise LookupError("portal lines unwired")

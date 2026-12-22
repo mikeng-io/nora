@@ -5,6 +5,7 @@ the turn, and a `direct` that cannot be asked puts it back without spending an a
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -14,17 +15,20 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget
 
 log = logging.getLogger("nora.app.portal_turns")
+#: Her newest lines a turn looks through for its own, and a time after every line.
+_NEWEST, _NEVER = 64, 2**62
 
 
 class PortalTurns:
-    def __init__(self, *, access: Any, policy: Any, acts: Any) -> None:
+    def __init__(self, *, access: Any, policy: Any, acts: Any, lines: Any) -> None:
         self._access = access
         self._policy = policy
         self._acts = acts  # the record store's delivery acts; None without the graph
+        self._lines = lines  # her sent lines of a room (`SqlTranscriptHistory.own_sends`)
 
     async def ready(self, runner: Any, work: Any) -> bool:
         """Whether the claimed turn may take the slot. When not, it has been ended or put back."""
-        lines = await runner._store.turn_lines(work)
+        lines = await self._written(work)
         if lines:
             await self._settle(work, lines)
             await runner._finish(work, "done", {"disposition": "answered"})
@@ -35,6 +39,14 @@ class PortalTurns:
         elif not allowed:
             await runner._finish(work, "intentional_skip", {"admission": "direct_denied"})
         return bool(allowed)
+
+    async def _written(self, work: Any) -> tuple[str, ...]:
+        # Her newest lines of the room hold this turn's: no later turn of the room runs before it.
+        mine = f"turn:{work.id}:"
+        sent = await self._lines.own_sends(
+            ((PORTAL, work.conversation_id),), start_ms=0, end_ms=_NEVER, limit=_NEWEST)
+        handles = (json.loads(hit.row.raw_json or "{}").get("message_id") for hit in sent)
+        return tuple(h for h in handles if isinstance(h, str) and h.startswith(mine))
 
     async def _settle(self, work: Any, lines: tuple[str, ...]) -> None:
         if self._acts is None:

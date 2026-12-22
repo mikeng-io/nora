@@ -25,7 +25,6 @@ from .schema import (
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
-    MESSAGES,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
@@ -256,10 +255,9 @@ class SqlBridgeStore:
 
     async def repark_work(self, work_id: int, *, generation: int,
                           seconds: float | None, waiting_for: str | None = None) -> None:
-        """Advance the generation when requeuing so stale attempts cannot finish. Waiting is not
-        failing: `seconds=None` or a `waiting_for` hands the claim's attempt back, and the row keeps
-        `waiting_for` for its next claim. `seconds=None` waits half the row's age, 1 to 60
-        seconds."""
+        """Advance the generation so stale attempts cannot finish. Waiting is not failing: with
+        `seconds=None` (half the row's age, 1 to 60 s) or a `waiting_for`, which the row keeps for
+        its next claim, the claim's attempt is handed back."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
@@ -314,17 +312,6 @@ class SqlBridgeStore:
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
-
-    async def turn_lines(self, work: BridgeWork) -> tuple[str, ...]:
-        """The handles of Nora's lines this turn already wrote in its portal room, in order."""
-        async with self._engine.connect() as conn:
-            rows = await conn.execute(sa.select(MESSAGES.c.platform_message_id).where(
-                MESSAGES.c.platform == PORTAL,
-                MESSAGES.c.conversation_id == work.conversation_id,
-                MESSAGES.c.is_nora == 1,
-                MESSAGES.c.platform_message_id.startswith(f"turn:{work.id}:", autoescape=True),
-            ).order_by(MESSAGES.c.id))
-            return tuple(rows.scalars())
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
         """Boot-scan + sweep source: work a dead owner left non-terminal.
