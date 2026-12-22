@@ -3,7 +3,7 @@ class: design
 subject: Nora's visual identity, one Nora in two forms, her canonical image and her emblem
 owns:
   - Mini and adult are one Nora: "Mini and the adult form are two representations of one identity, never two characters and never a more real Nora"
-  - clasp emblem: "the project's mark, Nora's five-petal Bauhinia clasp with one copper thread tied off, never drawn as her"
+  - clasp emblem: "the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her"
   - recognition anchors: "the features that must survive in every image of her"
 area: appearance
 links:
@@ -60,13 +60,20 @@ her without turning her face or proportions photorealistic.
 
 ## The clasp emblem
 
-The project's mark is **the clasp emblem** (`assets/nora-emblem.svg`): her five-petal Bauhinia clasp in
-petal, with one copper thread leaving a petal and tying off, a promise held. It
-is the only icon: beside the NORA wordmark, in every icon slot, and as the avatar
-that marks her words and her place among people. No portrait is cut down into an
-icon, and no second mark or monogram exists. The emblem is never given a face. A
-platform that forbids transparency gets a full-bleed paper square with the emblem
-inside, never a circle.
+The project's mark is **the clasp emblem** (`assets/nora-emblem.svg`): her Bauhinia clasp drawn
+as a crest. It is one shape in one colour, petal, with three stamens leaving the heart as
+one cut that shows the ground behind it. Nothing is laid on top, so it reads as one thing at every
+size and stands on any ground. The stamens are her thread inside the flower.
+
+- **It is a Bauhinia, not a pattern.** Its five petals are unequal, with narrow feet and space
+  between them; the stamens curl to one side. Five equal petals turned about a centre
+  read as a pinwheel and as the Hong Kong flag; pointed lobes on a stalk read as a leaf.
+- **It is the only icon:** beside the NORA wordmark, in every icon slot, and as the avatar that marks
+  her words and her place among people. No portrait is cut down into an icon, no second mark or
+  monogram exists, and the emblem is never given a face.
+- **Browser-tab sizes use the same flower drawn heavier** (`assets/nora-emblem-small.svg`), so the cut stays open.
+- **A platform that forbids transparency** gets a full-bleed paper square with the emblem inside,
+  never a circle.
 
 ## Runtime placement
 
