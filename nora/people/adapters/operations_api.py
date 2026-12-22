@@ -1,7 +1,8 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session».
+"""Route declaration for the `management` operations on Nora's API: «end a session» and
+turning recognition off or on.
 
-Every `management` kind a person makes needs fresh proof, except ending their own session:
-that only takes access away, so a borrowed device gains nothing by it."""
+Every `management` kind a person makes needs fresh proof, except ending their own session and
+turning their own recognition off: those only take away, so a borrowed device gains nothing."""
 
 from __future__ import annotations
 
@@ -17,18 +18,26 @@ from nora.domain.api import (
     CallerKind,
     ContractName,
     OperationAnswer,
+    OperationOutcome,
     OperationRequest,
     Read,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.recognition import (
+    RECOGNITION_KINDS,
+    TURN_OFF_RECOGNITION,
+    TURN_ON_RECOGNITION,
+    RecognitionOperations,
+)
 from nora.people.app.session_operations import (
     END_SESSION,
     ManagementOperation,
     ManagementRejection,
     SessionOperations,
 )
+from nora.people.app.session_operations import answer as unwired
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
@@ -46,12 +55,36 @@ class EndSessionOperation(BaseModel):
     subject: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
 
 
+class _OwnRecognition(BaseModel):
+    """A recognition choice names no subject: it is always the asking person's own."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+
+
+class TurnOffRecognitionOperation(_OwnRecognition):
+    """Typed request body for `turn_off_recognition`."""
+
+    kind: Literal["turn_off_recognition"]
+
+
+class TurnOnRecognitionOperation(_OwnRecognition):
+    """Typed request body for `turn_on_recognition`."""
+
+    kind: Literal["turn_on_recognition"]
+
+
+ManagementKind = Literal["end_session", "turn_off_recognition", "turn_on_recognition"]
+
+
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason only."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason only. A
+    recognition choice has no subject."""
 
     id: str
-    kind: Literal["end_session"]
-    subject: str
+    kind: ManagementKind
+    subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
 
@@ -71,8 +104,13 @@ def _now_utc() -> datetime:
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION})
-_KINDS: tuple[tuple[str, type[BaseModel]], ...] = ((END_SESSION, EndSessionOperation),)
+_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION})
+_KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
+    (END_SESSION, EndSessionOperation),
+    (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
+    (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+)
+_ALL_KINDS = frozenset({END_SESSION}) | RECOGNITION_KINDS
 
 
 def management_operations_route(
@@ -80,9 +118,11 @@ def management_operations_route(
     bindings: BindingStore,
     sessions: SessionAuthority,
     fresh_proof_window: timedelta,
+    recognition: RecognitionOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
-    """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`."""
+    """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
+    Without `recognition` its two kinds answer unavailable."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
@@ -90,9 +130,16 @@ def management_operations_route(
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ManagementOperationItem]:
         body = request.payload
-        if not isinstance(body, EndSessionOperation) or body.kind != END_SESSION:
+        if isinstance(body, EndSessionOperation):
+            answer = await ops.end(request.caller, operation_id=body.id, session_id=body.subject)
+        elif isinstance(body, (TurnOffRecognitionOperation, TurnOnRecognitionOperation)):
+            if recognition is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await recognition.submit(
+                    request.caller, kind=body.kind, operation_id=body.id)
+        else:
             raise TypeError("unexpected management operation payload")
-        answer = await ops.end(request.caller, operation_id=body.id, session_id=body.subject)
         payload = _to_item(answer.payload) if answer.payload is not None else None
         return cast("OperationAnswer[ManagementOperationItem]",
                     replace(cast("Any", answer), payload=payload))
@@ -100,7 +147,7 @@ def management_operations_route(
     async def _get(request: ReadRequest) -> Read[ManagementOperationItem]:
         if request.item_id is None:
             raise ValueError("a management operation read needs its id")
-        read = await ops.get(request.caller, operation_id=request.item_id)
+        read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

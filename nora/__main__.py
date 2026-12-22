@@ -259,8 +259,9 @@ class App:
             deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
-            if deps.social_perception is not None:
-                deps.background.spawn(deps.social_perception.run())
+            for beside in (deps.social_perception, deps.recognition_loop):
+                if beside is not None:
+                    deps.background.spawn(beside.run())
         else:
             log.info("social poller disabled ([social.poll] enabled = false)")
         # A story frame's bytes go at their bound even with the poller off.
@@ -268,8 +269,7 @@ class App:
             deps.background.spawn(deps.story_expiry.run())
         else:
             log.info("story media expiry off ([social] story_expiry_enabled = false)")
-        # The computer session sweeper: composition builds it only while
-        # `[computer] enabled`.
+        # Composition builds the computer session sweeper only while `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(
                 deps.computer_sweeper, deps.metrics,
@@ -337,6 +337,8 @@ class App:
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
+        if deps.recognition_notifier is not None and not self.driven:
+            deps.background.spawn(deps.recognition_notifier.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
         # Codes are made and sent here, where the accounts' platforms are held; any process

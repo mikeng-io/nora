@@ -25,6 +25,7 @@ from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
     EPISODE_SOURCES,
@@ -352,7 +353,7 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
     c, e = CLAIM.c, EDGE.c
     about = sa.select(e.src_id).where(
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
-        e.state == "live", graph_visible(EDGE),
+        e.state == "live", graph_visible(EDGE), not_about_sighting(e),
     ).distinct().subquery()
     claim = sa.select(c.id, c.part, c.asserted_at).where(
         c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
