@@ -133,7 +133,9 @@ export function music(): Plugin {
     if (!TRACK.test(track)) return json(res, {}, 404);
     if (what === "levels") return void res.writeHead(200, { "Content-Type": "application/octet-stream" }).end(await measure(track));
     if (what !== "audio") return json(res, {}, 404);
-    const path = await fetched(track);
+    // Tried three times: then it cannot be had, which is all that lets a device pass it over.
+    const path = await fetched(track).catch(() => null);
+    if (!path) return json(res, {}, 404);
     const { size } = statSync(path);
     // An iPhone plays nothing that cannot be asked for in parts.
     const asked = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
@@ -144,7 +146,6 @@ export function music(): Plugin {
       ...(asked && { "Content-Range": `bytes ${from}-${to}/${size}` }),
     });
     say("sound", req.method, track, req.headers.range ?? "whole");
-    if (req.method === "HEAD") return void res.end();
     createReadStream(path, { start: from, end: to }).pipe(res);
   };
   const use = ({ middlewares }: { middlewares: Connect.Server }) => void middlewares.use("/dev/music", (req, res) => {
