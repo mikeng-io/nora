@@ -1,4 +1,5 @@
-"""The direct-room read's own rules: what Nora's lines show, and every way it fails closed."""
+"""The direct-line read's own rules: one access question, the owners it reads by, what Nora's
+lines show, when the answer says it is incomplete, and every way it fails closed."""
 
 from __future__ import annotations
 
@@ -7,17 +8,15 @@ from datetime import UTC, datetime
 
 import pytest
 
-from nora.conversation import DirectScope
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
+from nora.domain.managed import CheckResult, Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.transcript_history import RecordHit, RecordQuery
-from nora.testing.managed import FakeBindingStore
+from nora.domain.transcript_history import RecordHit
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 TS = int(NOW.timestamp() * 1000) - 60_000
-SCOPE = DirectScope(unit="u1", rooms=(("signal", "+85200000001"),),
-                    aliases=frozenset({"+85200000001"}))
 PNG = '[{"sha256": "' + "a" * 64 + '", "media_type": "image/png", "size": 3}]'
 
 
@@ -32,43 +31,101 @@ def hit(row_id: int, body: str, *, nora: bool = False, media_json: str | None = 
 
 
 class FakeTranscriptRows:
-    """`context_rows` over fixed hits, newest by `(ts, id)` first, cut at the query's end."""
+    """`direct_rows` over fixed hits, newest by `(ts, id)` first, cut at the query's end."""
 
     def __init__(self, hits: tuple[RecordHit, ...], *, more: bool | None = None,
-                 error: Exception | None = None, block: asyncio.Event | None = None) -> None:
-        self.hits, self.more, self.error, self.block = hits, more, error, block
-        self.calls: list[tuple[RecordQuery, str | None, frozenset[str] | None, bool]] = []
+                 unowned: bool = False, error: Exception | None = None,
+                 block: asyncio.Event | None = None) -> None:
+        self.hits, self.more, self.unowned = hits, more, unowned
+        self.error, self.block = error, block
+        self.owners: list[frozenset[str]] = []
 
-    async def context_rows(self, q: RecordQuery, *, as_of_ms: int, unit: str | None = None,
-                           wake_rooms: frozenset[str] | None = None, direct: bool = False):
-        self.calls.append((q, unit, wake_rooms, direct))
+    async def direct_rows(self, owners: frozenset[str], *, end_ms: int, as_of_ms: int,
+                          limit: int):
+        self.owners.append(owners)
         if self.block is not None:
             await self.block.wait()
         if self.error is not None:
             raise self.error
-        kept = sorted((h for h in self.hits if h.row.ts < q.end_ms),
+        kept = sorted((h for h in self.hits if h.row.ts < end_ms),
                       key=lambda h: (h.row.ts, h.row.id), reverse=True)
-        more = len(kept) > q.limit if self.more is None else self.more
-        return tuple(reversed(kept[:q.limit])), more, frozenset()
+        more = len(kept) > limit if self.more is None else self.more
+        return tuple(reversed(kept[:limit])), more, self.unowned
 
 
-def _reads(rows: FakeTranscriptRows, scopes=None, **kw) -> DirectTranscriptReads:
-    queue = list(scopes) if scopes is not None else None
+class FakeDirectAccess:
+    """Answers `direct` with the next queued verdict (the last one repeats)."""
 
-    async def _scope(viewer: str) -> DirectScope | None:
-        return queue.pop(0) if queue is not None else SCOPE
+    def __init__(self, *verdicts: Verdict, former: tuple[str, ...] = (),
+                 error: Exception | None = None) -> None:
+        self.verdicts = list(verdicts or (Verdict.ALLOWED,))
+        self.former, self.error = former, error
+        self.asked: list[tuple[Scope, str, str]] = []
 
-    return DirectTranscriptReads(scope=_scope, rows=rows, bindings=FakeBindingStore(),
-                                 screen=lambda _text: None, clock=lambda: NOW, **kw)
+    async def check(self, *, scope: Scope, person_id: str, permit: str) -> CheckResult:
+        self.asked.append((scope, person_id, permit))
+        if self.error is not None:
+            raise self.error
+        verdict = self.verdicts.pop(0) if len(self.verdicts) > 1 else self.verdicts[0]
+        return CheckResult(verdict)
+
+    async def former_persons(self, person_id: str) -> tuple[str, ...]:
+        return self.former
 
 
-async def test_the_read_asks_noras_own_direct_projection_over_the_whole_scope() -> None:
-    rows = FakeTranscriptRows((hit(1, "hello"),))
+def _reads(rows: FakeTranscriptRows, access: FakeDirectAccess | None = None,
+           primary: str | None = "u1", **kw) -> DirectTranscriptReads:
+    return DirectTranscriptReads(
+        access=access or FakeDirectAccess(), primary_unit=lambda: primary, rows=rows,
+        screen=lambda _text: None, clock=lambda: NOW, **kw,
+    )
 
-    await _reads(rows).list_messages("alice")
 
-    q, unit, aliases, direct = rows.calls[0]
-    assert (q.rooms, unit, aliases, direct) == (SCOPE.rooms, "u1", SCOPE.aliases, True)
+async def test_the_read_asks_direct_on_the_primary_unit_and_reads_by_every_id_of_the_viewer():
+    rows, access = FakeTranscriptRows((hit(1, "hello"),)), FakeDirectAccess(former=("old",))
+
+    read = await _reads(rows, access).list_messages("alice")
+
+    assert read.outcome is ReadOutcome.OK
+    assert rows.owners == [frozenset({"alice", "old"})]
+    assert access.asked == [(Scope(ScopeKind.UNIT, "u1"), "alice", "direct")] * 2
+
+
+@pytest.mark.parametrize("verdicts", [
+    (Verdict.DENIED,), (Verdict.ALLOWED, Verdict.DENIED),
+], ids=["denied", "lost-before-release"])
+async def test_without_direct_nothing_is_shown(verdicts) -> None:
+    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)),
+                        FakeDirectAccess(*verdicts)).list_messages("alice")
+
+    assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
+
+
+async def test_without_a_primary_unit_nothing_is_shown() -> None:
+    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), primary=None).list_messages("a")
+
+    assert read.outcome is ReadOutcome.NOTHING_FOUND
+
+
+@pytest.mark.parametrize("access", [
+    FakeDirectAccess(Verdict.UNAVAILABLE),
+    FakeDirectAccess(Verdict.UNKNOWN_SCOPE),
+    FakeDirectAccess(Verdict.ALLOWED, Verdict.UNAVAILABLE),
+    FakeDirectAccess(error=ConnectionError("access store down")),
+], ids=["unavailable", "unknown-scope", "unavailable-before-release", "raises"])
+async def test_access_that_cannot_be_read_is_unavailable(access) -> None:
+    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), access).list_messages("alice")
+
+    assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None
+
+
+@pytest.mark.parametrize("hits", [(), (hit(1, "hello"),)], ids=["only-line", "beside-others"])
+async def test_an_unowned_line_of_the_viewers_makes_the_answer_incomplete(hits) -> None:
+    read = await _reads(FakeTranscriptRows(hits, unowned=True)).list_messages("alice")
+
+    assert read.outcome is ReadOutcome.OK and read.complete is False
+    assert read.payload is not None and read.payload.complete
+    assert [m.text for m in read.payload.items] == [h.row.body for h in hits]
 
 
 @pytest.mark.parametrize(("status", "shown"), [
@@ -94,16 +151,6 @@ async def test_a_line_with_only_an_attachment_carries_its_key() -> None:
     assert line.text is None and [a.key for a in line.attachments] == ["a" * 64]
 
 
-async def test_a_scope_that_changes_during_the_read_is_unavailable() -> None:
-    moved = DirectScope(unit="u1", rooms=(("signal", "+85200000009"),),
-                        aliases=frozenset({"+85200000009"}))
-
-    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)),
-                        scopes=[SCOPE, moved]).list_messages("alice")
-
-    assert read.outcome is ReadOutcome.UNAVAILABLE
-
-
 async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> None:
     read = await _reads(FakeTranscriptRows((), more=True)).list_messages("alice")
 
@@ -116,6 +163,17 @@ async def test_a_reader_error_is_unavailable() -> None:
     read = await _reads(rows).list_messages("alice")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE and not read.complete
+
+
+async def test_a_failed_read_logs_no_person_address_or_text(caplog) -> None:
+    rows = FakeTranscriptRows((hit(1, "private words"),), error=ConnectionError("+85200000001"))
+    caplog.set_level("DEBUG")
+
+    await _reads(rows, FakeDirectAccess(former=("old-id",))).list_messages("alice")
+
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert logged and not any(
+        secret in logged for secret in ("alice", "old-id", "+85200000001", "private words"))
 
 
 async def test_a_read_past_its_timeout_is_unavailable() -> None:

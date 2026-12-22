@@ -64,7 +64,7 @@ WriteRefusal = Literal[
     "duplicate_delivery",
     "already_delivered", "uncertain_prior",
     "not_this_delivery", "passive_commit_only", "citation_outside_pass",
-    "not_a_commit", "room_busy", "occasion_part",
+    "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded",
     skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal,
 ]
