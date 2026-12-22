@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import socket
 import sys
 from typing import Any
 
@@ -18,7 +19,7 @@ from nora.agent import factory
 from nora.agent.bedrock import BedrockConnection
 from nora.agent.bedrock_models import ModelChoiceError
 from nora.obs.logging import setup_logging
-from tests.unit.bedrock_wire import NOVA, REGION, BedrockWire, answer
+from tests.unit.bedrock_wire import NOVA, REGION, BedrockWire, answer, made_up_sign_in
 
 SECRET = "made-up-sign-in-value"  # noqa: S105 — generated, never a real one
 WORDS = "words somebody wrote"
@@ -27,18 +28,7 @@ AWS_HOST = f"https://bedrock-runtime.{REGION}.amazonaws.com"
 
 @pytest.fixture(autouse=True)
 def aws(monkeypatch, tmp_path):
-    """A made-up sign-in and no machine profile; returns the profile file AWS's chain reads."""
-    profile = tmp_path / "aws-config"
-    profile.write_text("")
-    monkeypatch.setenv("AWS_CONFIG_FILE", str(profile))
-    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "absent"))
-    monkeypatch.setenv("BOTO_CONFIG", str(tmp_path / "absent"))
-    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "generated")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "generated")
-    for name in ("AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"):
-        monkeypatch.delenv(name, raising=False)
-    return profile
+    return made_up_sign_in(monkeypatch, tmp_path)
 
 
 def _no_keys(monkeypatch) -> None:
@@ -58,6 +48,21 @@ def test_no_configured_address_moves_her_words_from_aws(aws, monkeypatch, named_
         monkeypatch.setenv(named_by, "http://elsewhere.invalid")
     client = BedrockConnection(region=REGION, timeout_seconds=30.0).client
     assert client.meta.endpoint_url == AWS_HOST
+
+
+async def test_aws_client_monitoring_is_sent_nothing(monkeypatch):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as monitor:
+        monitor.bind(("127.0.0.1", 0))
+        monitor.settimeout(0.2)
+        monkeypatch.setenv("AWS_CSM_ENABLED", "true")
+        monkeypatch.setenv("AWS_CSM_HOST", "127.0.0.1")
+        monkeypatch.setenv("AWS_CSM_PORT", str(monitor.getsockname()[1]))
+        monkeypatch.setenv("AWS_SESSION_TOKEN", SECRET)
+        wire = BedrockWire(answer({"text": "a"}))
+        await _ask(wire)
+        assert wire.headers[0]["x-amz-security-token"] == SECRET
+        with pytest.raises(TimeoutError):
+            monitor.recv(65_535)
 
 
 def test_a_stalled_read_ends_at_the_configured_timeout():

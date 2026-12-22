@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from strands.telemetry import tracer as sdk_telemetry
-from strands.types.exceptions import ModelThrottledException
+from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
 from nora.agent import factory, tool_choice
 from nora.agent.bedrock import BedrockCallError
@@ -34,7 +34,15 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.obs.metrics import Metrics
-from tests.unit.bedrock_wire import ERGO, NOVA, USAGE, BedrockWire, answer, frame
+from tests.unit.bedrock_wire import (
+    ERGO,
+    NOVA,
+    USAGE,
+    BedrockWire,
+    answer,
+    frame,
+    made_up_sign_in,
+)
 
 DASH = "\u2014"
 HELLO = [{"role": "user", "content": [{"text": "hello"}]}]
@@ -43,10 +51,8 @@ TOOLS = [{"name": "message_send", "description": f"Send it {DASH} now",
 
 
 @pytest.fixture(autouse=True)
-def _signed_in(monkeypatch):
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "generated")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "generated")
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+def _signed_in(monkeypatch, tmp_path):
+    made_up_sign_in(monkeypatch, tmp_path)
 
 
 def _source(wire: BedrockWire, model: str = NOVA, **spec: Any) -> factory.ModelSource:
@@ -235,6 +241,14 @@ async def test_a_refused_request_is_not_retried_and_says_which_field_and_status(
     assert str(caught.value).startswith("Bedrock refused the call: ValidationException (HTTP 400")
     assert str(caught.value).endswith("does not support toolConfig.toolChoice.any")
     assert _model_error(caught.value).endswith("(HTTP 400)")
+
+
+async def test_a_history_too_long_for_the_model_is_told_apart_so_it_can_be_trimmed():
+    wire = BedrockWire(
+        (400, "ValidationException", "Input is too long for requested model."))
+    with pytest.raises(ContextWindowOverflowException):
+        await _call(_source(wire).create())
+    assert len(wire.requests) == 1
 
 
 async def test_a_request_that_cannot_be_built_is_not_retried():

@@ -21,15 +21,14 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.metrics import Metrics
 from nora.subject.model_gateway import ModelGateway
 from tests.builders import override_config
-from tests.unit.bedrock_wire import ERGO, NOVA, REGION
+from tests.unit.bedrock_wire import ERGO, NOVA, REGION, made_up_sign_in
 
 AWS = {"api": "bedrock-converse", "region": REGION}
 
 
 @pytest.fixture(autouse=True)
-def _signed_in(monkeypatch):
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "generated")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "generated")
+def _signed_in(monkeypatch, tmp_path):
+    made_up_sign_in(monkeypatch, tmp_path)
 
 
 def _config(path, provider=AWS, comprehension=False, **llm) -> Config:

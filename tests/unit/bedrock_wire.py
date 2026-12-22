@@ -7,8 +7,10 @@ import struct
 import threading
 from binascii import crc32
 from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
 from typing import Any
 
+import pytest
 from botocore.awsrequest import AWSResponse
 
 from nora.agent.bedrock import BedrockConnection
@@ -19,6 +21,21 @@ ERGO = "global.amazon.ergo-1.0"
 USAGE = {"inputTokens": 10, "outputTokens": 4, "totalTokens": 14}
 
 Event = tuple[str, dict[str, Any]]
+
+
+def made_up_sign_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A made-up sign-in and nothing of this machine's; returns the profile file AWS reads."""
+    profile = tmp_path / "aws-config"
+    profile.write_text("")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(profile))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "absent"))
+    monkeypatch.setenv("BOTO_CONFIG", str(tmp_path / "absent"))
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "generated")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "generated")
+    for name in ("AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"):
+        monkeypatch.delenv(name, raising=False)
+    return profile
 
 
 def _header(name: str, value: str) -> bytes:

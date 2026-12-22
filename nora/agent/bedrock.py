@@ -283,6 +283,8 @@ class BedrockConnection:
             # Words and sign-in go to AWS only, whatever address the environment or profile names.
             # Set on the session so the role exchange obeys it too.
             core.set_config_variable("ignore_configured_endpoint_urls", True)
+            # AWS's client monitoring sends the session token in clear to whatever host it names.
+            core.set_config_variable("csm_enabled", False)
             session = boto3.Session(botocore_session=core, region_name=region)
             signed_in = signed_in or session.get_credentials() is not None
             # One attempt: a retry inside botocore would sleep outside the turn's deadline.
