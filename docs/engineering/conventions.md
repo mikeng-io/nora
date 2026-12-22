@@ -302,7 +302,7 @@ the orchestrator writes work issues. See [handoffs](../../.agents/skills/nora-di
 | status | GitHub's issue status. Backlog: deferred; Todo: bounded/ready; In progress: executing or blocked with cause; In review; Done: evidenced completion; Not planned/Duplicate: reason/canonical link |
 | priority | one label on every open issue: `priority: urgent`, `high`, `medium` or `low`, distinct from roadmap horizon |
 | type | one label on every issue: `type: bug`, `type: feature` or `type: improvement` |
-| area | one `area: ` label, one per code area in `docs/engineering/code-map.md` (`area: cognition` covers `docs/design/cognition/` and its loops); a new one only with a new code area |
+| area | one `area: ` label from the repository's own list (`gh label list -R mikeng-io/nora-work`; each says what it covers); a new one only with a new code area |
 | relations | sub-issues for delegated units, blocked-by for dependencies, a milestone for a split outcome |
 | references | roadmap item and GitHub report when applicable; repository/base, session thread, PR and evidence as execution produces them |
 
