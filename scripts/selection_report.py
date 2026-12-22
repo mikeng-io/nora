@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from statistics import median, quantiles
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts import affected_tests as selector
@@ -25,7 +26,9 @@ def _static_snapshot(repo: Path, usage: FixtureUsage) -> Iterator[None]:
     # and fixture index, while running the real per-change selection rules.
     build_dependencies = selector.TestDependencies
     dependencies = None
-    state = selector._FixtureState(repo, usage)
+    state = selector.FixtureState(repo, usage)
+    # No execution record: each module counts as an import-time change.
+    unrecorded = SimpleNamespace(tests_of=lambda path: set(), changed=lambda path: (set(), True))
 
     def dependency_index(*args):
         nonlocal dependencies
@@ -34,7 +37,7 @@ def _static_snapshot(repo: Path, usage: FixtureUsage) -> Iterator[None]:
         return dependencies
 
     with (
-        patch.object(selector, "_testmon_targets", lambda repo: set()),
+        patch.object(selector, "_executions", lambda repo: unrecorded),
         patch.object(selector, "_scan_tests", cache(selector._scan_tests)),
         patch.object(selector, "_import_graph", cache(selector._import_graph)),
         patch.object(selector, "_fixture_state", lambda repo: state),

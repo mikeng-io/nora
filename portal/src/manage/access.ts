@@ -1,5 +1,6 @@
 import { sampled } from "../api/demo";
-import type { Action, ManageOp, Place, Statement } from "../api/proposed";
+import type { Action, Place, Statement } from "../api/managed";
+import type { ManageOp } from "../api/proposed";
 
 /** What stands for somebody, as one thing. To talk and to see are two statements, so one may stand or be denied without the other: `mute` and `blind` are a deny of one alone. */
 export type Given = "talk" | "speak" | "look" | "mute" | "blind" | "none" | "shut";
@@ -14,7 +15,7 @@ export type Stands = (who: Who, place: string) => Statement[];
 export function reader(statements: Statement[]): Stands {
   const all = new Map<string, Statement[]>();
   for (const s of statements) {
-    const key = `${s.place} ${s.subject === "anyone" ? s.subject : s.subject.id}`, own = all.get(key);
+    const key = `${s.resource} ${s.subject === "anyone" ? s.subject : s.subject.id}`, own = all.get(key);
     if (own) own.push(s);
     else all.set(key, [s]);
   }
