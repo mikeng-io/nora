@@ -503,7 +503,7 @@ def requires_cross_vendor_review(
 
 
 def check_pr(github, repository: str, number: int, event_head: str = "",
-             event_draft: bool | None = None) -> int:
+             event_draft: bool = False) -> int:
     try:
         item = github("GET", f"/repos/{repository}/pulls/{number}")
     except Exception:
@@ -525,7 +525,8 @@ def check_pr(github, repository: str, number: int, event_head: str = "",
             )
         raise
     # The job is named for the event's draft state, so its verdict must judge that same state.
-    draft = item["draft"] = bool(item.get("draft")) if event_draft is None else event_draft
+    # A dispatch has none and runs under the required name: it judges by the ready rules.
+    draft = item["draft"] = event_draft
     save_text(item)
 
     def publish(conclusion: str, title: str, summary: str) -> None:
@@ -658,7 +659,8 @@ def main() -> int:
     repository = os.environ["GITHUB_REPOSITORY"]
     pull = event.get("pull_request", {})
     return (
-        check_pr(api, repository, number, pull.get("head", {}).get("sha", ""), pull.get("draft"))
+        check_pr(api, repository, number, pull.get("head", {}).get("sha", ""),
+                 bool(pull.get("draft")))
         if kind == "pr"
         else check_issue(api, repository, number)
     )

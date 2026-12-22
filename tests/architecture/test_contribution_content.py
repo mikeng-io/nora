@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import json
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -304,6 +305,18 @@ def test_a_miss_fails_only_when_the_event_was_for_a_ready_pr(
     assert content.check_pr(github, "owner/repo", 104, event_draft=event_draft) == code
     assert github.calls[-1][2]["conclusion"] == conclusion
     assert github.calls[-1][2]["output"]["title"] == "PR content needs changes"
+
+
+def test_a_dispatched_run_judges_a_draft_by_the_ready_rules(tmp_path, monkeypatch):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"kind": "pr", "number": "104"}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    github = GitHub(pr(body="TBD") | {"draft": True})
+    monkeypatch.setattr(content, "api", github)
+    assert content.main() == 1
+    assert github.calls[-1][2]["conclusion"] == "failure"
 
 
 def test_a_drafts_lenient_verdict_never_carries_the_required_check_name():

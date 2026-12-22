@@ -237,6 +237,7 @@ python3 scripts/configure_github_rules.py --apply    # write it, then read it al
 and the `checks`, `acceptance` and `pr-metadata` jobs (the last runs the PR content check and fails
 on a bad title, body or branch). It does not need an up-to-date branch. `acceptance` is Affected's
 verdict; on a draft its skipped job carries another name, because GitHub counts a skip as a pass.
+`pr-metadata` is renamed on a draft too, where it reports misses without failing.
 Three names are easy to confuse: `CI` is the workflow and `checks` its required final job;
 `Contribution content` is the workflow and `pr-metadata` its required job, which also publishes an informational `PR content`
 check run on the PR head. Wait on `checks`, `acceptance` and `pr-metadata`. Force-push and
