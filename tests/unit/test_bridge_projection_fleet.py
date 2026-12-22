@@ -236,12 +236,13 @@ def test_all_mode_uses_per_platform_legs_and_tolerates_disabled(
         None, config_path=tmp_path / 'config.toml',
         out_dir=tmp_path, metrics=None)
     by_platform = {p.platform: p for p in publishers}
-    assert set(by_platform) == {'signal', 'discord', 'whatsapp', 'instagram'}
+    assert set(by_platform) == {'signal', 'discord', 'whatsapp', 'instagram', 'telegram'}
     assert by_platform['signal'].account_key == 'leg-7'
     assert by_platform['whatsapp'].account_key == 'wa-leg'
     # Missing legs become deny-sentinels, never a guessed grant.
     assert by_platform['discord'].account_key == 'unset'
     assert by_platform['instagram'].account_key == 'unset'
+    assert by_platform['telegram'].account_key == 'unset'
 
 
 def test_all_mode_disabled_platform_needs_no_credential(
@@ -258,6 +259,8 @@ def test_all_mode_disabled_platform_needs_no_credential(
     # the deny-sentinel — their deny artifact comes from enabled:false.
     assert by_platform['discord'].account_key != 'unset'
     assert by_platform['instagram'].account_key != 'unset'
+    assert not cfg.platforms.telegram.enabled  # off by default: no Telegram leg needed
+    assert by_platform['telegram'].account_key != 'unset'
 
 
 def test_all_mode_malformed_env_leg_degrades_not_crashes(tmp_path, monkeypatch):

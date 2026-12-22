@@ -979,19 +979,16 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "violation.",
         ("check",),
     ),
-    # One-time codes (`nora.app.otp`). The API answers every request the same
-    # way, so these are where "recorded", "nobody by that name" and "rate limited" can be
-    # told apart; a recorded request with no send beside it was never sent.
+    # One-time codes (`nora.app.otp`): the API answers every request alike, so only these tell
+    # them apart; a recorded request with no send beside it was never sent.
     _CounterSpec(
         "nora_otp_requests_total",
-        "Requests for a one-time code, by platform and outcome ("
-        + " / ".join(otp.REQUEST_OUTCOMES) + ").",
+        "Requests for a one-time code, by outcome (" + " / ".join(otp.REQUEST_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(
         "nora_otp_sends_total",
-        "Recorded code requests a sender claimed, by platform and outcome ("
-        + " / ".join(otp.SEND_OUTCOMES) + ").",
+        "Code requests a sender claimed, by outcome (" + " / ".join(otp.SEND_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(
@@ -1168,6 +1165,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the thread's privacy could not be read. It carries no thread id, name or content.",
         ("reason",),
     ),
+    _CounterSpec("nora_telegram_updates_total", "Telegram updates confirmed, by outcome "
+                 "(captured, denied, refused, uncaptured) and reason; no chat id or content.",
+                 ("outcome", "reason")),
     _CounterSpec(
         "nora_api_reads_total",
         "API reads by declared contract ("

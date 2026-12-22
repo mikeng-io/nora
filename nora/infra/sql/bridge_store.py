@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -78,6 +78,13 @@ def request_hash(request: dict[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+async def _tell_of_turns(conn: AsyncConnection, *changed: Mapping[Any, Any]) -> None:
+    """Tell each portal turn's person, as a new line does, that where its answer stands changed."""
+    for holder in {row["conversation_id"] for row in changed
+                   if row["kind"] == "turn" and row["platform"] == PORTAL}:
+        await publish(conn, line_change(holder))
 
 
 class SqlBridgeStore:
@@ -253,6 +260,7 @@ class SqlBridgeStore:
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
                 updated_at=sql_clock(conn, sa.func.now())))
+            await _tell_of_turns(conn, row)
             return _work({**row, "generation": new_generation})
 
     async def repark_work(self, work_id: int, *, generation: int,
@@ -261,7 +269,7 @@ class SqlBridgeStore:
         `seconds=None` (half the row's age, 1 to 60 s) or a `waiting_for`, which the row keeps for
         its next claim, the claim's attempt is handed back."""
         async with self._engine.begin() as conn:
-            await conn.execute(sa.text(
+            parked = await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
                 " attempts = attempts - CAST(:waiting AS int),"
@@ -273,18 +281,18 @@ class SqlBridgeStore:
                 "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
-                " AND state = 'running'"),
+                " AND state = 'running' RETURNING kind, platform, conversation_id"),
                 {"s": seconds, "id": work_id, "g": generation,
                  "waiting": int(seconds is None or waiting_for is not None),
                  "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
+            await _tell_of_turns(conn, *parked.mappings())
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,
                           result: dict[str, Any] | None = None) -> bool:
         """Fenced completion — a stale generation writes nothing and answers
-        False so the caller knows ownership was lost rather than completed. A portal turn's end
-        tells its person's open streams, as a new line does, in the same transaction."""
+        False so the caller knows ownership was lost rather than completed."""
         # "retryable_failure" is a named non-terminal state (claimable again
         # after `due_at`), "pending" the plain re-park; both leave
         # `completed_at` unset, which is what non-terminal means on the row.
@@ -303,12 +311,10 @@ class SqlBridgeStore:
             updated_at=sql_clock(conn, sa.func.now()),
             completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None)
             .returning(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.platform, BRIDGE_WORK.c.conversation_id))
-        ended = res.one_or_none()
+        ended = res.mappings().one_or_none()
         if ended is None:
             return False
-        # An end that wrote no line would otherwise reach an open portal only at its next read.
-        if state in WORK_TERMINAL and ended.kind == "turn" and ended.platform == PORTAL:
-            await publish(conn, line_change(ended.conversation_id))
+        await _tell_of_turns(conn, ended)
         return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
@@ -351,8 +357,11 @@ class SqlBridgeStore:
                 "     AND l.objid = hashtext("
                 "       bridge_work.platform || ':' ||"
                 "       bridge_work.conversation_id)::oid"
-                " )"), {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
-            return res.rowcount or 0
+                " ) RETURNING kind, platform, conversation_id"),
+                {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
+            expired = res.mappings().all()
+            await _tell_of_turns(conn, *expired)
+            return len(expired)
 
     async def renew_lease(self, work_id: int, *, generation: int,
                           owner: str, lease_seconds: int) -> bool:
