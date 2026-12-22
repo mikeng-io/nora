@@ -12,7 +12,7 @@ import { discard, holdsText, unsent } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { platformName } from "../shell/people";
-import { askAgain, useMe } from "../shell/session";
+import { signedOut, useMe } from "../shell/session";
 import { unitsOf } from "../threads/data";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -191,7 +191,7 @@ function Devices() {
     });
     if (!done || !here) return;
     if (own.who !== null) discard(own.who);
-    askAgain();
+    signedOut();
   };
   return (
     <div className="blk">

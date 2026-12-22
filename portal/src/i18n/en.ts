@@ -25,6 +25,7 @@ export const en = {
   "frame.now": "Now",
   "frame.openMap": "Open the map",
   "frame.offline": "Offline. What you see may be old, and what you write waits and is sent once.",
+  "frame.away": "Nora can't be reached. What you see may be old, and what you write waits and is sent once.",
 
   "people.you": "you",
   "platform.signal": "Signal",

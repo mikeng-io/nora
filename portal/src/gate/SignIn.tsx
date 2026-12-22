@@ -24,6 +24,8 @@ export function SignIn() {
   // Whoever was here before, the next person starts from nothing.
   useEffect(() => signedOut(), []);
   const enter = () => {
+    // Other open pages may still show whoever was here before; they ask again now rather than once this one has loaded.
+    signedOut();
     demo.signedIn.set(true);
     void navigate({ to: "/", viewTransition: true });
   };

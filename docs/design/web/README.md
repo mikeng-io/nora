@@ -107,9 +107,12 @@ when something was not sent.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.
-When she cannot be asked, whoever was signed in last on the device finds their own unsent
-words and nothing of hers, and nothing is sent until she has said who is there. Signing out
-and the sign-in page forget who that was, and a change on one open page reaches the others.
+She is asked again whenever it may have changed: the network returned, the page was left and
+is looked at again, another open page changed it, or a read was refused. Until she has
+answered, what is on screen stays, and nothing is read, sent or done. When she cannot be
+asked, whoever was signed in last on the device finds their own unsent words and nothing of
+hers, and nothing is sent until she has said who is there. Signing out and the sign-in page
+forget who that was, and a change on one open page reaches the others.
 
 ## Invariants
 

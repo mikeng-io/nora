@@ -15,7 +15,7 @@ import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { askAgain, doubt, onOthers, present, recall, session, useMe } from "./session";
+import { doubt, onOthers, present, recall, session, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar } from "./people";
@@ -53,7 +53,7 @@ export function Frame() {
   const offline = useOffline();
   const { person, sure, asking } = session.use();
   const { data, dataUpdatedAt, error, errorUpdateCount, refetch } = useQuery({ ...q.me(asking), refetchInterval: sure ? false : 5_000 });
-  useEffect(() => onOthers(askAgain), []);
+  useEffect(onOthers, []);
   // The way to Nora went or came back: what she said before is no longer enough to send anything on.
   useEffect(() => {
     doubt();
@@ -65,7 +65,7 @@ export function Frame() {
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
   if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
-  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => void refetch()}><Inside /></Own>;
+  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}><Inside away={offline || !!error} /></Own>;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
@@ -100,7 +100,8 @@ function Away() {
   );
 }
 
-function Inside() {
+/** `away`: Nora cannot be reached, or cannot say who is here, so nothing new is read and nothing is sent. */
+function Inside({ away }: { away: boolean }) {
   useLiveChanges();
   useSignalRead();
   const me = useMe();
@@ -128,7 +129,7 @@ function Inside() {
     return () => was?.focus();
   }, [sheet]);
 
-  const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", offline ? "offline" : ""].filter(Boolean).join(" ");
+  const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
       <Rail inert={sheet} />
@@ -136,7 +137,7 @@ function Inside() {
         <div className="off" role="status">
           <span>
             <WifiOff className="i" aria-hidden="true" />
-            {offline && t("frame.offline")}
+            {away && t(offline ? "frame.offline" : "frame.away")}
           </span>
         </div>
         {wide && !open && (
