@@ -239,12 +239,17 @@ by the kind and size of the collection, never by which platform it is on:
   ([administration](administration.md#what-it-may-change)).
 - **The list limit is one number for every platform**, no larger than the largest member
   list whose registration has been measured.
-- **A group that cannot be shown to be closed is treated as open.**
+- **A group is open when its platform says strangers can walk in**: it is public, or its
+  join link is on and needs no approval. Where the platform cannot say whether a link is in
+  use, as on WhatsApp, the group counts as closed here, because registering grants nothing
+  and the limit still holds. What a link lets others into is asked when the
+  [room is registered](administration.md#registering-a-room).
 - **Speaking is sending a message of one's own**, a voice note included. A join notice, a
   reaction, a vote or an edit is not speaking.
 - **First speaking registers the account the platform names as the sender**, on its
-  [permanent identifier](identity.md#identifiers). A message that names none, such as one sent as a channel or by an
-  anonymous administrator, registers nobody. Neither does a private message by itself.
+  [permanent identifier](identity.md#identifiers). A message that names none, such as one
+  sent as a channel or by an anonymous administrator, registers nobody. Neither does a
+  private message by itself.
 - It says who spoke, never who else is present. A member who is not registered still counts
   in a room's audience as somebody unknown.
 - **Where the list is not used, no statement is derived from it.** A large server is opened
