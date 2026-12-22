@@ -12,6 +12,7 @@ import traceback
 from typing import Any
 
 import pytest
+from aiohttp import web
 
 from nora.platform.bridge.client import rate_limit_wait
 from nora.platform.bridge.service import action_response
@@ -159,11 +160,24 @@ def _every_text(exc: BaseException) -> str:
     return "\n".join(parts)
 
 
-@pytest.mark.parametrize("failure", ["refused-connection", "severed-answer", "error-answer"])
-async def test_the_bot_token_never_appears_in_a_failing_request(fake, failure, caplog):
+async def _redirect_loop(aiohttp_server) -> str:
+    """A misbehaving proxy, the fault injector: aiohttp's TooManyRedirects quotes the full URL."""
+    async def again(request: web.Request) -> web.Response:
+        raise web.HTTPFound(request.path)
+
+    app = web.Application()
+    app.router.add_route("*", "/{path:.*}", again)
+    return str((await aiohttp_server(app)).make_url("")).rstrip("/")
+
+
+@pytest.mark.parametrize("failure", ["refused-connection", "severed-answer", "error-answer",
+                                     "redirect-loop"])
+async def test_the_bot_token_never_appears_in_a_failing_request(fake, failure, caplog,
+                                                                 aiohttp_server):
     """The Bot API carries the token in the URL path; aiohttp quotes URLs in its errors."""
     caplog.set_level(logging.DEBUG)
-    base = f"http://127.0.0.1:{_closed_port()}" if failure == "refused-connection" else fake.url
+    base = {"refused-connection": f"http://127.0.0.1:{_closed_port()}",
+            "redirect-loop": await _redirect_loop(aiohttp_server)}.get(failure, fake.url)
     if failure == "severed-answer":
         fake.drop_next_send = 1
     if failure == "error-answer":
@@ -172,12 +186,12 @@ async def test_the_bot_token_never_appears_in_a_failing_request(fake, failure, c
     with pytest.raises(BotApiError) as caught:
         await bot.call("sendMessage", {"chat_id": GROUP_ID, "text": "hi"})
     await bot.close()
-    expected = {"refused-connection": BotApiUnreachableError,
+    expected = {"refused-connection": BotApiUnreachableError, "redirect-loop": BotApiUncertainError,
                 "severed-answer": BotApiUncertainError}.get(failure, BotApiError)
     assert isinstance(caught.value, expected)
-    assert caught.value.__context__ is None and caught.value.__cause__ is None
     secret = TOKEN.split(":", 1)[1]
     assert secret not in _every_text(caught.value)
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
     assert secret not in repr(bot)
     # The stand-in server's own access and error logs are Telegram's side, not the bridge's.
     ours = [r for r in caplog.records if not r.name.startswith(("aiohttp.access",
