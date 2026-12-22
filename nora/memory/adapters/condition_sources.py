@@ -35,9 +35,8 @@ from nora.memory.domain.conditions import (
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 
 Source = tuple[str, str]
-#: Someone last recorded longer ago is no longer recorded. Measured 2026-12-22: polls came at
-#: most 20 hours apart, and positions 8 for all but one person, who was once away 22 days.
-#: Two people's positions had stopped 129 days before.
+#: Someone last recorded longer ago is no longer recorded. Working polls come at most 20 hours
+#: apart and positions about 8, except from a phone that is off or away.
 _STILL_RECORDED = timedelta(days=7)
 _ACT = NORA_ACT.c
 _CURRENT_BUILD = sa.select(ROLLUP_BUILD.c.id).where(
