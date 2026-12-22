@@ -30,15 +30,27 @@ entry point only for an installation that runs no process between messages.
 
 ## Identity and admission inputs
 
+A room is one audience, so a Telegram chat is one room however it is divided:
+
+| on Telegram | in Nora |
+|---|---|
+| private chat with the bot, with or without topics | the sender's [account room](../identity/direct-messages.md) |
+| group or supergroup | one group room, keyed on the chat's id |
+| forum topic, or a thread of replies | a part of its group's room, because every member of the group can read it |
+| channel | no room: it is a broadcast with no person speaking, and it is refused |
+| discussion group linked to a channel | a group room like any other; the channel's posts arrive in it as the channel's |
+| community, or a channel's direct messages chat | no room, and belonging to one admits nothing |
+
 - A person's numeric user id is their identity. A username or display name can
   change hands and resolves nobody.
-- A group room is the chat's id. Telegram gives a group a new id when it becomes
-  a supergroup; the old one is an alias that policy declares, never guessed.
-- A forum topic belongs to its group's room. A reply returns to the topic it
-  answers.
-- A private chat resolves through its sender to that identity's
-  [account room](../identity/direct-messages.md). A bot cannot open a private
-  chat: a person writes first, and until then a send there is rejected.
+- A message sent on behalf of a chat, by an anonymous administrator or a linked
+  channel, names no person. Telegram fills in a stand-in sender there, and that
+  stand-in is never resolved to an identity.
+- Telegram gives a group a new id when it becomes a supergroup; the old one is an
+  alias that policy declares, never guessed.
+- An answer returns to the topic of the message it answers.
+- A bot cannot open a private chat: a person writes first, and until then a send
+  there is rejected.
 - What a bot is shown in a group is Telegram's setting. With privacy mode on it
   receives only what is addressed to it, so the bridge reports that state and
   the room's record is never taken as complete.
