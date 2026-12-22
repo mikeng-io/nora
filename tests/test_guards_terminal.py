@@ -7,6 +7,7 @@ edit."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterable
 from typing import Any
 
@@ -154,6 +155,21 @@ def test_replies_end_the_turn_at_the_cap_not_before():
     guard._before_model(event)
     assert event.cancel == "Reply already sent — the turn is finished."
     assert guard.evaluate("message_send", {"text": "let me try again"}) is not None
+
+
+@pytest.mark.parametrize(("status", "calls", "over"), [
+    ("ok", 1, True), ("held_for_review", 1, True), ("unavailable", 2, False),
+])
+def test_only_a_poll_that_landed_ends_the_turn(status, calls, over):
+    """One landed poll is the answer; failed ones leave her free to say so, even at the cap."""
+    guard = _guard(terminal={"poll_create"}, budgets={"poll_create": 2})
+    for _ in range(calls):
+        call = _AfterToolCall("poll_create")
+        call.result["content"][0]["text"] = json.dumps({"status": status})
+        guard._after_tool(call)
+    event = _BeforeModelCall()
+    guard._before_model(event)
+    assert bool(event.cancel) is over
 
 
 # ---- the table, and what the registry makes of it --------------------------

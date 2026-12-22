@@ -50,7 +50,7 @@ def not_set_up(platform: str) -> dict[str, Any]:
     """Name disabled platforms from a closed vocabulary so a configuration gap cannot invite
     pointless retries or echo arbitrary input.
     """
-    name = {"instagram": "Instagram", "x": "X"}.get(platform, "That")
+    name = {"instagram": "Instagram", "x": "X", "linkedin": "LinkedIn"}.get(platform, "That")
     return {
         "status": "unavailable",
         "note": f"{name} isn't set up for me, so I can't read it. Say so "

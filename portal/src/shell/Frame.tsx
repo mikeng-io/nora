@@ -1,7 +1,7 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { FileText, MessageCircle, Music2, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
-import { Button, SegmentedControl, TabBar } from "glisse";
+import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
+import { Button, SegmentedControl } from "glisse";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
@@ -11,32 +11,19 @@ import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
 import { useSpeaker } from "../music/useSpeaker";
-import { language, t, type MessageKey } from "../i18n";
+import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
-import { Arches, Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
+import { isAt, PLACES, Places } from "./Places";
 import { setTheme, theme, type Theme } from "./theme";
 import { Rosette } from "../thread/Rosette";
-
-type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
-
-const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
-const PLACES: Place[] = [
-  { to: "/", label: "nav.threads", icon: <Spool />, under: ["/threads/"] },
-  { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
-  { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
-  { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
-  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
-  { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
-  { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
-];
 
 const WIDE = "(min-width: 1100px)";
 const PHONE = "(max-width: 639px)";
@@ -173,7 +160,7 @@ function Rail({ inert }: { inert: boolean }) {
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const wide = useMedia(WIDE);
   const mayManage = me?.may_manage ?? false;
-  if (useMedia(PHONE)) return <div className="rail" inert={inert}><Tabs path={path} /></div>;
+  if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
@@ -187,7 +174,7 @@ function Rail({ inert }: { inert: boolean }) {
         <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
       </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
-        const here = path === p.to || p.under.some((u) => path.startsWith(u));
+        const here = isAt(p, path);
         return (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
@@ -215,23 +202,6 @@ function Rail({ inert }: { inert: boolean }) {
         </Link>
       )}
     </Glaze>
-  );
-}
-
-const Go = ({ href, ...rest }: { href: string } & Record<string, unknown>) => <Link to={href} viewTransition {...rest} />;
-
-/** On a phone the places are a bar of glass over the page. Nora is among them, and opens over whatever is there. */
-function Tabs({ path }: { path: string }) {
-  const open = talk.open.use();
-  // Six fit and no more; Threads and You lead to the graph.
-  const places = PLACES.filter((p) => p.to !== "/manage" && p.to !== "/graph");
-  const here = places.find((p) => path === p.to || p.under.some((u) => path.startsWith(u)));
-  return (
-    <TabBar
-      aria-label={t("nav.label")} link={Go} value={open ? "nora" : here?.to ?? null}
-      onValueChange={(to) => { if (to === "nora") talk.open.set(true); }}
-      items={[...places.map((p) => ({ value: p.to, label: t(p.label), icon: p.icon, href: p.to })), { value: "nora", label: "Nora", icon: <img src={emblem} alt="" /> }]}
-    />
   );
 }
 

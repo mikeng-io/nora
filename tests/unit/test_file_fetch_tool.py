@@ -171,7 +171,7 @@ async def test_a_link_that_is_not_a_file_is_nothing_found_and_not_echoed():
 
 async def test_another_networks_link_is_redirected_to_its_owner():
     out = await _tool(FakeExternalFilesSource())(link="https://x.com/synth_user01/status/9000000000000000001")
-    assert out["status"] == "nothing_found" and "x_read" in out["note"]
+    assert out["status"] == "nothing_found" and "social_fetch" in out["note"]
 
 
 async def test_a_long_file_says_which_part_and_that_there_is_more():

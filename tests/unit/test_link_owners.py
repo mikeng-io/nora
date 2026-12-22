@@ -1,23 +1,8 @@
-"""`nora.agent.link_owners` — the registry itself, and its enforcement tests:
-every owner names a real tool and a real parameter on
-it, the redirect shape is `nothing_found` with the exact note pinned, the
-note is COMPOSED from owner and fetcher slots rather than fetcher-held
-literal text, and registering a network touches no fetcher.
-
-The matrix has an Instagram, an X and a LinkedIn section. The negatives
-carry every host a registry must never claim: X's and LinkedIn's own CDN
-hosts, `t.co` and `lnkd.in` (neither is its network's own page), a lookalike
-host (`x.com.evil.example`), a reserved X path (`/explore`), and a LinkedIn
-post link (recognised by the parser, but `linkedin_read` cannot read one
-from its link, so it is never claimed).
-
-The three-by-three matrix at the bottom of this file covers `x_read`,
-`linkedin_read` and `instagram_read`, which call `owner_of` (through
-`nora.agent.toolkit.files._other_link_owner`, which filters out a claim on the asking
-tool's OWN network — Instagram's and LinkedIn's unreadable mobile shape is a
-claim on their OWN network too) from the exact spot their own `parse_link`
-returned `None`.
-"""
+"""`nora.agent.link_owners` — the registry itself, and its enforcement tests: every owner
+names a real tool and a real parameter on it, the redirect shape is `nothing_found` with
+the exact note pinned, the note is COMPOSED from owner and fetcher slots rather than
+fetcher-held literal text, and registering a network touches no fetcher.
+The matrix has an Instagram, an X and a LinkedIn section."""
 
 from __future__ import annotations
 
@@ -133,7 +118,7 @@ _UNCLAIMED = (
     "https://x.com.evil.example/synth_user01",  # a lookalike host, not x.com
     "https://x.com/explore",  # a reserved X page, not an account
     "https://media.licdn.com/dms/image/synthetic.jpg",  # LinkedIn's own CDN file
-    # A LinkedIn post: recognised by the parser, never claimed (linkedin_read
+    # A LinkedIn post: recognised by the parser, never claimed (social_fetch
     # cannot read one from its link; web_fetch may).
     "https://www.linkedin.com/posts/synth-person-01_synthetic-activity-9000000000000000001/",
     "https://m.linkedin.com/posts/synth-person-01_synthetic-activity-9000000000000000002/",
@@ -146,7 +131,7 @@ def test_an_instagram_page_link_is_claimed_and_readable(url):
     assert found is not None, url
     owner, claim = found
     assert owner.network == "instagram"
-    assert owner.tool == "instagram_read"
+    assert owner.tool == "social_fetch"
     assert owner.param == "link"
     assert claim.readable is True
 
@@ -166,7 +151,7 @@ def test_an_x_link_is_claimed_and_readable(url):
     assert found is not None, url
     owner, claim = found
     assert owner.network == "x"
-    assert owner.tool == "x_read"
+    assert owner.tool == "social_fetch"
     assert owner.param == "link"
     assert claim.readable is True
 
@@ -177,7 +162,7 @@ def test_a_linkedin_person_or_company_link_is_claimed_and_readable(url):
     assert found is not None, url
     owner, claim = found
     assert owner.network == "linkedin"
-    assert owner.tool == "linkedin_read"
+    assert owner.tool == "social_fetch"
     assert owner.param == "link"
     assert claim.readable is True
 
@@ -225,14 +210,8 @@ def test_redirect_composes_the_unreadable_note_from_owner_and_fetcher_slots():
 
 
 def test_the_composed_note_matches_every_live_string():
-    """The four strings `web_fetch` and
-    `media_fetch` return for an Instagram link (`_INSTAGRAM_PAGE_LINK`,
-    `_INSTAGRAM_MOBILE_PAGE_LINK`, `_WEB_FETCH_INSTAGRAM_PAGE`,
-    `_WEB_FETCH_INSTAGRAM_MOBILE_PAGE`, all imported by
-    `tests/test_media_fetch.py`/`tests/unit/test_social_tool_notes.py`
-    unchanged) are reproduced byte-for-byte by composing `owner.label`/
-    `.tool`/`.param` and each fetcher's OWN `link_inputs` entry off
-    `NATIVE_TOOLS` — never by a fetcher-held literal."""
+    """Composing a note from the owner and the fetcher's `link_inputs` gives the four Instagram
+    strings `web_fetch` and `media_fetch` return, byte for byte."""
     readable_owner, readable_claim = owner_of(_INSTAGRAM_PAGE_URL)
     unreadable_owner, unreadable_claim = owner_of(_INSTAGRAM_MOBILE_URL)
     media_link_input = NATIVE_TOOLS["media_fetch"].link_inputs[0]
@@ -259,24 +238,24 @@ def test_redirect_composes_the_x_and_linkedin_notes():
     x_owner, x_claim = owner_of(_X_POST_URL)
     assert redirect(x_owner, x_claim, web_link_input) == {
         "status": "nothing_found",
-        "note": "That link is an X link. Open it with x_read using this link.",
+        "note": "That link is an X link. Open it with social_fetch using this link.",
     }
     assert redirect(x_owner, x_claim, media_link_input) == {
         "status": "nothing_found",
         "note": "That link is an X link, not a picture or video file. Open it "
-                "with x_read using this link, then look at the media it returns.",
+                "with social_fetch using this link, then look at the media it returns.",
     }
 
     li_owner, li_claim = owner_of(_LINKEDIN_PERSON_URL)
     assert redirect(li_owner, li_claim, web_link_input) == {
         "status": "nothing_found",
-        "note": "That link is a LinkedIn link. Open it with linkedin_read "
+        "note": "That link is a LinkedIn link. Open it with social_fetch "
                 "using this link.",
     }
     assert redirect(li_owner, li_claim, media_link_input) == {
         "status": "nothing_found",
         "note": "That link is a LinkedIn link, not a picture or video file. "
-                "Open it with linkedin_read using this link, then look at "
+                "Open it with social_fetch using this link, then look at "
                 "the media it returns.",
     }
 
@@ -361,7 +340,7 @@ async def test_a_registered_network_needs_no_fetcher_change(monkeypatch):
 
 @pytest.mark.parametrize("owner", LINK_OWNERS, ids=lambda o: o.network)
 def test_every_owner_names_a_built_tool_and_a_real_parameter(owner):
-    """Renaming `instagram_read`'s `link` must turn this red: a redirect
+    """Renaming `social_fetch`'s `link` must turn this red: a redirect
     naming a parameter that does not exist on the tool it points at is a
     dead end no test built from the fetcher's side would ever catch."""
     calls = _built_calls()
@@ -372,61 +351,22 @@ def test_every_owner_names_a_built_tool_and_a_real_parameter(owner):
     )
 
 
-# ---- the three-by-three matrix ---------------------------------------------
-#
-# Each owner is handed each other network's link; the matrix reddens when any
-# owner falls back to its own hand branch.
-# Each owner tool's OWN canonical link, so the six off-diagonal cells (every
-# owner asked about every OTHER network) exercise the real production
-# closures built with no backend wired at all — the redirect happens before
-# `social_source`/`linkedin_source` is ever consulted, exactly as the
-# unwired `test_every_owner_names_a_built_tool_and_a_real_parameter` above
-# relies on.
 _OWNER_CANONICAL_LINK = {
-    "instagram_read": _INSTAGRAM_PAGE_URL,
-    "x_read": _X_POST_URL,
-    "linkedin_read": _LINKEDIN_PERSON_URL,
-    # A shared document link. `file_fetch`
-    # reaches its own link through the wrapper's self-skip, and every other
-    # owner's link through the wrapper's redirect (it declares `link_inputs`).
+    "social_fetch": _INSTAGRAM_PAGE_URL,
     "file_fetch": "https://docs.google.com/document/d/1SynthDocLink000000000000/edit",
 }
-_TOOL_FOR_NETWORK = {owner.network: owner.tool for owner in LINK_OWNERS}
-assert set(_OWNER_CANONICAL_LINK) == set(_TOOL_FOR_NETWORK.values())
-
-_CROSS_NETWORK_CASES = [
-    (asking_tool, target_tool)
-    for asking_tool in _OWNER_CANONICAL_LINK
-    for target_tool in _TOOL_FOR_NETWORK.values()
-    if target_tool != asking_tool
-]
-assert len(_CROSS_NETWORK_CASES) == 12, _CROSS_NETWORK_CASES
 
 
-@pytest.mark.parametrize(
-    ("asking_tool", "target_tool"), _CROSS_NETWORK_CASES,
-    ids=[f"{a}-given-{t}-link" for a, t in _CROSS_NETWORK_CASES],
-)
-async def test_every_owner_redirects_every_other_owners_canonical_link(asking_tool, target_tool):
-    """Each of `x_read`'s, `linkedin_read`'s and `instagram_read`'s `owner_of`
-    call must stay: a hand-written "not mine" branch in its place turns the
-    two cases where it is `asking_tool` red — either the status stays
-    `unavailable` or the note never names the right tool."""
-    calls = _built_calls()
-    target_url = _OWNER_CANONICAL_LINK[target_tool]
-
-    out = await calls[asking_tool](link=target_url)
-
-    assert out["status"] == "nothing_found", (asking_tool, target_tool, out)
-    assert f"with {target_tool} using this link" in out["note"], out["note"]
+@pytest.mark.parametrize("link", [_INSTAGRAM_PAGE_URL, _X_POST_URL, _LINKEDIN_PERSON_URL])
+async def test_file_fetch_redirects_every_social_network_to_social_fetch(link):
+    out = await _built_calls()["file_fetch"](link=link)
+    assert out["status"] == "nothing_found"
+    assert "with social_fetch using this link" in out["note"]
+    assert link not in out["note"]
 
 
 async def test_every_owner_still_reads_its_own_canonical_link():
-    """The positive control for the matrix above: the redirect only fires for
-    ANOTHER network's link. Each owner's own canonical link is not a claim
-    `_other_link_owner` returns at all (it is the tool's OWN `parse_link`
-    succeeding, before `owner_of` is ever consulted), so none of these are
-    `nothing_found`."""
+    """Owned links reach their reader without a self-redirect."""
     calls = _built_calls()
     for tool, url in _OWNER_CANONICAL_LINK.items():
         out = await calls[tool](link=url)
@@ -434,17 +374,12 @@ async def test_every_owner_still_reads_its_own_canonical_link():
 
 
 async def test_an_owner_redirects_an_unreadable_claim_with_owner_link_input():
-    """A cross-network redirect can land on an UNREADABLE claim too — `x_read`
-    handed a mobile Instagram link, which `instagram_read` itself refuses. The
-    note is composed with `OWNER_LINK_INPUT` (`verb="read"`, no `not_clause`/
-    `then`): an owner is never asking about media, and it reads, so this is
-    the one slot the unreadable template needs filled from an owner's own
-    call, distinct from `web_fetch`'s `verb="opened"` or `media_fetch`'s
-    `verb="read", not_clause=", not a picture or video file"`."""
+    """A cross-network redirect can land on an UNREADABLE claim too — `social_fetch` handed a
+    mobile Instagram link, which `social_fetch` itself refuses."""
     calls = _built_calls()
-    out = await calls["x_read"](link=_INSTAGRAM_MOBILE_URL)
+    out = await calls["social_fetch"](link=_INSTAGRAM_MOBILE_URL)
 
-    assert out["status"] == "nothing_found"
+    assert out["status"] == "unavailable"
     assert out["note"] == (
         "That is a mobile Instagram page link, and it can't be read directly. "
         "Ask for the www.instagram.com link to the same post, reel, story or "
@@ -453,13 +388,10 @@ async def test_an_owner_redirects_an_unreadable_claim_with_owner_link_input():
 
 
 async def test_a_hostile_mobile_link_to_its_own_network_is_not_a_self_redirect():
-    """The self-network guard's own positive control, from the owner's side
-    (`_HOSTILE`'s `m.instagram.com` row in `tests/unit/test_instagram_read_links.py`
-    is the negative: `instagram_read` given ITS OWN unreadable mobile shape
-    must not redirect to itself). `linkedin_read` given its own
-    `m.linkedin.com` is the same shape for the second network with one."""
+    """`social_fetch` given its own `m.linkedin.com` is the same shape for the second network
+    with one."""
     calls = _built_calls()
-    out = await calls["linkedin_read"](link="https://m.linkedin.com/in/synth-person-03")
+    out = await calls["social_fetch"](link="https://m.linkedin.com/in/synth-person-03")
 
     assert out["status"] != "nothing_found", out
 
@@ -474,12 +406,20 @@ def test_an_unwired_owner_claims_nothing():
     assert owner_of(_FILE_LINK, unwired=frozenset({"file_fetch"})) is None
 
 
-@pytest.mark.parametrize("tool", ["x_read", "linkedin_read", "instagram_read"])
-async def test_with_no_files_source_a_file_link_is_not_redirected_to_file_fetch(tool):
+@pytest.mark.parametrize("files_wired", [True, False])
+async def test_unclaimed_social_link_points_to_wired_generic_fetchers(files_wired):
+    calls = {s.name: s.call for s in _built_specs(files_wired=files_wired)}
+    result = await calls["social_fetch"](link="https://t.co/example")
+    assert result["status"] == "unavailable"
+    assert "web_fetch" in result["note"]
+    assert ("file_fetch" in result["note"]) is files_wired
+
+
+async def test_with_no_files_source_a_file_link_is_not_redirected_to_file_fetch():
     """While `[external_files]` is off or unwired, no tool points the model at
     `file_fetch` (it could only answer «unavailable»)."""
     calls = {s.name: s.call for s in _built_specs(files_wired=False)}
-    out = await calls[tool](link=_FILE_LINK)
+    out = await calls["social_fetch"](link=_FILE_LINK)
     assert "file_fetch" not in str(out)
 
 

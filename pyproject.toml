@@ -309,7 +309,7 @@ forbidden_modules = [
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
     "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
     "nora.agenda", "nora.computer", "nora.conversation", "nora.location",
-    "nora.media", "nora.memory", "nora.people", "nora.social",
+    "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
 allow_indirect_imports = "True"

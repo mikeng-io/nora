@@ -87,10 +87,9 @@ async def test_every_write_ish_command_is_refused_and_never_spawns(bridge, what)
 
 
 async def test_instagram_post_is_refused_and_never_spawns(bridge):
-    """Host-side: OpenCLI has no caption-by-URL command and serves no Instagram
-    read at all (`x_read` and `x_search` are X only). A
-    request for one could only have been constructed around the tool, so it
-    is refused here."""
+    """Host-side: OpenCLI has no caption-by-URL command and serves no Instagram read at all
+    (`social_fetch` and `social_search` are X only).
+    A request for one could only have been constructed around the tool, so it is refused here."""
     runner, session, base = bridge
     status, body = await _read(
         session, base,
@@ -106,11 +105,7 @@ async def test_instagram_post_is_refused_and_never_spawns(bridge):
 async def test_instagram_reads_moved_to_the_bridge_are_refused_and_never_spawn(
     bridge, what,
 ):
-    """Host-side, per verb. Instagram profile and story are `instagram_read`'s and account
-    search is `instagram_search`'s, all over the instagram-bridge, and
-    `posts` has no mechanism anywhere, so OpenCLI serves none of them. A
-    request for one could only have been built around the tools, and it is
-    refused here without a subprocess."""
+    """Host-side, per verb."""
     runner, session, base = bridge
     status, body = await _read(
         session, base,
@@ -154,7 +149,7 @@ _ARGV_CASES = [
      [BIN, "--profile", "nora", "twitter", "tweets", "nasa", "--limit", "5", "-f", "json"]),
     ("x", "search", "hk weather",
      [BIN, "--profile", "nora", "twitter", "search", "hk weather", "--limit", "5", "-f", "json"]),
-    # LinkedIn (DEC-201): the three profile commands carry the person as
+    # LinkedIn : the three profile commands carry the person as
     # `--profile-url`, ALWAYS (without it OpenCLI reads the logged-in account).
     ("linkedin", "profile", "williamhgates",
      [BIN, "--profile", "nora", "linkedin", "profile-read", "--profile-url",
@@ -247,7 +242,7 @@ async def test_every_allowlisted_pair_is_covered_by_the_argv_test():
         ("x", "profile", "../etc/passwd"),                  # path-shaped
         ("x", "search", "   "),                             # empty query
         ("x", "search", "q" * 201),                         # over the cap
-        # LinkedIn (DEC-201): an id or slug is checked whole, ASCII only.
+        # LinkedIn : an id or slug is checked whole, ASCII only.
         ("linkedin", "profile", "ab"),                      # too short
         ("linkedin", "profile", "william gates"),           # space
         ("linkedin", "profile", "%E5%BC%A0"),               # percent-encoded

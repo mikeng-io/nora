@@ -39,9 +39,10 @@ def _make_social_read(deps):
     now_fn = deps.now_fn
 
     async def social_read(person: str, interval: str) -> dict:
-        """Read one person's stories, posts and reels from an interval, with what
-        each showed. Call this when what someone posted bears on what you judge.
+        """Read a person's recorded stories and posts by time interval. Call this when
+        somebody asks about what a room member posted or showed in the past.
 
+        This reads the opted-in stream. For current external content, use social_fetch.
         SHOULD: name the person as they are named here. Items come newest first,
         each saying what it is and when it was posted. Statuses: ok,
         nothing_found, ambiguous, unavailable.

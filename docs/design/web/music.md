@@ -68,7 +68,8 @@ Nora sends the sound; the device never asks a music service for it, so none lear
 She fetches what sounds now and what comes next when the list changes, never because somebody asked
 to hear it. Until it is there the sound is unavailable. A song that can never be had is marked so and
 passed over. While the music service gives nothing at all, every song waits for it, and she asks ever
-less often; one that does not come while others do is gone past, and is not said to have been played.
+less often. One that does not come though others do, or that holds up a next song already here, is gone
+past, and is not said to have been played.
 A song has a longest length.
 She also works out where it is first and last heard, and the silence at its two ends is not played.
 Nothing is kept once it is played.

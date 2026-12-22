@@ -245,7 +245,7 @@ async def test_a_video_sent_in_another_room_is_not_found(persons, world):
 # ---- a code room search returned resolves in media_fetch -------------------
 
 from nora.testing import FakeBlobStore  # noqa: E402
-from tests.test_media_fetch import PNG_SHA, RED_PNG, CountingVision  # noqa: E402
+from tests.media_fetch_helpers import PNG_SHA, RED_PNG, CountingVision  # noqa: E402
 
 
 def _fetch(persons, world, room_id: str = ROOM_B):
