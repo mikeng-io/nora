@@ -40,6 +40,7 @@ def test_every_declared_tool_is_built(wiring):
         "clock_read",
         "transcript_read",
         "message_send",
+        "poll_create",
         "gif_search",
         # The room tools.
         "room_list",
@@ -49,6 +50,7 @@ def test_every_declared_tool_is_built(wiring):
         # answer `unavailable` rather than `nothing_found`.
         "poll_list",
         "poll_read",
+        "poll_vote",
         "observation_query",
         # Built here like every closure; only a Dreamer loop is OFFERED them
         # (`nora.agent.surface.DREAMER_LOOP_TOOLS`).
