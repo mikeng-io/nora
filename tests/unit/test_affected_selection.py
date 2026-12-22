@@ -6,13 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 from textwrap import dedent
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import affected_tests as selector
 from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
-from scripts.testmon_record import RepoReads, dep_hash
-from tests.unit.test_fixture_record import ROOT, run_mini_record
+from scripts.testmon_record import RepoReads, RepoWideCause, dep_hash
+from tests.unit.test_fixture_record import ROOT
 
 _SOURCE = "nora/source.py"
 _PURE = "tests/test_pure.py"
@@ -42,9 +43,16 @@ def _repo(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
+def _executed(monkeypatch, *files: str, import_time=False) -> None:
+    ran = SimpleNamespace(
+        tests_of=lambda path: set(), changed=lambda path: (set(files), import_time),
+    )
+    monkeypatch.setattr(selector, "_executions", lambda repo: ran)
+
+
 def _record(monkeypatch, repo: Path, *files: str, uses=None, executed=None,
-            unseen=()) -> FixtureUsage:
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set(files))
+            unseen=(), import_time=False) -> FixtureUsage:
+    _executed(monkeypatch, *files, import_time=import_time)
     usage = FixtureUsage()
     usage.conftests = conftest_hashes(repo)
     usage.tests = {
@@ -98,7 +106,7 @@ def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeyp
             + _EMPTY
         ),
     })
-    _record(monkeypatch, repo)
+    _record(monkeypatch, repo, import_time=True)
     expected = [_CONSUMER] if changed == "tests/scoped/helper.py" else [_CONSUMER, _PEER]
     assert selector.select([changed], repo) == expected
 
@@ -165,7 +173,7 @@ def test_conftest_use_outside_fixture_bodies_selects_its_directory(tmp_path, mon
         _CONSUMER: _EMPTY,
         _PEER: _EMPTY,
     })
-    _record(monkeypatch, repo)
+    _record(monkeypatch, repo, import_time=True)
     assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
 
 
@@ -209,16 +217,30 @@ def test_migrations_select_the_postgres_fixture_closure(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("path", [
-    "uv.lock", "pyproject.toml", ".python-version", "Makefile", "Dockerfile",
-    "deploy/site/Dockerfile", "deploy/komodo/Periphery.Dockerfile", "deploy/infra/Dockerfile.ci",
-    "docker-compose.yml", "alembic.ini", ".github/workflows/ci.yml",
-    ".githooks/pre-commit", "tests/scoped/conftest.py", "nora/resources.json",
-    ".claude/skills/redirect",
+    "uv.lock", "pyproject.toml", ".python-version", "Makefile", "alembic.ini",
+    ".github/actions/setup/action.yml", "conftest.py", "tests/scoped/conftest.py",
+    "nora/resources.json", ".claude/skills/redirect",
 ])
 def test_environment_runtime_data_and_noncanonical_skill_links_select_all(tmp_path, path):
     repo = _repo(tmp_path, {_CONSUMER: _EMPTY})
     assert selector.select([_CONSUMER], repo) == ["tests/architecture", _CONSUMER]
     assert selector.select([_CONSUMER, path], repo) == selector.ALL
+
+
+@pytest.mark.parametrize("path", [
+    "Dockerfile", "deploy/komodo/Periphery.Dockerfile", "docker-compose.yml",
+    ".github/workflows/ci.yml", ".githooks/pre-commit", "deploy/face/tests/conftest.py",
+    "deploy/x-bridge/entry.py",
+])
+def test_a_build_or_deploy_file_selects_the_tests_that_name_it(tmp_path, monkeypatch, path):
+    repo = _repo(tmp_path, {
+        path: "", _CONSUMER: f"def test_it(): open({path!r}).read()", _PEER: _EMPTY,
+    })
+    _record(monkeypatch, repo, import_time=True)
+    # Code loaded by its path may have come from a cache, so the record does not clear its reader.
+    expected = [_CONSUMER, _PURE] if path == "deploy/x-bridge/entry.py" else [_PURE]
+    (repo / _PURE).write_text(f"def test_it(): open({path!r}).read()")
+    assert selector.select([path], repo) == expected
 
 
 @pytest.mark.parametrize("renamed", [False, True])
@@ -233,10 +255,10 @@ def test_deleted_or_renamed_test_selects_all(tmp_path, renamed):
 def test_missing_or_mismatched_record_selects_all(tmp_path, monkeypatch):
     repo = _repo(tmp_path, {_CONSUMER: "from nora.source import VALUE\n" + _EMPTY})
     assert selector.select([_SOURCE], repo) == selector.ALL
-    # A mismatched testmon environment asks for all available tests.
-    _record(monkeypatch, repo, _CONSUMER, _PURE)
-    assert selector.select([_SOURCE], repo) == selector.ALL
     _record(monkeypatch, repo)
+    monkeypatch.setattr(selector, "_executions", lambda repo: None)
+    assert selector.select([_SOURCE], repo) == selector.ALL
+    _record(monkeypatch, repo, import_time=True)
     assert selector.select([_SOURCE], repo) == [_CONSUMER]
 
 
@@ -305,7 +327,8 @@ def test_importing_a_conftest_fixture_keeps_its_body_dependencies(
         _CONSUMER: "def test_it(resource): pass",
         "tests/test_importer.py": consumer,
     })
-    _record(monkeypatch, repo, uses={_RESOURCE: [_CONSUMER]}, executed={_RESOURCE: [_SOURCE]})
+    _record(monkeypatch, repo, uses={_RESOURCE: [_CONSUMER]}, executed={_RESOURCE: [_SOURCE]},
+            import_time=True)
     assert selector.select([_SOURCE], repo) == expected
 
 
@@ -329,8 +352,9 @@ def test_computed_usefixtures_selects_its_consumer(
     if recorded:
         _capture_usage(repo)
     else:
-        _record(monkeypatch, repo, unseen=[_CONSUMER])
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+        _record(monkeypatch, repo, unseen=[_CONSUMER], uses={_RESOURCE: [_PEER]},
+                executed={_RESOURCE: [_SOURCE]})
+    _executed(monkeypatch)
     selected = selector.select([_SOURCE], repo)
     _assert_selected(selected, record_property, _CONSUMER)
 
@@ -362,7 +386,7 @@ def test_a_request_in_a_nested_helper_selects_its_database_consumer(
         _capture_usage(repo)
     else:
         _record(monkeypatch, repo, unseen=[_CONSUMER])
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    _executed(monkeypatch)
     selected = selector.select([_MIGRATION], repo)
     _assert_selected(selected, record_property, _CONSUMER)
 
@@ -388,8 +412,9 @@ def test_a_literal_fixture_request_in_a_hook_selects_its_scope(
     if recorded:
         _capture_usage(repo)
     else:
-        _record(monkeypatch, repo, unseen=[_CONSUMER, _PEER])
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+        _record(monkeypatch, repo, unseen=[_CONSUMER, _PEER], uses={_RESOURCE: [_PURE]},
+                executed={_RESOURCE: [_SOURCE]})
+    _executed(monkeypatch)
     selected = selector.select([_SOURCE], repo)
     _assert_selected(selected, record_property, _CONSUMER, _PEER)
 
@@ -431,21 +456,24 @@ def test_hook_dependency_selects_only_watched_module_consumers(tmp_path, monkeyp
         "evals/subject_config.py": "",
         _CONSUMER: consumer,
     })
-    _record(monkeypatch, repo)
+    _record(monkeypatch, repo, import_time=True)
     assert selector.select(["evals/subject_config.py"], repo) == [_CONSUMER]
 
 
-def test_hook_dependencies_follow_chained_hooks(tmp_path, monkeypatch):
+def test_import_time_code_reaches_the_runs_of_its_direct_importers(tmp_path, monkeypatch):
     repo = _repo(tmp_path, {
-        "tests/isolation_hooks.py": (
-            'HOOKS = {"nora.first": ("nora.second",), "nora.second": ("nora.source",)}'
-        ),
-        "nora/first.py": "",
-        "nora/second.py": "",
-        _CONSUMER: "import nora.first\n" + _EMPTY,
+        "nora/first.py": "from nora.source import VALUE\n",
+        "nora/second.py": "from nora.first import run\n",
+        _CONSUMER: "from nora.second import run\n" + _EMPTY,
+        _PEER: "from nora.source import VALUE\n" + _EMPTY,
     })
     _record(monkeypatch, repo)
-    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+    runs = {"nora/first.py": {_PURE}, "nora/second.py": {_CONSUMER}}
+    for import_time, expected in ((True, [_PEER, _PURE]), (False, [])):
+        ran = SimpleNamespace(tests_of=lambda path: runs.get(path, set()),
+                              changed=lambda path, known=import_time: (set(), known))
+        monkeypatch.setattr(selector, "_executions", lambda repo, ran=ran: ran)
+        assert selector.select([_SOURCE], repo) == expected
 
 
 def test_nonliteral_hook_dependencies_select_all(tmp_path, monkeypatch):
@@ -464,7 +492,7 @@ def test_hook_declaration_is_not_a_read_of_the_watched_module(tmp_path, monkeypa
         changed: "",
         _CONSUMER: "import nora.subject.obtain\n" + _EMPTY,
     })
-    _record(monkeypatch, repo)
+    _record(monkeypatch, repo, import_time=True)
     assert selector.select([changed], repo) == [_CONSUMER]
 
 
@@ -488,39 +516,49 @@ def test_a_helper_needs_a_valid_fixture_inventory(tmp_path, monkeypatch, conditi
 
 
 @pytest.mark.parametrize("change", ["add", "remove", "edit"])
-def test_a_stale_conftest_inventory_selects_all(tmp_path, monkeypatch, change):
-    repo = _repo(tmp_path, {_SCOPED: "", _CONSUMER: "import nora.source\n" + _EMPTY})
-    _record(monkeypatch, repo)
-    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+def test_a_conftest_that_merged_since_the_record_selects_nothing_more(
+    tmp_path, monkeypatch, change,
+):
+    repo = _repo(tmp_path, {_SCOPED: "", _CONSUMER: _EMPTY, _PEER: _EMPTY})
+    _record(monkeypatch, repo, _CONSUMER)
     if change == "add":
         (repo / "tests/conftest.py").touch()
     elif change == "remove":
         (repo / _SCOPED).unlink()
     else:
         (repo / _SCOPED).write_text("# edit")
-    assert selector.select([_SOURCE], repo) == selector.ALL
+    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+    # The same change made by this diff reaches every test.
+    path = "tests/conftest.py" if change == "add" else _SCOPED
+    assert selector.select([_SOURCE, path], repo) == selector.ALL
 
 
 @pytest.mark.parametrize("change", ["unseen", "edited", "broken"])
-def test_a_source_change_rechecks_unseen_or_changed_tests_and_importers(
-    tmp_path, monkeypatch, change,
-):
-    importer = "tests/test_importing_consumer.py"
-    repo = _repo(tmp_path, {
-        _CONSUMER: _EMPTY,
-        importer: "from tests.scoped.test_consumer import test_it\n" + _EMPTY,
-    })
-    _record(monkeypatch, repo, unseen=[_CONSUMER] if change == "unseen" else [])
+def test_a_test_newer_than_the_record_goes_by_its_imports(tmp_path, monkeypatch, change):
+    importer = "from nora.source import VALUE\n" + _EMPTY
+    repo = _repo(tmp_path, {_CONSUMER: importer, _PEER: _EMPTY, "tests/test_known.py": importer})
+    _record(monkeypatch, repo, unseen=[_CONSUMER, _PEER] if change == "unseen" else [])
     if change != "unseen":
-        (repo / _CONSUMER).write_text("# edited\n" + (_EMPTY if change == "edited" else "def ?"))
-    expected = selector.ALL if change == "broken" else [_CONSUMER, importer]
+        (repo / _PEER).write_text("# edited\n" + _EMPTY)
+        (repo / _CONSUMER).write_text(importer + ("# edited" if change == "edited" else "def ?"))
+    expected = selector.ALL if change == "broken" else [_CONSUMER]
     assert selector.select([_SOURCE], repo) == expected
 
 
+def test_a_test_that_starts_an_unknown_program_goes_by_its_imports(tmp_path, monkeypatch):
+    importer = "from nora.source import VALUE\n" + _EMPTY
+    repo = _repo(tmp_path, {_CONSUMER: importer, _PEER: importer})
+    usage = _record(monkeypatch, repo)
+    for test, program in ((_CONSUMER, "python"), (_PEER, "git")):
+        usage.reads[test] = RepoReads(
+            repo_wide=True, causes={RepoWideCause("subprocess.Popen", program, "", test)},
+        )
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    assert selector.select([_SOURCE], repo) == [_CONSUMER]
+
+
 @pytest.mark.parametrize("change", ["source", "definition", "execution", "removed", "invalid"])
-def test_fixture_consumers_follow_helper_definitions_execution_and_staleness(
-    tmp_path, monkeypatch, change,
-):
+def test_fixture_consumers_follow_helper_definitions_and_execution(tmp_path, monkeypatch, change):
     helper = "tests/scoped/helper.py"
     execution = "tests/scoped/setup_work.py"
     identity = (helper, "resource", "resource")
@@ -535,31 +573,16 @@ def test_fixture_consumers_follow_helper_definitions_execution_and_staleness(
     if change == "definition":
         (repo / helper).write_text("VALUE = 3")
         assert selector.select([helper], repo) == [_CONSUMER, _PEER]
-        assert selector.select([_SOURCE], repo) == selector.ALL
     elif change == "removed":
         (repo / helper).unlink()
-        assert selector.select([_SOURCE], repo) == selector.ALL
+        assert _CONSUMER in selector.select(selector.ChangedPaths([helper], removed=[helper]), repo)
     elif change == "invalid":
         (repo / helper).write_text("def ?")
         assert selector.select([helper], repo) == selector.ALL
-    else:
+    elif change == "execution":
         (repo / execution).write_text("VALUE = 3")
-        assert selector.select([execution if change == "execution" else _SOURCE], repo) == [
-            _CONSUMER,
-        ]
-
-
-def test_stale_collectible_fixture_owner_reaches_its_consumers_and_importers(tmp_path, monkeypatch):
-    owner = "tests/test_owner.py"
-    importer = "tests/test_owner_importer.py"
-    identity = (owner, "resource", "resource")
-    repo = _repo(tmp_path, {
-        owner: _EMPTY, importer: "import tests.test_owner\n" + _EMPTY, _CONSUMER: _EMPTY,
-    })
-    _record(monkeypatch, repo, uses={identity: [_CONSUMER]})
-    assert selector.select([_SOURCE], repo) == []
-    (repo / owner).write_text(_EMPTY + "# updated fixture definition")
-    assert selector.select([_SOURCE], repo) == [_CONSUMER, owner, importer]
+        assert selector.select([execution], repo) == [_CONSUMER]
+    assert selector.select([_SOURCE], repo) == (selector.ALL if change == "invalid" else [])
 
 
 def _capture_usage(repo: Path) -> None:
@@ -613,9 +636,11 @@ def test_an_opaque_conftest_import_selects_the_fixture_consumer(
     if recorded:
         _capture_usage(repo)
     else:
-        _record(monkeypatch, repo, unseen=[_CONSUMER])
+        identity = (fixture, "resource", "resource")
+        _record(monkeypatch, repo, unseen=[_CONSUMER], uses={identity: [_PEER]},
+                executed={identity: [_SOURCE]})
         (repo / _CONSUMER).write_text(body)
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    _executed(monkeypatch)
     selected = selector.select([_SOURCE], repo)
     _assert_selected(selected, record_property, _CONSUMER)
 
@@ -671,7 +696,7 @@ def test_fixture_reexports_select_their_migration_consumer(
     else:
         _record(monkeypatch, repo)
         (repo / _CONSUMER).write_text(consumer)
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
+    _executed(monkeypatch)
     selected = selector.select([_MIGRATION], repo)
     _assert_selected(selected, record_property, _CONSUMER)
 
@@ -697,101 +722,3 @@ def test_resource_registry_is_selected_when_a_migration_changes(
     (repo / _MIGRATION).write_text("revision = 'changed'")
     selected = selector.select([_MIGRATION], repo)
     _assert_selected(selected, record_property, path)
-
-
-def test_unattributed_repo_read_forces_all(tmp_path, monkeypatch):
-    repo = _repo(tmp_path, {
-        _CONSUMER: _EMPTY,
-        "conftest.py": """
-            from pathlib import Path
-            from threading import Thread
-
-            def pytest_sessionstart():
-                worker = Thread(target=(Path("nora") / "source.py").read_text)
-                worker.start()
-                worker.join()
-        """,
-    })
-    run_mini_record(repo)
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
-    assert selector.select([_SOURCE], repo) == selector.ALL
-
-
-@pytest.mark.parametrize(("operation", "path", "reader", "wanted"), [
-    ("add", "nora/a/new.py", "nora/a", _CONSUMER),
-    ("add", "nora/a/new/deep/file.py", "nora/a", _CONSUMER),
-    ("edit", "nora/a/b.py", "nora/a", _CONSUMER),
-    ("edit", "nora/a/b.py", "open", _CONSUMER),
-    ("add", "nora/a/new.py", "process", _CONSUMER),
-    ("edit", "nora/a/b.py", "tmp", _PEER),
-    ("delete", "nora/a/b.py", "nora/a", _CONSUMER),
-    ("remove-tree", "nora/a/deep/file.py", "nora/a", _CONSUMER),
-    ("edit", "nora/a/b.py", "nora", _PEER),
-    ("edit", "nora/a/b.py", ".", _PEER),
-    ("add", "new.data", ".", _CONSUMER),
-    ("delete", "old.data", ".", _CONSUMER),
-    ("edit", "old.data", ".", _CONSUMER),
-    ("rename", "nora/a/deep/file.py", "nora/a", _CONSUMER),
-], ids=["added-child", "new-subpackage", "parent-metadata", "opened-file", "repo-wide",
-        "temp-only", "deleted-module", "removed-subpackage", "no-grandparent",
-        "no-root-for-nested-edit", "root-add", "root-delete", "root-edit", "rename"])
-def test_recorded_reads_select_only_affected_tests(
-    tmp_path, monkeypatch, operation, path, reader, wanted,
-):
-    # Encode the dynamically resolved paths as pieces to bypass the static reader.
-    listing = '''
-        import os
-        import subprocess
-        from pathlib import Path
-        def test_reader(tmp_path):
-            path = Path("".join(map(chr, {codes!r})))
-            {body}
-    '''
-    def source(kind):
-        target, body = {
-            "open": ("nora/a/b.py", "assert path.read_bytes() == b''"),
-            "process": (".", 'subprocess.run(["git", "ls-files"], cwd=Path.cwd(), check=True)'),
-            "tmp": (".", 'assert list(tmp_path.iterdir()) == []'),
-        }.get(kind, (kind, "for entry in os.scandir(path): entry.stat()"))
-        return listing.format(codes=list(map(ord, target)), body=body)
-
-    repo = _repo(tmp_path, {
-        "nora/a/__init__.py": "", "nora/a/b.py": "",
-        "nora/a/deep/file.py": "", "old.data": "original",
-        ".gitignore": ".fixture-usage.json\n__pycache__/\n.pytest_cache/\n",
-        _CONSUMER: source(reader),
-        _PEER: source("nora/a") if wanted == _PEER else _EMPTY,
-    })
-
-    def git(*args):
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
-
-    git("init", "-q")
-    git("add", ".")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-        "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
-    run_mini_record(repo)
-    target = repo / path
-    if operation == "rename":
-        destination = repo / "nora/renamed"
-        destination.mkdir()
-        (destination / "__init__.py").touch()
-        target.rename(destination / "file.py")
-    elif operation in {"delete", "remove-tree"}:
-        target.unlink()
-    else:
-        for directory in reversed(target.parents):
-            if directory.is_relative_to(repo) and not directory.is_dir():
-                directory.mkdir()
-                (directory / "__init__.py").touch()
-        target.write_text("VALUE = 2")
-    monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set())
-    paths = selector.git_changed_paths(repo, "HEAD", include_worktree=True)
-    assert selector.select(paths, repo) == [wanted]
-    if reader == "process":
-        # Compare below schema admission, where the selector uses the recorded reads.
-        usage = FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo))
-        usage.reads[wanted].causes.clear()
-        state = selector._FixtureState(repo, usage)
-        monkeypatch.setattr(selector, "_fixture_state", lambda repo: state)
-        assert selector.select(paths, repo) == [wanted]

@@ -1,8 +1,7 @@
-"""Select tests for a git diff from static imports, readers and recorded dependencies.
+"""Select the tests a git diff reaches: a path that nothing reaches runs nothing.
 
-The CLI prints ALL, NONE or space-separated pytest targets. An empty result
-on stdout means selection failed. Required records and unresolved paths
-fail closed. Unseen or edited tests widen recorded selection to their importers.
+What each kind of path reaches: docs/engineering/test-selection.md. The CLI prints
+ALL, NONE or space-separated pytest targets; empty stdout means selection failed.
 """
 
 from __future__ import annotations
@@ -14,26 +13,23 @@ import importlib.util
 import keyword
 import os
 import re
+import sqlite3
 import subprocess
 import sys
-from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
     from scripts import affected_fixtures
     from scripts.affected_fixtures import TestDependencies, collectible, imported_names, module_name
+    from scripts.affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
+    from scripts.testmon_record import compatible, dep_hash
 else:
     import affected_fixtures
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
-if TYPE_CHECKING:
-    from scripts.fixture_record import FixtureUsage
-if TYPE_CHECKING or __package__:
-    from scripts.testmon_record import compatible, dep_hash
-else:
+    from affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
     from testmon_record import compatible, dep_hash
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,22 +42,16 @@ NONE = "NONE"
 
 _LOCAL_ACTIONS = ".github/actions/"
 
-# Code trees whose `.md` is not documentation for selection purposes. `nora/`
-# non-`.py` files are runtime-loaded at computed paths, so `nora/**` non-`.py`
-# is ALL outright; the other trees' `.md` narrows to its readers.
+# Code trees whose `.md` is not documentation for selection purposes. A `nora/`
+# non-`.py` file is loaded at a computed path, so only its recorded readers narrow it.
 _CODE_TREE_PREFIXES = ("nora/", "evals/", "scripts/", _LOCAL_ACTIONS)
 
-# The recorded dependency map (module docstring), one SQLite file per checkout.
-_TESTMON_DB = ".testmondata"
-
-# Files that change the environment or every test, so they never narrow — no
-# test needs to read them for the rule to hold.
+# Files that change the interpreter, the packages or the runner every test uses.
+# Images, Compose files, workflows and hooks reach only the tests that read them.
 _ALWAYS_ALL_PATHS = frozenset({
-    "pyproject.toml", "uv.lock", ".python-version", "Makefile", "Dockerfile",
-    "docker-compose.yml", "alembic.ini",
+    "pyproject.toml", "uv.lock", ".python-version", "Makefile", "alembic.ini",
 })
-_ALWAYS_ALL_PREFIXES = (".github/workflows/", _LOCAL_ACTIONS, ".githooks/")
-_MIGRATIONS = "nora/infra/sql/migrations/versions/"
+_ALWAYS_ALL_PREFIXES = (_LOCAL_ACTIONS,)
 
 # Whole-directory docs trees: a data file under them is looked up in the scan.
 _DOCS_TREE_PREFIXES = ("docs/",)
@@ -76,10 +66,6 @@ _TRAVERSAL_CALLS = frozenset(
     {"glob", "rglob", "iglob", "iterdir", "walk", "listdir", "scandir"},
 )
 _MAX_LITERAL = 200
-
-# Every test under here reads `tests/` itself or the tree around it (the
-# fitness functions); a change to any test selects the whole directory.
-_META_TESTS = "tests/architecture"
 
 
 def generated_lfs_hook(repo: Path, path: str) -> bool:
@@ -147,22 +133,14 @@ def _changes(repo: Path, base: str, diff: list[str], added: set[str]) -> Changed
 
 
 def git_changed_paths(
-    repo: Path, base: str, *, include_worktree: bool = False,
+    repo: Path, base: str, *, head: str = "HEAD", include_worktree: bool = False,
 ) -> ChangedPaths:
-    """The paths that differ between HEAD and `base`'s merge-base with HEAD.
+    """The paths that differ between `head` and `base`'s merge-base with it.
 
-    With `include_worktree=True`, the diff also covers uncommitted edits
-    (staged and unstaged) and untracked files — the tree as it actually
-    stands, not just the tree at HEAD. `make gate` uses this: it is the final
-    check on a PR, and an edit that hasn't been committed yet is still
-    untested if the gate silently skips it (it must judge the working tree,
-    not a stale commit). Auto selection also includes the worktree.
-
-    `--no-renames` lists BOTH sides of a rename: by default git reports only
-    the new path, and the old one (a deleted test, a moved doc) is a change
-    too. `-z` keeps a non-ASCII name unquoted and so recognisable.
+    `include_worktree` adds staged, unstaged and untracked files; `make gate` needs them.
     """
-    merge_base = _git(repo, "merge-base", base, "HEAD")[0]
+    # Without --no-renames git drops the old side of a rename; -z keeps non-ASCII names.
+    merge_base = _git(repo, "merge-base", base, head)[0]
     if include_worktree:
         # One ref vs none compares that commit to the working tree, which
         # covers the index (staged) and the unstaged edits on top of it, as
@@ -175,7 +153,7 @@ def git_changed_paths(
             path for path in untracked if not generated_lfs_hook(repo, path)
         })
     diff = _git(repo, "diff", "-z", "--name-status", "--no-renames",
-                merge_base, "HEAD", nul=True)
+                merge_base, head, nul=True)
     return _changes(repo, merge_base, diff, set())
 
 
@@ -359,15 +337,13 @@ def _import_graph(repo: Path) -> dict[str, set[str]]:
 
 
 def _stays_all(path: str) -> bool:
-    """Environment/build files that can change every test's result (module
-    docstring's "stays ALL" list); any `conftest.py` anywhere qualifies."""
+    """Whether this file changes the environment, the runner or the fixtures of every test."""
     name = path.rsplit("/", 1)[-1]
     return (
         path in _ALWAYS_ALL_PATHS
         or path.startswith(_ALWAYS_ALL_PREFIXES)
-        or name in {"conftest.py", "Dockerfile"}
-        or name.startswith("Dockerfile.")
-        or name.endswith(".Dockerfile")
+        or path == "conftest.py"
+        or (name == "conftest.py" and path.startswith("tests/"))
     )
 
 
@@ -378,30 +354,14 @@ def needs_record(path: str) -> bool:
     )
 
 
-def _testmon_targets(repo: Path) -> set[str] | None:
-    """Collect recorded selections read-only, or return None if unavailable."""
-    if not (repo / _TESTMON_DB).is_file():
-        return None
-    if not compatible(repo):
+def _executions(repo: Path) -> Executions | None:
+    """The recorded map read-only, or None if it is missing or does not match."""
+    if not (repo / DB_NAME).is_file() or not compatible(repo):
         return None
     try:
-        done = subprocess.run(
-            [
-                sys.executable, "-m", "pytest", "-q", "--collect-only", "tests",
-                "--testmon", "--testmon-nocollect", "--testmon-forceselect",
-            ],
-            cwd=repo, capture_output=True, text=True, check=False, timeout=300,
-        )
-    except (OSError, subprocess.SubprocessError):
+        return Executions(repo)
+    except (OSError, ValueError, sqlite3.Error):
         return None
-    if done.returncode:
-        return None
-    files = set()
-    for line in done.stdout.splitlines():
-        file = line.split("::", 1)[0].strip()
-        if file.endswith(".py"):
-            files.add(file)
-    return files
 
 
 def _fetch_record(repo: Path, *, fixtures: bool = False) -> str:
@@ -454,6 +414,11 @@ def _is_doc_or_data(path: str, repo: Path = ROOT) -> bool:
     return path.startswith(_DOCS_TREE_PREFIXES) and ext in _DATA_EXTENSIONS
 
 
+def _importable(path: str) -> bool:
+    """Whether an import statement can name this file; `deploy/x-bridge/entry.py` has no name."""
+    return all(part.isidentifier() for part in path.removesuffix(".py").split("/"))
+
+
 def _validated_graph(
     repo: Path, paths: list[str], scan: dict[str, _TestFacts],
 ) -> dict[str, set[str]]:
@@ -463,7 +428,7 @@ def _validated_graph(
         raise RuntimeError("import graph could not be built") from exc
     if any(collectible(rel) and module_name(rel) not in graph for rel in scan):
         raise RuntimeError("collectible module missing from import graph")
-    if any(not path.startswith(_MIGRATIONS) and module_name(path) not in graph for path in paths):
+    if any(_importable(path) and module_name(path) not in graph for path in paths):
         raise RuntimeError("changed module missing from import graph")
     known = graph.keys() | {module_name(path) for path in scan}
     for name in {name for facts in scan.values() for name in facts.imports} - known:
@@ -479,11 +444,13 @@ def _validated_graph(
     return graph
 
 
-def _static_targets(
+def _reached(
     repo: Path, paths: list[str], python_paths: list[str], scan: dict[str, _TestFacts],
-    fixture_state: _FixtureState | None, changes: ChangedPaths,
+    state: FixtureState | None, changes: ChangedPaths,
 ) -> set[str]:
-    if (python_paths or any(path.endswith(".py") for path in paths)) and any(
+    """The tests that read `paths` or `python_paths`, ran them, or import what they define."""
+    changed = paths + python_paths
+    if any(path.endswith(".py") for path in changed) and any(
         not facts.parsed for facts in scan.values()
     ):
         raise RuntimeError("test imports could not be parsed")
@@ -495,120 +462,89 @@ def _static_targets(
         graph,
     )
     targets: set[str] = set()
-    if fixture_state is not None:
-        if python_paths:
-            targets.update(fixture_state.targets(python_paths, dependencies))
-        readers = fixture_state.readers(paths + python_paths, changes.entries)
-        targets.update(readers & dependencies.tests)
-    for path in paths + python_paths:
-        migration = path.startswith(_MIGRATIONS) and path in python_paths
-        if path.endswith(".py"):
+    known: set[str] = set()
+    if state is not None:
+        known = state.known
+        targets.update(state.readers(changed, changes.entries) & dependencies.tests)
+    if state is not None and graph is not None:
+        targets.update(state.fixture_users(python_paths, dependencies.tests))
+        targets.update(
+            _runners(repo, python_paths, dependencies, graph, state) & dependencies.tests,
+        )
+    for path in changed:
+        if path.endswith(".py") and path.startswith("tests/"):
             targets.update(dependencies.tests_reaching(module_name(path)))
+        # A file no import can name is loaded by its path, and a cached load reads no source.
+        answered = known if not path.endswith(".py") or _importable(path) else set()
+        migration = path.startswith(MIGRATIONS)
         for reader, facts in scan.items():
             reads_migration_directory = migration and facts.traverses and any(
-                _normalise_literal(raw) == _MIGRATIONS.rstrip("/") for raw in facts.literals
+                _normalise_literal(raw) == MIGRATIONS.rstrip("/") for raw in facts.literals
             )
             if reader != path and (
                 reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
             ):
-                targets.update(dependencies.readers_of(reader))
+                targets.update(dependencies.readers_of(reader) - answered)
     return targets
 
 
-class _FixtureState:
-    """Bind master fixture evidence to current checkout bytes before selection."""
-
-    def __init__(self, repo: Path, usage: FixtureUsage) -> None:
-        if TYPE_CHECKING or __package__:
-            from scripts.fixture_record import conftest_hashes, file_hash
-        else:
-            from fixture_record import conftest_hashes, file_hash
-
-        @cache
-        def digest(path: str) -> str | None:
-            try:
-                return file_hash(repo / path)
-            except FileNotFoundError:
-                return None
-
-        if not usage.tests or usage.conftests != conftest_hashes(repo):
-            raise ValueError("Fixture record is incomplete or its conftest inventory is stale")
-        self.stale_tests = {path for path, (sha, _) in usage.tests.items() if digest(path) != sha}
-        self.recorded_tests = usage.tests.keys()
-        self.unattributed = bool(usage.unattributed)
-        self.open_readers: dict[str, set[str]] = defaultdict(set)
-        self.list_readers: dict[str, set[str]] = defaultdict(set)
-        self.repo_wide_readers: set[str] = set()
-        for test, reads in usage.reads.items():
-            for path in reads.opened:
-                self.open_readers[path].add(test)
-            for directory in reads.listed:
-                self.list_readers[directory].add(test)
-            if reads.repo_wide:
-                self.repo_wide_readers.add(test)
-        self.stale_definitions: set[str] = set()
-        self.execution_users: dict[str, set[str]] = defaultdict(set)
-        self.definition_users: dict[str, set[str]] = defaultdict(set)
-        self.stale_users: set[str] = set()
-        self.database_tests: set[str] = set()
-        users: dict[tuple[str, str, str], set[str]] = defaultdict(set)
-        for test, (_, fixtures) in usage.tests.items():
-            if digest(test) is not None:
-                for fixture in fixtures:
-                    users[fixture].add(test)
-        for identity, (sha, executed) in usage.fixtures.items():
-            path, _, argname = identity
-            current = digest(path)
-            if current is None:
-                raise ValueError(f"Recorded fixture definition was removed: {path}")
-            if current != sha:
-                self.stale_definitions.add(path)
-            consumers = users[identity]
-            self.definition_users[path].update(consumers)
-            if argname == "_pg_container":
-                self.database_tests.update(consumers)
-            for file, expected in executed.items():
-                self.execution_users[file].update(consumers)
-                if digest(file) != expected:
-                    self.stale_users.update(consumers)
-
-    def readers(self, changed: list[str], entries: dict[str, set[str]]) -> set[str]:
-        targets = set(self.repo_wide_readers)
-        for path in changed:
-            targets.update(self.open_readers.get(path, ()))
-            for directory in entries.get(path, {PurePosixPath(path).parent.as_posix()}):
-                targets.update(self.list_readers.get(directory, ()))
-        return targets
-
-    def targets(self, changed: list[str], dependencies: TestDependencies) -> set[str]:
-        current_tests = dependencies.tests
-        stale_tests = current_tests & self.stale_tests
-        recheck = (current_tests - self.recorded_tests) | stale_tests
-        targets = set(self.stale_users)
-        for path in self.stale_definitions:
-            if path in current_tests:
-                recheck.add(path)
-            elif not (path in changed and path.startswith("tests/") and needs_record(path)):
-                raise ValueError(f"Recorded fixture definition is stale: {path}")
-            targets.update(self.definition_users[path])
-        targets.update(recheck)
-        for path in recheck:
-            targets.update(dependencies.tests_reaching(module_name(path)))
-        for path in changed:
-            targets.update(self.execution_users.get(path, ()))
-            if path.startswith(_MIGRATIONS):
-                targets.update(self.database_tests)
-            if path.startswith("tests/"):
-                targets.update(self.definition_users.get(path, ()))
-        return targets
+def _runners(
+    repo: Path, python_paths: list[str], dependencies: TestDependencies,
+    graph: dict[str, set[str]], state: FixtureState,
+) -> set[str]:
+    production = [path for path in python_paths if not path.startswith("tests/")]
+    if not production:
+        return set()
+    executions = _executions(repo)
+    if executions is None:
+        raise RuntimeError("no usable dependency record")
+    targets: set[str] = set()
+    for path in production:
+        module = module_name(path)
+        ran, import_time = executions.changed(path)
+        targets.update(ran)
+        targets.update(dependencies.tests_reaching(module) - state.runs_known)
+        if import_time:
+            # Import-time code runs once per worker, so the record charges it to one test.
+            # Its names reach the tests that import them and the runs of the modules that do.
+            tests, users = _import_users(repo, module, dependencies, graph)
+            targets.update(tests)
+            for user in users:
+                targets.update(executions.tests_of(user))
+    return targets
 
 
-def _fixture_state(repo: Path) -> _FixtureState:
+def _import_users(
+    repo: Path, module: str, dependencies: TestDependencies, graph: dict[str, set[str]],
+) -> tuple[set[str], set[str]]:
+    """The tests that import `module`'s names, and the production files that do."""
+    # One step through production code, plus the packages that re-export the names.
+    tests: set[str] = set()
+    files: set[str] = set()
+    seen, pending = {module}, [module]
+    while pending:
+        current = pending.pop()
+        package = f"{current.replace('.', '/')}/__init__.py"
+        for importer in dependencies.importers.get(current, set()) - seen:
+            if importer in dependencies.conftest_modules or importer.startswith("tests."):
+                tests.update(dependencies.tests_reaching(importer))
+            elif current == module or (
+                # Loading a submodule runs its package too; only an import uses a re-export.
+                (repo / package).is_file() and current in graph.get(importer, ())
+            ):
+                seen.add(importer)
+                pending.append(importer)
+                stem = importer.replace(".", "/")
+                files.update((f"{stem}.py", f"{stem}/__init__.py"))
+    return tests, files
+
+
+def _fixture_state(repo: Path) -> FixtureState:
     if TYPE_CHECKING or __package__:
         from scripts.fixture_record import RECORD_NAME, FixtureUsage
     else:
         from fixture_record import RECORD_NAME, FixtureUsage
-    return _FixtureState(repo, FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo)))
+    return FixtureState(repo, FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo)))
 
 
 def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> list[str] | str:
@@ -622,6 +558,14 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
     targets: set[str] = set()
     paths: list[str] = []
     python_paths: list[str] = []
+    state = None
+    if testmon and not any(_stays_all(path) for path in changed):
+        try:
+            state = _fixture_state(repo)
+        except FileNotFoundError:
+            pass  # Documents and tests can still be scanned for.
+        except (OSError, ValueError):
+            return ALL
     for path in changed:
         skill_document = _agent_skill_document(path, repo)
         if skill_document is not None:
@@ -629,49 +573,38 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             path = skill_document
         elif path.startswith(".claude/skills/"):
             return ALL
-        if _stays_all(path) or (path.startswith("nora/") and not path.endswith(".py")):
+        if _stays_all(path):
+            return ALL
+        if path.startswith("nora/") and not path.endswith(".py") and (
+            state is None or not state.open_readers.get(path)
+        ):
             return ALL
         if needs_record(path):
             if testmon:
+                if state is None:
+                    return ALL
                 python_paths.append(path)
             elif path.startswith("tests/"):
                 paths.append(path)
             continue
         if path.startswith("tests/") and collectible(path):
-            if not (repo / path).is_file():
+            if (repo / path).is_file():
+                targets.add(path)
+            elif state is None:
                 return ALL
-            targets.update({path, _META_TESTS})
+            if state is None:
+                targets.add(META_TESTS)
         if path.endswith(".md"):
             targets.add(_ANY_MD_READER)
         paths.append(path)
-
-    recorded = _testmon_targets(repo) if any(
-        not path.startswith("tests/") for path in python_paths
-    ) else set()
-    if recorded is None:
-        return ALL
     if paths or python_paths:
         try:
             scan = _scan_tests(repo)
-            if python_paths:
-                collectible_paths = {rel for rel in scan if collectible(rel)}
-                if collectible_paths and collectible_paths <= recorded:
-                    return ALL
-            state = None
-            if testmon:
-                try:
-                    state = _fixture_state(repo)
-                except FileNotFoundError:
-                    if python_paths:
-                        return ALL
-                if state is not None and state.unattributed:
-                    return ALL
-            targets.update(_static_targets(repo, paths, python_paths, scan, state, changes))
+            targets.update(_reached(repo, paths, python_paths, scan, state, changes))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
-    targets.update(recorded)
-    if _META_TESTS in targets:
-        targets = {t for t in targets if not t.startswith(_META_TESTS + "/")}
+    if META_TESTS in targets:
+        targets = {t for t in targets if not t.startswith(META_TESTS + "/")}
     return sorted(targets)
 
 

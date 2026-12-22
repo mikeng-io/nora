@@ -38,6 +38,38 @@ Python CodeQL is on demand through manual CI dispatch; its hosted analysis excee
 the automatic budget. Other selected security scans remain automatic. A skipped
 Python scan is no claim that Python security analysis passed.
 
+## What a path reaches
+
+Affected runs a test only when the diff reaches it, and a component job only when
+the diff hits its paths. A path that nothing reaches runs nothing.
+
+| Changed path | Tests it reaches |
+|---|---|
+| a test file | itself, and the tests that import it |
+| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also the tests that import the module and the ones that ran a module importing it |
+| a test helper | the tests that import it or use its fixtures |
+| a migration | the tests that use the database, and the ones that list the migrations |
+| any other file | the tests that opened it, or that name it |
+| an added or deleted file | also the tests that listed its directory |
+| every path | the `tests/architecture/` checks that read the tree through git |
+
+These run every test: `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`,
+`alembic.ini`, `.github/actions/`, a `conftest.py` the suite loads, a data file under
+`nora/` that no recorded test opened, and a missing or unreadable record.
+
+The record is from an earlier master run, so other changes have merged since. They
+are not in the diff and select nothing. A test newer than the record goes by its
+imports. A test that is red on master is not rerun for an unrelated change.
+
+A miss is possible: code reached two or more imports away through a changed constant
+is not followed. Complete runs every test after the merge and catches it.
+
+`ory`, `ory-journey`, `portal-browser` and `graph-reader-pins` run on a pull request
+only for the paths listed in `scripts/ci_plan.py`. All but the last run on every
+master push.
+
+## Records and limits
+
 Affected and local `make test` read the dependency map Complete publishes; a
 dispatched CI run records one for its own run but does not publish it for later
 selectors. Local selection is described in the

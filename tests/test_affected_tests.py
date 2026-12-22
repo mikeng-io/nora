@@ -42,6 +42,15 @@ def _scan_the_real_tests_once():
 
     mp = pytest.MonkeyPatch()
     mp.setattr(affected, "_scan_tests", memoised)
+    # A record this checkout happens to hold must not decide the real-tree cases.
+    recorded = affected._fixture_state
+
+    def unrecorded(repo: Path) -> affected.FixtureState:
+        if repo == REPO:
+            raise FileNotFoundError(repo)
+        return recorded(repo)
+
+    mp.setattr(affected, "_fixture_state", unrecorded)
     yield
     mp.undo()
 
@@ -52,10 +61,6 @@ def test_doctrine_markdown_change_selects_all():
     """The rule that matters most: nora/doctrine/** is markdown, but the
     application loads and hashes it — it must NOT be treated as docs-only."""
     assert select(["nora/doctrine/conduct.md"]) == ALL
-
-
-def test_dreamer_markdown_change_selects_all():
-    assert select(["nora/prompts/reflection/passes/wake.md"]) == ALL
 
 
 def test_doctrine_change_outranks_docs_only_even_when_mixed_with_real_docs():
@@ -92,8 +97,8 @@ def test_a_shared_test_helper_selects_its_importers(tmp_path):
 
 def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
     selected = select(["tests/test_whereis.py", "tests/builders.py"], builders_repo(tmp_path))
-    assert selected != ALL and {META, "tests/test_whereis.py", "tests/test_config.py",
-                                "tests/test_fixture_consumer.py"} <= set(selected)
+    assert selected == ["tests/test_config.py", "tests/test_fixture_consumer.py",
+                        "tests/test_whereis.py"]
 
 
 def test_a_real_test_file_alone_still_selects_narrowly():
@@ -107,12 +112,13 @@ def test_a_real_test_file_alone_still_selects_narrowly():
 @pytest.mark.parametrize("path", [
     # environment and build files that change every test's world — the
     # "stays ALL" list — plus any conftest.py
-    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile", "docker-compose.yml", "alembic.ini",
-    "conftest.py", ".github/workflows/ci.yml", ".github/actions/setup-python-env/action.yml",
+    "pyproject.toml", "uv.lock", "Makefile", "alembic.ini",
+    "conftest.py", ".github/actions/setup-python-env/action.yml",
     # non-.py under nora/: opened by loader code at runtime-computed paths,
     # which neither dependency source can see
     "nora/documents/catalog-prompt.md",     # loaded at RUNTIME (nora/documents/__init__.py)
-    "nora/alembic/script.py.mako",
+    "nora/alembic/script.py.mako", "nora/prompts/reflection/passes/wake.md",
+    "nora/skills/navigation/SKILL.md", "nora/skills/navigation/some_asset.txt",
     "nora/anything/data.json",
     "nora/anything/data.txt",
     "nora/anything/data.yaml",
@@ -126,6 +132,9 @@ def test_every_stays_all_path_class_selects_all(path):
     (".gitignore", ["tests/unit/test_pii_scan.py",
                     "tests/architecture/test_doc_references_resolve.py"]),
     ("app/src/main.tsx", ["tests/test_boundaries.py"]),
+    ("Dockerfile", ["tests/test_deploy_assets.py"]),
+    ("docker-compose.yml", ["tests/test_deploy_assets.py"]),
+    (".github/workflows/ci.yml", ["tests/architecture/test_portal_browser_ci.py"]),
     ("voice-lab/README.md", ["tests/architecture/test_doc_references_resolve.py"]),
     (".github/ISSUE_TEMPLATE/config.yml",
      ["tests/architecture/test_contribution_conventions.py"]),
@@ -213,17 +222,6 @@ def test_a_docs_tree_data_file_selects_what_reads_it_not_nothing():
     that name the design tree; a file with no reader at all is NONE (next
     test), never silently the same as a failure."""
     assert _selected("docs/operations/identity-preview.toml") != []
-
-
-def test_nora_skills_change_selects_all():
-    """nora/skills/** goes straight to ALL: a hand-kept reader list rots and would miss tests
-    reading the real tree. Any path under the prefix qualifies, not just `.md`."""
-    assert select(["nora/skills/navigation/SKILL.md"]) == ALL
-    assert select(["nora/skills/navigation/some_asset.txt"]) == ALL
-
-
-def test_nora_skills_mixed_with_something_else_still_selects_all():
-    assert select(["nora/skills/navigation/SKILL.md", "README.md"]) == ALL
 
 
 def test_markdown_reader_regression_is_caught_by_reverting_the_mapping():
@@ -1162,7 +1160,9 @@ def test_auto_base_ignores_only_exact_generated_untracked_hooks(tiny_repo, capsy
     assert 'base=HEAD~1;' in output.err
     hook.write_text(hook.read_text() + '# changed\n')
     assert main(['--repo', str(tiny_repo)]) == 0
-    assert capsys.readouterr().out.strip() == ALL
+    output = capsys.readouterr()
+    assert output.out.strip() == NONE
+    assert 'base=HEAD;' in output.err
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="needs make")

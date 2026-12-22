@@ -77,18 +77,12 @@ def recorded(tmp_path: Path) -> Path:
     return repo
 
 
-def test_a_function_body_edit_selects_the_modules_tests(recorded):
+def test_a_function_body_edit_selects_only_the_tests_that_ran_it(recorded):
     (recorded / "pkg/core.py").write_text(
         "def helper(x):\n    return x + 2\n\ndef other(y):\n    return y * 2\n"
     )
     selected = select(["pkg/core.py"], recorded)
-    assert selected != ALL
-    assert "tests/test_core.py" in selected
-    # pkg.core's other importer is selected too — the union answers at module
-    # granularity; only modules nothing touches stay out
-    assert "tests/test_other.py" in selected
-    assert "tests/test_settings.py" not in selected
-    assert "tests/test_unrelated.py" not in selected
+    assert selected == ["tests/test_core.py"]
 
 
 def test_a_module_level_constant_edit_selects_the_importing_test(recorded):
@@ -386,7 +380,7 @@ def _record_inputs(repo: Path, version: str = "1.0.0") -> None:
     )
 
 
-def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path):
+def test_merged_record_keeps_a_red_test_that_only_its_own_code_selects(tmp_path):
     from scripts import testmon_record
 
     repo = _mini(tmp_path / "repo")
@@ -413,9 +407,10 @@ def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path)
     assert nodes["tests/test_settings.py::test_limit"] == 0
     (repo / "pkg/settings.py").write_text("LIMIT = 11\n")
     selected = select(["pkg/settings.py"], repo)
-    assert selected != ALL
-    assert {"tests/test_core.py", "tests/test_settings.py"} <= set(selected)
-    assert "tests/test_unrelated.py" not in selected
+    assert "tests/test_settings.py" in selected
+    assert not {"tests/test_core.py", "tests/test_unrelated.py"} & set(selected)
+    (repo / "pkg/core.py").write_text("def helper(x):\n    return x + 2\n")
+    assert "tests/test_core.py" in select(["pkg/core.py"], repo)
 
 
 @pytest.mark.parametrize("changed_input", [None, "uv.lock", "pyproject.toml", "python"])

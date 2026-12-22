@@ -47,20 +47,38 @@ JOBS = (
 
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
+# What each real-service job runs, beyond its own tests. A pull request starts the job
+# only for these; every master push runs all of them.
+_ORY_PATHS = (
+    "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
+    "scripts/check_ory_", "tests/integration/test_managed_",
+)
+_BROWSER_PATHS = (
+    "app/", "deploy/ory/", "nora/people/", "nora/web/", "nora/infra/computer/",
+    "nora/agent/web_browse", "tests/integration/browser_driver.py",
+    "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
+    "tests/integration/test_managed_portal_browser.py",
+    "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",
+)
+_GRAPH_READER_PATHS = (
+    "nora/", "evals/", "scripts/", "tests/architecture/graph_", "tests/architecture/test_graph_",
+)
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
 def classify(
-    paths: list[str], repo: Path = affected_tests.ROOT, *, pull_request: bool = False
+    paths: list[str], repo: Path = affected_tests.ROOT,
 ) -> dict[str, bool]:
     plan = dict.fromkeys(JOBS, False)
     plan["contracts"] = True
     for path in paths:
-        if (Path(path).suffix != ".md" and path.startswith((
-            "deploy/ory/", "nora/infra/ory/", "nora/people/",
-            "nora/domain/", "scripts/check_ory_", "tests/integration/test_managed_",
-        ))) or path in _PYTHON_DEPS or ci_ory.needs_ory(path):
+        source, locked = Path(path).suffix != ".md", path in _PYTHON_DEPS
+        if locked or (source and path.startswith(_ORY_PATHS)) or ci_ory.needs_ory(path):
             plan["ory"] = True
+        if locked or (source and path.startswith(_BROWSER_PATHS)):
+            plan["portal-browser"] = True
+        if source and path.startswith(_GRAPH_READER_PATHS):
+            plan["graph-reader-pins"] = True
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
@@ -115,13 +133,6 @@ def classify(
         else:
             plan = dict.fromkeys(JOBS, True)
             break
-    plan["graph-reader-pins"] = pull_request
-    if pull_request:
-        # NOR-1 acceptance: the managed-identity Ory gate runs on every PR
-        # head, so the join never sees the named item-1 job skipped. Item 5
-        # adds the same guarantee for the managed portal browser journey.
-        plan["ory"] = True
-        plan["portal-browser"] = True
     # The Ory gate is split in two for wall-clock headroom; both halves share
     # one selection so the join holds each on exactly the same diffs.
     plan["ory-journey"] = plan["ory"]
@@ -745,7 +756,7 @@ def main() -> int:
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
-        plan = classify(paths, repo, pull_request=True) if is_pr else dict.fromkeys(JOBS, True)
+        plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
         # Retain selector metadata for explicit consumers. Automatic backend
         # CI uses the fixed fast baseline rather than this dependency record.
