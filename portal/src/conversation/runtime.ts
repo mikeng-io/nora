@@ -2,17 +2,18 @@
 // device. It draws, scrolls, points and quotes; what is said and kept stays with ./unsent.
 import { useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from "@assistant-ui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { proposed, type Act, type AskedAbout, type PortalLine } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { dayLabel, hourMinute } from "../time";
+import { stir } from "../thread/mood";
 import { shown } from "./lines";
 import { talk } from "./state";
 import { drop, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
-/** What a line carries beside its words: its day when it is the first of one, when it was said, and whether she refused it. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean };
+/** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, and whether it came while the page was open. */
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean };
 type Entry = { line: PortalLine | Waiting; beside: Beside };
 
 const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
@@ -52,6 +53,15 @@ export function useConversation(waits: boolean) {
     if (done.length) drop(...done);
   }, [written, recorded, latest.dataUpdatedAt]);
 
+  // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
+  const hers = latest.data?.payload?.lines.findLast((l) => l.from === "nora")?.id;
+  const heard = useRef<string | undefined>(undefined);
+  const [arrived, setArrived] = useState<string | null>(null);
+  useEffect(() => {
+    if (heard.current && hers && heard.current !== hers) { stir("spoke"); setArrived(hers); }
+    heard.current = hers ?? heard.current;
+  }, [hers]);
+
   const entries = useMemo(() => {
     const ids = new Set(recorded.map((l) => l.id));
     let last: string | null = null;
@@ -60,13 +70,13 @@ export function useConversation(waits: boolean) {
         const day = dayLabel(Date.parse(line.at));
         const opens = day !== last;
         last = day;
-        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false } };
+        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, fresh: line.id === arrived } };
       }),
       ...written.filter((w) => !ids.has(w.id)).map((line): Entry => ({
         line, beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
       })),
     ];
-  }, [recorded, written, waits]);
+  }, [recorded, written, waits, arrived]);
 
   const runtime = useExternalStoreRuntime<Entry>({
     messages: entries,
@@ -80,7 +90,11 @@ export function useConversation(waits: boolean) {
   useEffect(() => {
     const box = runtime.thread.composer;
     const show = () => { if (box.getState().text !== unsent.get().draft) box.setText(unsent.get().draft); };
-    const keep = () => { if (box.getState().text !== unsent.get().draft) type(box.getState().text); };
+    const keep = () => {
+      if (box.getState().text === unsent.get().draft) return;
+      type(box.getState().text);
+      stir("typed");
+    };
     show();
     const off = [unsent.subscribe(show), box.subscribe(keep)];
     return () => off.forEach((stop) => stop());

@@ -1,6 +1,7 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { t } from "../i18n";
+import { Glaze } from "../shell/Glaze";
 import { hue } from "../shell/people";
 import { hourMinute, weekdayOf } from "../time";
 import { known, useWeek } from "./data";
@@ -14,7 +15,7 @@ export function TimeBar() {
   const v = view.use();
   const week = useWeek();
   return (
-    <div className="time">
+    <Glaze className="time">
       <div className="days" role="group" aria-label={t("circle.day")}>
         {DAYS.map((d) => (
           <button key={d} className={`day${d > 0 ? " ahead" : ""}${week?.day(d)?.events.length ? " has" : ""}`} aria-pressed={v.day === d} aria-label={d ? weekdayOf(startOf(d), true) : t("circle.today")} onClick={() => showDay(d)}>
@@ -30,7 +31,7 @@ export function TimeBar() {
           <Reel />
         </div>
       </div>
-    </div>
+    </Glaze>
   );
 }
 

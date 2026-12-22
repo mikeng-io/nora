@@ -42,7 +42,7 @@ what a person does in it is that person's own recorded act. Its look is
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
-| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices and the outside clients you allowed |
+| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
@@ -104,6 +104,10 @@ only by its author: what someone typed is held under their identity, and is neit
 shown nor sent while anyone else is signed in. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
+
+How the portal looks on that device is the device's and nobody's: light or dark, the map flat or
+standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
+stays when they sign out.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.

@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type PointerEvent } from "react";
 import { locale, t } from "../i18n";
 import type { Props } from "./catalog";
+import { curve } from "./curve";
 
 type Data = Props<"Chart">["data"];
 const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -57,15 +58,19 @@ function Line({ data, say, caption }: { data: Data; say: (v: number) => string; 
     const box = e.currentTarget.getBoundingClientRect();
     setOn(Math.max(0, Math.min(data.length - 1, Math.round(((e.clientX - box.left) / box.width) * (data.length - 1)))));
   };
+  const line = curve(data.map((d, i) => [x(i), y(d.value)]));
+  const left = `${(x(shown) / W) * 100}%`;
   return (
     <div className="plot" onPointerMove={find} onPointerDown={find} onPointerLeave={() => setOn(null)}>
       <p><b>{say(point.value)}</b> <span className="soft">{point.label}</span></p>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={caption}>
         <line x1="0" x2={W} y1={y(low)} y2={y(low)} />
         <line x1="0" x2={W} y1={y(high)} y2={y(high)} />
-        <polyline points={data.map((d, i) => `${x(i)},${y(d.value)}`).join(" ")} />
+        <path className="under" d={`${line} L${W} ${H} L0 ${H} Z`} />
+        <path className="along" d={line} pathLength={1} />
       </svg>
-      <i aria-hidden="true" style={{ left: `${(x(shown) / W) * 100}%`, top: `calc(100% - 24px - ${H - y(point.value)}px)` }} />
+      {on !== null && <s aria-hidden="true" style={{ left }} />}
+      <i aria-hidden="true" style={{ left, top: `calc(100% - 24px - ${H - y(point.value)}px)` }} />
       <div className="ends"><span>{data[0]!.label}</span><span>{data.at(-1)!.label}</span></div>
     </div>
   );

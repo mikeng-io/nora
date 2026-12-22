@@ -3,11 +3,11 @@
 
 import { nowMs } from "../../now";
 import { demo } from "../demo";
-import type { Answer, MapPlace } from "../proposed";
+import type { Answer, Look, MapPlace } from "../proposed";
 
-export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "positions";
+export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions";
 /** An event someone added on the map while the page was open. */
-export type AddedEvent = { thread: string; title: string; room: string; from: string; place: string; invited: string[] };
+export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; place: string; invited: string[] };
 
 export const sampleState = {
   stopped: new Set<string>(),
@@ -22,6 +22,7 @@ export const sampleState = {
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
   socialReading: true,
+  looks: new Map<string, Look>(),
 };
 
 const listeners = new Set<(topic: Topic) => void>();

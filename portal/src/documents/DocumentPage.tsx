@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView } from "./render";
+import { sheetName } from "./sheet";
 
 export default function DocumentPage({ id }: { id: string }) {
   const doc = useQuery(q.document(id));
@@ -33,8 +34,8 @@ export default function DocumentPage({ id }: { id: string }) {
               {t("document.ask")}
             </button>
           </div>
-          <div className="cols">
-            <DocumentView of={d} />
+          <div className="reading">
+            <div className="docsheet" style={{ viewTransitionName: sheetName(id) }}><DocumentView of={d} /></div>
             <div className="side">
               {own.length > 0 && (
                 <section className="blk">
