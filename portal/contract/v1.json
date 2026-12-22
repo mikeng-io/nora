@@ -9149,6 +9149,24 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "description": "One part: `bytes=first-last`, `first-` or `-count`.",
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The ETag the part belongs to; any other gets the whole.",
+      "in": "header",
+      "name": "If-Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
      }
     ],
     "responses": {
@@ -9163,8 +9181,51 @@
       },
       "description": "Blob bytes (outcome is ok).",
       "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "206": {
+      "content": {
+       "audio/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "The part asked for, after the same access check.",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Range": {
+        "description": "`bytes first-last/size`.",
         "schema": {
          "type": "string"
         }
@@ -9239,6 +9300,17 @@
        }
       },
       "description": "Nothing found (outcome is nothing_found)."
+     },
+     "416": {
+      "description": "The part begins past the end of the bytes.",
+      "headers": {
+       "Content-Range": {
+        "description": "`bytes */size`.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
      },
      "503": {
       "content": {
