@@ -263,6 +263,14 @@ bucket = "nora-media"
 access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var name
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
+[media.recognition]
+enabled = false            # learns the unit's members and names them in social posts
+notice_enabled = false     # tells everyone once per unit; nobody is learned untold. Keep it
+                           # false until people can turn recognition off themselves
+# notice_quiet_seconds = 600   # wait this long after the last newcomer before a notice
+url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
+timeout_seconds = 15
+
 [media.describe.image]
 enabled = true
 model = "ollamacloud/glm-5.3-flash"
@@ -818,6 +826,18 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # Add signal_code = "nora-otp" / whatsapp_code = "nora-otp" for enabled managed code login.
 # Only enable methods whose provider authentication the gateway verifies.
 # This key authenticates account-exact requests; it grants no scoped permissions.
+
+# [api.public] — `nora public-door` serves the public API door on its own; off by default.
+# It needs [identity] backend = "managed" and portal_origin, and names what is missing.
+# Run exactly one. Files' bytes come only from [media.rustfs].
+
+# enabled = false
+# host = "127.0.0.1"
+# port = 9111
+
+# portal_origin = "https://portal.example"   # the portal's exact origin
+# pool_size = 4                    # requests' connections, no overflow; +2 beside them
+# statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the

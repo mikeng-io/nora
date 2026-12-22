@@ -43,6 +43,8 @@ DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 # Match the 30 s scrape interval. An absent scope exercises authentication without reading data.
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
+# How long a recorded code request waits for this process to make and send its code.
+OTP_SEND_INTERVAL_SECONDS = 1.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -257,8 +259,9 @@ class App:
             deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
-            if deps.social_perception is not None:
-                deps.background.spawn(deps.social_perception.run())
+            for beside in (deps.social_perception, deps.recognition_loop):
+                if beside is not None:
+                    deps.background.spawn(beside.run())
         else:
             log.info("social poller disabled ([social.poll] enabled = false)")
         # A story frame's bytes go at their bound even with the poller off.
@@ -266,8 +269,7 @@ class App:
             deps.background.spawn(deps.story_expiry.run())
         else:
             log.info("story media expiry off ([social] story_expiry_enabled = false)")
-        # The computer session sweeper: composition builds it only while
-        # `[computer] enabled`.
+        # Composition builds the computer session sweeper only while `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(
                 deps.computer_sweeper, deps.metrics,
@@ -335,8 +337,15 @@ class App:
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
+        if deps.recognition_notifier is not None and not self.driven:
+            deps.background.spawn(deps.recognition_notifier.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        # Codes are made and sent here, where the accounts' platforms are held; any process
+        # sharing the database may record the request.
+        if deps.otp is not None and not self.driven:
+            deps.background.spawn(deps.otp.send_forever(
+                interval_seconds=OTP_SEND_INTERVAL_SECONDS))
 
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""
@@ -411,7 +420,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config.toml")
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
+    door = subparsers.add_parser(
+        "public-door", parents=[parent],
+        help="serve Nora's public API door on its own, as [api.public] says",
+    )
+    door.set_defaults(func=_public_door)
     return parser
+
+
+async def _public_door(args: argparse.Namespace) -> int:
+    """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
+    from .app.public_door_process import PublicDoorStartupError, public_door_process
+
+    try:
+        process = public_door_process(Path(args.config))
+        logging_cfg = process.cfg.obs.logging
+        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
+                      secrets=process.cfg.redaction_values())
+        await run_until_stopped(process)
+    except PublicDoorStartupError as exc:
+        print(f"public door not started: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 class _Serving(Protocol):

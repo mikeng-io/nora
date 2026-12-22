@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
 from nora.computer import (
     computer_exports_blob_route,
@@ -38,16 +39,19 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractNam
 from nora.domain.changes import ChangeAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
-from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.recognition import RecognitionNotice
 from nora.infra.sql.changes import ChangeListener, listen_dsn
+from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
+    holdings_route,
     intake_operations_route,
     threads_route,
 )
@@ -62,7 +66,10 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    RecognitionOperations,
     SessionAuthority,
+    SqlRecognitionChoice,
+    StatementRecord,
     accounts_route,
     identify_bearer,
     identify_operator,
@@ -72,9 +79,12 @@ from nora.people import (
     named_viewable_rooms,
     register_issuer_hand_offs,
     resource_metadata,
+    resources_route,
     rooms_route,
     sessions_route,
     sign_in_steps,
+    statements_route,
+    unavailable_sign_in_steps,
     viewer_scopes,
 )
 from nora.policy import Policy
@@ -166,6 +176,7 @@ def build_public_door(
     bindings: BindingStore,
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
+    sign_in_unavailable: bool = False,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -177,8 +188,10 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
-    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    if sign_in is not None and sign_in_unavailable:
+        raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
     if issuer is not None and not (issuer_url and resource_url):
@@ -211,7 +224,8 @@ def build_public_door(
             sessions=sessions,
         )
 
-    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    steps = (sign_in_steps(sign_in) if sign_in is not None
+             else unavailable_sign_in_steps() if sign_in_unavailable else ())
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
@@ -251,6 +265,16 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
     if convo is None or convo.location is not True or not convo.unit:
         return None
     return convo.unit
+
+
+def recognition(
+    *, engine: Any, bindings: BindingStore, notice: RecognitionNotice | None = None,
+) -> RecognitionOperations:
+    """People's recognition choice, erasing what the other areas learned."""
+    return RecognitionOperations(
+        bindings=bindings, choices=SqlRecognitionChoice(engine),
+        erasers=recognition_erasers(), notice=notice or SqlRecognitionNotice(engine),
+    )
 
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
@@ -299,10 +323,14 @@ def public_routes(
     transcript: TranscriptRows | None = None,
     owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
+    recognition: RecognitionOperations | None = None,
+    statement_reads: StatementReads | None = None,
+    statements: StatementRecord | None = None,
+    roster_services: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings),
+        identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -385,19 +413,43 @@ def public_routes(
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
-                                    viewer_access=access, screen=screen,
-                                    room_label=room_label))
-    if topology is not None and authority is not None and room_label is not None:
-        routes.append(
-            rooms_route(
-                bindings=bindings,
-                topology=topology,
-                authority=authority,
-                room_label=room_label,
-            )
-        )
+        graph = thread_graph(access)
+        for route in (threads_route, holdings_route):
+            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
+                                screen=screen, room_label=room_label))
+    routes += _management_routes(
+        bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+    )
     return tuple(routes)
+
+
+def _management_routes(
+    *,
+    bindings: BindingStore,
+    topology: TopologySource | None,
+    authority: AuthorityService | None,
+    room_label: Callable[[str, str], str] | None,
+    statement_reads: StatementReads | None,
+    statements: StatementRecord | None,
+    roster_services: Mapping[str, frozenset[str]] | None,
+) -> list[CollectionRoute[Any]]:
+    """The rooms a person may view, what they manage, and the statements standing there."""
+    routes: list[CollectionRoute[Any]] = []
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(rooms_route(
+            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        ))
+    if topology is not None and authority is not None:
+        routes.append(resources_route(topology=topology, authority=authority))
+    if statement_reads is not None or statements is not None:
+        if statement_reads is None or statements is None or topology is None or authority is None:
+            raise ValueError("statement_reads, statements, topology and authority go together")
+        routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+    return routes
 
 
 def public_operations(
@@ -416,6 +468,7 @@ def public_operations(
     portal_answered: bool = False,
     transcript: TranscriptRows | None = None,
     screen: Callable[[str], str | None] | None = None,
+    recognition: RecognitionOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -426,7 +479,7 @@ def public_operations(
             raise ValueError("bindings, sessions and fresh_proof_seconds go together")
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
-            fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
+            fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

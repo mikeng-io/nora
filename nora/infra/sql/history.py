@@ -187,9 +187,11 @@ APPEND_ONLY: dict[str, str] = {
     "document_operation": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
-    # 0097_otp: a one-time code and the attempts against it; spending, failing and
-    # superseding a code are all rows, so nothing is updated.
+    # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
+    # its code, and the attempts against it; making, spending, failing and superseding a
+    # code are all rows, so nothing is updated.
     "otp_challenge": "recorded_at",
+    "otp_claim": "recorded_at",
     "otp_attempt": "recorded_at",
     "standing_revision": "recorded_at",
     "standing_decision_revision": "recorded_at",
@@ -321,6 +323,13 @@ NOT_RESTORED: dict[str, str] = {
         "live scope-FIFO ledger; obligations of the running deployment, not replayed as of T"
     ),
     "browser_tasks": "live CDP target bindings; no restore holds tabs on absent VMs",
+    # docs/design/media/recognition.md: references keep no history, and a restore applies again
+    # every removal and every choice to be off made since. So none of these has a history
+    # trigger or is copied as of T: a restore keeps the live rows, a deleted face stays deleted.
+    "person_consent": "live consent; a restore keeps the current choice, never one as of T",
+    "face_reference": "references keep no history; a deleted face is never copied anywhere",
+    "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
+    "recognition_notice": "live record of who was told; a restore keeps it, nobody is untold",
 
 }
 

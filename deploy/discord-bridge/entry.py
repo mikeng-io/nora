@@ -244,7 +244,7 @@ async def main() -> None:
         account_key=ACCOUNT_KEY,
         execute=DiscordRestActionService(bridge).run,
         receipt_intents=lambda: receipt_intent_ids(JOURNAL),
-        ops=frozenset({"send", "react", "edit", "typing"}),
+        ops=frozenset({"send", "react", "edit", "typing", "poll"}),
         metrics=metrics, effects=effects, room_unit=room_unit))
 
     app = bridge.routes()

@@ -10,6 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.config_reload import ReloadFiles
@@ -380,7 +381,8 @@ async def managed_identity(
         services = _people_wire.managed_services(
             managed=cfg.identity.managed, session=session,
             policy=policy, engine=engine, credentials=cfg.credentials,
-            circle_observations=_circle_observations(cfg), record_circles=record_circles,
+            circle_observations=circle_observations(cfg), record_circles=record_circles,
+            recognition_erasers=recognition_erasers(),
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),
@@ -407,7 +409,8 @@ async def managed_identity(
     return ManagedIdentityWiring(services=services, session=session)
 
 
-def _circle_observations(cfg: Any) -> Any:
+def circle_observations(cfg: Any) -> Any:
+    """The presence collector's current circles, or None when presence names no refresh URL."""
     from nora.infra.presence_circles import HttpCircleObservations
 
     if not cfg.presence.enabled or not cfg.presence.refresh_url:

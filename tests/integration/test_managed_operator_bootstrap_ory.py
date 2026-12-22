@@ -262,8 +262,8 @@ def _store_failure_main():
             return False
 
     class FailingMutationStore:
-        def __init__(self, *, engine):
-            self.store = SqlBindingStore(engine)
+        def __init__(self, *, engine, **told):
+            self.store = SqlBindingStore(engine, **told)
 
         def __getattr__(self, name):
             return getattr(self.store, name)

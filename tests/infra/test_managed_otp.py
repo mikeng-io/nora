@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
@@ -18,6 +17,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from tests.fakes import RequestThenSend
 from tests.test_doctrine_loader import write
 
 PHONE = Identifier("signal", "phone", "+85290000101")
@@ -47,7 +47,7 @@ phone = "+85290000102"
     metrics, adapter, records = Metrics(), FakeAdapter(), FakeRecordStore()
 
     def service(store):
-        return OtpService(store=store, persons=load_persons(identity),
+        return RequestThenSend(store=store, persons=load_persons(identity),
             bindings=bindings, registry=registry, adapters={"signal": adapter}, records=records,
             doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
                                          metrics=metrics), canary="CANARY-1", metrics=metrics,

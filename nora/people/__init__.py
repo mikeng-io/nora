@@ -12,10 +12,15 @@ from nora.people.adapters.kratos_sessions import (
 )
 from nora.people.adapters.management_api import AccountItem as AccountItem
 from nora.people.adapters.management_api import IdentityItem as IdentityItem
+from nora.people.adapters.management_api import RecognitionItem as RecognitionItem
 from nora.people.adapters.management_api import RoomItem as RoomItem
 from nora.people.adapters.management_api import accounts_route as accounts_route
 from nora.people.adapters.management_api import identities_route as identities_route
 from nora.people.adapters.management_api import rooms_route as rooms_route
+from nora.people.adapters.management_reach_api import ResourceItem as ResourceItem
+from nora.people.adapters.management_reach_api import StatementItem as StatementItem
+from nora.people.adapters.management_reach_api import resources_route as resources_route
+from nora.people.adapters.management_reach_api import statements_route as statements_route
 from nora.people.adapters.operations_api import (
     ManagementOperationItem as ManagementOperationItem,
 )
@@ -31,6 +36,9 @@ from nora.people.adapters.operator_auth import (
 from nora.people.adapters.operator_auth import (
     operator_token as operator_token,
 )
+from nora.people.adapters.recognition_choice import (
+    SqlRecognitionChoice as SqlRecognitionChoice,
+)
 from nora.people.adapters.sessions_api import SessionItem as SessionItem
 from nora.people.adapters.sessions_api import sessions_route as sessions_route
 from nora.people.adapters.sign_in_api import SignInCodeRequest as SignInCodeRequest
@@ -38,6 +46,10 @@ from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeRes
 from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
 from nora.people.adapters.sign_in_api import SignInSessionResponse as SignInSessionResponse
 from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
+from nora.people.adapters.sign_in_api import (
+    unavailable_sign_in_steps as unavailable_sign_in_steps,
+)
+from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
@@ -60,6 +72,7 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
+from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
@@ -70,6 +83,7 @@ from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
 from nora.people.app.portal_access import viewer_scopes as viewer_scopes
 from nora.people.app.presence_identity import ManagedPresenceAccounts as ManagedPresenceAccounts
+from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
 from nora.people.app.room_invocation import (
     Clarify as Clarify,
 )

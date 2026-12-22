@@ -97,6 +97,10 @@ def _item(row: RetrievedRow, now: datetime) -> str:
                     parts.append(" — ".join(str(word) for word in words if word))
         elif media:
             parts.append(str(media))
+        if sighted := data.get("sighted"):
+            parts.append(f"Nora recognised {' and '.join(sighted)} in this picture")
+        if data.get("faces") == "unavailable":
+            parts.append("Nora could not check all of it for people she knows")
         return _sentences(parts)
     if row.source == "fetched_pages":
         return f"Page read at {data.get('url') or 'an unknown address'}"

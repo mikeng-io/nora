@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/nora-emblem.svg" alt="Nora's emblem: a five-petal Bauhinia clasp with a copper thread tied off" width="112">
+  <img src="assets/nora-emblem.svg" alt="Nora's emblem: a Bauhinia flower in one colour, its stamens cut out of it" width="112">
 </p>
 
 <h1 align="center">Nora</h1>

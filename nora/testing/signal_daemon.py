@@ -22,6 +22,7 @@ class FakeSignalDaemon:
         self.sent_at_ms = sent_at_ms
         self.sent: list[dict[str, Any]] = []
         self.reactions: list[dict[str, Any]] = []
+        self.polls: list[dict[str, Any]] = []
         self.attachment_reads: list[str] = []
         self.rpc_calls: list[str] = []
         self.groups: list[dict[str, Any]] = []
@@ -65,7 +66,8 @@ class FakeSignalDaemon:
         params = dict(body.get("params") or {})
         self.rpc_calls.append(method)
         response = self._dispatch(method, params, body.get("id"))
-        if self.drop_next_rpc and method in ("send", "sendReaction"):
+        if self.drop_next_rpc and method in (
+                "send", "sendReaction", "sendPollCreate", "sendPollVote"):
             # The effect ABOVE already ran — only the answer is lost. That is
             # exactly the deployed ambiguity the bridge must record as
             # `uncertain`: it cannot say the effect did not land.
@@ -84,6 +86,11 @@ class FakeSignalDaemon:
             return web.json_response(
                 {"jsonrpc": "2.0", "id": request_id,
                  "result": {"timestamp": self.sent_at_ms}})
+        if method in ("sendPollCreate", "sendPollVote"):
+            self.polls.append({"method": method, "params": params, "id": request_id})
+            return web.json_response(
+                {"jsonrpc": "2.0", "id": request_id,
+                 "result": {"timestamp": self.sent_at_ms + len(self.polls)}})
         if method == "sendReaction":
             self.reactions.append({"params": params, "id": request_id})
             return web.json_response(

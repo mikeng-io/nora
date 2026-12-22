@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import pytest
@@ -24,6 +24,12 @@ class _World:
     codes: SignInCodes
     sent: Callable[[], list[str]]
     go_down: Callable[[], None]
+    # What sends a recorded request: the fake sends as it records, the real one on a sender tick.
+    send: Callable[[], Awaitable[None]]
+
+
+async def _sent_as_recorded() -> None:
+    return None
 
 
 @pytest.fixture(params=["fake", "otp"])
@@ -32,12 +38,13 @@ def codes_world(request) -> _World:
         fake = FakeSignInCodes(
             {("signal", PHONE.value): (PHONE, SessionBinding(PERSON, "0", ACCOUNT, "0"))})
         return _World(fake, lambda: [code for _, code in fake.sent],
-                      lambda: setattr(fake, "down", True))
+                      lambda: setattr(fake, "down", True), _sent_as_recorded)
     service, _, _, adapter, _, registry = request.getfixturevalue("world")
     return _World(
         service,
         lambda: [re.search(r"\b(\d{6})\b", text).group(1) for _, text, *_ in adapter.sent],
         lambda: setattr(registry, "down", True),
+        service.send_waiting,
     )
 
 
@@ -45,9 +52,10 @@ async def _deliver(cw: _World, identifier: str = PHONE.value, purpose: str = "si
                    platform: str = "signal") -> tuple[str, str | None]:
     challenge = uuid.uuid4()
     before = len(cw.sent())
-    await cw.codes.deliver_request(
+    await cw.codes.record_request(
         challenge_id=challenge, identifier=identifier, platform=platform, purpose=purpose,
     )
+    await cw.send()
     sent = cw.sent()
     return str(challenge), (sent[-1] if len(sent) > before else None)
 

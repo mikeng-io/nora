@@ -135,10 +135,9 @@ func (s *ActionStore) SetReceiptIntents(fn func(ctx context.Context) (map[string
 	s.receiptIntents = fn
 }
 
-// storedRequest is what bridge_action.request persists — the full request
-// still rides the wire and request_hash; only an otp_challenge send's text
-// is a credential that must not rest (the redaction `stored_request` makes
-// in Python/JS: hash over the full request, JSONB holds the redacted form).
+// storedRequest is what bridge_action.request persists and request_hash covers:
+// an otp_challenge send's text is a credential that must not rest, and a hash of
+// it would give its six-digit code back (Python/JS `stored_request`).
 func storedRequest(ownerKind string, request json.RawMessage) json.RawMessage {
 	if ownerKind != OwnerOTPChallenge {
 		return request
@@ -156,6 +155,18 @@ func storedRequest(ownerKind string, request json.RawMessage) json.RawMessage {
 		return request
 	}
 	return out
+}
+
+// StoredRequestHash is RequestHash over what bridge_action keeps: for an
+// otp_challenge send, the request with its text redacted. One challenge has
+// one code and one send, so nothing needs the code to fence a reservation.
+func StoredRequestHash(ownerKind string, canon json.RawMessage) (string, error) {
+	var stored any
+	if err := json.Unmarshal(storedRequest(ownerKind, canon), &stored); err != nil {
+		return "", err
+	}
+	hash, _, err := RequestHash(stored)
+	return hash, err
 }
 
 // Close releases the pool.
@@ -413,13 +424,17 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 		if _, err := parseUUID(id); err != nil {
 			return &OwnerVerdict{Reason: "malformed otp challenge owner id"}, nil
 		}
+		// The code must exist: a sender's otp_claim hash, or one recorded with the challenge.
 		err := s.pool.QueryRow(ctx,
-			`SELECT challenge_id::text FROM otp_challenge
-			 WHERE challenge_id = $1::uuid AND platform = $2
-			   AND expires_at > now()`,
+			`SELECT c.challenge_id::text FROM otp_challenge c
+			 WHERE c.challenge_id = $1::uuid AND c.platform = $2
+			   AND c.expires_at > now()
+			   AND (c.code_hash IS NOT NULL OR EXISTS (
+			        SELECT 1 FROM otp_claim k
+			         WHERE k.challenge_id = c.challenge_id AND k.code_hash IS NOT NULL))`,
 			id, s.platform).Scan(&cid)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return &OwnerVerdict{Reason: "unknown or expired otp challenge owner"}, nil
+			return &OwnerVerdict{Reason: "unknown, expired or uncoded otp challenge owner"}, nil
 		}
 		if err != nil {
 			return nil, err
