@@ -347,6 +347,17 @@ class RustfsBlobConfig(BaseModel):
     secret_key_env: str = "RUSTFS_ROOT_PASSWORD"  # noqa: S105 — names an env var, not a secret
 
 
+class RecognitionConfig(BaseModel):
+    """The face recogniser service. Off until recognition is wired and its notice is sent."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    url: str = "http://face-recogniser:8000"
+    # The service's own limit is 10 s per picture, waiting for a slot included.
+    timeout_seconds: float = Field(default=15.0, gt=0)
+
+
 class MediaConfig(BaseModel):
     """Optional attachment custody settings. Storage and model input have independent budgets."""
 
@@ -400,6 +411,7 @@ class MediaConfig(BaseModel):
     sticker_timeout_seconds: float = 20.0
     # Accepted for compatibility. Descriptions are rendered separately from the stored body.
     sticker_description_max_chars: int = 200
+    recognition: RecognitionConfig = RecognitionConfig()
 
     def describer_for(self, modality: str) -> DescriberConfig | None:
         """Resolve a supported modality, preferring an explicit image key over the
