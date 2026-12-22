@@ -56,6 +56,7 @@ RULE_TESTS = {
     "R-148": "test_a_settled_intention_inherits_the_scope_of_its_answer",
     "R-149": "test_a_source_shared_by_units_leaves_one_reading_outside_the_graph",
     "R-155": "test_nothing_from_a_private_thread_reaches_the_journal",
+    "R-156": "test_tagging_everyone_engages_under_its_own_reason",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

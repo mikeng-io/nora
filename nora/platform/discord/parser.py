@@ -203,6 +203,9 @@ def parse_discord_message(
                 ],
             },
             mentions=frozenset(str(u.id) for u in message.mentions),
+            # discord.py's own flag, true for @everyone and @here and only when the sender may
+            # use them; the text alone never counts.
+            tags_everyone=getattr(message, "mention_everyone", False) is True,
             quote=_quoted(message.reference),
             media=refs,
             thread="" if parent_id is None else str(message.channel.id),
@@ -259,10 +262,7 @@ def parse_discord_reaction(
             conversation_id=f"{guild_id}/{room_id}",
             conversation_type="group",
             thread="" if room_channel_id is None else str(channel_id),
-            sender_id=user_id,
-            sender_name=None,
-            timestamp=0,
-            body="",
+            sender_id=user_id, sender_name=None, timestamp=0, body="",
             raw={"message_id": message_id, "guild_id": guild_id,
                  "channel_id": channel_id, "user_id": user_id, "emoji": emoji,
                  "removed": removed},
