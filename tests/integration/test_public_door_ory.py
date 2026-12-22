@@ -65,6 +65,17 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
         assert (status, [m["text"] for m in messages["payload"]["items"]]) == (
             200, ["hello back", "hello nora"])
 
+        status, portal = await world.get("/v1/graph/messages?room=portal", headers=world.headers)
+        assert (status, [(m["text"], m["answer"]) for m in portal["payload"]["items"]]) == (
+            200, [("in the portal", {"state": "waiting"})])
+
+        status, managed = await world.get("/v1/management/resources", headers=world.headers)
+        assert (status, [r["name"] for r in managed["payload"]["items"]]) == (200, ["Family"])
+        room = managed["payload"]["items"][0]["id"]
+        status, standing = await world.get(f"/v1/management/statements?resource={room}",
+                                           headers=world.headers)
+        assert (status, [s["action"] for s in standing["payload"]["items"]]) == (200, ["view"])
+
         # The test stack runs no presence collector, so whose position may be shown is unknown.
         status, positions = await world.get("/v1/presence/positions", headers=world.headers)
         assert (status, positions["outcome"]) == (503, "unavailable")

@@ -215,6 +215,8 @@ async def test_a_statement_over_the_limit_ends_unavailable(
 
 async def _connections(conn: Any) -> dict[str, int]:
     """This database's connections by application name, and how many wait on a lock."""
+    # pg_stat_activity is cached until the transaction ends; each sample must read it anew.
+    await conn.execute(sa.text("SELECT pg_stat_clear_snapshot()"))
     rows = (await conn.execute(sa.text(
         "SELECT application_name, count(*), count(*) FILTER (WHERE wait_event_type = 'Lock') "
         "FROM pg_stat_activity WHERE datname = current_database() GROUP BY application_name",

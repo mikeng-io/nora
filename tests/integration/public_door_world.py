@@ -29,9 +29,11 @@ from nora.domain.access_contract import (
 )
 from nora.domain.documents import RevisionIn
 from nora.domain.identity import Identifier
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -160,6 +162,7 @@ async def _person(
     room = ResourceAddress(ResourceKind.GROUP_ROOM, f"{ROOM[0]}/{ROOM[1]}")
     changed = await managed.statements.change(add=(
         Statement(Identity(person), Action.VIEW, room, Effect.ALLOW, authored()),
+        Statement(Identity(person), Action.MANAGE_GRANTS, room, Effect.ALLOW, authored()),
         Statement(Identity(person), Action.DIRECT, ResourceAddress(ResourceKind.UNIT, UNIT),
                   Effect.ALLOW, authored()),
     ), operation_id=f"seed-{uuid.uuid4().hex[:8]}")
@@ -175,7 +178,7 @@ async def _person(
 async def _rows(
     process: PublicDoorProcess, database_url: str, person: str, direct: str,
 ) -> uuid.UUID:
-    """A document in the room, an open errand there, and a line each way in the direct chat."""
+    """A document and an open errand in the room, direct lines, and an owed portal line."""
     engine = create_sql_engine(database_url)
     try:
         document = uuid.uuid4()
@@ -199,6 +202,11 @@ async def _rows(
         await say(store, ("signal", direct), person=person, ts=now - 2_000, body="hello nora")
         await say(store, ("signal", direct), person=None, ts=now - 1_000, body="hello back",
                   nora=True)
+        line = await say(store, (PORTAL, person), person=person, ts=now - 500, body="in the portal")
+        async with engine.begin() as conn:
+            await SqlBridgeStore(engine).enqueue_work(
+                conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
+                conversation_id=person, payload={"message_row_id": line})
         return document
     finally:
         await engine.dispose()

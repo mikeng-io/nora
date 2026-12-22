@@ -62,6 +62,7 @@ from nora.people import (
     KratosSessionAuthority,
     KratosSessionOpener,
     SignInCodes,
+    SqlStatementReads,
     managed_services,
 )
 
@@ -150,8 +151,11 @@ class DoorParts:
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
     screen: Callable[[str], str | None]
     transcript: SqlTranscriptHistory
-    portal_lines: SqlPortalLines
     owed_turns: SqlOwedTurns
+    statement_reads: SqlStatementReads
+    #: Each roster sync service with the platforms it stands for.
+    roster_services: Mapping[str, frozenset[str]]
+    portal_lines: SqlPortalLines
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -323,12 +327,15 @@ def _parts(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
         transcript=SqlTranscriptHistory(engine),
+        owed_turns=SqlOwedTurns(engine),
+        statement_reads=SqlStatementReads(engine),
+        roster_services={
+            name: service.sources for name, service in cfg.identity.provisioning.items()},
         # Without her record store a message is never recorded here: the read-back's two reads
         # use the engine alone, so the store gets nothing the audit store's writes need.
         portal_lines=SqlPortalLines(
             records=shared.records if shared.records is not None else SqlRecordStore(engine),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
-        owed_turns=SqlOwedTurns(engine),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -360,6 +367,8 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
+        statement_reads=parts.statement_reads, statements=managed.statements,
+        roster_services=parts.roster_services,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,

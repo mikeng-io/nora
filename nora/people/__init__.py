@@ -16,6 +16,10 @@ from nora.people.adapters.management_api import RoomItem as RoomItem
 from nora.people.adapters.management_api import accounts_route as accounts_route
 from nora.people.adapters.management_api import identities_route as identities_route
 from nora.people.adapters.management_api import rooms_route as rooms_route
+from nora.people.adapters.management_reach_api import ResourceItem as ResourceItem
+from nora.people.adapters.management_reach_api import StatementItem as StatementItem
+from nora.people.adapters.management_reach_api import resources_route as resources_route
+from nora.people.adapters.management_reach_api import statements_route as statements_route
 from nora.people.adapters.operations_api import (
     ManagementOperationItem as ManagementOperationItem,
 )
@@ -41,6 +45,7 @@ from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
 from nora.people.adapters.sign_in_api import (
     unavailable_sign_in_steps as unavailable_sign_in_steps,
 )
+from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
