@@ -1,13 +1,14 @@
 // What the person has written and Nora has not recorded yet. It is kept on the device under who
 // wrote it, each message under a key of its own, so two open pages never write over each other.
-import type { AskedAbout, Quoted } from "../api/proposed";
+import type { Answering } from "../api/messages";
+import type { AskedAbout } from "../api/proposed";
 import { attempt, store } from "../shell/store";
 
 /** Something said that no read has shown yet. Its id makes sending it twice the same as once. */
 export type Waiting = {
-  id: string; text: string; about: AskedAbout | null; quote: Quoted | null; at: number;
-  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take stays until its writer decides. */
-  sent?: number; line?: string; refused?: boolean;
+  id: string; text: string; about: AskedAbout | null; answers: Answering | null; at: number;
+  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take, or not from them, stays until its writer decides. */
+  sent?: number; line?: string; refused?: "rejected" | "denied";
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
 type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
@@ -31,8 +32,8 @@ function kept(who: string): Unsent {
   return { who, draft: attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "", waiting: waiting.sort(inOrder) };
 }
 
-/** A label is a title or a belief that Nora holds, and a quote is her words, so only which record or line it was stays on the device. */
-const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, label: "" }, quote: w.quote && { ...w.quote, text: "" } });
+/** A label is a title or a belief that Nora holds, so only which record it was stays on the device. */
+const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, label: "" } });
 
 const NOBODY: Unsent = { who: null, draft: "", waiting: [] };
 export const unsent = store(NOBODY);
@@ -40,7 +41,7 @@ const put = (waiting: Waiting[]) => unsent.set({ ...unsent.get(), waiting });
 /** One queue for all open pages of a person: what the device keeps, whichever page wrote it, with what only this one knows. A refusal seen by any of them stands. */
 function joined(who: string): Waiting[] {
   const all = new Map(unsent.get().waiting.map((w) => [w.id, w]));
-  for (const w of kept(who).waiting) all.set(w.id, { ...w, ...all.get(w.id), ...(w.refused && { refused: true }) });
+  for (const w of kept(who).waiting) all.set(w.id, { ...w, ...all.get(w.id), ...(w.refused && { refused: w.refused }) });
   return [...all.values()].sort(inOrder);
 }
 const change = (id: string, to: Partial<Waiting>) => put(unsent.get().waiting.map((w) => (w.id === id ? { ...w, ...to } : w)));
@@ -53,12 +54,12 @@ export function type(draft: string) {
   keep("draft", draft);
 }
 
-export function say(text: string, about: AskedAbout | null, quote: Quoted | null = null) {
+export function say(text: string, about: AskedAbout | null, answers: Answering | null = null) {
   const { who } = unsent.get();
   if (who === null) return;
   const waiting = joined(who);
   // Said after the last one of any page, whatever the device's clock did in between.
-  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
+  const said: Waiting = { id: crypto.randomUUID(), text, about, answers, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
   put([...waiting, said]);
   keep(`said/${said.id}`, JSON.stringify(bare(said)));
 }
@@ -75,8 +76,8 @@ export function took(id: string, line?: string) {
   keep(`said/${id}`, null);
 }
 
-export function refuse(id: string) {
-  change(id, { refused: true });
+export function refuse(id: string, refused: Waiting["refused"]) {
+  change(id, { refused });
   const said = unsent.get().waiting.find((w) => w.id === id);
   if (said) keep(`said/${id}`, JSON.stringify(bare(said)));
 }

@@ -13,9 +13,6 @@ export type Person = { id: string; name: string };
 /** What a portal message was asked about, carried as a reference and never as text. */
 export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "row"; id: string; label: string };
 
-/** Words of an earlier line that a message answers. The line is the reference; the words are only shown. */
-export type Quoted = { line: string; text: string };
-
 /** Words waiting for a person's yes. It lapses when what it says is no longer so, and a guard may refuse it. */
 export type Draft = { id: string; room: string; text: string; state: "waiting" | "sent" | "lapsed" | "refused" };
 
