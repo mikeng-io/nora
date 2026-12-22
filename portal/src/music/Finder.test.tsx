@@ -89,15 +89,17 @@ test("the arrows and Escape are left to the characters being composed", async ()
   expect(escape.defaultPrevented).toBe(true);
 });
 
-test("an answer that comes after somebody pressed elsewhere does not take the focus", async () => {
+test.each(["a press on the bare page", "the Tab key"])("an answer that comes after %s has left the search does not take the focus", async (by) => {
   await type("tide");
   await wait();
   await type("weather");
   await press("ArrowDown");
   const elsewhere = document.body.appendChild(document.createElement("button"));
-  await act(async () => { elsewhere.dispatchEvent(new Event("pointerdown", { bubbles: true })); elsewhere.focus(); });
+  if (by === "the Tab key") await act(async () => elsewhere.focus());
+  else await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); (document.activeElement as HTMLElement).blur(); });
+  const at = document.activeElement;
   await wait();
-  expect(document.activeElement).toBe(elsewhere);
+  expect([at === field(), document.activeElement === at]).toEqual([false, true]);
   elsewhere.remove();
 });
 
