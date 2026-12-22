@@ -154,6 +154,8 @@ def test_budgets_match_todays_table():
         # One poll, with one corrected try; a vote, then one change of mind.
         "poll_create": 2, "poll_vote": 2,
         "member_list": 2, "member_search": 8, "member_update": 8,
+        # One call covers the sender; the second is a retry.
+        "recognition_cancel": 2,
         "graph_search": 16,
         "graph_read": 16,
         "graph_commit": 8,
@@ -254,13 +256,13 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
            "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
            "poll_list", "poll_read", "poll_vote", "observation_query",
-           "document_list", "document_revise", "social_read"}
+           "document_list", "document_revise", "social_read", "recognition_cancel"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
         "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
         "poll_list", "poll_read", "poll_vote", "observation_query",
-        "document_list", "document_revise", "social_read",
+        "document_list", "document_revise", "social_read", "recognition_cancel",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 

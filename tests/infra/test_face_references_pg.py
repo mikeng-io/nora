@@ -5,7 +5,7 @@ learning; leaving a unit erases that unit's references."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -38,13 +38,6 @@ FORMER = "person-face-a-old"
 UNIT, ELSEWHERE = "unit-face-1", "unit-face-2"
 AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 ROOM_1, ROOM_2, ROOM_3 = (room_scope_id("signal", f"group-{n}") for n in (1, 2, 3))
-
-
-class _Told:
-    """Scaffolding: every person was told in both units."""
-
-    async def told(self, person_ids: tuple[str, ...]) -> Mapping[str, datetime]:
-        return {UNIT: AT, ELSEWHERE: AT}
 
 
 class _Gate:
@@ -83,7 +76,7 @@ def _face(n: int) -> LearnedFace:
 
 def _references(engine: AsyncEngine) -> SqlFaceReferences:
     return SqlFaceReferences(
-        engine, choices=SqlRecognitionChoice(engine), notice=_Told(),
+        engine, choices=SqlRecognitionChoice(engine),
         identity_ids=SqlBindingStore(engine).identity_ids, member_units=_in_both,
         sightings=SightingErasure(),
     )
@@ -113,7 +106,7 @@ async def _seen(engine: AsyncEngine) -> set[tuple[str, str]]:
 def _off(engine: AsyncEngine, *erasers: Any) -> Any:
     ops = RecognitionOperations(
         bindings=SqlBindingStore(engine), choices=SqlRecognitionChoice(engine),
-        erasers=(FaceReferenceErasure(), *erasers), notice=_Told(),
+        erasers=(FaceReferenceErasure(), *erasers), running=True,
     )
     caller = Caller(kind=CallerKind.PERSON, person_id=PERSON, session_id="sess-1")
     return ops.submit(caller, kind="turn_off_recognition", operation_id=uuid4())

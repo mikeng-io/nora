@@ -21,9 +21,9 @@ from nora.media.domain.faces import (
 #: sighting in the unit that reads it.
 LookResult = Literal["found", "nothing_found", "unavailable"]
 
-#: How a person stands in a unit: may be named, was not told so is weighed but never named, the
-#: same because they turned it off, has left it, or cannot be read, which decides nothing.
-Standing = Literal["nameable", "withheld", "off", "left", "unreadable"]
+#: How a person stands in a unit: may be named, turned it off so is weighed but never named,
+#: has left it, or cannot be read, which decides nothing.
+Standing = Literal["nameable", "off", "left", "unreadable"]
 
 
 @dataclass(frozen=True, slots=True)

@@ -242,7 +242,7 @@ async def test_a_walk_keeps_its_places_while_new_files_arrive(aiohttp_client: An
 
     first = await _payload(client, f"{LIST}?limit=2")
     assert [e["title"] for e in first["items"]] == ["t2", "t1"]
-    assert first["complete"] is False
+    assert first["complete"] is True
     later = 60 * 24 * 365  # past the walk's start, whenever the test runs
     await files.add(PDF, title="new", at=later)
     rest = await _payload(client, f"{LIST}?limit=2&cursor={first['next_cursor']}")

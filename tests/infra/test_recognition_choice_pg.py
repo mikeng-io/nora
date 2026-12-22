@@ -4,7 +4,7 @@ own read shows the state only to them, partial when it cannot be read."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -43,23 +43,8 @@ PERSON = "person-recog-a"
 OTHER = "person-recog-b"
 FORMER = "person-recog-a-old"
 UNIT, ELSEWHERE = "unit-recog-1", "unit-recog-2"
-TOLD_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+POSTED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 _WINDOW = timedelta(minutes=5)
-
-
-class _Told:
-    """Scaffolding: the notice reached `person` in the units given."""
-
-    def __init__(self, told: Mapping[str, Mapping[str, datetime]]) -> None:
-        self.told_in = told
-
-    async def told(self, person_ids: tuple[str, ...]) -> Mapping[str, datetime]:
-        return {unit: at for pid in person_ids for unit, at in self.told_in.get(pid, {}).items()}
-
-
-class _Unreadable:
-    async def told(self, person_ids: tuple[str, ...]) -> Mapping[str, datetime]:
-        raise RuntimeError("notice store down")
 
 
 class _FailingEraser:
@@ -107,26 +92,25 @@ def _caller(person: str = PERSON) -> Caller:
 def _face(n: int) -> LearnedFace:
     return LearnedFace(
         vector=tuple(float(n) / 1000 + i / 10_000 for i in range(128)), matcher="matcher-v1",
-        picture_sha256=f"{n:064x}", source=f"item-{n}", source_at=TOLD_AT,
+        picture_sha256=f"{n:064x}", source=f"item-{n}", source_at=POSTED_AT,
         quality={"width": 96, "sharpness": 0.8},
     )
 
 
 def _ops(engine: AsyncEngine, bindings: Any = None, *, erasers: Any = None,
-         notice: Any = None, choices: Any = None) -> RecognitionOperations:
+         choices: Any = None, running: bool = True) -> RecognitionOperations:
     return RecognitionOperations(
         bindings=bindings or SqlBindingStore(engine),
         choices=choices or SqlRecognitionChoice(engine),
         erasers=(FaceReferenceErasure(),) if erasers is None else erasers,
-        notice=notice or _Told({PERSON: {UNIT: TOLD_AT}}),
+        running=running,
     )
 
 
-def _references(engine: AsyncEngine, notice: Any = None) -> SqlFaceReferences:
+def _references(engine: AsyncEngine) -> SqlFaceReferences:
     bindings = SqlBindingStore(engine)
     return SqlFaceReferences(
         engine, choices=SqlRecognitionChoice(engine),
-        notice=notice or _Told({PERSON: {UNIT: TOLD_AT}, OTHER: {UNIT: TOLD_AT}}),
         identity_ids=bindings.identity_ids, member_units=_in_unit, sightings=SightingErasure(),
     )
 
@@ -216,6 +200,30 @@ async def test_off_sent_again_after_a_crash_completes_and_erases_nothing_more(
     assert await _choice_rows(engine) == {(PERSON, "off")}
 
 
+class _LinkedMeanwhile(SqlBindingStore):
+    """Scaffolding: another account is linked after the operation first read the person's ids."""
+
+    reads = 0
+
+    async def identity_ids(self, person_id: str) -> tuple[str, ...] | None:
+        self.reads += 1
+        return (PERSON,) if self.reads <= 2 else (PERSON, OTHER)
+
+
+async def test_an_id_linked_while_the_operation_runs_is_turned_off_too(
+    engine: AsyncEngine,
+) -> None:
+    refs = _references(engine)
+    await refs.replace(UNIT, PERSON, [_face(1)])
+    await refs.replace(UNIT, OTHER, [_face(2)])
+
+    answer = await _ops(engine, bindings=_LinkedMeanwhile(engine)).submit(
+        _caller(), kind="turn_off_recognition", operation_id=uuid4())
+
+    assert answer.outcome is OperationOutcome.COMPLETE
+    assert await _count(engine, FACE_REFERENCE) == 0
+
+
 async def test_an_on_left_open_is_never_applied_again(engine: AsyncEngine) -> None:
     ops = _ops(engine, bindings=_JournalCrash(engine))
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
@@ -285,37 +293,51 @@ async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 
-async def test_the_holder_reads_on_once_told_in_one_unit_and_learning_follows_the_unit(
+async def test_the_holder_reads_on_until_they_choose_and_since_when_they_turned_it_back_on(
     engine: AsyncEngine,
 ) -> None:
-    notice = _Told({PERSON: {UNIT: TOLD_AT}})
-    refs = _references(engine, notice)
+    ops = _ops(engine)
 
-    read = await _identity(engine, _ops(engine, notice=notice))
+    async def shown() -> dict[str, Any]:
+        read = await _identity(engine, ops)
+        assert read.outcome is ReadOutcome.OK and read.complete
+        return read.payload.model_dump(mode="json")["recognition"]
 
-    assert read.outcome is ReadOutcome.OK and read.complete
+    assert await shown() == {"state": "on", "since": None}
+    await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
+    assert (await shown())["state"] == "off"
+    await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
+    again = await shown()
+    assert again["state"] == "on" and again["since"] is not None
+
+
+async def test_where_nobody_is_recognised_it_reads_not_started_and_an_off_still_shows(
+    engine: AsyncEngine,
+) -> None:
+    ops = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), running=False)
+
+    read = await _identity(engine, ops)
     assert read.payload.model_dump(mode="json")["recognition"] == {
-        "state": "on", "since": "2026-12-01T09:00:00Z"}
+        "state": "not_started", "since": None}
+
+    await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
+    assert (await ops.own(PERSON)).state == "off"  # type: ignore[union-attr]
+
+
+async def test_a_learner_stores_only_in_a_unit_the_person_belongs_to(engine: AsyncEngine) -> None:
+    refs = _references(engine)
+
     assert await refs.replace(UNIT, PERSON, [_face(1)]) == 1
     assert await refs.replace(ELSEWHERE, PERSON, [_face(2)]) == 0
     assert [r.unit for r in await refs.for_matching(UNIT)] == [UNIT]
 
 
-async def test_never_chose_and_never_told_is_not_started(engine: AsyncEngine) -> None:
-    read = await _identity(engine, wired_recognition(engine=engine,
-                                                     bindings=SqlBindingStore(engine)))
-
-    assert read.payload.model_dump(mode="json")["recognition"] == {
-        "state": "not_started", "since": None}
-
-
-@pytest.mark.parametrize("broken", ["choice", "notice", "unwired"])
+@pytest.mark.parametrize("broken", ["choice", "unwired"])
 async def test_a_state_that_cannot_be_read_is_null_and_the_read_partial(
     engine: AsyncEngine, broken: str,
 ) -> None:
     recognition = {
         "choice": _ops(engine, choices=_ChoicesDown(engine)),
-        "notice": _ops(engine, notice=_Unreadable()),
         "unwired": None,
     }[broken]
 

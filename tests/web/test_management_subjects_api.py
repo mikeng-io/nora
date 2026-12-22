@@ -75,7 +75,7 @@ async def _walk(client: Any, person: str, path: str) -> list[dict[str, Any]]:
         page = body["payload"]
         found += page["items"]
         cursor = page["next_cursor"]
-        assert page["complete"] is (cursor is None)
+        assert page["complete"] is True
         if cursor is None:
             return found
 
@@ -336,14 +336,17 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
     assert family["outcome"] == "ok"
     assert family["from"] == {"source": "people.subjects", "complete": False,
                               "failed": ["people.discovery"]}
+    assert family["payload"]["complete"] is False
     north = await get(_subjects(rid[NORTH]), "wsadmin")
     assert north["outcome"] == "ok" and north["from"]["complete"] is True
+    assert north["payload"]["complete"] is True
     await world.person("quiet", "Quiet")
     # Nobody found there is not nobody, and reads alike for a known and an unknown name.
     nobody = [await get(_subjects(rid[FAMILY], f"&person={name}"), "wsadmin")
               for name in ("quiet", "nobody-known")]
-    assert [(a["outcome"], a["payload"]["items"], a["from"]) for a in nobody] == [
-        ("ok", [], family["from"])] * 2
+    assert [(a["outcome"], a["payload"]["items"], a["payload"]["complete"], a["from"])
+            for a in nobody] == [
+        ("ok", [], False, family["from"])] * 2
     whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
     assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
 

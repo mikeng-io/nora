@@ -410,7 +410,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
     # The history is paged like any list: one revision a page, newest first.
     base = f"/v1/files/documents/{doc_own}/revisions"
     page1 = (await (await client.get(f"{base}?limit=1", headers=HEADERS_A)).json())["payload"]
-    assert [r["revision"] for r in page1["items"]] == [2] and page1["complete"] is False
+    assert [r["revision"] for r in page1["items"]] == [2] and page1["complete"] is True
     page2 = (await (await client.get(
         f"{base}?limit=1&cursor={page1['next_cursor']}", headers=HEADERS_A)).json())["payload"]
     assert [r["revision"] for r in page2["items"]] == [1] and page2["complete"] is True
@@ -652,7 +652,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
     assert [i["id"] for i in p1["payload"]["items"]] == [str(ids[0]), str(ids[1])]
     cursor_1 = p1["payload"]["next_cursor"]
     assert cursor_1 is not None
-    assert p1["payload"]["complete"] is False
+    assert p1["payload"]["complete"] is True
 
     # Cursor carries no person name, room name or title.
     padded = cursor_1 + "=" * ((4 - len(cursor_1) % 4) % 4)

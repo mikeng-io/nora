@@ -41,7 +41,8 @@ _ROOMS_SOURCE = "people.rooms"
 
 
 class RecognitionItem(BaseModel):
-    """The holder's own recognition: off, on, or not started (never chose and never told)."""
+    """The holder's own recognition: off, on, or not started (this deployment
+    recognises nobody)."""
 
     state: Literal["off", "on", "not_started"]
     since: datetime | None
