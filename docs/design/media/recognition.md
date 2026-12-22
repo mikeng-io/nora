@@ -82,7 +82,7 @@ tags anyone for her to begin. She already holds the evidence:
   she gave, so one mistake does not teach the next.
 - **It runs again as pictures arrive**, over the pictures still held. A reference counts as the
   post it came from, so it outlives an expired story. It goes when a better one takes its place,
-  its person removes it, or a later run gives its face to someone else, and that last also
+  its person removes it, or a later run gives its face to someone else or to nobody, and that last also
   retires the sightings that rested on it. References are bounded in number and favour recent,
   clear and varied pictures.
 - **Someone who turned recognition off is still weighed**, in memory and only so that their face
@@ -90,7 +90,8 @@ tags anyone for her to begin. She already holds the evidence:
   posts may not be read cannot be weighed; the clear lead is then the only guard.
 - **A person's own word outranks what she learned**, and is optional. *That's me* names that
   picture and counts as one more post of theirs. *Not me* takes the name off that picture for
-  good and removes the reference it came nearest to, unless they had confirmed that one. The
+  good. Where the name was a sighting it also removes the reference that sighting came nearest
+  to, unless they had confirmed that one; where it was only possible it removes nothing. The
   operator may correct a name at the host.
 - **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
@@ -99,7 +100,8 @@ tags anyone for her to begin. She already holds the evidence:
 **People are told, not asked.** Nora says that she recognises people in pictures, and where to
 turn it off, as a [deterministic notification](../cognition/acts.md) in each room of the unit
 where she may speak, when recognition starts there and again when someone joins. **Nobody is
-learned or named until that notice has been delivered in a room they may view.** A person no
+learned or named until that notice has been delivered in a room they may view, since they could
+view it.** A person no
 such room reaches stays unknown.
 
 ## In the graph
@@ -130,9 +132,9 @@ exposure.
   discarded with the run: a stranger's numbers are never stored, numbered or followed from one
   run to the next. So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
-- **Off means off.** Turning recognition off deletes every reference to that person at once and
-  hides every sighting of them, and they stay off until they turn it on. Removing all of one's
-  references is turning it off.
+- **Off means off.** Turning recognition off deletes every reference to that person's face at once
+  and hides every sighting of them, and they stay off until they turn it on. A person who removes all of
+  their references under [You](../web/gallery.md) turns it off; *not me* never does.
 - **Leaving the unit does the same**, for that unit.
 - **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
   unconfirmed sightings that came nearest to it. Its picture is not learned from again.
@@ -157,7 +159,8 @@ hardware, so no face leaves it. Only the
 may bind a managed face service instead, under these rules:
 
 - no face is sent, for learning or comparing, before the notice above, which then says that
-  faces, strangers' included, go to that service;
+  every face in a picture goes to that service, those of strangers and of people who are off
+  included;
 - it receives crops, never the whole picture, a name or an identity id, and keeps nothing of
   an unknown face;
 - references from two matchers are never compared. A change of matcher learns again

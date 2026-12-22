@@ -41,7 +41,7 @@ Opening a picture shows its reading and a mark on each person or thing named:
 | act | who may | effect |
 |---|---|---|
 | **that's me** | a person, for their own face | names it in that picture, and counts when Nora next learns |
-| **not me** | the person named, or shown *maybe you* | the name goes from that picture for good, with the reference that caused it unless they had confirmed it |
+| **not me** | the person named, or shown *maybe you* | the name goes from that picture for good; what else goes is under [references](../media/recognition.md#where-references-come-from) |
 | **name a thing** | a member, for a thing of theirs | gives it its name and says whose it is |
 | **dispute** | anyone who sees a wrong name | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules |
 
@@ -50,7 +50,7 @@ Nobody corrects another person's face here; the operator does that
 [at the host](../api/callers.md).
 
 Under **You**, a person sees what Nora learned their face and their things from, removes any of
-it, and turns recognition off or on. Turning it off deletes all of it. A reference whose picture has expired is still
+it, and turns recognition off or on. Turning it off deletes what was learned of their face. A reference whose picture has expired is still
 listed, by its date, and can still be removed.
 
 ## Why this shape
