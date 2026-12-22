@@ -157,9 +157,14 @@ class _Directory(StaticChannelDirectory):
         super().__init__(channels)
         self.channels = channels
         self.failing: set[str] = set()
+        #: Every listing from this call on fails: a listing that breaks during one read.
+        self.fail_from: int | None = None
+        self.calls = 0
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        if guild_id in self.failing:
+        self.calls += 1
+        late = self.fail_from is not None and self.calls >= self.fail_from
+        if guild_id in self.failing or late:
             raise RuntimeError("listing failed")
         return self.channels.get(guild_id)
 
@@ -396,6 +401,20 @@ async def test_statements_show_each_reader_only_what_they_may_read(
     assert workspace["outcome"] == "nothing_found"
 
 
+async def test_direct_readers_find_nothing_where_they_hold_only_manage_members(
+    aiohttp_client: Any, tmp_path: Path,
+) -> None:
+    world = await _seeded(tmp_path)
+    await world.person("split", "Split")
+    await world.add(_allow("split", Action.MANAGE_GRANTS, FAMILY),
+                    _allow("split", Action.MANAGE_MEMBERS, WORK))
+    client = await aiohttp_client(world.door())
+    rid = await ids_of(_getter(client))
+    held = await _raw(client, _statements(rid[WORK]), "split")
+    assert json.loads(held[1])["outcome"] == "nothing_found"
+    assert held == await _raw(client, _statements(UNKNOWN), "split")
+
+
 async def test_who_holds_only_manage_members_finds_no_statements(
     aiohttp_client: Any, tmp_path: Path,
 ) -> None:
@@ -591,6 +610,19 @@ async def test_a_failed_listing_of_one_space_is_partial_and_leaves_the_rest_inta
     assert beside["from"]["complete"] is True
 
 
+async def test_a_listing_that_fails_while_the_reach_is_asked_still_makes_the_answer_partial(
+    aiohttp_client: Any, tmp_path: Path,
+) -> None:
+    world = await _seeded(tmp_path)
+    get = _getter(await aiohttp_client(world.door()))
+    rid = await ids_of(get)
+    world.directory.fail_from = world.directory.calls + 2
+    body = await get("/v1/management/resources", "wsadmin")
+    assert body["outcome"] == "ok" and body["from"]["complete"] is False
+    space = next(item for item in body["payload"]["items"] if item["id"] == rid[SPACE])
+    assert space["listing"] == "unavailable"
+
+
 async def test_a_room_known_from_a_failed_listing_is_partial_only_to_who_manages_its_space(
     aiohttp_client: Any, tmp_path: Path,
 ) -> None:
@@ -628,11 +660,12 @@ async def test_several_sources_are_one_item_since_its_earliest_and_a_list_named_
     outside = await bob_on_hall("roomadmin")
     assert outside[0]["sources"] == [{"kind": "authored"}, {"kind": "member_list"}]
 
-    unnamed = await _seeded(tmp_path, services={})
-    get = _getter(await aiohttp_client(unnamed.door()))
-    body = await get(_statements(rid[HALL]), "spaceadmin")
-    bob = [s for s in body["payload"]["items"] if _subject(s) == "bob"]
-    assert bob[0]["sources"] == [{"kind": "authored"}, {"kind": "member_list"}]
+    for services in ({}, {SYNC_SERVICE: frozenset({"discord", "whatsapp"})}):
+        unnamed = await _seeded(tmp_path, services=services)
+        get = _getter(await aiohttp_client(unnamed.door()))
+        body = await get(_statements(rid[HALL]), "spaceadmin")
+        bob = [s for s in body["payload"]["items"] if _subject(s) == "bob"]
+        assert bob[0]["sources"] == [{"kind": "authored"}, {"kind": "member_list"}], services
 
 
 async def test_a_suspended_and_an_unregistered_subject_are_shown_plainly(
