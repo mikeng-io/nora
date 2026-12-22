@@ -123,6 +123,10 @@ class MusicStore(Protocol):
         """Records a song's sound and ends its work; False when the claim was lost."""
         ...
 
+    async def look_ahead(self, unit: str, songs: Sequence[str]) -> None:
+        """Asks for the sounds of songs further down the list, those not asked for yet."""
+        ...
+
     async def made_since(self, moment: datetime) -> bool:
         """Whether any song's sound was made since then: the source answers."""
         ...
