@@ -213,7 +213,7 @@ async def _owner_of_everything(_platform: str, _address: str) -> str:
 # --- done when 3 -------------------------------------------------------------
 
 
-async def test_a_person_merged_since_is_told_of_lines_under_both_ids(live: Live) -> None:
+async def test_a_person_merged_since_is_told_of_lines_and_turns_under_both_ids(live: Live) -> None:
     before = Persons({**live.scenario.persons.by_person,
                       FORMER: PersonRef(FORMER, "Fixture before")}, {})
     _, ada = await live.stream(OTHER)  # the merge is already known to the person's access
@@ -224,6 +224,8 @@ async def test_a_person_merged_since_is_told_of_lines_under_both_ids(live: Live)
     assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
     assert await _texts(live.scenario, OTHER) == [
         "Generated words after the merge", "Generated words before the merge"]
+    await _claimed_turn(live.scenario, FORMER)  # a turn owed since before the merge
+    assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
 
 
 # --- done when 4 -------------------------------------------------------------
@@ -349,7 +351,7 @@ async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -
 
     async def told() -> None:
         assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
-        await live.quiet(ada, ben)  # one notice for Ada, none for Ben
+        assert await live.quiet(ada, ben) == [line_change(OTHER)]  # published once, for Ada
 
     work = await _claimed_turn(scenario, OTHER)
     await told()

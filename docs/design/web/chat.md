@@ -83,9 +83,9 @@ for her, *working* on it, *answered* once a line of hers answers it, or *ended* 
 no answer will come. A heads-up leaves it owed. *Ended* never says why: her silence,
 a guard's refusal and a failure read alike. Asking again is a new message. The state
 is read with the message, where her answer lands, never from the operation; when it
-cannot be read, the message is still shown and its state is *unknown*. When her taking
-it up, putting it back or ending it changes the state, that is announced like a line,
-without the state, so an open portal does not wait for its next read to learn of it.
+cannot be read, the message is still shown and its state is *unknown*. Her taking
+it up, putting it back and ending it are each announced like a line, without the
+state, so an open portal does not wait for its next read to learn of it.
 
 The portal shows **progress**: that she is reading, looking something up or
 writing, each step in plain words. It carries no query, result or draft. A message
