@@ -28,6 +28,7 @@ from nora.infra.sql.graph_stimulus_schema import (
     graph_stimulus_table,
     pending_pass_stimulus_table,
 )
+from nora.infra.sql.graph_time_schema import attach_time_keys
 from nora.infra.sql.intention_verdict_schema import (
     attach_verdict_constraints,
     intention_verdict_table,
@@ -796,5 +797,4 @@ for _table_name, _columns in _TOMBSTONE_NULLABLE.items():
     )
 
 
-sa.Index("idx_intention_settled", INTENTION.c.unit, INTENTION.c.ended_at.desc(), INTENTION.c.id,
-         postgresql_where=INTENTION.c.state == "ended")
+attach_time_keys(CLAIM, INTENTION)

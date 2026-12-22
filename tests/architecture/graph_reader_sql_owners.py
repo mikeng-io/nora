@@ -107,6 +107,10 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
+    # The member's holdings range: candidates newest first per room, open rows by id, and the
+    # edges leaving a page, each admitted under the member rule on the same snapshot.
+    | {("nora.memory.adapters.query_engine_holdings", name)
+       for name in ("holding_candidates", "open_holding_ids", "outbound_edge_ids")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {
