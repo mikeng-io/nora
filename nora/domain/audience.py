@@ -27,8 +27,12 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 #: and the audit-first write apply, and it never invokes an agent.
 ONE_TIME_CODE = "one-time-code"
 
+#: The notice that Nora recognises people in pictures (`nora.app.recognition_notice`):
+#: fixed words, no model, into each group room.
+RECOGNITION_NOTICE = "recognition-notice"
+
 #: Audiences that send a fixed notice rather than speech: through
-#: `deliver.build`, never a model loop,.
-NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE,)
+#: `deliver.build`, never a model loop.
+NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE, RECOGNITION_NOTICE)
 
 AUDIENCES: tuple[str, ...] = SPEAKING_AUDIENCES + NOTICE_AUDIENCES

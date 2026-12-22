@@ -303,6 +303,27 @@ async def test_the_social_poller_is_built_only_when_enabled(cfg, monkeypatch):
         # who opted out.
         assert deps.social_perception is not None
         assert deps.social_perception._store is poller._store
+        # Recognition is off as shipped: nothing names, nothing learns.
+        assert deps.social_perception._naming is None
+        assert deps.recognition_loop is None
+    finally:
+        await deps.background.cancel_all()
+
+
+async def test_recognition_names_and_learns_only_while_it_is_enabled(cfg, monkeypatch):
+    """On, arriving items are named by the store that also decides, at a sighting's write,
+    whether its person may be named, and the loop is there for `__main__` to start."""
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    deps = await build_dependencies(override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "media.recognition.enabled": True,
+    }))
+    try:
+        naming = deps.social_perception._naming
+        assert naming is not None
+        assert deps.recognition_loop._naming is naming
+        consent = naming._sightings._admission._store._consent
+        assert isinstance(consent, type(naming._references))
     finally:
         await deps.background.cancel_all()
 

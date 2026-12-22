@@ -1,0 +1,91 @@
+"""A sighting: the claim that a held item shows one person, cited to the item and about them.
+
+Only recognition writes or retires one. It says the person was recognised in a picture and
+nothing more, and it is never part of a profile."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Final, Literal, Protocol
+from uuid import uuid4
+
+from nora.domain.sightings import Sighting
+from nora.memory.domain.admission_proposals import (
+    CreateClaim,
+    PassContext,
+    Proposal,
+    Retire,
+    Revise,
+    RowFacts,
+    Scope,
+)
+
+SIGHTING_PART = "sighting"
+RECOGNITION: Final = "recognition"
+#: What a sighting's provenance names in place of a trace: the reference it came nearest to.
+_NEAREST = "face_reference:"
+
+SightingRefusal = Literal["not_nameable", "already_sighted"]
+
+
+@dataclass(frozen=True, slots=True)
+class HeldSighting:
+    """A standing sighting: its claim, and the picture of the reference it rests on."""
+
+    graph_id: str
+    reference: str
+
+
+class SightingConsent(Protocol):
+    """Whether a person may be named now, answered under the lock an off takes."""
+
+    async def nameable(
+        self, conn: Any, *, unit: str, person_id: str, reference: str, item: str,
+    ) -> tuple[str, ...] | None:
+        """Lock the person, then every id they have, or None when they are off, refused a
+        picture of the item, or no longer hold that reference in the unit."""
+        ...
+
+
+class SightingStore(Protocol):
+    """The sightings a unit holds."""
+
+    async def of(self, unit: str, person_id: str) -> tuple[HeldSighting, ...]: ...
+
+    async def people(self, unit: str) -> frozenset[str]: ...
+
+
+def nearest_key(picture: str) -> str:
+    return _NEAREST + picture
+
+
+def nearest_picture(key: str | None) -> str:
+    return (key or "").removeprefix(_NEAREST)
+
+
+def misplaced_sighting(
+    proposal: Proposal, context: PassContext, base: RowFacts | None,
+) -> bool:
+    """Whether a sighting is touched by any other occasion, or recognition by any other part."""
+    data = proposal.replacement if isinstance(proposal, Revise) else proposal
+    part = data.part if isinstance(data, CreateClaim) else base.part if base is not None else None
+    if context.occasion == RECOGNITION:
+        return part != SIGHTING_PART or not isinstance(proposal, (CreateClaim, Retire))
+    return part == SIGHTING_PART
+
+
+def sighting_claim(unit: str, sighting: Sighting) -> CreateClaim:
+    return CreateClaim(
+        id=f"claim:{uuid4().hex}", basis="inferred", reasoning="abduced", confidence="high",
+        scope=Scope(unit, identities=(sighting.person_id,), exposure=None),
+        citations=(sighting.item,), part=SIGHTING_PART,
+        content=f"Nora recognised {sighting.person_id} in this picture",
+        provenance={"trace": nearest_key(sighting.reference)},
+    )
+
+
+def sighting_ending(unit: str, claim: str) -> Retire:
+    return Retire(
+        id=f"claim:{uuid4().hex}", base=claim, basis="inferred", reasoning="abduced",
+        confidence="high", scope=Scope(unit, exposure=None), expected_kind="claim",
+    )

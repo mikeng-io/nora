@@ -25,7 +25,8 @@ except in a room that names nobody.
 
 - Access is evaluated from current policy on every read, so a revocation takes effect
   without a process restart.
-- **A room open to anyone names nobody.** What is made there is read and changed only by the
+- **A room names the people allowed to view it by name.** One that *anyone* may view, or
+  where nobody is allowed view by name, names nobody. What is made there is read and changed only by the
   registered person who asked for it, for as long as they may use that room, and it is
   not shared. Nothing is made there for someone Nora does not know. A room whose
   people could not be read is unavailable, never taken for an open one.
