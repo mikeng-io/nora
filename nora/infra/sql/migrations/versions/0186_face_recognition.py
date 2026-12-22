@@ -9,8 +9,8 @@ from alembic import op
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0185_face_recognition"
-down_revision = "0184_otp_claim"
+revision = "0186_face_recognition"
+down_revision = "0185_holdings_range"
 branch_labels = None
 depends_on = None
 
