@@ -257,7 +257,7 @@ access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var n
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
 [media.recognition]
-enabled = false            # finds and measures faces; nothing calls it yet
+enabled = false            # learns the unit's members and names them in social posts
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

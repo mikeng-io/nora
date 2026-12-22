@@ -348,7 +348,7 @@ class RustfsBlobConfig(BaseModel):
 
 
 class RecognitionConfig(BaseModel):
-    """The face recogniser service. Off until recognition is wired and its notice is sent."""
+    """Naming the unit's members in held social posts, with the face recogniser service."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

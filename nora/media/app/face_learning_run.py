@@ -1,0 +1,225 @@
+"""One learning run over a unit: gather the faces of its held pictures in memory, learn whose
+they are, store what was learned and set right the sightings that rested on what was lost."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from time import monotonic
+from typing import Literal
+
+from nora.domain.recognition import SightingBook
+from nora.media.app.face_look import PASSING, FaceLook, measured
+from nora.media.app.face_naming import FaceNaming, Turns
+from nora.media.domain.face_decision import decide
+from nora.media.domain.face_references import FaceReference, as_learned, as_reference
+from nora.media.domain.faces import (
+    Confirmation,
+    Face,
+    Learning,
+    MatcherSettings,
+    Reference,
+    Refusal,
+)
+from nora.media.domain.recognition import (
+    HeldItem,
+    HeldItems,
+    Learner,
+    PersonStanding,
+    References,
+)
+from nora.obs.metrics import Metrics
+
+log = logging.getLogger("nora.media.recognition")
+
+RunOutcome = Literal["complete", "stopped_early", "unavailable", "failed"]
+
+
+@dataclass(frozen=True, slots=True)
+class RunLimits:
+    """A picture takes about 0.3 s, so `pictures` take about half of `seconds`; the rest is for
+    waiting while arriving items are named."""
+
+    pictures: int = 1500
+    seconds: float = 900.0
+    recent_items: int = 50
+    recent_seconds: float = 600.0
+
+
+class _StoppedError(Exception):
+    def __init__(self, outcome: RunOutcome) -> None:
+        self.outcome = outcome
+
+
+@dataclass(slots=True)
+class _Gathered:
+    """The faces of the pictures that could be read, in memory for this run only."""
+
+    fingerprint: str = ""
+    #: A listed picture had no bytes, so what a person seems to lose may be only unseen.
+    missing: bool = False
+    pictures: set[str] = field(default_factory=set)
+    faces: list[tuple[HeldItem, str, tuple, bool]] = field(default_factory=list)
+
+
+class LearningRun:
+    def __init__(
+        self, *, look: FaceLook, items: HeldItems, references: References,
+        sightings: SightingBook, naming: FaceNaming, learner: Learner, metrics: Metrics,
+        turns: Turns, limits: RunLimits | None = None,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        self._look = look
+        self._items = items
+        self._references = references
+        self._sightings = sightings
+        self._naming = naming
+        self._learner = learner
+        self._metrics = metrics
+        self._turns = turns
+        self._limits = limits or RunLimits()
+        self._clock = clock
+
+    async def run(self, unit: str) -> RunOutcome:
+        """Learn one unit. Only a complete run changes what the unit holds."""
+        try:
+            await self._learn(unit)
+            outcome: RunOutcome = "complete"
+        except _StoppedError as stopped:
+            outcome = stopped.outcome
+        except Exception as exc:  # noqa: BLE001 - the next run starts afresh
+            log.error("recognition: a learning run failed: %s", type(exc).__name__)
+            outcome = "failed"
+        self._metrics.inc("nora_recognition_runs_total", outcome=outcome)
+        if outcome != "complete":
+            log.warning("recognition: a learning run ended early and changed nothing: %s", outcome)
+        return outcome
+
+    async def forget_leavers(self, unit: str) -> None:
+        """Delete what is held of anyone no longer in the unit. Where people are read from files
+        nothing else notices that someone left."""
+        people = {ref.person_id for ref in await self._references.held(unit)}
+        people |= await self._sightings.people(unit)
+        for person_id, person in (await self._references.standing(unit, people)).items():
+            if person.standing == "left":
+                await self._references.delete_person(person_id, unit=unit)
+
+    async def _learn(self, unit: str) -> None:
+        gathered = await self._gather(await self._items.pictures(
+            unit, limit=self._limits.pictures))
+        if not gathered.fingerprint:
+            return  # No picture is held, so nothing says anyone's references are wrong.
+        settings = MatcherSettings(matcher=gathered.fingerprint)
+        stored = await self._references.held(unit)
+        people = await self._references.standing(
+            unit, {item.poster for item, *_ in gathered.faces} | {r.person_id for r in stored})
+        faces = [
+            face for item, picture, found, truncated in gathered.faces
+            for face in measured(found, item, picture=picture, matcher=gathered.fingerprint,
+                                 poster=people[item.poster].ids[0], truncated=truncated)
+        ]
+        held = [(ref, as_reference(ref, people[ref.person_id].ids[0])) for ref in stored]
+        same = [(ref, own) for ref, own in held if ref.face.matcher == gathered.fingerprint]
+        faces += [own.face for ref, own in same
+                  if ref.face.picture_sha256 not in gathered.pictures]
+        learned = await self._learner(
+            faces, settings,
+            confirmed=[Confirmation(own.person, own.face.picture, own.face.index)
+                       for ref, own in same if ref.face.confirmed],
+            refused=[
+                Refusal(person.ids[0], picture) for person in people.values()
+                for picture in await self._references.refusals(person.ids)
+            ],
+            withheld={person.ids[0] for person in people.values()
+                      if person.standing != "nameable"},
+        )
+        await self._store(unit, learned, held, people, settings, unsure=gathered.missing)
+        self._count(learned)
+        await self._apply(unit)
+
+    async def _gather(self, items: Sequence[HeldItem]) -> _Gathered:
+        """Every picture's faces, each picture measured once, or stop the run."""
+        until = self._clock() + self._limits.seconds
+        out = _Gathered()
+        found: dict[str, tuple[tuple, bool]] = {}
+        for item in items:
+            for medium in item.media:
+                if medium.sha256 not in found:
+                    await self._turns.free()
+                    if self._clock() >= until:
+                        raise _StoppedError("stopped_early")
+                    result = await self._look.picture(medium.sha256)
+                    if result is None:
+                        out.missing = True
+                        continue
+                    if result.status == "unavailable":
+                        if result.reason in PASSING:
+                            raise _StoppedError("unavailable")
+                        continue  # Nothing can ever be measured in it.
+                    if out.fingerprint not in ("", result.fingerprint):
+                        raise _StoppedError("unavailable")
+                    out.fingerprint = result.fingerprint
+                    out.pictures.add(medium.sha256)
+                    found[medium.sha256] = (result.faces, result.truncated)
+                faces, truncated = found[medium.sha256]
+                out.faces.append((item, medium.sha256, faces, truncated))
+        return out
+
+    async def _store(
+        self, unit: str, learned: Learning, held: Sequence[tuple[FaceReference, Reference]],
+        people: Mapping[str, PersonStanding], settings: MatcherSettings, *, unsure: bool,
+    ) -> None:
+        """Replace the references of everyone who may be named, keeping the confirmed ones, and
+        end the sightings of anyone whose face went to someone else or to nobody. An `unsure` run
+        leaves whoever would lose one as they were."""
+        nameable = {p.ids[0] for p in people.values() if p.standing == "nameable"}
+        new = [ref for person, refs in learned.references.items() if person in nameable
+               for ref in refs]
+        confirmed = [own for ref, own in held if ref.face.confirmed and own.person in nameable]
+        known = [*new, *(own for own in confirmed if own.face.matcher == settings.matcher)]
+        for person in sorted(nameable):
+            kept = {own.face.picture: own.face for own in confirmed if own.person == person}
+            faces = [as_learned(face, confirmed=True) for face in kept.values()]
+            faces += [as_learned(ref.face) for ref in new
+                      if ref.person == person and ref.face.picture not in kept]
+            before = [own for _, own in held
+                      if own.person == person and own.face.matcher == settings.matcher]
+            still = {own.face.picture for own in before if own.face.picture in kept
+                     or self._names(own.face, known, settings) == person}
+            lost = len(still) < len({own.face.picture for own in before})
+            if lost and unsure:
+                continue
+            still |= {face.picture_sha256 for face in faces}
+            if lost:
+                # Ended before too, so a crash between the two leaves the next run the same loss.
+                await self._sightings.retire(unit, person, still=still)
+            if faces or any(own.person == person for _, own in held):
+                await self._references.replace(
+                    unit, person, faces[:max(settings.max_references, len(kept))])
+            if lost:
+                await self._sightings.retire(unit, person, still=still)
+
+    @staticmethod
+    def _names(face: Face, known: Sequence[Reference], settings: MatcherSettings) -> str | None:
+        [answer] = decide([face], known, settings)
+        return answer.person
+
+    def _count(self, learned: Learning) -> None:
+        self._metrics.inc(
+            "nora_recognition_people_total", len(learned.references), outcome="learned")
+        for reason, count in learned.not_learned.items():
+            self._metrics.inc("nora_recognition_people_total", count, outcome=reason)
+
+    async def _apply(self, unit: str) -> None:
+        """Name the unit's newest held items with the references it now has."""
+        until = self._clock() + self._limits.recent_seconds
+        for item in await self._items.recent(unit, limit=self._limits.recent_items):
+            await self._turns.free()
+            if self._clock() >= until:
+                return
+            named = await self._naming.name(item, units=(unit,))
+            if named.outage:
+                return
+            if named.result != "unavailable":
+                await self._items.record_look(item, named.result)
