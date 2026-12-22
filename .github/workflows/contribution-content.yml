@@ -26,6 +26,8 @@ permissions: {}
 
 jobs:
   pr-metadata:
+    # A draft's run never fails, so it must not carry the name the merge rules require.
+    name: ${{ github.event.pull_request.draft && 'pr-metadata on a draft' || 'pr-metadata' }}
     if: github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.kind == 'pr')
     runs-on: ubuntu-latest
     timeout-minutes: 5

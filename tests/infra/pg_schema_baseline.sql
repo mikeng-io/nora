@@ -3599,14 +3599,14 @@ PERFORM id FROM messages WHERE id = NEW.message_id FOR UPDATE;
 PERFORM nora_episode_search_sync_build(NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(NEW.unit, NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(target_unit, target_id);
-PERFORM nora_graph_search_refresh(OLD.unit, OLD.graph_id, TG_TABLE_NAME);
-PERFORM nora_graph_search_refresh(OLD.unit, old_id, TG_TABLE_NAME);
+PERFORM nora_graph_search_refresh(OLD.unit, OLD.graph_id, TG_TABLE_NAME::text COLLATE "default");
+PERFORM nora_graph_search_refresh(OLD.unit, old_id, TG_TABLE_NAME::text COLLATE "default");
 PERFORM nora_graph_search_refresh(anchor.unit, anchor.graph_id, 'nora_act_outcome');
-PERFORM nora_graph_search_refresh(new_unit, new_id, TG_TABLE_NAME);
+PERFORM nora_graph_search_refresh(new_unit, new_id, TG_TABLE_NAME::text COLLATE "default");
 PERFORM nora_graph_search_refresh(row.unit, row.graph_id, 'media_item');
 PERFORM nora_graph_search_refresh(row.unit, row.graph_id, 'media_item');
 PERFORM nora_graph_search_refresh(row.unit, row.graph_id, source);
-PERFORM nora_graph_search_refresh(target_unit, target, TG_TABLE_NAME);
+PERFORM nora_graph_search_refresh(target_unit, target, TG_TABLE_NAME::text COLLATE "default");
 PERFORM nora_graph_search_refresh_before_exchange(p_unit, p_id, p_source);
 PERFORM nora_graph_search_refresh_before_media(p_unit, p_id, p_source);
 PERFORM nora_graph_visibility_hold();
@@ -3991,8 +3991,8 @@ WHERE sha256 = OLD.sha256 AND unit = OLD.unit
 WHERE state <> 'retired'
 WHERE status IN ('current', 'building') AND created_at <= p_at
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
-WHERE table_name = TG_TABLE_NAME AND row_key = new_key
-WHERE table_name = TG_TABLE_NAME AND row_key = old_key
+WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = new_key
+WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = old_key
 WHERE unit = NEW.unit AND graph_id = NEW.replaces)
 WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
 WHERE unit = p_unit AND graph_id = ANY(members);
