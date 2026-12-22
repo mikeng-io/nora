@@ -32,7 +32,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   const slides = useMemo(() => (root ? slidesOf(root) : []), [root]);
   const long = root !== null && contentsOf(root).length > 0;
   const sheet = useRef<HTMLDivElement>(null);
-  const paper = usePaper(), busy = preparing.use();
+  const paper = usePaper([id, version, slide === undefined].join()), busy = preparing.use();
   // The name of the tab is also what a saved print is called.
   const title = shown?.title;
   useEffect(() => {
@@ -67,7 +67,8 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
             {!old && d && <span>{t("documents.updated", { time: clock(d.updated_at) })}</span>}
             <span className="does">
               {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
-              {root && <button type="button" className="b sm" aria-busy={busy} onClick={() => void print()}><Printer className="i" aria-hidden="true" /><span aria-live="polite">{t(busy ? "document.preparing" : "document.print")}</span></button>}
+              {root && <button type="button" className="b sm" onClick={() => void print()}><Printer className="i" aria-hidden="true" />{t(busy ? "document.preparing" : "document.print")}</button>}
+              <span className="sr" role="status">{busy && t("document.preparing")}</span>
               {refers && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
             </span>
           </div>

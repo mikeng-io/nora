@@ -46,6 +46,12 @@ test("a place is said to be beyond the map only where it is known how far the ma
   expect([await said(map, here), await said(plan, here), await said(map, nowhere)]).toEqual([[NONE], [NONE], []]);
   area.read = () => new Promise(() => {});
   expect([await said(map, far), await said(plan, far)]).toEqual([[], []]);
+  // Until then it is still to come, which paper has to wait for and says when it did not.
+  for (const how of [map, plan]) {
+    await how(here);
+    expect(box.querySelector(".late[data-drawing]")?.textContent).toBe("The map was not ready when this was printed.");
+    await act(async () => root.unmount());
+  }
 });
 
 test.each([

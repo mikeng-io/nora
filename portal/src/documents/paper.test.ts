@@ -44,6 +44,16 @@ test("one that never comes is not waited for without end, and asking again meanw
   expect(printed).toHaveBeenCalledTimes(1);
 });
 
+test("a document that is still being read is waited for", async () => {
+  document.body.innerHTML = '<div class="docsheet waiting"></div>';
+  void print();
+  await pass(3_000);
+  expect(printed).not.toHaveBeenCalled();
+  document.body.innerHTML = '<div class="docsheet"></div>';
+  await pass(200);
+  expect(printed).toHaveBeenCalledTimes(1);
+});
+
 test("whoever leaves the page while it is made ready has no other page printed", async () => {
   void print();
   await pass(1_000);

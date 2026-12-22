@@ -17,7 +17,7 @@ export async function print() {
   let left = Infinity, came = Date.now();
   do {
     await new Promise((r) => setTimeout(r, 120));
-    const now = document.querySelectorAll(".docsheet [data-drawing]").length;
+    const now = document.querySelectorAll(".docsheet.waiting, .docsheet [data-drawing]").length;
     if (now < left) came = Date.now();
     left = now;
   } while (onPaper.get() && left && Date.now() - came < PATIENCE);
@@ -25,8 +25,8 @@ export async function print() {
   if (onPaper.get()) window.print();
 }
 
-/** While a document is open, whichever way the browser's print is reached, it gets the whole of it: light, with nothing left closed. Says whether that is now. */
-export function usePaper() {
+/** While a document is open, whichever way the browser's print is reached, it gets the whole of it: light, with nothing left closed. Says whether that is now. Once something else is read, by the name of it, what was asked for is not printed any more. */
+export function usePaper(read: string) {
   useEffect(() => {
     let opened: Element[] = [];
     const before = () => {
@@ -55,6 +55,6 @@ export function usePaper() {
       removeEventListener("keydown", key);
       after();
     };
-  }, []);
+  }, [read]);
   return onPaper.use();
 }

@@ -115,9 +115,24 @@ test("the button says that the page is made ready for paper, and once somebody l
   await open("/documents/doc-hill");
   await shows(() => expect(named("Print")).toBeDefined());
   await press(named("Print"));
-  expect([named("Getting it ready…").getAttribute("aria-busy"), named("Print")]).toEqual(["true", undefined]);
+  expect([!!named("Getting it ready…"), named("Print"), box.querySelector(".tools [role=status]")!.textContent]).toEqual([true, undefined, "Getting it ready…"]);
   await press(named("Documents"));
   await shows(() => expect(box.textContent).toBe("the list"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(printed).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["another version", () => box.querySelector<HTMLElement>("a[href*='version=1']")!, () => box.querySelector(".note.old")],
+  ["the slides", () => named("Slides"), () => box.querySelector(".slides, .slide")],
+])("whoever goes on to %s while the page is made ready has neither printed", async (_, way, there) => {
+  const printed = vi.fn();
+  vi.stubGlobal("print", printed);
+  await open("/documents/doc-hill");
+  await shows(() => expect([!!named("Print"), !!way()]).toEqual([true, true]));
+  await press(named("Print"));
+  await press(way());
+  await shows(() => expect(there()).not.toBeNull());
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
   expect(printed).not.toHaveBeenCalled();
 });
