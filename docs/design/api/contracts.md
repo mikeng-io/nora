@@ -22,7 +22,7 @@ name has no route to it, whatever network it is on.
 | contract | holds | served by | called by |
 |---|---|---|---|
 | `graph` | what Nora holds, read only | the app | people, MCP, the operator for lessons |
-| `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections |
+| `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `documents` | documents, their revisions, exports and media | the app | people, MCP |
 | `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |

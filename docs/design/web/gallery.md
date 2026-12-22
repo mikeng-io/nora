@@ -28,7 +28,7 @@ Opening a picture shows its reading and a mark on each person or thing named:
 |---|---|---|
 | **confirmed** | that person, or the thing's owner, said so | anyone who may see the picture |
 | **recognised** | Nora is sure and nobody has confirmed it | anyone who may see the picture |
-| **is this you?** | a possible match | only the person asked |
+| **is this you?**, **is this yours?** | a possible match | only the person asked |
 
 - **How sure is said in words, never as a percentage.** A likeness is a distance between
   numbers, not a chance of being right, and a figure would be read as one.
@@ -40,21 +40,24 @@ Opening a picture shows its reading and a mark on each person or thing named:
 
 | act | who may | effect |
 |---|---|---|
-| **that's me** | a person, for their own face | confirms it and adds a reference |
-| **not me** | the person named or asked | the name goes at once and is not offered there again |
+| **that's me**, **that's mine** | a person, for their own face or thing | confirms it and adds a reference |
+| **not me**, **not mine** | the person named or asked, or the thing's owner | the name goes at once and is not offered there again |
 | **name a thing** | a member, for a thing of theirs | marks it, and later pictures are compared with it |
-| **name or correct someone else** | the operator, for a member who agreed to be recognised | as that person's own act would, recorded as the operator's |
 | **dispute** | anyone who sees a wrong name | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules |
 
 Each is an [operation](../api/contracts.md#telling-nora-something) recorded as that person's.
-Under **You**, a person sees the pictures Nora learned their face from, removes any or all of
-them, and turns recognition on or off.
+Nobody corrects another person's face here; the operator does that
+[at the host](../api/callers.md).
+
+Under **You**, a person sees what Nora learned their face and their things from, removes any or
+all of it, and turns recognition on or off. A reference whose picture has expired is still
+listed, by its date, and can still be removed.
 
 ## Why this shape
 
 - **Correcting where the mistake is seen.** A wrong name is noticed while looking at a
   picture, so the fix is on the picture.
-- **Questions come to the person first.** They arrive in the direct room; the gallery holds
-  the same ones for whoever prefers to answer several together.
+- **Questions come to the person first.** They arrive in the portal room; the gallery
+  holds the same ones for whoever prefers to answer several together.
 - **Not an album.** It uploads, edits and shares nothing. Pictures come from rooms and posts,
   and leave with them.

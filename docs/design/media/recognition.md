@@ -59,15 +59,15 @@ references a unit holds, so it belongs to that unit.
 ## Where references come from
 
 **Only a member who agreed to be recognised is ever named**, by their own yes or by the
-operator. Nobody else names another member, and Nora never names one from who else was there, who posted or who was tagged. Those may
-order her questions; they never turn a possible match into a sighting.
+operator. Nobody else names another member, and Nora never names one from who else was there,
+who posted or who was tagged. Those may order her questions; they never turn a possible match
+into a sighting.
 
-**Joining.** When a member is admitted, Nora asks once, in their
-[direct room](../identity/direct-messages.md), whether she may recognise them. They send a
-few pictures of themselves. If they opted in to social reading, she may instead show the
-face seen most in their own posts and ask whether it is them; every other face looked at for
-that is discarded. Until they say yes they are unknown. No answer is a no, and they can start later
-from the portal.
+**Joining.** Nora asks each member once whether she may recognise them,
+delivered as a [question](#asking) is. They send a few pictures of themselves or, if they opted
+in to social reading, tap the ones that are them among their own posts that show a single
+face. Nora does not work out for herself which face is theirs. Until they say yes they are
+unknown. No answer is a no, and they can start later from the portal.
 
 **Continuing.** Each yes to a question adds that picture as a reference, so a person who
 began with a few gains more without a tagging session. References are bounded in number and
@@ -84,28 +84,32 @@ favour recent, clear and varied pictures.
 
 ## Asking
 
-A question shows one picture and asks *is this you?* It is a fixed notification, not a
-message Nora composes, and it is answered with a tap.
+A question shows one picture and asks *is this you?*, or *is this yours?* of a kept thing. It
+is a [deterministic notification](../cognition/acts.md), not a message Nora composes, and it
+is answered with a tap.
 
-- It goes only to the person it may be, in their direct room, about an item they may
-  already see. Nobody else learns that a possible match exists, and no pass reads it.
+- It goes only to the person it may be, or the thing's owner, about an item they may already
+  see. Nobody else learns that a possible match exists, and no pass reads it.
+- It is delivered in their [portal room](../identity/direct-messages.md#the-portal-room) while
+  they are allowed `direct`, never to a chat account. Otherwise it waits in the
+  [gallery](../web/gallery.md).
+- A direct room belongs to the primary unit, so an affiliate unit's questions, joining
+  included, are only ever in that unit's gallery.
 - Questions are gathered and capped, so a full album is not a flood. One left unanswered
   lapses and is not repeated.
-- A member who cannot be messaged finds their questions in the
-  [gallery](../web/gallery.md).
 
 ## In the graph
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
-  and about the person or thing. It needs no edge of its own. A yes makes it told by that
-  person.
+  and about the person or thing. It is a perception claim like a reading, never
+  part of a profile, and needs no edge of its own. A yes makes it told by that person.
 - A **kept thing** is an entity admitted with the claim its owner's naming supports. Whose
   it is comes from that naming, never from who holds it in a picture.
 - Naming, a yes, a no and a removal are items of the person who did them.
 - References are not graph rows. They are source evidence, like raw position fixes: no pass
   reads, renders or searches them.
-- A sighting takes every limit of its item. One from a direct room stays in it and asks
-  nobody else.
+- A sighting takes every limit of its item. One from a direct room follows that room's
+  [rule](../cognition/boundaries.md#scope), and its picture asks nobody but the holder.
 - The [reading join](comprehension.md#one-join-renders-it) puts the names a room may see
   beside the reading. A sighting is context for a pass and never wakes one.
 
@@ -120,8 +124,9 @@ exposure.
   face's numbers exist only while it is compared: they are never stored, and unknown faces
   are never matched with each other across pictures.
 - **Removing is immediate and complete.** A person may remove one reference or all of them.
-  The numbers are deleted then, not at a retention horizon, their open questions lapse, and
-  sightings that rested on them are hidden. Leaving the unit does the same.
+  The numbers are deleted then, not at a retention horizon. Each question and unconfirmed
+  sighting keeps which reference it came nearest to, and goes with it. Removing all of them,
+  or leaving the unit, hides every sighting of that person.
 - References belong to one unit. A person in two is asked in each.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
   no question of who is speaking: a picture can be held up to a camera.
@@ -130,8 +135,9 @@ exposure.
 ## The matcher is replaceable
 
 Find and compare for faces sit behind one port. The default runs on the deployment's own
-hardware, so no face leaves it. A deployment may bind a managed face service instead, under
-these rules:
+hardware, so no face leaves it. Only the
+[cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
+may bind a managed face service instead, under these rules:
 
 - people are told that before they are asked to enrol, and an existing member is asked again
   before their face is first sent;
