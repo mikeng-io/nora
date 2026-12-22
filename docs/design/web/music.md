@@ -87,7 +87,8 @@ It lies still for [reduced motion](../appearance/motion.md#reduced-motion-and-fa
 **Every song is a piece of cloth**, woven from its name as on a loom, so it looks the same wherever it
 is shown. While it is only found it is ink; on the list it takes the person-hue of whoever added it, beside
 their name, and petal where Nora picked it. What comes next hangs on one thread, and what was played
-lies on a shelf. How far a song has come is shown on a thread as thick as the song is loud.
+lies on shelves, newest first and all of it in sight. How far a song has come is shown on a thread as
+thick as the song is loud.
 
 What a search finds opens over the page and moves nothing on it. A song that is added is carried from
 there to the list.

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowUpToLine, Check, Plus, Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { t } from "../i18n";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { ReadNotice } from "../threads/ReadNotice";
 import { music, type Song } from "./data";
@@ -11,6 +11,9 @@ import { Cover, length, noted } from "./Song";
 export const SEARCH = "music-search";
 export const NEXT = "music-next";
 export type AddSong = (song: string, first?: boolean) => Promise<boolean>;
+
+/** A key that belongs to the characters being composed, as Chinese is, and not to the page. Safari says so only by its number. */
+const composing = (e: { isComposing: boolean; keyCode: number }) => e.isComposing || e.keyCode === 229;
 
 /** The words somebody typed, stronger where they stand in a title. */
 function Found({ text, words }: { text: string; words: string }) {
@@ -25,13 +28,13 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
   const [asked, setAsked] = useState("");
   const [open, setOpen] = useState(false);
   const [added, setAdded] = useState<string[]>([]);
-  const box = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null), inRows = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(text.trim()), 450);
     return () => clearTimeout(timer);
   }, [text]);
   useEffect(() => {
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) { inRows.current = false; setOpen(false); } };
     const slash = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || (e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
       e.preventDefault();
@@ -52,7 +55,7 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
   useEffect(() => {
     if (!shown) return;
     const close = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || composing(e)) return;
       e.preventDefault();
       field.current?.focus();
       setOpen(false);
@@ -60,9 +63,13 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
     document.addEventListener("keydown", close, true);
     return () => document.removeEventListener("keydown", close, true);
   }, [shown]);
+  // The row that had the focus went with the answer it stood in.
+  useLayoutEffect(() => { if (inRows.current && !box.current?.contains(document.activeElement)) field.current?.focus({ preventScroll: true }); }, [songs]);
   const keys = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && e.target === field.current && !e.nativeEvent.isComposing) { setAsked(text.trim()); setOpen(true); }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    if (composing(e.nativeEvent)) return;
+    if (e.key === "Enter" && e.target === field.current) { setAsked(text.trim()); setOpen(true); }
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!shown) setOpen(true);
     const all = [...(box.current?.querySelectorAll<HTMLElement>(".take") ?? [])], i = all.indexOf(document.activeElement as HTMLElement);
     const to = e.key === "ArrowDown" ? all[i + 1] : i > 0 ? all[i - 1] : field.current;
     if (!to || !shown) return;
@@ -71,7 +78,7 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
   };
 
   return (
-    <section className="mus-add" ref={box} onKeyDown={keys} onFocus={() => setOpen(true)} onBlur={(e) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget)) setOpen(false); }}>
+    <section className="mus-add" ref={box} onKeyDown={keys} onFocus={(e) => { inRows.current = !!(e.target as Element).closest(".found"); setOpen(true); }} onBlur={(e) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget)) { inRows.current = false; setOpen(false); } }}>
       <div className={looking ? "finder looking" : "finder"}>
         <Search className="i" aria-hidden="true" />
         <label className="sr" htmlFor={SEARCH}>{t("music.add")}</label>
@@ -80,13 +87,13 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
         {/* Her thread runs through the edge of the field while she looks. */}
         <svg viewBox="0 0 480 8" preserveAspectRatio="none" aria-hidden="true"><path d={`M0 4${"q10 -5 20 0t20 0".repeat(12)}`} /></svg>
       </div>
-      <p className="sr" role="status">{!shown ? "" : looking ? t("music.looking") : songs ? (songs.length ? t("music.foundSome", { n: songs.length }) : t("music.noneFound")) : ""}</p>
+      <p className="sr" role="status">{!shown ? "" : looking ? t("music.looking") : songs ? (songs.length ? tn("music.foundSome", songs.length) : t("music.noneFound")) : ""}</p>
       {shown && (
         <Glaze className="found">
           <ReadNotice error={found.error} what={t("read.songs")} />
           {!songs && looking && <p className="soft">{t("music.looking")}</p>}
           {songs?.length === 0 && !looking && <p className="soft">{t("music.noneFound")}</p>}
-          <ul className={looking ? "stale" : undefined} key={songs?.map((s) => s.id).join()}>
+          <ul className={looking ? "stale" : undefined}>
             {songs?.map((s, i) => <Row key={s.id} song={s} at={i} words={asked} busy={busy} done={added.includes(s.id)} mark={(on) => setAdded((all) => (on ? [...all, s.id] : all.filter((x) => x !== s.id)))} add={add} />)}
           </ul>
         </Glaze>

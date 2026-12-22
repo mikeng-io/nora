@@ -6,7 +6,7 @@ import { live } from "../api/changes";
 import { q } from "../api/queries";
 import { sampleMusic } from "../api/sample/music";
 import { music, type Music } from "./data";
-import MusicPage from "./MusicPage";
+import MusicPage, { Played } from "./MusicPage";
 
 vi.mock("./Dance", () => ({ Dance: () => null }));
 
@@ -44,3 +44,17 @@ test("with notices the list is read again only while a device plays, because not
   player = { person: { id: "theo", name: "Theo" }, quiet: false, id: "p" } as unknown as Music["player"];
   expect(await reads()).toBe(1);
 }, 20_000);
+
+test("what was played says how long it is, whose it is and who added it, and a press adds it again", async () => {
+  const songs = [{ id: "a", title: "Paper Boats", by: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", by: null, seconds: 65, added_by: null }];
+  vi.spyOn(music, "played").mockImplementation(((unit: string) => ({ queryKey: ["music-songs", unit], queryFn: async () => ({ payload: { items: songs } }) })) as never);
+  const at = document.body.appendChild(document.createElement("div")), root = createRoot(at), add = vi.fn(async () => true);
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { networkMode: "always" } } })}><Played unit="u" revision="" add={add} /></QueryClientProvider>));
+  await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+  const told = [...at.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), document.getElementById(b.getAttribute("aria-describedby")!)!.textContent]);
+  expect(told).toEqual([["Play Paper Boats again", "The Low Tide0:48 · Theo"], ["Play Kettle again", "1:05 · Nora's pick"]]);
+  await act(async () => at.querySelectorAll("button")[1]!.click());
+  expect(add.mock.calls).toEqual([["b"]]);
+  await act(async () => root.unmount());
+  at.remove();
+});

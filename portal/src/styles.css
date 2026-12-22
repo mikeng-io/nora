@@ -192,16 +192,18 @@ p { text-wrap: pretty; }
 .found .take::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .found .take:hover { background: none; }
 .found .song .ib:not(.take) { position: relative; z-index: 1; color: var(--soft); }
-.found .song.done { opacity: .62; }
+.found .done .cloth { opacity: .5; }
 .found .done .take { color: var(--ok); }
 .found mark { background: none; color: var(--copper-t); }
 @keyframes open { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .found .song { animation: none; } }
 
 /* a song, and the cloth woven from its name */
 .song { display: flex; align-items: center; gap: 14px; min-height: 64px; }
 .song > div { flex: 1; min-width: 0; }
 .song b { font-weight: 550; line-height: 1.35; }
+.song b, .shelf b { overflow-wrap: anywhere; }
 .song div > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song .ib + .ib { margin-left: -14px; }
 .song > .ib { color: var(--soft); }
@@ -214,23 +216,23 @@ p { text-wrap: pretty; }
 .cloth > svg:first-child path:nth-child(3) { stroke: var(--second); }
 .cloth .av { position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--surface); }
 
-/* what comes next hangs on one thread; what was played lies on a shelf */
+/* what comes next hangs on one thread; what was played lies on shelves, all of it in sight */
 .mus-list { padding: 20px; border: 1px solid var(--p6); border-radius: 20px; background: var(--surface); }
 .mus-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .strung { position: relative; }
 .strung::before { content: ""; position: absolute; left: 23px; top: 20px; bottom: 32px; width: 2px; background: var(--copper); opacity: .55; }
 .strung .song { position: relative; min-height: 72px; padding: 6px 0; }
-.shelf { display: flex; gap: 14px; margin: 0 -20px -20px; padding: 4px 20px 20px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 20px; scrollbar-width: none; }
-.shelf::-webkit-scrollbar { display: none; }
-.shelf li { flex: 0 0 112px; min-width: 0; scroll-snap-align: start; }
-.shelf button { display: block; width: 100%; padding: 0; border-radius: 12px; }
-.shelf .cloth { width: 112px; border-radius: 12px; margin-bottom: 10px; transition: transform .16s var(--in); }
+.strung .song div > span { white-space: normal; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 20px 14px; padding-top: 4px; }
+.shelf li { min-width: 0; }
+.shelf button { display: block; width: 100%; padding: 0; border-radius: 12px; text-align: start; }
+.shelf .cloth { width: 100%; border-radius: 12px; margin-bottom: 10px; transition: transform .16s var(--in); }
 .shelf .cloth .av { right: 6px; bottom: 6px; }
 .shelf .cloth > svg.i { position: absolute; left: 6px; bottom: 6px; padding: 4px; width: 26px; height: 26px; border-radius: 99px; background: var(--raised); color: var(--copper-t); }
 .shelf button:hover .cloth { transform: translateY(-3px); }
 .shelf button:active .cloth { transform: none; }
 .shelf b { font-size: 14px; font-weight: 550; line-height: 1.3; }
-.shelf .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf .small, .shelf .small > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* On a short phone the picture gives way, so that pausing and skipping stay clear of the bar. */
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
 @media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }

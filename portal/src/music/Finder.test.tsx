@@ -19,7 +19,7 @@ async function type(words: string) {
     field().dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-const press = (key: string) => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+const press = (key: string, more?: KeyboardEventInit) => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })); });
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,4 +75,44 @@ test("Escape closes what was found from wherever the focus is, and the arrows go
   expect([rows().length, document.activeElement]).toEqual([0, field()]);
   await act(async () => field().click());
   expect(rows().length).toBe(2);
+});
+
+test("the arrows and Escape are left to the characters being composed", async () => {
+  await type("tide");
+  await wait();
+  // Safari ends composing before it sends the key, and marks it by its number alone.
+  for (const as of [{ isComposing: true }, { keyCode: 229 }]) for (const key of ["ArrowDown", "Escape"]) await press(key, as);
+  expect([rows().length, document.activeElement]).toEqual([2, field()]);
+});
+
+test("whoever is on a song when other songs replace it goes on from the field", async () => {
+  await type("tide");
+  await wait();
+  await type("weather");
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(rows()[0]!.querySelector(".take"));
+  await wait();
+  expect(rows().map((r) => r.querySelector("b")!.textContent)).not.toContain("Paper Boats");
+  expect(document.activeElement).toBe(field());
+});
+
+test("a press outside closes what was found, the arrow opens it again, and Clear begins anew", async () => {
+  await type("tide");
+  await wait();
+  expect(at.querySelector("[role=status]")!.textContent).toBe("2 songs found");
+  await act(async () => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  expect([rows().length, at.querySelector("[role=status]")!.textContent]).toEqual([0, ""]);
+  await press("ArrowDown");
+  expect(rows().length).toBe(2);
+  await act(async () => at.querySelector<HTMLButtonElement>("[aria-label=Clear]")!.click());
+  expect([rows().length, field().value, document.activeElement]).toEqual([0, "", field()]);
+});
+
+test("a search that cannot be done says so", async () => {
+  answer = async () => { throw new Error("away"); };
+  await type("tide");
+  await wait();
+  expect(rows().length).toBe(0);
+  expect(at.querySelector(".found")!.textContent).not.toBe("");
+  expect(at.querySelector(".found")!.textContent).not.toContain("No song found");
 });

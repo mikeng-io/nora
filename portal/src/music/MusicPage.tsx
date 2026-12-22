@@ -156,8 +156,8 @@ function Next({ music: { next, now }, say }: { music: Music; say: Say }) {
   );
 }
 
-/** What was played, as cloths on a shelf: a touch puts one on the list again. */
-function Played({ unit, revision, add }: { unit: string; revision: string; add: AddSong }) {
+/** What was played, newest first, as cloths on shelves: a touch puts one on the list again. */
+export function Played({ unit, revision, add }: { unit: string; revision: string; add: AddSong }) {
   const { data, refetch } = useQuery(music.played(unit));
   // Another song has begun, so one more was played.
   useEffect(() => void refetch(), [revision, refetch]);
@@ -169,10 +169,10 @@ function Played({ unit, revision, add }: { unit: string; revision: string; add: 
       <ul className="shelf">
         {songs.map((s) => (
           <li key={s.id}>
-            <button onClick={(e) => { carry(e.currentTarget.querySelector(".cloth")!, document.getElementById(NEXT)); void add(s.id); }} aria-label={t("music.again", { title: s.title })}>
+            <button onClick={(e) => { carry(e.currentTarget.querySelector(".cloth")!, document.getElementById(NEXT)); void add(s.id); }} aria-label={t("music.again", { title: s.title })} aria-describedby={`played-${s.id}`}>
               <Cover song={s}><Plus className="i" aria-hidden="true" /></Cover>
               <b>{s.title}</b>
-              <span className="small soft">{s.by}</span>
+              <span id={`played-${s.id}`} className="small soft">{s.by && <span>{s.by}</span>}<span>{length(s.seconds)} · <By song={s} /></span></span>
             </button>
           </li>
         ))}

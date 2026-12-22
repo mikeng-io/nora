@@ -483,7 +483,7 @@ export const hans: Catalogue = {
   "music.search": "歌名、歌手或 YouTube 链接",
   "music.looking": "正在找歌曲",
   "music.clear": "清除",
-  "music.foundSome": "找到{n}首歌",
+  "music.foundSome.other": "找到{count}首歌",
   "music.inAll": "{n}首，共{time}",
   "music.noneFound": "找不到这首歌。",
   "music.addShort": "加入",
