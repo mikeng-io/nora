@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, Maximize, PartyPopper, Plus, Satellite, TrainFront } from "lucide-react";
+import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -11,7 +11,7 @@ import { hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
-import { ground, GROUNDS, PHOTO, setGround } from "./ground";
+import { ground, GROUNDS, setGround } from "./ground";
 import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
 import { signal } from "./signal";
@@ -104,9 +104,9 @@ function Grounds() {
   const on = ground.use();
   return (
     <div className="grounds glass" role="group" aria-label={t("ground.label")}>
-      {GROUNDS.filter((g) => g !== "photo" || PHOTO).map((g) => (
+      {GROUNDS.map((g) => (
         <button key={g} aria-pressed={on === g} aria-label={t(`ground.${g}`)} title={t(`ground.${g}`)} onClick={() => setGround(g)}>
-          {g === "photo" ? <Satellite className="i" aria-hidden="true" /> : t(`ground.${g}Short`)}
+          {t(`ground.${g}Short`)}
         </button>
       ))}
     </div>

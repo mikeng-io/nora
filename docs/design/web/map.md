@@ -43,11 +43,10 @@ follows the same moment.
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
 Everyone's routes are never drawn together.
 
-**The ground is drawn in one of three ways**, chosen on the device: from straight above,
-standing up with its buildings and hills, or as photographs from the air. What lies on it is
-the same in all three. Around the city an installation chose there are streets, buildings and
-hills; beyond it only the outline of the world, and the map says so where streets would be
-expected.
+**The ground is drawn in one of two ways**, chosen on the device: from straight above,
+or standing up with its buildings and hills. What lies on it is the same in both. Around
+the city an installation chose there are streets, buildings and hills; beyond it only
+the outline of the world, and the map says so where streets would be expected.
 
 **Each kind can be hidden.** People, events and places are shown or hidden by the viewer,
 for that viewer. A kind hidden from the map is hidden from its list too, and the switch
@@ -76,11 +75,6 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
-- Photographs from the air belong to somebody else, and are too many to keep. The
-  installation's own server fetches them, so their owner learns that an area was looked at,
-  never by whom or that anyone is there. An installation that does not want even that leaves
-  them out, and the map does not offer them.
-
 - A saved place is shown to the people of its circle and to nobody else, a home
   included. What an event says of a place outside the viewer's reach is its name, as
   the thread already does.

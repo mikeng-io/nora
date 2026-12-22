@@ -759,7 +759,6 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .map { position: absolute; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .map .ground { position: absolute; inset: 0; }
 .map .maplibregl-ctrl-top-right { top: calc(204px + var(--off)); right: 6px; }
-.map .maplibregl-ctrl-attrib img { vertical-align: -4px; border-radius: 3px; }
 .nomap { position: absolute; inset: 0 0 0 340px; display: grid; place-items: center; padding: 32px; text-align: center; color: var(--soft); }
 .map .maplibregl-ctrl-attrib.maplibregl-compact { font: 400 11px/1.4 var(--body); background: var(--raised); color: var(--soft); border-radius: 99px; margin: 0; }
 .map .maplibregl-ctrl-attrib a { color: inherit; }

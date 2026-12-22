@@ -34,7 +34,6 @@ const dem = (reach: Extent) => ({
   tileSize: 256, minzoom: 9, maxzoom: 13, bounds: reach, attribution: HILLS,
 });
 
-const AERIAL = '<img src="/basemap/landsd.jpg" alt="" width="16" height="16"> Aerial Photograph from <a href="https://www.landsd.gov.hk">Lands Department</a>';
 
 export type StyleOptions = { dark: boolean; words: boolean; reach: Extent };
 
@@ -54,7 +53,6 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
       city: { type: "vector", url: `pmtiles://${here}/basemap/city.pmtiles`, attribution: CREDIT },
       hills: dem(reach),
       slopes: dem(reach),
-      ...(words && { photo: { type: "raster" as const, tiles: [`${here}/basemap/aerial/{z}/{x}/{y}.png`], tileSize: 256, maxzoom: 19, attribution: AERIAL } }),
       rail: { type: "geojson", data: NOTHING },
       stations: { type: "geojson", data: NOTHING },
       ring: { type: "geojson", data: NOTHING },
@@ -73,7 +71,6 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
       },
       { id: "water", type: "fill", source: "city", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c.sea } },
       { id: "borders", type: "line", source: "city", "source-layer": "boundaries", maxzoom: 11, paint: { "line-color": c.rail, "line-width": 1, "line-dasharray": [3, 2] } },
-      ...(words ? [{ id: "photo", type: "raster" as const, source: "photo", layout: { visibility: "none" as const }, paint: { "raster-fade-duration": 160 } }] : []),
       {
         id: "lanes", type: "line", source: "city", "source-layer": "roads", minzoom: 13,
         filter: ["in", ["get", "kind"], ["literal", ["minor_road", "path", "other"]]],
