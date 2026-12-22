@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.domain.recognition import LearnedErasure
     from nora.policy import Policy
 
 from nora.agent.lineage import LineagePolicy
@@ -134,10 +135,11 @@ def managed_services(
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
     record_circles: CircleRecord | None = None,
+    recognition_erasers: Sequence[LearnedErasure] = (),
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
-    including explicit environment overrides. Policy retains topology across backends because
-    Nora owns configuration."""
+    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
+    environment overrides included. Policy keeps topology because Nora owns configuration. Leaving
+    a unit, or a link to an id that is off, erases what `recognition_erasers` learned."""
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
@@ -145,6 +147,8 @@ def managed_services(
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
+    from nora.people.adapters.recognition_choice import SqlRecognitionChoice
+    from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
     from nora.people.app.managed import ManagedServices
 
     def key(name):
@@ -168,11 +172,15 @@ def managed_services(
         timeout_seconds=managed.timeout_seconds,
         api_key=key(managed.kratos_admin_key_env),
     )
+    topology = FileTopologySource(policy)
     return ManagedServices(
-        bindings=SqlBindingStore(engine=engine),
+        bindings=SqlBindingStore(
+            engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+            linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
+        ),
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
-        topology=FileTopologySource(policy),
+        topology=topology,
         registry=KratosIdentityRegistry(kratos_client),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,

@@ -498,6 +498,13 @@ async def test_media_disabled_is_off_even_with_a_valid_key(cfg, monkeypatch):
     assert deps.ingest._blobs is None
 
 
+async def test_the_chat_can_turn_recognition_off_only_where_recognition_runs(cfg):
+    off = await build_dependencies(cfg)
+    assert "recognition_cancel" in off.engagement._tool_registry._withheld
+    on = await build_dependencies(override_config(cfg, {"media.recognition.enabled": True}))
+    assert "recognition_cancel" not in on.engagement._tool_registry._withheld
+
+
 async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
     """Only the live app starts the composed proactive poller in the background."""
     on = override_config(cfg, {

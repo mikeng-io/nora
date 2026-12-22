@@ -5,8 +5,8 @@ description: Delegate a bounded part of a Nora effort, integrate its result or h
 
 # Delegation and handoff
 
-Follow the [workflow](../../../docs/engineering/orchestration.md). For work in
-Linear, use the [existing issue](../../../docs/engineering/conventions.md#linear-execution).
+Follow the [workflow](../../../docs/engineering/orchestration.md). Reuse the
+effort's existing [work issue](../../../docs/engineering/conventions.md#work-issues).
 
 ## Assign work
 
@@ -14,7 +14,7 @@ Linear, use the [existing issue](../../../docs/engineering/conventions.md#linear
   orchestrator, not delegated ([workflow](../../../docs/engineering/orchestration.md)).
 - Give the builder the request, what will prove it, the base commit, permitted
   changes and where to stop. Include any holds, spending limits and checks.
-  Paste that prompt, as sent, into a sub-issue of the effort's Linear issue.
+  Paste that prompt, as sent, into a sub-issue of the effort's work issue.
 - For shared code, check who is already editing it and sequence overlapping
   changes. Use the prepared checkout and preserve any required unpublished work.
 - Pick a [lane](../../lanes.md) and confirm the actual worker and checkout.
@@ -31,5 +31,5 @@ running conversation and the re-check to the same reviewer's
 
 On handoff, give the next owner the branch and commit, evidence, outstanding
 work, next action and any active holds. A delegated worker returns this payload
-to the orchestrator; only the orchestrator updates the existing Linear issue.
+to the orchestrator; only the orchestrator updates the existing work issue.
 On resume, verify the checkout and current result against the handoff.

@@ -5,3 +5,4 @@ export const PLACES: Record<string, Place>;
 export const STATIONS: Record<string, { name: string; at: LngLat }>;
 export const TRACK: [string, string, LngLat[]][];
 export const WAYS: Record<string, LngLat[]>;
+export const WALK: Record<"gate" | "shelter" | "eastPath", LngLat>;

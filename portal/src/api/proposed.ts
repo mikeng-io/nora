@@ -2,7 +2,10 @@
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
 import { demo, sampled } from "./demo";
+import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
+
+export { soundOf } from "./sample/music";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
@@ -80,8 +83,8 @@ export type ThreadExtra = {
 /** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
 export type Look = { hue: number | null; shape: string | null; eyes: string | null; mouth: string | null };
 
-/** Who is signed in, which Nora says, and what they may open, which she does not say yet. */
-export type Me = { person: Person; may_manage: boolean; operator: boolean };
+/** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
+export type Me = { person: Person; operator: boolean };
 
 export type NoraState = {
   state: "awake" | "resting" | "unavailable";
@@ -106,8 +109,30 @@ export type FileItem = { id: string; name: string; kind: "export" | "attachment"
 export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
-export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
-export type Grant = { person: Person; action: string; where: string };
+
+/* What Nora recorded about her own parts (docs/design/web/status.md), proposed as `GET /v1/system/health` and
+   `/v1/system/health/{id}/interruptions?since=` for whoever holds a management action. */
+
+export type PartState = "ok" | "degraded" | "unavailable" | "unknown";
+/** Why, where that is known. */
+export type Reason = "signed_out" | "reconnecting" | "not_answering" | "behind" | "refused";
+/** One part that is switched on: `platform.signal`, `positions`, `model`. */
+export type HealthPart = {
+  id: string; state: PartState; reason: Reason | null; since: string | null;
+  /** When it last carried something. A quiet one is well. */
+  last_event_at: string | null;
+  recorded_since: string | null;
+};
+/** A stretch that was not well, or not known, newest first. What is not listed was well, from the first record on. */
+export type Interruption = { state: Exclude<PartState, "ok">; reason: Reason | null; from: string; until: string | null };
+
+/* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
+
+/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
+export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
+export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what is allowed after a statement was taken back. */
+export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; still?: Action[] };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

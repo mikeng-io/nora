@@ -448,8 +448,11 @@ services:
     # `embedder` (docs/design/cognition/graph.md V1): the
     # internal network that holds the embedding server and this one service.
     #
+    # `face-recogniser`: the internal network that holds the face recogniser
+    # and this one service.
+    #
     # `firecrawl-front`: the way to the scraper's relay, never its own network.
-    networks: [nora, embedder, firecrawl-front]
+    networks: [nora, embedder, face-recogniser, firecrawl-front]
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
@@ -941,6 +944,54 @@ services:
       start_period: 120s
       retries: 3
 
+  # face-recogniser — finds every face in one still image and measures each
+  # (docs/design/media/recognition.md «The matcher is replaceable»): YuNet and
+  # SFace on the CPU, from deploy/face-recogniser/. Stateless: an image in, the
+  # faces and their vectors out; nothing is kept, logged or written.
+  #
+  # - Profile `face-recogniser`: not started by a plain `docker compose up`, and
+  #   the release deploy pins its image without starting it. Bring it up with
+  #   `docker compose --profile face-recogniser up -d face-recogniser`.
+  # - nora reaches it as `face-recogniser:8000` (`[media.recognition] url`) on
+  #   the `face-recogniser` network, which is internal: no route out, and no
+  #   other service on it. No port is published.
+  # - Two CPUs, two images at a time on one thread each; 1g without swap. One
+  #   engine holds ~175 MB and a 12 MP picture peaks near 330 MB (timing.py).
+  # - Read-only root, no volumes, no capabilities: there is nothing to write.
+  face-recogniser:
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    build:
+      context: ./deploy/face-recogniser
+      # network: host is REQUIRED, same reason as every other build in this
+      # file (operational constraint 1): the build fetches its locked wheels
+      # and the two pinned models.
+      network: host
+    image: face-recogniser:latest
+    container_name: face-recogniser
+    restart: unless-stopped
+    profiles: [face-recogniser]
+    networks: [face-recogniser]
+    environment:
+      - FACE_CONCURRENCY=2
+      - FACE_THREADS=1
+      - FACE_TIMEOUT_SECONDS=10
+    cpus: 2
+    mem_limit: 1g
+    memswap_limit: 1g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    healthcheck:
+      # The service's own /health: 200 once both models are verified and loaded.
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
   # Firecrawl — `web_fetch`'s self-hosted scraper (docs/design/social/public-web.md
   # «Fetch backends»). A model chooses the address and a browser runs the page's
   # own script, so these containers are treated as hostile:
@@ -1294,6 +1345,11 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+  # The face recogniser and nora, and nothing else. Internal: it needs no
+  # egress, and an internal network has no gateway, so joining it cannot move
+  # nora's default route.
+  face-recogniser:
+    internal: true
   # The scraper's containers and `http-egress`. Internal gives no route out;
   # `isolated` (Docker Engine 28+) also takes the host's address off the bridge,
   # which an internal network otherwise leaves reachable.

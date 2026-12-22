@@ -88,7 +88,6 @@ _ALLOWED: frozenset[str] = frozenset(
         "test_logging.py",
         "test_main.py",
         "test_media_describers.py",
-        "test_media_fetch.py",
         "test_metrics_export.py",
         "test_metrics_stub.py",
         "test_migrate_media_to_rustfs.py",

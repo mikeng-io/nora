@@ -248,7 +248,7 @@ async def test_a_hidden_change_never_moves_a_visible_one(
 
 @pytest.mark.parametrize("order", list(ORDERS))
 async def test_a_hidden_change_of_another_contract_never_moves_a_visible_one(order: str) -> None:
-    hidden = Change(ContractName.GRAPH, ("claims",), ("family",))
+    hidden = Change(ContractName.GRAPH, ("messages",), ("family",))
     writes = _sequence(ORDERS[order], hidden)
     control = await _run(keto="ok", other=True,
                          writes=[(at, c) for at, c in writes if c == VISIBLE])

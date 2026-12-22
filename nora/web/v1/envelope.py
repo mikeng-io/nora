@@ -65,7 +65,10 @@ class PagePayload(BaseModel, Generic[ItemT]):
     items: list[ItemT]
     order: str
     next_cursor: str | None = None
-    complete: bool
+    complete: bool = Field(
+        description="False only when something is missing that following next_cursor will "
+        "not bring; a page followed by a cursor with nothing else missing is complete.",
+    )
 
 
 class ReadEnvelope(BaseModel, Generic[PayloadT]):

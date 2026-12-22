@@ -3,7 +3,8 @@ import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
-import { ManagePage } from "./manage/ManagePage";
+import { readingOf } from "./documents/address";
+import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
@@ -17,7 +18,10 @@ import { YouPage } from "./you/YouPage";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
+const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
+const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
+const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
 const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
@@ -56,6 +60,18 @@ const circle = createRoute({
     return <CirclePage search={circle.useSearch()} />;
   },
 });
+/** The page the graph was opened from: its ribbon of thread is what the graph unwinds from. */
+let before = "/";
+const graph = createRoute({
+  getParentRoute: () => frame,
+  path: "/graph",
+  loader: () => GraphPage.preload?.(),
+  validateSearch: (s: Record<string, unknown>): { row?: string; tell?: string } =>
+    Object.fromEntries((["row", "tell"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
+  component: function Graph() {
+    return <GraphPage search={graph.useSearch()} came={before} />;
+  },
+});
 const person = createRoute({
   getParentRoute: () => frame,
   path: "/people/$id",
@@ -73,6 +89,7 @@ const room = createRoute({
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", loader: () => MusicPage.preload?.(), component: () => <MusicPage /> });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -86,18 +103,28 @@ const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
   loader: () => DocumentPage.preload?.(),
+  validateSearch: readingOf,
   component: function Document() {
     const { id } = document_.useParams();
-    return <DocumentPage key={id} id={id} />;
+    const { version, slide } = document_.useSearch();
+    return <DocumentPage key={id} id={id} version={version} slide={slide} />;
   },
 });
 const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
-const manage = createRoute({ getParentRoute: () => frame, path: "/manage", component: ManagePage });
+const manage = createRoute({
+  getParentRoute: () => frame,
+  path: "/manage",
+  loader: () => ManagePage.preload?.(),
+  validateSearch: (s: Record<string, unknown>): { view?: View } => { const view = VIEWS.find((v) => v === s.view && v !== "people"); return view ? { view } : {}; },
+  component: function Manage() {
+    return <ManagePage view={manage.useSearch().view ?? "people"} />;
+  },
+});
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, person, room, nora, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage]),
 ]);
 
 export const router = createRouter({
@@ -110,9 +137,15 @@ export const router = createRouter({
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
+/** An older version of a document is another page to read, with a place of its own. */
+const pageOf = ({ pathname, search }: { pathname: string; search: object }) => `${pathname} ${(search as { version?: number }).version ?? ""}`;
 history.scrollRestoration = "manual";
-router.subscribe("onBeforeLoad", ({ fromLocation }) => { if (fromLocation) left.set(fromLocation.pathname, scrollY); });
-router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
+router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+  if (!fromLocation) return;
+  left.set(pageOf(fromLocation), scrollY);
+  if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
+});
+router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(pageOf(toLocation)) ?? 0));
 
 declare module "@tanstack/react-router" {
   interface Register {

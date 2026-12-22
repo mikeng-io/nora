@@ -31,6 +31,9 @@ class HealthPart(BaseModel):
     id: str
     state: PartState
     last_event_age_seconds: float | None = None
+    #: How many events Nora refused a platform's bridge keeps as evidence, and the oldest's age.
+    set_aside: int | None = None
+    set_aside_oldest_seconds: float | None = None
 
 
 def _parts_from_measurement(measurement: HealthMeasurement) -> tuple[HealthPart, ...]:
@@ -40,6 +43,8 @@ def _parts_from_measurement(measurement: HealthMeasurement) -> tuple[HealthPart,
             id=f"platform.{plat.name}",
             state=plat.part_state,
             last_event_age_seconds=plat.last_event_age_seconds,
+            set_aside=plat.set_aside,
+            set_aside_oldest_seconds=plat.set_aside_oldest_seconds,
         )
         for plat in measurement.platforms
     ]

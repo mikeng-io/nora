@@ -60,7 +60,7 @@ one still picture when it says so.
 
 ## Glass
 
-The menu, the conversation, what lies on the map and the phone's bar are Glisse's glass
+The menu, the conversation, what lies on the map and the phone's button are Glisse's glass
 ([ADR 0048](../docs/adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)), coloured by the
 `--lg-` tokens at the top of `styles.css`. A large pane is `src/shell/Glaze.tsx`, which is frosted and does
 not bend; an element with a `view-transition-name` hides what is behind it from glass inside it, so
@@ -68,18 +68,39 @@ the pane itself is the glass. `pace.ts` turns all of it solid on a device that f
 
 ## Documents, cards and the conversation
 
-A document and the card on a message are specifications Nora writes, drawn by json-render. What a
-document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
-reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
-`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
-catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
-imports at this folder's packages until then.
+A document and the card on a message are drawn from one set of blocks
+([design](../docs/design/documents/catalog.md)). `src/blocks/blocks.ts` defines them all, what each takes and
+which a card alone may hold; `parseBlocks` refuses whatever is not in it, and `registry.tsx` gives each block what
+draws it, in the portal's look and with json-render.
+
+Nora writes documents in an older form, which `../app/src/lib/documents/catalog.ts` checks. `src/documents/translate.ts`
+turns it into blocks, and nothing else knows it. Its checker moves here when the old portal goes; `tsconfig.json`
+and `vite.config.ts` point its imports at this folder's packages until then. The tests of the translator write
+documents from the definition itself (`testing.ts`), so a component added there without a translation fails them.
+
+`DocumentPage.tsx` is a document's page, in any of its versions; `Deck.tsx` its slides, `paper.ts` its print and
+`Contents.tsx` the list of a long one. What is far away is not laid out, and a map, a chart or a diagram is not
+drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/records.tsx` draws what names a record.
 
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
+
+## Music
+
+`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
+as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
+plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
+
+```bash
+export VITE_NORA_MUSIC=1
+npm run build && npm run preview
+```
+
+`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
+It asks nobody who they are, so it is for this machine or a private network only.
 
 ## On the device
 
@@ -100,6 +121,18 @@ never pieces put together, because each language orders them its own way. What w
 lists is made with `inLanguage()`, so it follows the choice in Settings. Traditional is written Chinese
 in Hong Kong's words; Simplified has its own words and is no conversion of it. The map's names follow
 the language too.
+
+## The graph
+
+`src/graph/` draws what Nora holds ([design](../docs/design/web/graph.md)). `holdings.ts` reads it: the shape
+of the last 90 days in slices side by side, older months when a hand goes there, and words in batches where one
+looks. `weave.ts` adds what was read to the graph in pieces that fit between two frames. `model.ts` gives a row
+its place, `cloth.ts` turns rows into numbers, one layer for each stretch, and `loom.ts` draws them in WebGL 2.
+`eye.ts` is where it is looked at from, both ways: a row to its point on the page and a point to its day.
+`scene.ts` holds the camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does
+not move is drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never
+in the drawing. `src/api/holdings.ts` asks Nora's route for the rows, 125 to a page, so that no page runs out
+of room for their lines; `src/api/sample/graph.ts` tells a year of them from a fixed seed.
 
 ## The map
 

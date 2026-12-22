@@ -723,7 +723,7 @@ class _Codes:
 
 
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
-def test_a_live_app_sends_one_time_codes_and_a_driven_one_does_not(driven):
+def test_a_live_app_sends_codes_and_a_driven_one_does_not(driven):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
                            otp=_Codes())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False))

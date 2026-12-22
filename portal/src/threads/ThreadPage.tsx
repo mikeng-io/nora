@@ -12,6 +12,7 @@ import { closed, Missing } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { parts, t, tn, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
+import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { listedThread, threadQuery, titleName } from "./data";
@@ -72,6 +73,10 @@ export function ThreadPage({ id }: { id: string }) {
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("thread.askToChange")}
                   </button>}
+                  <Link className="b" to="/graph" search={{ tell: id }} viewTransition>
+                    <Arches />
+                    {t("graph.how")}
+                  </Link>
                   {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
                 </div>
               </div>

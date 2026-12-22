@@ -11,6 +11,8 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.bridge_reader import record_intake_event
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
 from nora.computer import (
     computer_exports_blob_route,
@@ -23,6 +25,7 @@ from nora.conversation import (
     OwedTurns,
     PortalLines,
     TranscriptRows,
+    bridge_event_operations_route,
     message_operations_route,
     messages_route,
 )
@@ -32,8 +35,8 @@ from nora.documents import (
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
-from nora.domain.changes import ChangeAudience
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
@@ -43,6 +46,7 @@ from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
+    HoldingChangeAudience,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
@@ -61,7 +65,9 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    RecognitionOperations,
     SessionAuthority,
+    SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
     identify_bearer,
@@ -77,6 +83,7 @@ from nora.people import (
     sessions_route,
     sign_in_steps,
     statements_route,
+    subjects_route,
     unavailable_sign_in_steps,
     viewer_scopes,
 )
@@ -260,6 +267,17 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
     return convo.unit
 
 
+def recognition(
+    *, engine: Any, bindings: BindingStore, running: bool,
+) -> RecognitionOperations:
+    """People's recognition choice, erasing what the other areas learned. `running`: whether
+    this deployment recognises anyone."""
+    return RecognitionOperations(
+        bindings=bindings, choices=SqlRecognitionChoice(engine),
+        erasers=recognition_erasers(), running=running,
+    )
+
+
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -274,6 +292,17 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
     return tuple(routes)
+
+
+def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
+    """Every operation the private door serves: a bridge's events, where bridge work is run."""
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is None:
+        return ()
+    store = bridge_runtime.store
+    return (bridge_event_operations_route(
+        record=functools.partial(record_intake_event, store),
+        find=lambda alias: store.event_by_alias(alias)),)
 
 
 def public_routes(
@@ -295,13 +324,14 @@ def public_routes(
     transcript: TranscriptRows | None = None,
     owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
+    recognition: RecognitionOperations | None = None,
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings),
+        identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -405,7 +435,7 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
 ) -> list[CollectionRoute[Any]]:
-    """The rooms a person may view, what they manage, and the statements standing there."""
+    """Rooms a person may view, what they manage, its statements and who holds them."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
@@ -417,6 +447,10 @@ def _management_routes(
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")
         routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+        routes.append(subjects_route(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
             bindings=bindings, services=roster_services,
         ))
@@ -439,6 +473,7 @@ def public_operations(
     portal_answered: bool = False,
     transcript: TranscriptRows | None = None,
     screen: Callable[[str], str | None] | None = None,
+    recognition: RecognitionOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -449,7 +484,7 @@ def public_operations(
             raise ValueError("bindings, sessions and fresh_proof_seconds go together")
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
-            fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
+            fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
@@ -504,6 +539,7 @@ def live_changes(
     authority: AuthorityService,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
     health_interval: float = 15.0,
@@ -511,14 +547,18 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, and its one listening connection, which opens and closes with the door."""
+    is given, its holdings audience when the member graph is, and its one listening connection,
+    which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
-    audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.FILES: DocumentChangeAudience(named_rooms)}
+    audiences: dict[ChangeFeed, ChangeAudience] = {
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
-        audiences[ContractName.GRAPH] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+    if thread_graph is not None:
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,
@@ -585,6 +625,7 @@ async def open_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        operations=private_operations(deps),
         services=services,
     )
     try:

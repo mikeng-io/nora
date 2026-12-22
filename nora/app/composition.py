@@ -267,9 +267,9 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass: `None` whenever the poller is. `nora/__main__.py`
-    # starts it beside the poller.
+    # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
+    recognition_loop: Any = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
@@ -784,11 +784,7 @@ async def _compose_dependencies(
     )
     engagement = _pipelines_engagement.engagement
     _fire_recover = await build_recover(
-        clock=clock,
-        compute_backends=compute_backends,
-        compute_jobs=compute_jobs,
-        metrics=metrics,
-    )
+        clock=clock, compute_backends=compute_backends, compute_jobs=compute_jobs, metrics=metrics)
     lost_jobs = _fire_recover.lost_jobs
     _fire_path = path(
         access=access,
@@ -874,7 +870,7 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         media_sources=media_sources,
-        metrics=metrics,
+        metrics=metrics, access=access, admission=graph_admission,
         persons=persons_view,
         social_subjects=social_subjects,
     )
@@ -934,13 +930,8 @@ async def _compose_dependencies(
         replaying=clock is not wall_clock, positions=presence_store,
     )
     _stores_otp = build_otp(
-        audit=audit,
-        cfg=cfg,
-        doctrine_store=doctrine_store,
-        engine=engine,
-        metrics=metrics,
-        persons=persons,
-        registry=registry, identity_services=_stores_managed.services,
+        audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
+        persons=persons, registry=registry, identity_services=_stores_managed.services,
     )
     otp = _stores_otp.otp
     otp_api_token = _stores_otp.otp_api_token
@@ -1030,7 +1021,7 @@ async def _compose_dependencies(
         otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
-        social_perception=social_perception,
+        social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry,
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

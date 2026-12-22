@@ -43,6 +43,21 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
+  client.setQueryData(["graph"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect([stale(["graph"]), stale(["claims"]), client.getQueryData(["graph"])]).toEqual([true, false, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect(client.getQueryData(["graph"])).toBeUndefined();
+});
+
+test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
+  const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, false]);
+});
+
 test("notices that come faster than a read takes do not keep it from ending, and the last of them is still read", async () => {
   let said = 0;
   const reads = vi.fn(async () => { const now = said; await new Promise((r) => setTimeout(r, 3_000)); return now; });

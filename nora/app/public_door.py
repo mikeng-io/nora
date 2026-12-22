@@ -31,9 +31,11 @@ from nora.app.api import (
     public_blobs,
     public_operations,
     public_routes,
+    recognition,
 )
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
 from nora.app.door_share import BoundedLines, Share, answer_unavailable
@@ -63,6 +65,7 @@ from nora.people import (
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
+    RecognitionOperations,
     SqlStatementReads,
     managed_services,
 )
@@ -193,6 +196,7 @@ class DoorParts:
     #: Each roster sync service with the platforms it stands for.
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: PortalLines
+    recognition: RecognitionOperations
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -252,6 +256,7 @@ async def _own_shared(
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
+            recognition_erasers=recognition_erasers(),
         )
     except ValueError:
         raise PublicDoorError(
@@ -384,6 +389,9 @@ def _parts(
         # a message waits on her room's lock, so few are written at once.
         portal_lines=lines if share is None else BoundedLines(lines, share=share,
                                                               wait_seconds=wait),
+        recognition=recognition(
+            engine=engine, bindings=managed.bindings,
+            running=cfg.media.recognition.enabled),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -424,7 +432,7 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
-        roster_services=parts.roster_services,
+        roster_services=parts.roster_services, recognition=parts.recognition,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -432,12 +440,13 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit, portal_answered=portal_answered,
-        transcript=parts.transcript, screen=parts.screen,
+        transcript=parts.transcript, screen=parts.screen, recognition=parts.recognition,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit)
+                           authority=authority, direct_access=access, primary_unit=unit,
+                           thread_graph=parts.thread_graph)
     app = build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

@@ -3,13 +3,22 @@ route of the door's own."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 
 import pytest
 from aiohttp import web
 
+from nora.app import public_door_process
 from nora.app.public_door import PublicDoorError, close_each
-from nora.app.public_door_process import LIVE_PATH, READY_PATH, Readiness, with_health
+from nora.app.public_door_process import (
+    LIVE_PATH,
+    READY_PATH,
+    PublicDoorProcess,
+    Readiness,
+    with_health,
+)
 
 
 async def test_a_close_that_fails_does_not_skip_the_others_and_raises_fixed_words(
@@ -51,3 +60,67 @@ def test_a_route_on_a_health_path_is_refused(path: str) -> None:
 
     with pytest.raises(ValueError, match="health path"):
         with_health(app, Readiness({}, boot=_never, timeout=1.0))
+
+
+class _Probing:
+    """A readiness loop that, once cancelled, closes its connection when `answers` is set."""
+
+    def __init__(self) -> None:
+        self.closing, self.answers, self.ended = asyncio.Event(), asyncio.Event(), ""
+
+    async def run(self, _interval: float) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            self.closing.set()
+            self.ended = "interrupted"
+            await self.answers.wait()
+            self.ended = "closed"
+
+
+async def _stopped_run(
+    monkeypatch: pytest.MonkeyPatch, probing: _Probing,
+) -> PublicDoorProcess:
+    """A process whose run was cancelled and has ended while `probing` is still closing."""
+    async def _started(_self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(public_door_process, "door_settings", lambda _cfg: (None, ""))
+    monkeypatch.setattr(PublicDoorProcess, "start", _started)
+    process = PublicDoorProcess(None)  # type: ignore[arg-type]
+    process.reload, process.readiness = object(), probing  # type: ignore[assignment]
+    running = asyncio.ensure_future(process.run())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+    assert probing.closing.is_set() and probing.ended == "interrupted"
+    return process
+
+
+async def test_stopping_lets_a_loop_finish_closing_its_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run ends with the first loop that ends; the other is not cancelled again."""
+    probing = _Probing()
+    process = await _stopped_run(monkeypatch, probing)
+    stopping = asyncio.ensure_future(process.shutdown())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    probing.answers.set()
+    await stopping
+
+    assert probing.ended == "closed"
+
+
+async def test_stopping_ends_though_a_connection_never_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probing = _Probing()
+    process = await _stopped_run(monkeypatch, probing)
+    monkeypatch.setattr(public_door_process, "LOOP_CLOSE_SECONDS", 0.01)
+
+    async with asyncio.timeout(5):
+        await process.shutdown()
+
+    assert probing.ended == "interrupted"

@@ -5,7 +5,8 @@ owns:
   - API contracts
   - API collection: "one named set of resources in a contract, with one owner, which alone decides what a resource in it says"
   - operation kind: "one named change a contract offers, with one owner, which alone carries it out"
-  - holdings: "what Nora holds, her claims and intentions, as one member may see them over time: a shape without words, and the words by id"
+  - management subjects: "the holders of access statements within one resource of a person's management reach, each with every statement there that person may read"
+  - holdings: "what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -59,10 +60,10 @@ of several owners; a collection is never shared by two.
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements | register, profile, link, unlink, grant, retract, suspend, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
-| `platform` | account, rooms, members, messages | send, edit, react, withdraw | the shared runtime |
+| `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
@@ -82,11 +83,14 @@ one's exact name and shape.
   member and subject authorities for a person.
 - A thread is one of Nora's own [presentations](../cognition/graph.md#presentations),
   so it is a resource of `graph`. A page is not.
-- **Holdings** are what Nora holds, her claims and intentions, for drawing over time.
-  Their shape says what a row is, when, whose, where and what it rests on, and carries no
-  words; the words are read by id. A row is in it only when the member authority admits
-  it, and a line between two rows only when both ends are admitted: nothing new decides
-  who sees a row.
+- **Holdings** are what Nora holds, for drawing over time: the items and aggregates
+  her beliefs stand on, what was said, shared, seen or counted, and her claims and
+  intentions. Their shape says what a row is, in one word of a closed set and never a
+  table's name, when, who said or did it, whose, where and what it rests on, and carries
+  no words; the words are read by id. A row is in it only when the member authority
+  admits it, and a line between two rows only when both ends are admitted: nothing new
+  decides who sees a row. What people said in a direct room reaches its holder as a row
+  whose words stay in that room, and the answer says so, apart from words not sent.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
@@ -94,7 +98,10 @@ one's exact name and shape.
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,
-  by holders of manage grants or delegate there.
+  by holders of manage grants or delegate there. *Subjects* are their holders within
+  one resource and what *resources* shows beneath it, parent by parent, each with every
+  statement of theirs there that the same rule shows: a page counts holders and never
+  cuts one.
 
 ## Telling Nora something
 

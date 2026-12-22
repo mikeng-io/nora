@@ -466,9 +466,13 @@ async def test_the_contract_document_lists_the_graph_notice_beside_the_files_one
 
     listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
     assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
-        "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice"]
-    for name, contract in (("notice", "files"), ("line_notice", "graph")):
+        "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice",
+        "#/components/schemas/changes.holdings_notice"]
+    for name, contract in (("notice", "files"), ("line_notice", "graph"),
+                           ("holdings_notice", "graph")):
         assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
     assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
+    assert schemas["changes.holdings_notice"]["properties"]["collection"]["enum"] == [
+        "holdings", "threads"]
     assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [
         "documents", "revisions"]

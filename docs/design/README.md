@@ -16,7 +16,7 @@
 | [location](location/README.md) | location, reading where people have been and grounding journeys, places and live conditions | location |  |
 | [media](media/README.md) | media, the images, audio and video Nora holds, reads and makes | media |  |
 | [obs](obs/README.md) | observability, the evidence a claim about a turn is re-derived from | obs |  |
-| [platform](platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract | platform |  |
+| [platform](platform/README.md) | the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract | platform |  |
 | [presence](presence/README.md) | presence sources, the spatial collector, its episodes and the shared presence head | presence |  |
 | [security](security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts | security |  |
 | [social](social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules | social |  |

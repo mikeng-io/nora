@@ -11,6 +11,7 @@ from nora.agent.subagent_desk import SubagentDesk
 from nora.app.composition_helpers import _note_unit_of, _reasoning_effort
 from nora.app.composition_media import _describe_max_bytes, _describe_models, _describe_providers
 from nora.app.composition_readers import external_files_source, google_credentials
+from nora.app.composition_recognition import recognition_off
 from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
@@ -215,6 +216,7 @@ def _build_tool_registry(
         # Budget names are validated at configuration load.
         budget_overrides=cfg.llm.budgets,
         content_checks=content_checks,
+        recognition_off=recognition_off(cfg, engine, lineage._access),
         **_memory_tool_args(
             profile_reader=profile_reader,
             engine=engine, lineage=lineage,
@@ -397,10 +399,6 @@ def _lookup_tool_args(
         "fetch": fetch_client,
         "social": social_client,
         "social_actions": social_actions,
-        # The same router, for the two LinkedIn tools, only when LinkedIn is
-        # switched on. The config
-        # refuses `[social.linkedin]` without `[social]`, so a router exists.
-        "linkedin": social_client if cfg.social.linkedin.enabled else None,
         "relay": relay,
         "refresher": refresher,
         "versions": version_manifest,

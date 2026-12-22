@@ -84,6 +84,7 @@ from nora.domain.ports import (
     MusicToolBridge,
     SandboxRuntime,
 )
+from nora.infra.social.policy import LiveReadBudget
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 from nora.infra.vision.preprocess import (
     VIDEO_CHUNK_SECONDS,
@@ -118,7 +119,6 @@ class ToolDeps:
     fetch_source: Any = None
     fetched_pages: Any = None
     social_source: Any = None
-    linkedin_source: Any = None
     presence_source: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False
@@ -133,6 +133,7 @@ class ToolDeps:
     display_name: str = ""
     fire_turn: bool = False
     relay_turn: bool = False
+    social_budget: LiveReadBudget | None = None
     dream_adaptor: str = ""
     grant: frozenset[str] | None = None
     subagent_job: str = ""
@@ -188,6 +189,8 @@ class ToolDeps:
     intention_admission: Any = None
     # The graph's dispute and forget verbs (`SqlMemoryIntake`).
     memory_intake: Any = None
+    # Turns one person's face recognition off, by their canonical id.
+    recognition_off: Any = None
     all_memory_surfaces: bool = False
     content_checks: bool = True
     now_fn: Any = field(init=False, default=None)
@@ -220,7 +223,7 @@ class ToolDeps:
     _search_person_names: Any = field(init=False, default=None)
     unwired_owners: Any = field(init=False, default=None)
     _instagram_slots: Any = field(init=False, default=None)
-    _instagram_story_urls: Any = field(init=False, default=None)
+    _instagram_story_frames: Any = field(init=False, default=None)
     _instagram_pages: Any = field(init=False, default=None)
     reaction_asked: Any = field(init=False, default=None)
     gif_candidates: Any = field(init=False, default=None)
@@ -322,8 +325,8 @@ class ToolDeps:
         object.__setattr__(self, "unwired_owners", unwired_owners)
         _instagram_slots = asyncio.Semaphore(_INSTAGRAM_READ_CONCURRENCY)
         object.__setattr__(self, "_instagram_slots", _instagram_slots)
-        _instagram_story_urls: set[str] = set()
-        object.__setattr__(self, "_instagram_story_urls", _instagram_story_urls)
+        _instagram_story_frames: dict[str, str] = {}
+        object.__setattr__(self, "_instagram_story_frames", _instagram_story_frames)
         _instagram_pages: dict[str, tuple[tuple[str, str], list[dict], str | None]] = {}
         object.__setattr__(self, "_instagram_pages", _instagram_pages)
         self._init_derived()

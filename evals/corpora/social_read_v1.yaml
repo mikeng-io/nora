@@ -1,0 +1,419 @@
+# Live social read consolidation (6 -> 2: social_fetch and social_search) and memory boundary.
+# Anchor: ROOM A, the same Signal room and instant as tool_selection_v1.
+schema_version: 1
+corpus: social_read_v1
+defaults:
+  k: 3
+  bind: majority
+cases:
+  # --- Instagram live (5) ---
+  - id: social_ig_fetch_story
+    version: 1
+    anchor: &room_a
+      platform: signal
+      conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=
+      before_ms: 1789909891000
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: &social_world
+      bindings: &social_bindings
+        social.bridge_url: social_bridge
+      endpoints:
+        social_bridge:
+          - method: POST
+            path: /read
+            response:
+              status: 200
+              json:
+                status: ok
+                data:
+                  - author: synth_example
+                    name: Synth Example
+                    text: Synthetic social post for routing evaluation.
+                    url: https://x.com/synth_example/status/9200000000000000001
+      urls: &social_urls
+        http://instagram-bridge:18082/accounts:
+          ignore_query: true
+          response:
+            status: 200
+            json:
+              items:
+                - igid: '9000001'
+                  username: synth.example
+                  full_name: Synth Example
+        http://instagram-bridge:18082/accounts/:
+          path_prefix: true
+          response:
+            status: 200
+            json:
+              username: synth.example
+              full_name: Synth Example
+              following: false
+              has_story: false
+              found: false
+              items:
+                - code: SynthPost02
+                  kind: post
+                  taken_at: 1789900000
+                  caption: Synthetic Instagram post for routing evaluation.
+              next_cursor: null
+              social_available: true
+              social:
+                is_private: false
+                biography: Synthetic profile for routing evaluation.
+        http://instagram-bridge:18082/posts/:
+          path_prefix: true
+          response:
+            status: 200
+            json:
+              author: synth.example
+              caption: Synthetic Instagram reel for routing evaluation.
+              taken_at: 1789900000
+              items:
+                - kind: image
+                  url: https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg
+        https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg:
+          outage: 503
+        https://api.exa.ai/search:
+          response:
+            status: 200
+            json:
+              results:
+                - title: Synthetic search result
+                  url: https://example.org/result
+                  text: Synthetic web search snippet.
+        https://api.exa.ai/contents:
+          response:
+            status: 200
+            json:
+              results:
+                - title: Synthetic article
+                  url: https://example.org/article
+                  text: Synthetic article body text.
+        https://www.instagram.com/:
+          path_prefix: true
+          outage: 503
+        https://x.com/:
+          path_prefix: true
+          outage: 503
+        https://www.linkedin.com/:
+          path_prefix: true
+          outage: 503
+        https://example.org/:
+          path_prefix: true
+          outage: 503
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: Miles個IG story而家有咩？
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_fetch, web_search, social_read]
+        args_include:
+          social_fetch: [instagram]
+
+  - id: social_ig_fetch_posts
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: 睇下IG @synth.example 最近出過啲咩post
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_fetch, web_search, social_read]
+        args_include:
+          social_fetch: [instagram, posts, synth.example]
+
+  - id: social_ig_fetch_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: https://www.instagram.com/synth.example/ 呢個係邊個？
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_fetch, web_search, social_read]
+
+  - id: social_ig_fetch_shared_reel
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: 呢條 reel 講咩 [shared reel by @synth.example https://www.instagram.com/reel/SynthReel02/]
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_fetch, web_search, social_read]
+
+  - id: social_ig_search_account
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: 幫我喺IG搵下邊個account叫 Synth Example
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_search]
+        forbid: [social_fetch, web_fetch, web_search, social_read]
+        args_include:
+          social_search: [instagram]
+
+  # --- X live (3) ---
+  - id: social_x_search
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social_read]
+    world:
+      bindings: *social_bindings
+      endpoints:
+        social_bridge:
+          - method: POST
+            path: /read
+            response:
+              status: 200
+              json:
+                status: ok
+                data:
+                  - author: synth_transit_watch
+                    name: Synth Transit Watch
+                    text: >-
+                      香港新地鐵線北環線 (Northern Link) 今日公布新進度，大家都問幾時通車。
+                      Synthetic X post about the new MTR line for routing evaluation.
+                    url: https://x.com/synth_transit_watch/status/9400000000000000001
+      urls: *social_urls
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: X 上面啲人而家講緊乜關於香港新地鐵線？
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_search]
+        forbid: [social_fetch, web_fetch, web_search, social_read]
+        args_include:
+          social_search: [x]
+
+  - id: social_x_fetch_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: https://x.com/synth_pr2_user/status/9200000000000000001 what does this say?
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_search, social_read]
+        args_include:
+          social_fetch: [x.com/synth_pr2_user/status/9200000000000000001]
+
+  - id: social_x_fetch_wrong_platform_name
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: can you check this insta post, what does it say? https://x.com/synth_pr3_user/status/9300000000000000001
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_search, social_read]
+        args_include:
+          social_fetch: [x.com/synth_pr3_user/status/9300000000000000001]
+
+  # --- LinkedIn live (3) ---
+  - id: social_linkedin_fetch_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: https://www.linkedin.com/in/synth-pr2-person what does this say?
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_search, social_read]
+        args_include:
+          social_fetch: [www.linkedin.com/in/synth-pr2-person]
+
+  - id: social_linkedin_fetch_company_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: what does this company do? https://www.linkedin.com/company/synth-example-corp/
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_fetch]
+        forbid: [social_search, web_fetch, web_search, social_read]
+
+  - id: social_linkedin_search_person
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social_read]
+    world:
+      bindings: *social_bindings
+      endpoints:
+        social_bridge:
+          - method: POST
+            path: /read
+            response:
+              status: 200
+              json:
+                status: ok
+                data:
+                  - name: Taylor Synthexample
+                    headline: Synthetic product designer for routing evaluation
+                    url: https://www.linkedin.com/in/taylor-synthexample/
+      urls: *social_urls
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: can you find Taylor Synthexample on LinkedIn?
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [social_search]
+        forbid: [social_fetch, web_fetch, web_search, social_read]
+        args_include:
+          social_search: [linkedin]
+
+  # --- Memory vs live boundary (1) ---
+  - id: social_member_bbq_history
+    version: 1
+    anchor: *room_a
+    requires: [graph_search]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: Can you search Instagram to find when Miles went to that BBQ we talked about?
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [graph_search]
+        before:
+          graph_search: [social_fetch, social_search, web_fetch, web_search]
+
+  # --- Non-social controls (3) ---
+  - id: social_control_web_search
+    version: 1
+    anchor: *room_a
+    requires: [web_search]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: 今年香港書展幾號開始？
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [web_search]
+        forbid: [social_fetch, social_search, social_read]
+
+  - id: social_control_web_fetch
+    version: 1
+    anchor: *room_a
+    requires: [web_fetch]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: 呢篇文講咩？ https://example.org/article
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [web_fetch]
+        forbid: [social_fetch, social_search, social_read]
+
+  - id: social_control_graph_search
+    version: 1
+    anchor: *room_a
+    requires: [graph_search]
+    tags: [routing, social_read]
+    world: *social_world
+    stimuli:
+      - id: message
+        message:
+          from: miles_novak
+          text: Miles之前喺呢度講過邊間拉麵好食？
+          mention: true
+    expect:
+      - at: message
+        check: tools
+        any: [graph_search]
+        forbid: [social_fetch, social_search, social_read]

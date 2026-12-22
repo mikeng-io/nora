@@ -14,7 +14,6 @@ links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/claims.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
-  - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/identity/identity.md, rel: uses}
 ---
@@ -76,15 +75,16 @@ tags anyone for her to begin. She already holds the evidence:
 
 - **She learns everyone together, not one by one.** A face belongs to at most one person and a
   person to one face, so each face goes to whoever it fits best.
-- **Too little evidence learns nothing.** A person needs enough separate occasions, where copies
-  and pictures of one occasion count once, and a clear lead over the next face. Someone who
+- **Too little evidence learns nothing.** A person needs enough separate occasions, where copies,
+  pictures of one occasion and posts made within hours of each other count once, and a clear lead over the next face. Someone who
   posts little stays unknown until there is more.
 - **She never learns from her own answers.** Learning weighs the evidence above, never a name
   she gave, so one mistake does not teach the next.
 - **It runs again as pictures arrive**, over the pictures still held. A reference counts as the
-  post it came from, so it outlives an expired story. It goes when a better one takes its place,
-  its person removes it, or a later run gives its face to someone else or to nobody, and that last also
-  retires the sightings that rested on it. References are bounded in number and favour recent,
+  post it came from, so it outlives an expired story. It goes when a better one takes its place or
+  its person removes it. It also goes, with the sightings that rested on it, when its post is removed
+  at the source, forgotten or no longer hers to read, unless the person confirmed it, and when a
+  later run gives its face to someone else or to nobody. References are bounded in number and favour recent,
   clear and varied pictures.
 - **Someone who turned recognition off is still weighed**, in memory and only so that their face
   is not taken for someone else's. A face that fits them best is given to nobody. A person whose
@@ -98,12 +98,15 @@ tags anyone for her to begin. She already holds the evidence:
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
 
-**People are told, not asked.** Nora says that she recognises people in pictures, and where to
-turn it off, as a [deterministic notification](../cognition/acts.md) in each room of the unit
-where she may speak, when recognition starts there and again when someone joins. **Nobody is
-learned or named until that notice has been delivered in a room they may view, after they could
-first view it.** A person no
-such room reaches stays unknown.
+**Nobody is asked, and nothing is announced.** Learning and naming start when the operator turns
+recognition on, for everyone who belongs to the unit. A person who does not want it says so to
+Nora in chat, or turns it off under [You](../web/gallery.md). In chat it covers only whoever sent
+the message, never someone they name, and it can only be turned off there: turning it on again
+needs fresh proof of who they are.
+
+The choice to be off is the person's, across every unit. Learning and matching always ask about
+the unit a picture belongs to. Whether recognition is on or off, the whole picture still goes to
+the model that [reads](comprehension.md) it, wherever that model runs.
 
 ## In the graph
 
@@ -120,7 +123,9 @@ such room reaches stays unknown.
   [rule](../cognition/boundaries.md#scope), and its pictures are never learned from, whatever is
   said about them.
 - The [reading join](comprehension.md#one-join-renders-it) puts the names a room may see
-  beside the reading. A sighting is context for a pass and never wakes one.
+  beside the reading. A sighting is context for a pass and never wakes one. It is reached
+  through its item, by search or by id, never by walking from the person: someone pictured often
+  would otherwise crowd out everything else known about them.
 
 **What a sighting does not say.** The picture may be old, and being in it is neither liking,
 owning nor living there ([claims](../cognition/claims.md#support-and-precedence)). That
@@ -145,12 +150,12 @@ exposure.
   unconfirmed sightings that came nearest to it. Its picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
-  identities.
+  identities: linking an identity to one that is off erases what was learned of either.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
   see, against their own references only, and shown to that person alone. It leaves no trace in a
-  notice, log, metric or trace, and no outside client receives it.
+  message, log, metric or trace, and no outside client receives it.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
@@ -164,9 +169,8 @@ hardware, so no face leaves it. Only the
 [cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
 may bind a managed face service instead, under these rules:
 
-- no face is sent, for learning or comparing, before the notice above, which then says that
-  every face in a picture goes to that service, those of strangers and of people who are off
-  included;
+- every face in a picture goes to that service, those of strangers and of people who are off
+  included, so it is bound only where no real person's pictures are held;
 - it receives crops, never the whole picture, a name or an identity id, and keeps nothing of
   an unknown face;
 - references from two matchers are never compared. A change of matcher learns again

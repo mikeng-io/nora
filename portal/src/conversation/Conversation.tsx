@@ -1,6 +1,6 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { Check, Copy, Reply, X } from "lucide-react";
-import { LONGEST } from "../api/messages";
+import { LONGEST, type PortalLine } from "../api/messages";
 import { CardView } from "../cards/CardView";
 import { parts, t } from "../i18n";
 import { useOffline } from "../shell/online";
@@ -44,7 +44,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
         </SelectionToolbarPrimitive.Root>
-        {over > 0 && <p className="small danger over" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
+        {over > 0 && <p className="small danger" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
         <Composer />
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
@@ -75,7 +75,7 @@ function Hers({ text }: { text: string }) {
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}>{text}</div>;
 }
-const Attached = ({ data }: { data: unknown }) => <CardView card={data} />;
+const Attached = ({ data }: { data: NonNullable<PortalLine["card"]> }) => <CardView {...data} />;
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
 function Answered({ text, messageId }: { text: string; messageId: string }) {

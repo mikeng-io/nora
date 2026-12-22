@@ -28,7 +28,7 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 ONE_TIME_CODE = "one-time-code"
 
 #: Audiences that send a fixed notice rather than speech: through
-#: `deliver.build`, never a model loop,.
+#: `deliver.build`, never a model loop.
 NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE,)
 
 AUDIENCES: tuple[str, ...] = SPEAKING_AUDIENCES + NOTICE_AUDIENCES

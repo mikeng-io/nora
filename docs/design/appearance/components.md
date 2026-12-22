@@ -31,7 +31,7 @@ radius, 16 to 24px padding, no eyebrow labels.
 ## Glass
 
 - **What floats over something that moves or scrolls is glass**: the menu, the
-  conversation, the panels and controls on the map, the phone's bar, the lists that
+  conversation, the panels and controls on the map, the phone's button and its list, the lists that
   open over a page. What a page says is never on glass of its own.
 - **Glass never lies over words inside glass.** A list that opens within a pane, such as
   what @ finds in the conversation, is solid: the inner one could not blur them.
@@ -59,9 +59,9 @@ radius, 16 to 24px padding, no eyebrow labels.
   scene.
 - **Desk, desktop:** a left rail of glass, icon plus
   label, the active item in copper text on paper 4.
-- **Desk, mobile:** a bottom bar of glass with at most five cells and no raised centre
-  button. The conversation with Nora opens as a sheet over any page, and beside it
-  on a desktop.
+- **Desk, mobile:** one round button of glass at the bottom right, which grows into a
+  list of every place with Nora nearest the thumb. The conversation with her opens as a
+  sheet over any page, and beside it on a desktop.
 
 ## Map
 

@@ -33,7 +33,6 @@ from nora.domain.social_stream import (
     BACKFILL_ITEM_OUTCOMES,
     BYTE_DELETION_REASONS,
     CUSTODY_OUTCOMES,
-    PERCEPTION_OUTCOMES,
     PERCEPTION_SOURCES,
     POLL_OUTCOMES,
     POLL_STAGES,
@@ -49,6 +48,7 @@ from nora.domain.summons import (
     SUMMONS_OUTCOMES,
 )
 from nora.domain.video import CLIP_KEEP_OUTCOMES, VIDEO_OUTCOMES
+from nora.obs.perception_counters import PERCEPTION_COUNTERS
 
 _DEFAULT_BUCKETS: tuple[float, ...] = (0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30)
 
@@ -1115,16 +1115,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and occasion.",
         ("network", "verb", "status", "occasion"),
     ),
-    _CounterSpec(
-        "nora_perception_total",
-        "Items whose media a perception pass took up, by source ("
-        + " / ".join(PERCEPTION_SOURCES) + ") and outcome ("
-        + " / ".join(PERCEPTION_OUTCOMES) + "). capped is an item left "
-        "unperceived because a unit's daily cap was spent; it is tried again "
-        "on a later day, as is unavailable. failed is never read again (a "
-        "permanent reason, or its third failed read).",
-        ("source", "outcome"),
-    ),
+    *(_CounterSpec(*counter) for counter in PERCEPTION_COUNTERS),
     _CounterSpec(
         "nora_config_reloads_total",
         "Identity/policy reloads by outcome: " + ", ".join(RELOAD_OUTCOMES),

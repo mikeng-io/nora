@@ -5,7 +5,7 @@ owns:
   - admission
   - access model: "the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
-  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
+  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
@@ -46,7 +46,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 | **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or its workspace |
 | **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
-| **delegate** | write and retract statements of the three management actions | any resource | any resource |
+| **manage rooms** | register a group room into a unit, remove one [registered from a chat](administration.md#registering-a-room), and change a room on its platform | any resource | any resource |
+| **delegate** | write and retract statements of the management actions | any resource | any resource |
 
 ### Evaluation
 
@@ -72,6 +73,13 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **A management action writes only within its reach.** Its holder writes
   statements on the resource where they hold it and below, never above, and
   `manage grants` never writes a management action.
+- **A management action is given only to an identity that has a passkey or a second
+  factor** ([sign-in](../web/sign-in.md#fresh-proof)), so nobody administers on the
+  strength of a phone alone.
+- **A management action admits reading what it manages**, on its resource and below:
+  the members and the accounts seen there, the resources, and statements as
+  [reading access](#reading-access) says. It never admits an account seen only elsewhere,
+  another unit, a direct room, a choice that is its holder's own, or anything anyone said.
 
 ### Only statements
 
@@ -82,7 +90,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **Several sources may hold one statement.** It stays in force while any source
   holds it. Whoever holds the management action for it, within reach, retracts the
   authored hold, whoever authored it. A derived hold ends only when its roster no
-  longer reports the identity; until then a deny overrides it.
+  longer reports the identity or its room is [registered
+  again](administration.md#registering-a-room) from a chat; until then a deny overrides it.
 - **An administrator is statements.** Administering a resource is being allowed the
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
@@ -105,7 +114,9 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   a room, or a server whose channels are discovered, is what gives Nora access to
   it, and she captures and records every registered group room, whoever writes
   there. Recording is wider than answering: she answers a sender only when
-  **speak** reaches them. A channel she must not record is excluded from its space.
+  **speak** reaches them. The one exception is an
+  [administration request](administration.md), which rests on its sender's management
+  action instead. A channel she must not record is excluded from its space.
 - **A direct room** is captured, recorded and answered only for its identity, and
   only while that identity is allowed **direct**.
 - Tool use, delivery, background work and web reads check current access, not only
@@ -160,6 +171,10 @@ statements in force and the registry's containment.
   operator names. They carry no speak, view or `direct`; those are separate
   statements, given through the [management boundary](#one-management-boundary) like
   everyone else's.
+- **On a fresh installation the order is fixed.** With the bridge running, the operator
+  registers the first person's account and allows them `direct`, which is enough for Nora
+  to start. That person signs in and adds a passkey or a second factor. The operator then
+  gives them the management actions.
 - An installation that held people and grants in files is converted once into
   identities, bindings and statements. The same questions are asked before and after,
   and a different answer stops the conversion. There is no compatibility layer.
@@ -188,10 +203,10 @@ store on its own.
   invocation: a service acting within its approved sources, a holder, a scoped
   operator or the installation. A model argument or a quoted message never names
   the actor or widens a service's scope.
-- An explicit command and ordinary language express the same intent. A prefix
-  distinguishes a command from conversation and confers no authority. An ambiguous
-  target or an unstated consequential scope asks first; a quoted or forwarded
-  request is not a fresh instruction from its author.
+- In a chat, only a marked [administration request](administration.md) changes
+  anything; the mark confers no authority. An ambiguous target or an unstated
+  consequential scope asks first; a quoted or forwarded request is not a fresh
+  instruction from its author.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
   earlier interpretation, and a revocation invalidates cached decisions.
@@ -216,7 +231,9 @@ success is claimed only on read-back.
 
 ## Roster synchronisation
 
-An operator approves which platform collections may be onboarded. A bridge reports
+An operator approves which platform collections may be onboarded. Registering a group
+room from a chat approves that room for registering its people and, where its member list
+is used, derives view on that room from it. A bridge reports
 accounts and membership with the provenance to interpret them; it cannot grant
 beyond that scope. Join, leave and role events keep membership current and
 reconciliation repairs missed events.
@@ -231,6 +248,8 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
+
+Which people are registered, and when, is in [registration](registration.md).
 
 ## Live policy change
 

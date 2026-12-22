@@ -268,11 +268,12 @@ SECURITY_PATH = re.compile(
     r"|(?:^|[/_.-])o?auth(?!or)|egress|secret|credential|disclos"
 )
 REAL_CHANGE_LINES = 50
-EFFORT_RE = re.compile(r"\bNOR-\d+\b")
+# A work issue: the private work repository, or a Linear issue opened before it existed.
+EFFORT_RE = re.compile(r"\bNOR-\d+\b|\bmikeng-io/nora-work(?:#|/issues/)[1-9]\d*\b")
 
 
 def diff_requirements(files: list[dict]) -> frozenset[str]:
-    """What the changed files ask of the PR: `effort` (a Linear issue), `security` (a security
+    """What the changed files ask of the PR: `effort` (a work issue), `security` (a security
     reviewer) and `mixed-governance` (refused: workflow rules land apart from product code)."""
     paths = [changed["filename"] for changed in files]
     code_lines = sum(
@@ -299,8 +300,8 @@ def requirement_problems(body: str, draft: bool, requirements: frozenset[str]) -
     if "effort" in requirements and not EFFORT_RE.search(body):
         errors.append(
             "This is a real code change (over 50 changed lines outside tests and docs, or a "
-            "migration): cite its Linear issue `NOR-n` (docs/engineering/conventions.md, "
-            "Linear execution)."
+            "migration): cite its work issue, `mikeng-io/nora-work#n` or `NOR-n` "
+            "(docs/engineering/conventions.md, Work issues)."
         )
     if "mixed-governance" in requirements:
         errors.append(

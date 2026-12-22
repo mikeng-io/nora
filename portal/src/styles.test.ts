@@ -1,0 +1,43 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+
+// Imported, it would be empty here: no style is loaded in a test.
+const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
+
+/** Every rule outside of a condition, as its selectors and what it sets. */
+function rules(text: string): { of: string[]; sets: string }[] {
+  const all: { of: string[]; sets: string }[] = [], plain = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  let depth = 0, from = 0, of = "";
+  for (let i = 0; i < plain.length; i++) {
+    if (plain[i] === "{" && depth++ === 0) { of = plain.slice(from, i).trim(); from = i + 1; }
+    if (plain[i] === "}" && --depth === 0) { if (!of.startsWith("@")) all.push({ of: of.split(/,(?![^()]*\))/).map((s) => s.trim()), sets: plain.slice(from, i) }); from = i + 1; }
+  }
+  return all;
+}
+/** The names that are laid out by themselves, once for each rule that does it. */
+const laid = (text: string) => rules(text).filter(({ sets }) => /(^|[;\s])(display|position)\s*:/.test(sets)).flatMap(({ of }) => [...new Set(of.filter((s) => /^\.[\w-]+$/.test(s)))]);
+/** Those that are laid out more than once, each time as if nobody else had them. */
+const shared = (text: string) => [...new Set(laid(text).filter((name, i, all) => all.indexOf(name) !== i))];
+
+test("outside of a condition no plain name is laid out twice, for every page shares this sheet and the later rule would undo the first", () => {
+  expect(shared(".key { position: absolute; } .page .key { display: grid; } @media print { .key { display: none; } } .key:hover { display: flex; } .key { gap: 4px; }")).toEqual([]);
+  expect(shared(".key { position: absolute; } :is(.list, .key, .row) b { display: flex; } b:not(.list, .key, .row) { display: flex; }")).toEqual([]);
+  expect(shared(".key { position: absolute; } .list, .key { display: flex; }")).toEqual([".key"]);
+  expect(rules(css).length).toBeGreaterThan(500);
+  expect(shared(css)).toEqual([]);
+});
+
+test("a name that a script gives something for a while is not laid out as if it were a thing of its own", () => {
+  const given = [...code.matchAll(/classList\.(?:add|toggle)\("([\w-]+)"/g)].map((m) => `.${m[1]}`);
+  expect(given).toContain(".under");
+  expect(laid(css).filter((name) => given.includes(name))).toEqual([]);
+});
+
+test("a name that a component gives has a rule, so that one which goes with a page it came with is missed", () => {
+  const given = [...new Set([...code.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1]!.split(" ")))];
+  expect(given.length).toBeGreaterThan(300);
+  // These two are only names.
+  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["glistb", "settings"]);
+});

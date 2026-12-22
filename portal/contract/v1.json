@@ -824,7 +824,7 @@
     "type": "object"
    },
    "Holding": {
-    "description": "One of Nora's claims or intentions, as the signed-in person may see it.",
+    "description": "One row of what Nora holds, as the signed-in person may see it: an item (what was said,\nshared or seen), an aggregate (what code counted or put together), a claim or an\nintention.",
     "properties": {
      "at": {
       "anyOf": [
@@ -839,6 +839,19 @@
       "default": null,
       "description": "When it happened: what the list orders by.",
       "title": "At"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
+      "title": "By"
      },
      "confidence": {
       "anyOf": [
@@ -906,7 +919,7 @@
        }
       ],
       "default": null,
-      "description": "A claim's part, or an intention's form.",
+      "description": "One word for what the row is. An item: message, media, reaction, edit, removal, page, post or change. An aggregate: exchange, count or object. A claim's part, or an intention's form.",
       "title": "Form"
      },
      "id": {
@@ -915,6 +928,8 @@
      },
      "kind": {
       "enum": [
+       "item",
+       "aggregate",
        "claim",
        "intention"
       ],
@@ -959,15 +974,24 @@
       "default": null
      },
      "state": {
-      "enum": [
-       "current",
-       "disputed",
-       "settled",
-       "open",
-       "ended"
+      "anyOf": [
+       {
+        "enum": [
+         "current",
+         "disputed",
+         "settled",
+         "open",
+         "ended"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "State",
-      "type": "string"
+      "default": null,
+      "description": "A claim's or an intention's state; null for an item or an aggregate.",
+      "title": "State"
      },
      "text": {
       "anyOf": [
@@ -979,22 +1003,33 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence. Not sent here in a window or with open=true: read it with ids or by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
+     },
+     "words": {
+      "default": "not_sent",
+      "description": "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a window or open=true), read them with ids or by id; `direct_room`, what was said in the reader's own direct room, whose words stay there; `none`, no words to give.",
+      "enum": [
+       "sent",
+       "not_sent",
+       "direct_room",
+       "none"
+      ],
+      "title": "Words",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
      "people",
-     "state",
      "lines"
     ],
     "title": "Holding",
     "type": "object"
    },
    "HoldingDetail": {
-    "description": "A row with its words and the address of the thread it anchors or anchored.",
+    "description": "A row with its words, its unit and the address of the thread it anchors or anchored.",
     "properties": {
      "at": {
       "anyOf": [
@@ -1009,6 +1044,19 @@
       "default": null,
       "description": "When it happened: what the list orders by.",
       "title": "At"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
+      "title": "By"
      },
      "confidence": {
       "anyOf": [
@@ -1076,7 +1124,7 @@
        }
       ],
       "default": null,
-      "description": "A claim's part, or an intention's form.",
+      "description": "One word for what the row is. An item: message, media, reaction, edit, removal, page, post or change. An aggregate: exchange, count or object. A claim's part, or an intention's form.",
       "title": "Form"
      },
      "id": {
@@ -1085,6 +1133,8 @@
      },
      "kind": {
       "enum": [
+       "item",
+       "aggregate",
        "claim",
        "intention"
       ],
@@ -1129,15 +1179,24 @@
       "default": null
      },
      "state": {
-      "enum": [
-       "current",
-       "disputed",
-       "settled",
-       "open",
-       "ended"
+      "anyOf": [
+       {
+        "enum": [
+         "current",
+         "disputed",
+         "settled",
+         "open",
+         "ended"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "State",
-      "type": "string"
+      "default": null,
+      "description": "A claim's or an intention's state; null for an item or an aggregate.",
+      "title": "State"
      },
      "text": {
       "anyOf": [
@@ -1149,7 +1208,7 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence. Not sent here in a window or with open=true: read it with ids or by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
      },
      "thread": {
@@ -1163,14 +1222,30 @@
       ],
       "default": null,
       "title": "Thread"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "words": {
+      "default": "not_sent",
+      "description": "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a window or open=true), read them with ids or by id; `direct_room`, what was said in the reader's own direct room, whose words stay there; `none`, no words to give.",
+      "enum": [
+       "sent",
+       "not_sent",
+       "direct_room",
+       "none"
+      ],
+      "title": "Words",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
      "people",
-     "state",
-     "lines"
+     "lines",
+     "unit"
     ],
     "title": "HoldingDetail",
     "type": "object"
@@ -1246,8 +1321,38 @@
     "title": "HoldingRoom",
     "type": "object"
    },
+   "HoldingsItem": {
+    "description": "One holder and every statement they hold within the scope that the caller may read.\nPages count holders. A cursor whose last holder no longer holds anything this same\nquestion finds is refused (400), as any invalid cursor is: start again from the first page.",
+    "properties": {
+     "statements": {
+      "items": {
+       "$ref": "#/components/schemas/PlacedStatementItem"
+      },
+      "title": "Statements",
+      "type": "array"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SubjectItem"
+       },
+       {
+        "const": "anyone",
+        "type": "string"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "subject",
+     "statements"
+    ],
+    "title": "HoldingsItem",
+    "type": "object"
+   },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record.",
+    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
     "properties": {
      "display_name": {
       "title": "Display Name",
@@ -1256,6 +1361,17 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "recognition": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RecognitionItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      }
     },
     "required": [
@@ -1330,14 +1446,18 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
     "properties": {
      "id": {
       "title": "Id",
       "type": "string"
      },
      "kind": {
-      "const": "end_session",
+      "enum": [
+       "end_session",
+       "turn_off_recognition",
+       "turn_on_recognition"
+      ],
       "title": "Kind",
       "type": "string"
      },
@@ -1368,14 +1488,21 @@
       "title": "Reason"
      },
      "subject": {
-      "title": "Subject",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
      }
     },
     "required": [
      "id",
      "kind",
-     "subject",
      "outcome"
     ],
     "title": "ManagementOperationItem",
@@ -1584,6 +1711,7 @@
    "PagePayload_AccountItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1622,6 +1750,7 @@
    "PagePayload_ClaimItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1660,6 +1789,7 @@
    "PagePayload_DocumentItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1698,6 +1828,7 @@
    "PagePayload_DocumentRevisionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1736,6 +1867,7 @@
    "PagePayload_ExportItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1774,6 +1906,7 @@
    "PagePayload_Holding_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1809,9 +1942,49 @@
     "title": "PagePayload[Holding]",
     "type": "object"
    },
+   "PagePayload_HoldingsItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HoldingsItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[HoldingsItem]",
+    "type": "object"
+   },
    "PagePayload_IdentityItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1850,6 +2023,7 @@
    "PagePayload_MessageItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1888,6 +2062,7 @@
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1926,6 +2101,7 @@
    "PagePayload_ResourceItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1964,6 +2140,7 @@
    "PagePayload_RoomItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2002,6 +2179,7 @@
    "PagePayload_SessionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2040,6 +2218,7 @@
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2078,6 +2257,7 @@
    "PagePayload_ThreadItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2111,6 +2291,61 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PlacedStatementItem": {
+    "description": "A statement as `statements` shows it, with the id of the resource it stands on.",
+    "properties": {
+     "action": {
+      "enum": [
+       "speak",
+       "view",
+       "direct",
+       "manage_members",
+       "manage_grants",
+       "delegate"
+      ],
+      "title": "Action",
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "in_force": {
+      "title": "In Force",
+      "type": "boolean"
+     },
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/SourceItem"
+      },
+      "title": "Sources",
+      "type": "array"
+     }
+    },
+    "required": [
+     "resource",
+     "action",
+     "effect",
+     "sources",
+     "since",
+     "in_force"
+    ],
+    "title": "PlacedStatementItem",
     "type": "object"
    },
    "PositionItem": {
@@ -2230,6 +2465,38 @@
      "complete"
     ],
     "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "RecognitionItem": {
+    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
+    "properties": {
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "state": {
+      "enum": [
+       "off",
+       "on",
+       "not_started"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "since"
+    ],
+    "title": "RecognitionItem",
     "type": "object"
    },
    "ReplyTo": {
@@ -3411,6 +3678,35 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "changes.holdings_notice": {
+    "additionalProperties": false,
+    "description": "A `graph` notice: something Nora holds that the caller may see, a claim, an intention or\none of their lines, changed, so the holdings and the threads that show it may have.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "holdings",
+       "threads"
+      ],
+      "title": "Collection",
+      "type": "string"
+     },
+     "contract": {
+      "const": "graph",
+      "title": "Contract",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ChangeKind"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "title": "HoldingsNotice",
+    "type": "object"
+   },
    "changes.line_notice": {
     "additionalProperties": false,
     "description": "A `graph` notice: a line of the caller's own direct room changed.",
@@ -3439,7 +3735,7 @@
    },
    "changes.notice": {
     "additionalProperties": false,
-    "description": "A files notice, one of the two shapes a stream's `data:` line carries.",
+    "description": "A files notice, one of the shapes a stream's `data:` line carries.",
     "properties": {
      "collection": {
       "enum": [
@@ -4811,6 +5107,50 @@
     "title": "OperationEnvelope[ManagementOperationItem]",
     "type": "object"
    },
+   "management_operations.turn_off_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_recognition`.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOffRecognitionOperation",
+    "type": "object"
+   },
+   "management_operations.turn_on_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_recognition`.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOnRecognitionOperation",
+    "type": "object"
+   },
    "message_operations.message": {
     "additionalProperties": false,
     "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
@@ -5432,6 +5772,136 @@
     "title": "ReadEnvelope[PagePayload[StatementItem]]",
     "type": "object"
    },
+   "subjects.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_HoldingsItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[HoldingsItem]]",
+    "type": "object"
+   },
+   "subjects.query": {
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Action",
+      "type": "array"
+     },
+     "collection": {
+      "const": "subjects",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Person"
+     },
+     "q": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Q",
+      "type": "string"
+     },
+     "within": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Within",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "within",
+     "q"
+    ],
+    "type": "object"
+   },
    "threads.item": {
     "properties": {
      "from": {
@@ -5567,6 +6037,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.line_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.holdings_notice"
           }
          ]
         }
@@ -7357,7 +7830,7 @@
   },
   "/v1/graph/holdings": {
    "get": {
-    "description": "What Nora holds, her claims and intentions, as the signed-in person may see them: a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
+    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
     "operationId": "list_holdings",
     "parameters": [
      {
@@ -8683,7 +9156,25 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/management_operations.end_session"
+        "discriminator": {
+         "mapping": {
+          "end_session": "#/components/schemas/management_operations.end_session",
+          "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
+          "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/management_operations.end_session"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.turn_off_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         }
+        ]
        }
       }
      },
@@ -8814,11 +9305,15 @@
      "person"
     ],
     "x-nora-contract": "management",
-    "x-nora-fresh-proof": [],
+    "x-nora-fresh-proof": [
+     "turn_on_recognition"
+    ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
     "x-nora-operation-kinds": [
-     "end_session"
+     "end_session",
+     "turn_off_recognition",
+     "turn_on_recognition"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -8926,6 +9421,125 @@
     "x-nora-contract": "management",
     "x-nora-kind": "operation_record",
     "x-nora-name": "management_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/queries": {
+   "post": {
+    "operationId": "query_management",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/subjects.query"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/subjects.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/subjects.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collections": [
+     "subjects"
+    ],
+    "x-nora-contract": "management",
+    "x-nora-kind": "query",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -9639,6 +10253,168 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "statements",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/subjects": {
+   "get": {
+    "operationId": "list_subjects",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "within",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Within",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "action",
+      "required": false,
+      "schema": {
+       "items": {
+        "enum": [
+         "speak",
+         "view",
+         "direct",
+         "manage_members",
+         "manage_grants",
+         "delegate"
+        ],
+        "type": "string"
+       },
+       "maxItems": 6,
+       "title": "Action",
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/subjects.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/subjects.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "subjects",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "subjects",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

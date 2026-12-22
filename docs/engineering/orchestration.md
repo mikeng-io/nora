@@ -36,8 +36,8 @@ Governance scales with what a change touches; there are no routes to choose.
 - A small fix (a few lines, a flake, a conflict) is done inline by the
   orchestrator. Its PR body is the record.
 - Real code (over 50 changed lines outside tests and docs, or any migration)
-  belongs to an effort with one Linear issue whose description is the brief
-  ([Linear execution](conventions.md#linear-execution)). The PR cites `NOR-n`.
+  belongs to an effort with one [work issue](conventions.md#work-issues) whose
+  description is the brief. The PR cites it.
 - A change to auth, access, disclosure or egress takes a security round.
 - Workflow rules (`AGENTS.md`, the lanes, this page, `review.md`,
   `conventions.md` and their skills) land in their own PR, never inside product
@@ -47,8 +47,8 @@ Governance scales with what a change touches; there are no routes to choose.
 The PR content check enforces these from the diff. The reviewer reads the
 issue's brief, never the builder's account, and a finding outside the brief
 becomes a follow-up issue, not a repair. At each handoff, and when Mike asks,
-the orchestrator runs `uv run python -m scripts.governance_inventory` and, in
-Linear, closes or explains issues In Progress whose PRs have all merged.
+the orchestrator runs `uv run python -m scripts.governance_inventory` and closes
+or explains work issues In progress whose PRs have all merged.
 
 ## Run the real thing first
 

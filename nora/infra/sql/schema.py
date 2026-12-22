@@ -104,6 +104,9 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_otp import (
     UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
 )
+from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
+from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
+from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -3718,6 +3721,11 @@ SOCIAL_PERCEPTION = sa.Table(
     sa.Column("reason", sa.Text),
     sa.Column("at", sa.DateTime(timezone=True), nullable=False),
     _recorded_at(),
+    # What looking for faces found, whoever they were; null where nobody looked.
+    sa.Column("faces", sa.Text),
+    sa.CheckConstraint(
+        "faces IN ('found', 'nothing_found', 'unavailable')", name="ck_social_perception_faces",
+    ),
     sa.CheckConstraint("origin IN ('poll', 'backfill')", name="ck_social_perception_origin"),
     sa.CheckConstraint(
         "outcome IN ('ok', 'nothing_found', 'unavailable', 'failed', 'capped')",

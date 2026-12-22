@@ -32,16 +32,21 @@ export class Unavailable extends Error {
   }
 }
 
+/** Nora refused the question itself, such as a place in a list that is gone. The same again would be refused again. */
+export class Refused extends Unavailable {}
+
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
-/** Every page of a list, read one after another. */
+/** Every page of a list, read one after another; it is as complete as the least complete of them. */
 export async function every<T, R extends { payload: Page<T> | null }>(page: (cursor: string | null) => Promise<R>): Promise<R> {
   let last = await page(null);
   const items = [...(last.payload?.items ?? [])];
+  let complete = last.payload?.complete !== false;
   while (last.payload?.next_cursor) {
     last = await page(last.payload.next_cursor);
     items.push(...(last.payload?.items ?? []));
+    complete &&= last.payload?.complete !== false;
   }
-  return last.payload ? { ...last, payload: { ...last.payload, items } } : last;
+  return last.payload ? { ...last, payload: { ...last.payload, items, complete } } : last;
 }
 
 type Answer<T> = { data?: T; error?: unknown; response: Response };
@@ -57,6 +62,7 @@ export async function read<T extends { outcome: ReadOutcome; when: string }>(
     throw new Unavailable();
   }
   if (answer.response.status === 401) throw new SignedOut();
+  if (answer.response.status === 400) throw new Refused();
   const data = answer.data;
   // She answers that she cannot tell with a failed status, so what she says of it arrives as the error.
   if (!data || data.outcome === "unavailable") throw new Unavailable((data ?? (answer.error as Partial<T> | undefined))?.when);

@@ -1,0 +1,96 @@
+"""When recognition works beside arriving items: a second look where the first could not, and a
+learning run per unit each day or after enough new items."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import Counter
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
+from nora.media.app.face_learning_run import LearningRun
+from nora.media.app.face_look import IN_A_ROW
+from nora.media.app.face_naming import FaceNaming, Turns
+from nora.media.domain.recognition import HeldItems, RunLock
+from nora.obs.metrics import Metrics
+
+log = logging.getLogger("nora.media.recognition")
+
+TICK_SECONDS = 600.0
+RUN_EVERY = timedelta(days=1)
+#: New items that bring a run forward, and the least time between two tries.
+NEW_ITEMS = 20
+LEAST_APART = timedelta(hours=1)
+SECOND_LOOKS = 20
+#: Looks an item may fail by itself, about an hour of them, before it is given up on.
+GIVE_UP_AFTER = 6
+
+
+class RecognitionLoop:
+    def __init__(
+        self, *, items: HeldItems, naming: FaceNaming, learning: LearningRun, lock: RunLock,
+        last_learned: Callable[[str], Awaitable[datetime | None]], metrics: Metrics,
+        turns: Turns, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._items = items
+        self._naming = naming
+        self._learning = learning
+        self._lock = lock
+        self._last_learned = last_learned
+        self._metrics = metrics
+        self._turns = turns
+        self._clock = clock
+        self._sleep = sleep
+        self._tried: dict[str, datetime] = {}
+        self._completed: dict[str, datetime] = {}
+        self._failed: Counter[str] = Counter()
+
+    async def run(self) -> None:
+        while True:
+            await self._sleep(TICK_SECONDS)
+            try:
+                await self.tick()
+            except Exception as exc:  # noqa: BLE001 - never a traceback that could name a picture
+                log.error("recognition: a tick failed: %s", type(exc).__name__)
+                self._metrics.inc("nora_errors_total", stage="recognition")
+
+    async def tick(self) -> None:
+        async with self._lock() as held:
+            if not held:
+                return
+            await self._look_again()
+            for unit in await self._items.units():
+                await self._learning.forget(unit)
+                if await self._due(unit):
+                    self._tried[unit] = self._clock()
+                    if await self._learning.run(unit) == "complete":
+                        self._completed[unit] = self._clock()
+
+    async def _look_again(self) -> None:
+        """Look again at items nobody could look at, while their bytes are held."""
+        in_a_row = 0
+        waiting = await self._items.unlooked(limit=SECOND_LOOKS, without={
+            occasion for occasion, times in self._failed.items() if times >= GIVE_UP_AFTER})
+        for item in waiting:
+            await self._turns.free()
+            named = await self._naming.name(item)
+            if named.outage:
+                return
+            if named.result == "unavailable":
+                in_a_row += 1
+                self._failed[item.occasion] += 1
+                if in_a_row >= IN_A_ROW:
+                    return
+            else:
+                in_a_row = 0
+                await self._items.record_look(item, named.result)
+
+    async def _due(self, unit: str) -> bool:
+        now, tried = self._clock(), self._tried.get(unit)
+        if tried is not None and now - tried < LEAST_APART:
+            return False
+        last = self._completed.get(unit) or await self._last_learned(unit)
+        return (last is None or now - last >= RUN_EVERY
+                or await self._items.new_since(unit, last) >= NEW_ITEMS)

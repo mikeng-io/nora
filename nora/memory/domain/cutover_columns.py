@@ -77,6 +77,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("entity", "source_ref_value"): "native source reference value, not a graph id",
     ("expired_coverage", "source"): _ENUM_OR_LABEL,
     ("expired_coverage", "identity"): _ENUM_OR_LABEL,
+    ("face_reference", "quality"): "measurements of one face crop; holds no graph id",
     ("fetched_pages", "provenance"): "HTTP fetch headers and metadata; holds no graph id",
     ("forget_request", "author"): _ENUM_OR_LABEL,
     ("graph_aggregate_revocation", "family"): _ENUM_OR_LABEL,
