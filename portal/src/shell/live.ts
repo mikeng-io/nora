@@ -15,6 +15,7 @@ const READS: Record<Topic, string[][]> = {
   documents: [["documents"], ["files"]],
   positions: [["positions"]],
   people: [["looks"]],
+  music: [["music"]],
   map: [["map-week"], ["threads"], ["thread"], ["thread-extra"]],
 };
 

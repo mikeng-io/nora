@@ -1,6 +1,6 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
+import { FileText, MessageCircle, Music2, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
 import { Button, SegmentedControl, TabBar } from "glisse";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -10,6 +10,7 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
+import { useSpeaker } from "../music/useSpeaker";
 import { language, t, type MessageKey } from "../i18n";
 import { Glaze } from "./Glaze";
 import { clock } from "../time";
@@ -24,12 +25,13 @@ import { Avatar, useLooks } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
 import { Rosette } from "../thread/Rosette";
 
-type Place = { to: "/" | "/circle" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
+type Place = { to: "/" | "/circle" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
 
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 const PLACES: Place[] = [
   { to: "/", label: "nav.threads", icon: <Spool />, under: ["/threads/"] },
   { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
+  { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
@@ -110,6 +112,7 @@ function Inside({ away }: { away: boolean }) {
   useLiveChanges();
   useSignalRead();
   useLooks();
+  useSpeaker();
   const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();

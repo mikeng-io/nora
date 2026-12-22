@@ -90,6 +90,7 @@
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
+| design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |

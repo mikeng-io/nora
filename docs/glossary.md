@@ -21,6 +21,7 @@
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| answer | where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read |  | [design/web/chat.md](design/web/chat.md) |
 | API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
 | API collection | one named set of resources in a contract, with one owner, which alone decides what a resource in it says |  | [design/api/contracts.md](design/api/contracts.md) |
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
@@ -148,6 +149,7 @@
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
 | graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a copy of itself that carries the backfill's graph |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
+| group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -230,6 +232,7 @@
 | platform bridge | the independent process that holds one platform account and turns its native traffic into Nora's typed events |  | [design/platform/README.md](design/platform/README.md) |
 | platform contract | the single send, react, read and custody interface every bridge offers the app |  | [design/platform/README.md](design/platform/README.md) |
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |
+| playing device | the one device a group's music sounds on; every other device is a remote |  | [design/web/music.md](design/web/music.md) |
 | plugin | an operator-installed package that contributes tools, with their source adapters, configuration, authored skills and evaluation cases, to the one registry |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | portal | the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves |  | [design/web/README.md](design/web/README.md) |
 | portal pages are laid out by code | Nora composes only inside her messages and documents; no model runs to draw a page |  | [design/web/README.md](design/web/README.md) |

@@ -9,6 +9,7 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
+import { sampleMusic } from "./music";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
@@ -31,7 +32,7 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, ...more });
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -155,6 +156,7 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
+  ...sampleMusic,
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },

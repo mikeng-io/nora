@@ -1,0 +1,206 @@
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpToLine, Check, Pause, Play, Plus, RotateCcw, Search, SkipForward, Volume2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { q } from "../api/queries";
+import { t } from "../i18n";
+import { useAct } from "../shell/act";
+import { Avatar, useNames } from "../shell/people";
+import { useMe } from "../shell/session";
+import { ReadNotice } from "../threads/ReadNotice";
+import { Dance } from "./Dance";
+import type { Do, Found, Music, Song } from "./queue";
+import { here, playHere, position, stopHere, tell } from "./speaker";
+
+const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const playing = (m: Music | null | undefined) => !!m?.now && !m.now.paused && !!m.player && !m.player.quiet;
+
+export default function MusicPage() {
+  const read = useQuery(q.music);
+  const music = read.data?.payload;
+  const { act, failure } = useAct();
+  const say = useCallback((d: Do) => void act(async () => ({ outcome: (await tell(d)) ? "complete" : "unavailable" })), [act]);
+  const add = (found: Found) => say({ do: "add", id: crypto.randomUUID(), found });
+  return (
+    <div className="in wide"><div className="mus">
+      <section className="mus-now" aria-label={t("music.now")}>
+        <h1>{t("music.title")}</h1>
+        <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
+        {read.data && <Deck music={music!} told={read.dataUpdatedAt} say={say} act={act} />}
+        {failure}
+      </section>
+      {read.data && (
+        <div className="mus-list">
+          <Add add={add} />
+          <Next music={music!} say={say} />
+          <Played songs={music!.before} add={add} />
+        </div>
+      )}
+    </div></div>
+  );
+}
+
+/** What plays, how far it is, and where the sound comes out. */
+function Deck({ music, told, say, act }: { music: Music; told: number; say: (d: Do) => void; act: ReturnType<typeof useAct>["act"] }) {
+  const mine = here.use();
+  const now = music.now;
+  const on = playing(music);
+  const track = now?.song.track;
+  const levels = useQuery({ ...q.musicLevels(track ?? ""), enabled: !!track }).data?.payload;
+  // On the device that plays it is the sound itself that says where it is.
+  const at = () => (!now ? 0 : mine ? position() : Math.min(now.song.seconds, now.at + (on ? (Date.now() - told) / 1000 : 0)));
+  const play = () => {
+    // Called by the touch itself, or an iPhone allows no sound.
+    const done = playHere(music);
+    void act(async () => ({ outcome: (await done) ? "complete" : "unavailable" }));
+  };
+  const alone = !music.player || music.player.quiet;
+  return (
+    <>
+      <Dance heard={() => (on && levels ? { levels, at: at() } : null)} />
+      {now ? (
+        <div className="mus-song swap" key={now.song.id}>
+          <h2>{now.song.title}</h2>
+          <p className="soft">{now.song.by}</p>
+          <By song={now.song} />
+        </div>
+      ) : (
+        <div className="mus-song"><h2>{t("music.nothing")}</h2><p className="soft">{t("music.nothingLine")}</p></div>
+      )}
+      {now && <Along at={at} of={now.song.seconds} />}
+      <div className="mus-keys">
+        {alone ? (
+          <button className="b pri" onClick={play}><Volume2 className="i" aria-hidden="true" />{t("music.here")}</button>
+        ) : now && (
+          <button className="mus-play" onClick={() => say({ do: now.paused ? "resume" : "pause" })} aria-label={t(now.paused ? "music.resume" : "music.pause")}>
+            {now.paused ? <Play className="i" aria-hidden="true" /> : <Pause className="i" aria-hidden="true" />}
+          </button>
+        )}
+        {now && <button className="ib" onClick={() => say({ do: "past", song: now.song.id })} aria-label={t("music.skip")} title={t("music.skip")}><SkipForward className="i" aria-hidden="true" /></button>}
+      </div>
+      <Where music={music} mine={mine} play={play} />
+    </>
+  );
+}
+
+/** Which device the sound comes out of, and moving it here. */
+function Where({ music: { player }, mine, play }: { music: Music; mine: boolean; play: () => void }) {
+  const me = useMe();
+  const names = useNames();
+  if (!player) return <p className="mus-where soft small">{t("music.hereNote")}</p>;
+  if (mine) return <p className="mus-where small"><Volume2 className="i" aria-hidden="true" />{t("music.onThis")}<button className="b q sm" onClick={stopHere}>{t("music.stop")}</button></p>;
+  const own = player.person.id === me?.person.id, name = names([player.person]);
+  if (player.quiet) return <p className="mus-where small danger" role="status">{own ? t("music.quietOwn") : t("music.quiet", { name })}</p>;
+  return <p className="mus-where small"><Volume2 className="i" aria-hidden="true" />{own ? t("music.onOwn") : t("music.on", { name })}<button className="b q sm" onClick={play}>{t("music.move")}</button></p>;
+}
+
+function By({ song }: { song: Song }) {
+  const names = useNames();
+  if (!song.added_by) return <span className="mus-by small soft">{t("music.pick")}</span>;
+  return <span className="mus-by small soft"><Avatar person={song.added_by} />{names([song.added_by])}</span>;
+}
+
+/** A length of thread, copper as far as the song has come. */
+function Along({ at, of }: { at: () => number; of: number }) {
+  const [now, setNow] = useState(at);
+  const ask = useRef(at);
+  ask.current = at;
+  useEffect(() => {
+    setNow(ask.current());
+    const timer = setInterval(() => setNow(ask.current()), 500);
+    return () => clearInterval(timer);
+  }, [of]);
+  const come = Math.min(1, now / of);
+  return (
+    <div className="mus-along" role="img" aria-label={t("music.position", { at: length(now), of: length(of) })}>
+      <span className="mono soft">{length(now)}</span>
+      <i style={{ "--played": come } as React.CSSProperties}><b /></i>
+      <span className="mono soft">{length(of)}</span>
+    </div>
+  );
+}
+
+function Line({ song, note, children }: { song: Found; note: ReactNode; children: ReactNode }) {
+  return (
+    <li>
+      <div className="li">
+        <div><b>{song.title}</b><div className="small soft mus-note">{note}</div></div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+const noted = (song: Found) => [song.by, length(song.seconds)].filter(Boolean).join(" · ");
+
+function Add({ add }: { add: (f: Found) => void }) {
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState("");
+  const [added, setAdded] = useState<string[]>([]);
+  useEffect(() => {
+    const timer = setTimeout(() => { setAsked(text.trim()); setAdded([]); }, 450);
+    return () => clearTimeout(timer);
+  }, [text]);
+  const wanted = asked.length > 1;
+  const found = useQuery({ ...q.musicFind(asked), enabled: wanted });
+  return (
+    <section>
+      <div className="search">
+        <Search className="i" aria-hidden="true" />
+        <label className="sr" htmlFor="music-search">{t("music.add")}</label>
+        <input id="music-search" className="input" type="search" enterKeyHint="search" autoComplete="off" placeholder={t("music.search")} value={text} onChange={(e) => setText(e.target.value)} />
+      </div>
+      {wanted && (
+        <div aria-live="polite">
+          <ReadNotice error={found.error} what={t("read.songs")} />
+          {found.isLoading && <p className="soft small">{t("music.looking")}</p>}
+          {found.data?.payload?.length === 0 && <p className="soft small">{t("music.noneFound")}</p>}
+          <ul className="list">
+            {found.data?.payload?.map((f) => {
+              const done = added.includes(f.track);
+              return (
+                <Line key={f.track} song={f} note={noted(f)}>
+                  <button className="b sm" disabled={done} onClick={() => { add(f); setAdded([...added, f.track]); }} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: f.title })}>
+                    {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}{t(done ? "music.added" : "music.addShort")}
+                  </button>
+                </Line>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Next({ music: { next, now }, say }: { music: Music; say: (d: Do) => void }) {
+  return (
+    <section className="blk">
+      <h2>{t("music.next")}</h2>
+      {next.length === 0 && <p className="soft">{t(now ? "music.nextNone" : "music.nextEmpty")}</p>}
+      <ol className="list">
+        {next.map((s, i) => (
+          <Line key={s.id} song={s} note={<><By song={s} /><span>{noted(s)}</span></>}>
+            {i > 0 && <button className="ib" onClick={() => say({ do: "sooner", song: s.id })} aria-label={t("music.sooner", { title: s.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
+            <button className="ib" onClick={() => say({ do: "remove", song: s.id })} aria-label={t("music.remove", { title: s.title })} title={t("music.removeShort")}><X className="i" aria-hidden="true" /></button>
+          </Line>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Played({ songs, add }: { songs: Song[]; add: (f: Found) => void }) {
+  if (songs.length === 0) return null;
+  return (
+    <section className="blk">
+      <h2>{t("music.before")}</h2>
+      <ul className="list">
+        {songs.map((s) => (
+          <Line key={s.id} song={s} note={<><By song={s} /><span>{noted(s)}</span></>}>
+            <button className="ib" onClick={() => add({ track: s.track, title: s.title, by: s.by, seconds: s.seconds })} aria-label={t("music.again", { title: s.title })} title={t("music.againShort")}><RotateCcw className="i" aria-hidden="true" /></button>
+          </Line>
+        ))}
+      </ul>
+    </section>
+  );
+}

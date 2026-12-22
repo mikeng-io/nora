@@ -18,6 +18,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
+const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
 const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
@@ -73,6 +74,7 @@ const room = createRoute({
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", loader: () => MusicPage.preload?.(), component: () => <MusicPage /> });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -97,7 +99,7 @@ const manage = createRoute({ getParentRoute: () => frame, path: "/manage", compo
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, person, room, nora, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, person, room, nora, music, documents, document_, you, settings, manage]),
 ]);
 
 export const router = createRouter({

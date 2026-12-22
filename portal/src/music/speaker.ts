@@ -1,0 +1,147 @@
+// This device as the one that plays. The sound is a plain audio element that belongs to no page,
+// so it goes on while the person looks at something else or locks the screen.
+import { proposed, soundOf } from "../api/proposed";
+import { session } from "../shell/session";
+import { store } from "../shell/store";
+import type { Do, Music, Song } from "./queue";
+
+/** Whether this device plays. */
+export const here = store(false);
+/** This page of this device, for as long as it is open. */
+export const device = crypto.randomUUID();
+
+const EVERY = 2_000;
+/** A moment of nothing: an iPhone lets a page start a sound later only on an element a touch has started once. */
+const NOTHING = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+
+let audio: HTMLAudioElement | null = null;
+let playing: Song | null = null;
+let after: Song | null = null;
+/** The song this device went on from by itself. An answer sent before Nora heard of it still names it. */
+let past: string | null = null;
+let turn = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
+let told: (m: Music) => void = () => {};
+
+/** Where what Nora answers goes, besides here. */
+export function onTold(l: (m: Music) => void) {
+  told = l;
+}
+
+/** Where the song is on this device. */
+export const position = () => (audio && playing ? audio.currentTime : 0);
+
+/** Asks for a change, and does here what the answer says. */
+export async function tell(d: Do): Promise<Music | null> {
+  const { payload } = await proposed.musicTell(d);
+  if (payload) { told(payload); follow(payload); }
+  return payload;
+}
+
+/** Says where it is, and hears in the answer what the others did. It is said from the sound's own clock, which a locked phone keeps running. */
+function speak() {
+  if (!here.get() || Date.now() - spoke < EVERY - 100) return;
+  spoke = Date.now();
+  void tell({ do: "heard", device, song: playing?.id ?? "", at: position() });
+}
+
+function make(): HTMLAudioElement {
+  const a = new Audio();
+  a.preload = "auto";
+  a.addEventListener("timeupdate", speak);
+  a.addEventListener("loadedmetadata", () => { if (start > 1) a.currentTime = start; });
+  a.addEventListener("ended", onward);
+  // Paused or resumed from the lock screen, a headset or a phone call: the others are told.
+  a.addEventListener("pause", () => { if (here.get() && playing && !a.ended) void tell({ do: "pause" }); });
+  a.addEventListener("play", () => { if (here.get() && playing) void tell({ do: "resume" }); });
+  a.addEventListener("error", () => void failed());
+  const keys = navigator.mediaSession;
+  keys?.setActionHandler("play", () => void a.play());
+  keys?.setActionHandler("pause", () => a.pause());
+  keys?.setActionHandler("nexttrack", onward);
+  return a;
+}
+
+function load(song: Song, at: number) {
+  playing = song;
+  after = null;
+  start = at;
+  audio!.src = soundOf(song.track);
+  sound();
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.by ?? "" });
+}
+
+function sound() {
+  // Refused, because no touch on this page allowed sound: then this device is not the one that plays.
+  audio!.play().catch((e: unknown) => { if ((e as Error).name === "NotAllowedError") stopHere(); });
+}
+
+/** The next song starts in the same moment, before anyone is asked: a locked phone may not wait for an answer. */
+function onward() {
+  if (!playing) return;
+  const { id } = playing;
+  past = id;
+  if (after) load(after, 0);
+  else { playing = null; audio!.pause(); }
+  void tell({ do: "past", song: id });
+}
+
+/** A song that cannot be had is passed over. When Nora is what cannot be reached, it is tried again from where it was. */
+async function failed() {
+  const song = playing, at = Math.max(position(), start);
+  if (!song || !here.get()) return;
+  const refused = await fetch(audio!.src, { method: "HEAD" }).then((r) => !r.ok, () => false);
+  if (playing !== song) return;
+  if (refused) return onward();
+  setTimeout(() => { if (playing === song && here.get()) load(song, at); }, 3_000);
+}
+
+/** Does what the group's music says, where this device plays it. */
+export function follow(m: Music) {
+  if (!here.get() || !audio || m.turn < turn) return;
+  turn = m.turn;
+  if (m.player?.device !== device) return quiet();
+  if (!m.now) {
+    if (playing) { playing = null; audio.pause(); }
+    return;
+  }
+  const { song, at, paused } = m.now;
+  if (song.id === past) return;
+  if (song.id !== playing?.id) load(song, at);
+  after = m.next[0] ?? null;
+  if (paused && !audio.paused) audio.pause();
+  else if (!paused && audio.paused) sound();
+}
+
+function quiet() {
+  here.set(false);
+  playing = after = null;
+  clearInterval(timer);
+  audio?.pause();
+}
+
+/** Makes this the device that plays. It must be called by the touch itself, or an iPhone allows no sound. */
+export async function playHere(m: Music | undefined): Promise<boolean> {
+  audio ??= make();
+  past = null;
+  if (m?.now) load(m.now.song, m.now.at);
+  else { audio.src = NOTHING; void audio.play().catch(() => {}); }
+  whose = session.get().person;
+  const { payload } = await proposed.musicTell({ do: "play_here", device });
+  if (!payload) return quiet(), false;
+  here.set(true);
+  turn = payload.turn;
+  clearInterval(timer);
+  timer = setInterval(speak, EVERY);
+  told(payload);
+  follow(payload);
+  return true;
+}
+
+export function stopHere() {
+  if (!here.get()) return;
+  quiet();
+  void tell({ do: "stop_here", device });
+}
+
+// Nobody else's music goes on in the hands of whoever signs in next.
+session.subscribe(() => { if (here.get() && session.get().person !== whose) quiet(); });
