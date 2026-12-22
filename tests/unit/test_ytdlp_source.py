@@ -18,9 +18,11 @@ back to eagerly resolving every playlist entry's stream URL.
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
+import pytest
 from yt_dlp.utils import DownloadError
 
 from nora.domain.ports import ResolvedTrack
@@ -394,3 +396,57 @@ def test_the_ttl_stays_inside_the_shortest_youtube_session_cookie() -> None:
     failure this module rotates to avoid — so the bound is an independent
     number, not this constant restated."""
     assert _EXTRACTOR_TTL_SECONDS < 1_800.0
+
+
+async def test_a_search_lists_several_tracks_flat_with_who_made_each() -> None:
+    flat = _FakeExtractor(by_url={"ytsearch8:low tide": {"_type": "playlist", "entries": [
+        _flat_entry("aaaaaaaaaaa", "Paper Boats", duration=200, channel="The Low Tide - Topic"),
+        _flat_entry("bbbbbbbbbbb", "Slow Tram", duration=180, uploader="Kiln Street"),
+    ]}})
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=flat)
+
+    tracks = await source.search(words="low tide", limit=8)
+
+    assert [(t.title, t.by, t.locator) for t in tracks] == [
+        ("Paper Boats", "The Low Tide", _watch_url("aaaaaaaaaaa")),
+        ("Slow Tram", "Kiln Street", _watch_url("bbbbbbbbbbb")),
+    ]
+
+
+async def test_words_that_look_like_an_address_are_searched_for_never_opened() -> None:
+    flat = _FakeExtractor()
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=flat)
+
+    await source.search(words="https://example.invalid/x --exec y", limit=3)
+
+    assert flat.calls == ["ytsearch3:https://example.invalid/x --exec y"]
+
+
+async def test_a_failed_resolve_logs_no_words_and_no_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    words = "synthetic-secret-words"
+    source = YtDlpSource(extractor=_FakeExtractor(raises=DownloadError(words)),
+                         flat_extractor=_FakeExtractor(raises=DownloadError(words)))
+
+    with caplog.at_level(logging.DEBUG, logger="nora.music"):
+        await source.resolve(query_or_url=words)
+        await source.search(words=words, limit=3)
+        await source.related(locator=_VIDEO_URL)
+
+    assert caplog.records
+    assert not any(words in r.getMessage() or "dQw4w9WgXcQ" in r.getMessage()
+                   or r.exc_info for r in caplog.records)
+
+
+@pytest.mark.parametrize(("url", "allowed"), [
+    ("https://rr1---sn-abc.googlevideo.com/videoplayback?x=1", True),
+    ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", True),
+    ("http://rr1---sn-abc.googlevideo.com/videoplayback", False),
+    ("https://googlevideo.com.example.invalid/x", False),
+    ("https://example.invalid/?h=.googlevideo.com", False),
+    ("file:///etc/passwd", False),
+])
+def test_a_stream_comes_only_from_the_sources_own_https_hosts(url: str, allowed: bool) -> None:
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=_FakeExtractor())
+    assert source.streams_from(url) is allowed

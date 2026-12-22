@@ -103,6 +103,7 @@ class DoorParts:
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
+    music: Any = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -213,7 +214,7 @@ def _parts(
     owned: tuple[Close, ...],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "people")}
+             for name in ("documents", "location", "memory", "music", "people")}
     access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
@@ -254,6 +255,10 @@ def _parts(
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
+        music=wires["music"].door(
+            engine, member_units=access.member_units,
+            names=wires["music"].person_names(shared.managed.bindings.person),
+            blobs=shared.blobs, session=shared.session),
         owned=owned,
     )
 
@@ -281,7 +286,7 @@ def public_door(parts: DoorParts) -> web.Application:
         location_unit=functools.partial(location_unit_for, parts.policy),
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
-        thread_graph=parts.thread_graph,
+        thread_graph=parts.thread_graph, music=parts.music,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -289,12 +294,14 @@ def public_door(parts: DoorParts) -> web.Application:
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit, portal_answered=False,
-        transcript=parts.transcript, screen=parts.screen,
+        transcript=parts.transcript, screen=parts.screen, music=parts.music,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
-                         authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
+                         authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
+                         music=parts.music)
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit)
+                           authority=authority, direct_access=access, primary_unit=unit,
+                           music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in_unavailable=True, portal_origin=parts.portal_origin,

@@ -1196,6 +1196,8 @@ class ResolvedTrack:
     source_id: str
     # Never empty: handed back to resolve(), it re-derives this exact track.
     locator: str
+    # Who the source says made it, when it says.
+    by: str | None = None
 
 
 @runtime_checkable

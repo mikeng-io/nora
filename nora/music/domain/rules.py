@@ -93,12 +93,14 @@ class GroupMusic:
         return any(s.id == song_id for s in (*current, *self.next, *self.before))
 
     def add(self, song: Song, now: datetime) -> GroupMusic:
-        """What a person chose goes before what was picked for them."""
+        """What a person chose goes after every song a person chose: before what was picked for
+        them, unless somebody moved a pick up."""
         if self._known(song.id):
             return self
         if self.now is None:
             return replace(self._next_turn(), now=Sounding(song, 0.0, now))
-        at = next((i for i, s in enumerate(self.next) if s.added_by is None), len(self.next))
+        chosen = [i for i, s in enumerate(self.next) if s.added_by is not None]
+        at = chosen[-1] + 1 if chosen else 0
         return replace(self._next_turn(), next=(*self.next[:at], song, *self.next[at:]))
 
     def pick(self, song: Song) -> GroupMusic:
@@ -113,14 +115,20 @@ class GroupMusic:
         before = (self.now.song, *self.before)[:KEPT]
         return replace(self._next_turn(), now=first, next=self.next[1:], before=before)
 
-    def pause(self, now: datetime) -> GroupMusic:
-        if self.now is None or self.now.paused:
+    def _told_late(self, device: str | None) -> bool:
+        """Done on a device that no longer plays: nothing to the one that plays by then."""
+        return device is not None and (self.player is None or self.player.device != device)
+
+    def pause(self, now: datetime, device: str | None = None) -> GroupMusic:
+        """Pauses what sounds; `device` when it was done on the device that plays."""
+        if self.now is None or self.now.paused or self._told_late(device):
             return self
         held = replace(self.now, at=self.reached(now), as_of=now, paused=True)
         return replace(self._next_turn(), now=held)
 
-    def resume(self, now: datetime) -> GroupMusic:
-        if self.now is None or not self.now.paused:
+    def resume(self, now: datetime, device: str | None = None) -> GroupMusic:
+        """Resumes what sounds; `device` when it was done on the device that plays."""
+        if self.now is None or not self.now.paused or self._told_late(device):
             return self
         return replace(self._next_turn(), now=replace(self.now, as_of=now, paused=False))
 

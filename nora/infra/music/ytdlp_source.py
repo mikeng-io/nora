@@ -24,6 +24,8 @@ log = logging.getLogger("nora.music")
 _ALLOWED_HOSTS = frozenset(
     {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 )
+# Where the source serves a track's bytes from; the only hosts its stream addresses may name.
+_STREAM_HOST_SUFFIX = ".googlevideo.com"
 
 # A link shared out of a 500-track "Mix" or someone's personal playlist must
 # not flood a guild's queue from one /music play call.
@@ -130,8 +132,8 @@ class YtDlpSource:
         extractor = self._flat_extractor if is_playlist else self._extractor
         try:
             info = await asyncio.to_thread(extractor.extract_info, target, download=False)
-        except Exception:
-            log.warning("yt-dlp could not resolve %r", target, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
+            log.warning("yt-dlp could not resolve a track: %s", type(exc).__name__)
             return ()
         if is_playlist:
             return _tracks_from_flat_playlist(info)
@@ -148,13 +150,33 @@ class YtDlpSource:
             info = await asyncio.to_thread(
                 self._flat_extractor.extract_info, target, download=False,
             )
-        except Exception:
-            log.warning("yt-dlp could not resolve related tracks for %r", locator, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the address
+            log.warning("yt-dlp could not resolve related tracks: %s", type(exc).__name__)
             return ()
         tracks = _tracks_from_flat_playlist(info)
         # A Mix always lists its own seed video first -- autoplay must offer
         # something NEW, never re-queue the track that just finished.
         return tuple(t for t in tracks if t.source_id != video_id)
+
+    async def search(self, *, words: str, limit: int) -> Sequence[ResolvedTrack]:
+        """Up to `limit` tracks for words, listed flat: never an address, whatever they say."""
+        target = f"ytsearch{max(1, min(limit, _MAX_PLAYLIST_TRACKS))}:{words}"
+        try:
+            info = await asyncio.to_thread(
+                self._flat_extractor.extract_info, target, download=False,
+            )
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
+            log.warning("yt-dlp could not search: %s", type(exc).__name__)
+            return ()
+        return _tracks_from_flat_playlist(info)
+
+    def streams_from(self, url: str) -> bool:
+        """Whether `url` is an https address this source serves a track or its bytes from."""
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme == "https" and (
+            host in _ALLOWED_HOSTS or host.endswith(_STREAM_HOST_SUFFIX)
+        )
 
     async def refresh_session(self) -> None:
         """Rotate both owned extractors together so later locators use fresh visitor sessions.
@@ -239,6 +261,7 @@ def _track_from_flat_entry(entry: dict[str, Any] | None) -> ResolvedTrack | None
         source="youtube",
         source_id=video_id,
         locator=_watch_url(video_id),
+        by=_maker(entry),
     )
 
 
@@ -259,4 +282,11 @@ def _track_from_resolved_info(info: dict[str, Any] | None) -> ResolvedTrack | No
         source="youtube",
         source_id=video_id,
         locator=locator,
+        by=_maker(info),
     )
+
+
+def _maker(info: dict[str, Any]) -> str | None:
+    """Who made a track; YouTube names an artist's own channel `<name> - Topic`."""
+    name = str(info.get("channel") or info.get("uploader") or "").removesuffix(" - Topic")
+    return name or None
