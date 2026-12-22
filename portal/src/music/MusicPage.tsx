@@ -20,18 +20,22 @@ export default function MusicPage() {
   const music = read.data?.payload;
   const { act, failure } = useAct();
   const say = useCallback((d: Do) => void act(async () => ({ outcome: (await tell(d)) ? "complete" : "unavailable" })), [act]);
-  const add = (found: Found) => say({ do: "add", id: crypto.randomUUID(), found });
+  const add = (found: Found, first = false) => act(async () => {
+    const id = crypto.randomUUID();
+    const done = await tell({ do: "add", id, found }) && (!first || await tell({ do: "sooner", song: id }));
+    return { outcome: done ? "complete" : "unavailable" };
+  });
   return (
     <div className="in wide"><div className="mus">
       <div className="mus-top">
         <h1>{t("music.title")}</h1>
         <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
+        {failure}
       </div>
       {/* Adding is what most people come for, so on a phone it is what they meet first. */}
-      {read.data && <Add add={add} />}
+      {read.data && <Add add={add} busy={!!music!.now} />}
       <section className="mus-now" aria-label={t("music.now")}>
         {read.data && <Deck music={music!} told={read.dataUpdatedAt} say={say} act={act} />}
-        {failure}
       </section>
       {read.data && (
         <div className="mus-list">
@@ -54,7 +58,7 @@ function Deck({ music, told, say, act }: { music: Music; told: number; say: (d: 
   const at = () => (!now ? 0 : mine ? position() : Math.min(now.song.seconds, now.at + (on ? (Date.now() - told) / 1000 : 0)));
   const play = () => {
     // Called by the touch itself, or an iPhone allows no sound.
-    const done = playHere(music);
+    const done = playHere(now ? { ...music, now: { ...now, at: at() } } : music);
     void act(async () => ({ outcome: (await done) ? "complete" : "unavailable" }));
   };
   const alone = !music.player || music.player.quiet;
@@ -138,7 +142,8 @@ function Line({ song, note, children }: { song: Found; note: ReactNode; children
 
 const noted = (song: Found) => [song.by, length(song.seconds)].filter(Boolean).join(" · ");
 
-function Add({ add }: { add: (f: Found) => void }) {
+/** `busy` is while a song plays: only then does it matter which song comes first after it. */
+function Add({ add, busy }: { add: (f: Found, first?: boolean) => Promise<boolean>; busy: boolean }) {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [added, setAdded] = useState<string[]>([]);
@@ -163,9 +168,16 @@ function Add({ add }: { add: (f: Found) => void }) {
           <ul className="list">
             {found.data?.payload?.map((f) => {
               const done = added.includes(f.track);
+              // It says so at once, and takes it back when it was not done. The keys stay where they are, for whoever uses a keyboard.
+              const take = async (first: boolean) => {
+                if (done) return;
+                setAdded((all) => [...all, f.track]);
+                if (!await add(f, first)) setAdded((all) => all.filter((x) => x !== f.track));
+              };
               return (
                 <Line key={f.track} song={f} note={noted(f)}>
-                  <button className="b sm" disabled={done} onClick={() => { add(f); setAdded([...added, f.track]); }} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: f.title })}>
+                  {busy && <button className="ib" aria-disabled={done} onClick={() => void take(true)} aria-label={t("music.sooner", { title: f.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
+                  <button className="b sm" aria-disabled={done} onClick={() => void take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: f.title })}>
                     {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}{t(done ? "music.added" : "music.addShort")}
                   </button>
                 </Line>
@@ -179,15 +191,18 @@ function Add({ add }: { add: (f: Found) => void }) {
 }
 
 function Next({ music: { next, now }, say }: { music: Music; say: (d: Do) => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  // The pressed button goes with its row, so whoever uses a keyboard goes on from the list's title.
+  const change = (d: Do) => { say(d); title.current?.focus({ preventScroll: true }); };
   return (
     <section className="blk">
-      <h2>{t("music.next")}</h2>
+      <h2 ref={title} tabIndex={-1}>{t("music.next")}</h2>
       {next.length === 0 && <p className="soft">{t(now ? "music.nextNone" : "music.nextEmpty")}</p>}
       <ol className="list">
         {next.map((s, i) => (
           <Line key={s.id} song={s} note={<><By song={s} /><span>{noted(s)}</span></>}>
-            {i > 0 && <button className="ib" onClick={() => say({ do: "sooner", song: s.id })} aria-label={t("music.sooner", { title: s.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
-            <button className="ib" onClick={() => say({ do: "remove", song: s.id })} aria-label={t("music.remove", { title: s.title })} title={t("music.removeShort")}><X className="i" aria-hidden="true" /></button>
+            {i > 0 && <button className="ib" onClick={() => change({ do: "sooner", song: s.id })} aria-label={t("music.sooner", { title: s.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
+            <button className="ib" onClick={() => change({ do: "remove", song: s.id })} aria-label={t("music.remove", { title: s.title })} title={t("music.removeShort")}><X className="i" aria-hidden="true" /></button>
           </Line>
         ))}
       </ol>
@@ -195,7 +210,7 @@ function Next({ music: { next, now }, say }: { music: Music; say: (d: Do) => voi
   );
 }
 
-function Played({ songs, add }: { songs: Song[]; add: (f: Found) => void }) {
+function Played({ songs, add }: { songs: Song[]; add: (f: Found) => Promise<boolean> }) {
   if (songs.length === 0) return null;
   return (
     <section className="blk">
@@ -203,7 +218,7 @@ function Played({ songs, add }: { songs: Song[]; add: (f: Found) => void }) {
       <ul className="list">
         {songs.map((s) => (
           <Line key={s.id} song={s} note={<><By song={s} /><span>{noted(s)}</span></>}>
-            <button className="ib" onClick={() => add({ track: s.track, title: s.title, by: s.by, seconds: s.seconds })} aria-label={t("music.again", { title: s.title })} title={t("music.againShort")}><RotateCcw className="i" aria-hidden="true" /></button>
+            <button className="ib" onClick={() => void add({ track: s.track, title: s.title, by: s.by, seconds: s.seconds })} aria-label={t("music.again", { title: s.title })} title={t("music.againShort")}><RotateCcw className="i" aria-hidden="true" /></button>
           </Line>
         ))}
       </ul>
