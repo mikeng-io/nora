@@ -48,3 +48,15 @@ async def test_a_direct_chat_act_leaves_only_for_an_allowed_recipient(op, policy
                                      **ACTS[op])
     assert result.ok is leaves
     assert wire.left == ([op] if leaves else [])
+
+
+@pytest.mark.parametrize("op", ["poll", "vote"])
+async def test_a_failed_recipient_lookup_is_a_failed_act_and_not_an_uncertain_one(op):
+    async def down(address: str) -> bool:
+        raise RuntimeError("identity lookup is down")
+
+    wire = _Wire(dm_gate=down)
+    result = await getattr(wire, op)(target=ConversationTarget("whatsapp", "room-a", "dm"),
+                                     **ACTS[op])
+    assert (result.ok, result.uncertain) == (False, False)
+    assert wire.left == []

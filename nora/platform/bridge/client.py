@@ -334,7 +334,12 @@ class BridgeAdapter(DegradeLatch):
     async def _settled(self, op: str, target: ConversationTarget,
                        request: dict[str, Any]) -> SendResult:
         """Read a lost answer back by id; an unsupported op is refused before any effect."""
-        if not await self._recipient_allowed(target):
+        try:
+            allowed = await self._recipient_allowed(target)
+        except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
+            log.error("recipient check failed; %s not sent: error=%s", op, type(error).__name__)
+            allowed = False
+        if not allowed:
             return SendResult(ok=False)
         action_id = self._next_action_id(op)
         try:
