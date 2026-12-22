@@ -7,13 +7,15 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 import redis.asyncio as aioredis
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.bridge_payloads import _link, _now_ms
-from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
@@ -23,8 +25,63 @@ log = logging.getLogger("nora.app.bridge_queue")
 READER_NS = "nora-bridge-reader"
 
 
+#: The `bridge_event.stream` of an event that came through `intake`; its `stream_id` is the
+#: event's first-seen id, which is unique as the row's own key is.
+INTAKE_STREAM = "intake"
+
+
 def stream_name(platform: str, account_key: str) -> str:
     return f"nq:in:{platform}:{account_key}"
+
+
+@dataclass(frozen=True)
+class RecordedEvent:
+    """What recording an event found: its canonical id, whether this call recorded it, whether
+    its work is still open, and whether the id was already held for another source."""
+
+    event_id: str
+    is_new: bool
+    open_work: bool
+    conflict: bool = False
+
+
+async def record_event(
+    store: SqlBridgeStore, conn: AsyncConnection, envelope: Envelope,
+    *, entry: tuple[str, str] | None,
+) -> RecordedEvent:
+    """Record a bridge event and its ingest work in the caller's transaction, by one rule for the
+    queue and `intake`. `entry` is the stream entry it came from; an `intake` event has none, so
+    its work names no entry to acknowledge."""
+    stream, stream_id = entry if entry is not None else (INTAKE_STREAM, envelope.event_id)
+    try:
+        event_id, is_new = await store.register_event(
+            conn, event_id=envelope.event_id, platform=envelope.platform,
+            account_key=envelope.account_key, source_key=envelope.source_key,
+            source_digest=canonical_digest(envelope.source_key),
+            kind=envelope.kind, stream=stream, stream_id=stream_id,
+            conversation_id=envelope.conversation_id,
+            conversation_type=envelope.conversation_type, sender_id=envelope.sender_id,
+            received_ms=envelope.received_ms, queued_ms=envelope.queued_ms,
+            time_quality=envelope.time_quality, payload={"envelope": envelope.to_fields()},
+            admission_rev=envelope.admission_rev)
+    except EventSourceConflictError as held:
+        open_work = await store.event_open_work(conn, held.event_ref)
+        return RecordedEvent(held.event_ref, False, bool(open_work), conflict=True)
+    if is_new:
+        work: dict[str, Any] = {"envelope": envelope.to_fields()}
+        if entry is not None:
+            work |= {"stream": stream, "stream_id": stream_id}
+        await store.enqueue_work(
+            conn, event_id=event_id, kind="ingest", ordinal=0, platform=envelope.platform,
+            account_key=envelope.account_key, conversation_id=envelope.conversation_id,
+            payload=work)
+    return RecordedEvent(event_id, is_new, bool(await store.event_open_work(conn, event_id)))
+
+
+async def record_intake_event(store: SqlBridgeStore, envelope: Envelope) -> RecordedEvent:
+    """Record an event handed over through `intake`, in a transaction of its own."""
+    async with store._engine.begin() as conn:
+        return await record_event(store, conn, envelope, entry=None)
 
 
 class StreamReader:
@@ -112,32 +169,10 @@ class StreamReader:
                 event_id=envelope.event_id, stream_id=sid,
                 stream=self.stream, consumer=self._consumer) as claim:
             async with self._store._engine.begin() as conn:
-                event_id, is_new = await self._store.register_event(
-                    conn, event_id=envelope.event_id,
-                    platform=envelope.platform,
-                    account_key=envelope.account_key,
-                    source_key=envelope.source_key,
-                    source_digest=canonical_digest(envelope.source_key),
-                    kind=envelope.kind, stream=self.stream, stream_id=sid,
-                    conversation_id=envelope.conversation_id,
-                    conversation_type=envelope.conversation_type,
-                    sender_id=envelope.sender_id,
-                    received_ms=envelope.received_ms,
-                    queued_ms=envelope.queued_ms,
-                    time_quality=envelope.time_quality,
-                    payload={"envelope": envelope.to_fields()},
-                    admission_rev=envelope.admission_rev)
-                if is_new:
-                    await self._store.enqueue_work(
-                        conn, event_id=event_id, kind="ingest", ordinal=0,
-                        platform=envelope.platform,
-                        account_key=envelope.account_key,
-                        conversation_id=envelope.conversation_id,
-                        payload={"envelope": envelope.to_fields(),
-                                 "stream": self.stream, "stream_id": sid})
-                # Recheck every registration because acknowledgement requires durable ownership even
-                # for new events.
-                open_work = await self._store.event_open_work(conn, event_id)
+                recorded = await record_event(
+                    self._store, conn, envelope, entry=(self.stream, sid))
+                event_id, is_new, open_work = (
+                    recorded.event_id, recorded.is_new, recorded.open_work)
                 if not open_work:
                     with bt.operation_span(
                             "ack", platform=self._platform, links=links,

@@ -18,7 +18,13 @@ from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import MEMORY_OPERATION, MESSAGES, METADATA
+from nora.infra.sql.schema import (
+    MEMORY_OPERATION,
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGES,
+    METADATA,
+)
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.subject_claims import ClaimRows, actionable_claims
@@ -247,8 +253,13 @@ class SqlMemoryIntake:
         conn: AsyncConnection, unit: str, targets: tuple[str, ...],
     ) -> list[sa.RowMapping]:
         m = MESSAGES.c
+        # An edit or a removal forgotten by its own id changes its message's exchange too.
+        touched = sa.union(*(
+            sa.select(t.c.message_id).where(t.c.unit == unit, t.c.graph_id.in_(targets))
+            for t in (MESSAGE_EDIT, MESSAGE_DELETE)
+        ))
         selected = sa.select(m.unit, m.platform, m.conversation_id, m.ts, m.id, m.graph_id).where(
-            m.unit == unit, m.graph_id.in_(targets),
+            m.unit == unit, sa.or_(m.graph_id.in_(targets), m.id.in_(touched)),
         )
         rows = (await conn.execute(selected)).mappings().all()
         if not rows:

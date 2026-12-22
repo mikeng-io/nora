@@ -21,12 +21,18 @@ from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.query_engine_edges import advance_revisions
-from nora.memory.adapters.query_engine_holdings import holding_lines, open_rows_range, window_rows
+from nora.memory.adapters.query_engine_holdings import (
+    holding_lines,
+    message_facts,
+    open_rows_range,
+    window_rows,
+)
 from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
     newest_room_items,
     open_anchor_ids,
     recorded_room_kinds,
+    unsent_rows,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -158,6 +164,7 @@ class _MemberSession(SqlGraphRead):
         self._identity = access
         self._places: dict[str, Place] = {}
         self._unplaced: set[str] = set()
+        self._unsent: set[str] = set()
         self._accounts = False
 
     def from_direct_room(self, row: GraphRow) -> bool:
@@ -181,6 +188,8 @@ class _MemberSession(SqlGraphRead):
             blocked = await opted_out_rows(self._identity, versions, self._social)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
+        keys = tuple(key for key, (_, revoked) in versions.items() if not revoked)
+        self._unsent |= await unsent_rows(self._conn, self._unit, keys)
         for image, _ in versions.values():
             for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
                 self._place(ref)
@@ -200,7 +209,7 @@ class _MemberSession(SqlGraphRead):
             )
         return member_permits(
             self.scope, source=route.source, image=image, places=self._places,
-            removed=removed, social_blocked=social_blocked,
+            removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
         )
 
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
@@ -279,7 +288,7 @@ class _MemberSession(SqlGraphRead):
     async def holdings(
         self, span: Window, after: tuple[datetime, str] | None, limit: int,
     ) -> GraphReadResult[GraphRow]:
-        """The claims and intentions the member may be sent in `span`, newest first, after
+        """The rows of every kind the member may be sent in `span`, newest first, after
         `after`: at most `limit + 1`, so a caller knows whether more follow."""
         return await window_rows(self, span, after, limit, lambda row: sent_as(row) is not None)
 
@@ -291,6 +300,19 @@ class _MemberSession(SqlGraphRead):
 
     async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]:
         return await holding_lines(self, sources)
+
+    async def holding_messages(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[tuple[int, bool, bool]]:
+        """Of each message an admitted row names: (id, whether it is Nora's, whether removed)."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                facts = await message_facts(self._conn, self._unit, native_ids)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
 
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
@@ -373,6 +395,11 @@ class SqlMemberRead:
 
     async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]:
         return await self._session.holding_lines(sources)
+
+    async def holding_messages(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[tuple[int, bool, bool]]:
+        return await self._session.holding_messages(native_ids)
 
     def from_direct_room(self, row: GraphRow) -> bool:
         return self._session.from_direct_room(row)

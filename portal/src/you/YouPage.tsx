@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, Settings, SlidersHorizontal, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
+import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
 import { useMemo, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -13,10 +13,10 @@ import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
-import { Arches, Spool } from "../shell/icons";
+import { Spool } from "../shell/icons";
 import { Pane, Row } from "../shell/panes";
 import { Avatar, platformName } from "../shell/people";
-import { signedOut, useManages } from "../shell/session";
+import { signedOut } from "../shell/session";
 import { unitsOf } from "../threads/data";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -34,7 +34,6 @@ const GROUPS: { how: "told" | "worked" | "guess"; mark: ReactNode; title: Messag
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
-  const mayManage = useManages();
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   return (
     <div className="in wide">
@@ -49,9 +48,6 @@ export function YouPage() {
         <Clients />
       </div>
       <div className="more">
-        {mayManage && <Link className="b" to="/manage"><SlidersHorizontal className="i" aria-hidden="true" />{t("nav.manage")}</Link>}
-        <Link className="b" to="/graph"><Arches />{t("nav.graph")}</Link>
-        <Link className="b" to="/settings"><Settings className="i" aria-hidden="true" />{t("nav.settings")}</Link>
         <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
       </div>
     </div>

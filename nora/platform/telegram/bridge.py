@@ -25,6 +25,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import EffectRecorder
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -37,6 +38,7 @@ from nora.platform.bridge.service import (
     action_http_status,
     action_response,
     admitted,
+    hand_over_health,
 )
 
 from .bot_api import BotApi, BotApiRefusedError, BotApiUncertainError, BotApiUnreachableError
@@ -75,6 +77,7 @@ class TelegramBridgeConfig:
     projection_dir: Path
     correlation_key: bytes
     key_version: int
+    intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
 
     def __repr__(self) -> str:
         return f"TelegramBridgeConfig(account_key={self.account_key!r})"
@@ -132,7 +135,8 @@ class TelegramBridge:
         self._sleep = sleep
         self.journal = Journal(cfg.journal_path)
         self.lock = ReaderLock(cfg.lock_path)
-        self.producer = StreamProducer(redis_client, cfg.stream)
+        self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake is not None
+                         else StreamProducer(redis_client, cfg.stream))
         self._publisher = JournalPublisher(
             journal=self.journal, producer=self.producer, metrics=metrics)
         # No receipt: reactions are not offered on Telegram, so no intent is ever frozen.
@@ -345,7 +349,7 @@ class TelegramBridge:
     async def get_health(self, _req: web.Request) -> web.Response:
         """The token, the reading, the journal and the queue, each answered on its own."""
         reading = self.state == "reading"
-        return web.json_response({
+        return web.json_response(hand_over_health({
             "ok": reading,
             "degraded": not reading,
             "detail": self.conflict or self.state,
@@ -357,7 +361,7 @@ class TelegramBridge:
                              else "on" if self.privacy_mode else "off"),
             "journal": "failed" if self.state == "journal_failed" else "ok",
             "queue": {"published": self._publisher.offset},
-        })
+        }, self._publisher))
 
     async def post_action(self, req: web.Request) -> web.Response:
         try:

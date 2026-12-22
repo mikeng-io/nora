@@ -46,6 +46,14 @@ EVENT_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                             "uncertain"})
 
 
+class EventSourceConflictError(LookupError):
+    """An event id already held for a different source; `event_ref` names the held event."""
+
+    def __init__(self, event_ref: str) -> None:
+        super().__init__("event id held for another source")
+        self.event_ref = event_ref
+
+
 @dataclass(frozen=True)
 class BridgeWork:
     id: int
@@ -101,12 +109,17 @@ class SqlBridgeStore:
         queued_ms: int, time_quality: str, payload: dict[str, Any],
         admission_rev: int | None,
     ) -> tuple[str, bool]:
-        """Check the alias first, then the source digest because key rotation can give an
-        existing event a new alias. Register both within the caller's transaction.
-        """
+        """Check the id first, then the source digest because key rotation can give an
+        existing event a new alias. Register both within the caller's transaction. An id held
+        for another source raises `EventSourceConflictError` before anything is written."""
         alias = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
             BRIDGE_EVENT_ALIAS.c.event_id == event_id))
-        if (ref := alias.scalar_one_or_none()) is not None:
+        ref = alias.scalar_one_or_none()
+        held = (await conn.execute(sa.select(BRIDGE_EVENT.c.source_digest).where(
+            BRIDGE_EVENT.c.id == (ref or event_id)))).scalar_one_or_none()
+        if held is not None and held != source_digest:
+            raise EventSourceConflictError(ref or event_id)
+        if ref is not None:
             return ref, False
         stmt = pg_insert(BRIDGE_EVENT).values(
             id=event_id, platform=platform, account_key=account_key,
@@ -132,6 +145,23 @@ class SqlBridgeStore:
                 event_id=event_id, event_ref=existing).on_conflict_do_nothing())
             return existing, False
         return existing, True
+
+    @staticmethod
+    async def _event_ref(conn: AsyncConnection, alias: str) -> str | None:
+        """The canonical id an alias names: itself when it is the first-seen id."""
+        found = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
+            BRIDGE_EVENT_ALIAS.c.event_id == alias).union_all(
+            sa.select(BRIDGE_EVENT.c.id).where(BRIDGE_EVENT.c.id == alias)))
+        return found.scalars().first()
+
+    async def event_by_alias(self, alias: str) -> sa.RowMapping | None:
+        """The recorded event either of its ids names, or None."""
+        async with self._engine.connect() as conn:
+            ref = await self._event_ref(conn, alias)
+            if ref is None:
+                return None
+            row = await conn.execute(sa.select(BRIDGE_EVENT).where(BRIDGE_EVENT.c.id == ref))
+            return row.mappings().one_or_none()
 
     async def set_event_state(self, conn: AsyncConnection, event_id: str,
                               state: str, *, reason: str | None = None,

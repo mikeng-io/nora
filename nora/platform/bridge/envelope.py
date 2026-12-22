@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +18,50 @@ KINDS = V1_KINDS | frozenset({
     "message_metadata", "poll", "room", "membership", "pin", "artifact",
 })
 _SEP = "\x1f"
+#: How deep an envelope may nest: a bridge's reach 8, and Nora's door reads about 195.
+MAX_NESTING = 32
+#: The longest event id Nora's door takes as an operation's id; an id is `v<n>:` and 64 hex digits.
+MAX_EVENT_ID_CHARS = 128
+_INT_LIMIT = 2**63
+
+
+def _plain_text(text: str) -> bool:
+    """No NUL, which Postgres stores nowhere, and no lone surrogate, which is not UTF-8."""
+    if "\x00" in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def wire_ok(value: Any) -> bool:
+    """Whether `value` has a strict JSON form that Nora's door reads and Postgres stores: string
+    keys, finite numbers, integers within 64 bits, text without NUL or lone surrogate, and
+    nesting within MAX_NESTING. A bridge sends nothing else, and Nora records nothing else."""
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict | list) and depth > MAX_NESTING:
+            return False
+        if isinstance(item, dict):
+            if not all(isinstance(k, str) and _plain_text(k) for k in item):
+                return False
+            stack.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, list):
+            stack.extend((v, depth + 1) for v in item)
+        elif isinstance(item, str):
+            if not _plain_text(item):
+                return False
+        elif isinstance(item, bool) or item is None:
+            continue
+        elif isinstance(item, int):
+            if not -_INT_LIMIT <= item < _INT_LIMIT:
+                return False
+        elif not (isinstance(item, float) and math.isfinite(item)):
+            return False
+    return True
 
 
 def canonical_source_key(
