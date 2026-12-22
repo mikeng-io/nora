@@ -5,9 +5,14 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.domain.changes import line_change
 from nora.domain.external_files import external_files_json
+from nora.domain.lineage import PORTAL
 from nora.domain.media import media_json
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
+from nora.infra.sql.changes import publish
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 #: (platform, address) to the canonical person who holds that direct address, or None.
@@ -90,6 +95,15 @@ async def direct_line_owner(
     if owner is None and required:
         raise UnownedLineError(reason)
     return owner
+
+
+async def publish_portal_line(
+    conn: AsyncConnection, message: NormalizedMessage, direct_owner: str | None,
+) -> None:
+    """Tell the owner's streams of a new line of their portal room, in the writer's transaction,
+    so a rolled-back write sends nothing. No other line publishes."""
+    if direct_owner is not None and message.platform == PORTAL:
+        await publish(conn, line_change(direct_owner))
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:
