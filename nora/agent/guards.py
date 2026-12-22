@@ -431,7 +431,7 @@ class Deliverer:
             media_blobs=media_blobs,
         )
         # In a portal room her line is the delivery: written once, sent, never left pending.
-        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1)
+        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1, fulfils)
                 if self._target.platform == PORTAL else None)
         try:                                                   # record-first
             row_id = line.row_id if line else await self._store.append(

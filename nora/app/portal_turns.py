@@ -1,7 +1,9 @@
 """A portal turn's own steps before it takes its room's slot (docs/design/web/chat.md «One
-conversation»). A turn that already wrote her line ends with that line's act settled and no model
-call: one turn never answers twice. Then `direct` is asked again on the primary unit: denied ends
-the turn, and a `direct` that cannot be asked puts it back without spending an attempt."""
+conversation»). The acts of the lines a turn already wrote are settled. One that answers ends the
+turn with no model call: one turn never answers twice. A heads-up alone leaves the answer owed
+(docs/design/cognition/acts.md), so the turn runs again, its next line numbered after them. Then
+`direct` is asked again on the primary unit: denied ends the turn, and a `direct` that cannot be
+asked puts it back without spending an attempt."""
 
 from __future__ import annotations
 
@@ -29,8 +31,8 @@ class PortalTurns:
     async def ready(self, runner: Any, work: Any) -> bool:
         """Whether the claimed turn may take the slot. When not, it has been ended or put back."""
         lines = await self._written(work)
-        if lines:
-            await self._settle(work, lines)
+        await self._settle(work, tuple(lines))
+        if any(lines.values()):
             await runner._finish(work, "done", {"disposition": "answered"})
             return False
         allowed = await self._direct(work.conversation_id)
@@ -38,15 +40,20 @@ class PortalTurns:
             await runner._repark(work, seconds=None, waiting_for="direct_unavailable")
         elif not allowed:
             await runner._finish(work, "intentional_skip", {"admission": "direct_denied"})
+        else:
+            runner._adapters[PORTAL].next_line[f"w-{work.id}"] = 1 + max(
+                (int(handle.rsplit(":", 1)[1]) for handle in lines), default=-1)
         return bool(allowed)
 
-    async def _written(self, work: Any) -> tuple[str, ...]:
+    async def _written(self, work: Any) -> dict[str, bool]:
+        """This turn's lines, each with whether it answers (one recorded before the mark does)."""
         # Her newest lines of the room hold this turn's: no later turn of the room runs before it.
         mine = f"turn:{work.id}:"
         sent = await self._lines.own_sends(
             ((PORTAL, work.conversation_id),), start_ms=0, end_ms=_NEVER, limit=_NEWEST)
-        handles = (json.loads(hit.row.raw_json or "{}").get("message_id") for hit in sent)
-        return tuple(h for h in handles if isinstance(h, str) and h.startswith(mine))
+        raws = (json.loads(hit.row.raw_json or "{}") for hit in sent)
+        return {raw["message_id"]: raw.get("fulfils") is not False for raw in raws
+                if str(raw.get("message_id")).startswith(mine)}
 
     async def _settle(self, work: Any, lines: tuple[str, ...]) -> None:
         if self._acts is None:
