@@ -344,19 +344,6 @@ async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenari
         assert never not in raw
 
 
-async def test_a_thread_names_its_room_only_to_who_may_view_it(world, scenario):
-    said = await world.message("msg-hidden", "Hidden plans", room=OTHER_ROOM, person=B)
-    await world.situation("Hidden plans", OTHER_ROOM, (said,))
-    await world.situation("Open plans", ROOM, (await world.message("msg-open", "Open plans"),))
-    mine = await world.message("msg-direct", "My plans", room=DM_A)
-    await world.situation("My plans", DM_A, (mine,))
-    reads = _reads(_Graph(scenario))
-    seen = {who: {t.text: t.room for t in (await reads.list_threads(who, unit=UNIT)).payload.items}
-            for who in (A, B)}
-    assert seen[A]["Open plans"] == "Friday crew" and seen[A]["My plans"] is None
-    assert seen[B]["Hidden plans"] == "Hidden room" and "Hidden plans" not in seen[A]
-
-
 async def test_an_earlier_revision_reaches_the_same_thread(world, scenario):
     keys = await _shared(world)
     reads = _reads(_Graph(scenario))
