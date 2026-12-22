@@ -4,10 +4,12 @@
 
 | class | document | subject |
 |---|---|---|
-| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, due deliveries and the kinds a due delivery becomes |
+| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes |
 | design | [design/agent/README.md](design/agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion |
 | design | [design/agent/assembly.md](design/agent/assembly.md) | context assembly, how every model-facing prompt is built from declared blocks |
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
+| design | [design/agent/plugins.md](design/agent/plugins.md) | plugins, the operator-installed packages that add sources and actions to a region-neutral core |
+| design | [design/agent/skills.md](design/agent/skills.md) | skills, authored and learned, and the one catalogue a pass loads them from |
 | design | [design/agent/tools.md](design/agent/tools.md) | the tool registry, the permit that admits a tool to an occasion, and how results report |
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
 | design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
@@ -30,7 +32,7 @@
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
-| design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons graded by consequences |
+| design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
@@ -48,7 +50,7 @@
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, owner and audience, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
 | design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
-| design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
+| design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's two private conversations with Nora, one across their linked accounts and one on her own surface |
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
 | design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
@@ -84,7 +86,7 @@
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
-| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: one direct room, asking about what is on screen, progress and notifications |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |

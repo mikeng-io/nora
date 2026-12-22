@@ -19,16 +19,18 @@ from nora.computer import (
 )
 from nora.conversation import DirectScopeSource, TranscriptRows, messages_route
 from nora.documents import (
+    DocumentChangeAudience,
     documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
@@ -36,30 +38,53 @@ from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
+    MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    FreshProof,
+    Issuer,
     SessionAuthority,
     accounts_route,
+    identify_bearer,
     identify_operator,
-    identify_person,
     identify_person_token,
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    register_issuer_hand_offs,
+    resource_metadata,
     rooms_route,
     sessions_route,
     sign_in_steps,
     viewer_scopes,
 )
 from nora.policy import Policy
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, OperationRoute, build_door
+from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
+    ChangeHub,
+    ChangesRoute,
+    ChangeTimings,
+    CollectionRoute,
+    OperationRoute,
+    build_door,
+)
+from nora.web.v1.changes import Clock
 
 log = logging.getLogger("nora.app.api")
 
 PRIVATE_API_HOST = "127.0.0.1"
 PRIVATE_API_PORT = 9110
 PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
+
+# Keep-alives inside a proxy's 60 s idle limit; a check every 10 s answered within 5, so a lost
+# room is told, or an ended session closes the stream, within 15 s; an hour's life; a person's
+# few devices, well under the door.
+LIVE_CHANGE_TIMINGS = ChangeTimings(
+    keepalive=15.0, decide=1.0, check=10.0, check_timeout=5.0, life=3600.0,
+    per_person=4, total=256, slow_bound=32,
+)
 
 
 def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
@@ -118,30 +143,39 @@ def build_public_door(
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
+    changes: ChangesRoute | None = None,
+    issuer: Issuer | None = None,
+    issuer_url: str | None = None,
+    resource_url: str | None = None,
+    fresh_proof_seconds: float | None = None,
+    max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
-    """Build the instrumented public door; accepts a person's session (cookie or bearer,
-    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
-    for route in routes:
-        if CallerKind.PERSON not in route.callers:
+    """Build the instrumented public door for person routes: a session (cookie or bearer, never
+    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
+    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
+        raise ValueError("issuer, issuer_url and resource_url must be set together")
+    if issuer is not None and not (issuer_url and resource_url):
+        raise ValueError("issuer_url and resource_url must not be empty")
+    if issuer is not None and portal_origin is None:
+        raise ValueError("the issuer's hand-offs need a configured portal_origin")
+    if (issuer is None) != (fresh_proof_seconds is None):
+        raise ValueError("issuer and fresh_proof_seconds go together")
+    stream = (changes,) if changes is not None else ()
+    for declared in (*routes, *operations, *blobs, *stream):
+        if CallerKind.PERSON not in declared.callers:
             raise ValueError(
-                f"public door serves only person routes; refusing {route.stable_name!r}"
-            )
-    for op_route in operations:
-        if CallerKind.PERSON not in op_route.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {op_route.stable_name!r}"
-            )
-    for blob in blobs:
-        if CallerKind.PERSON not in blob.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {blob.stable_name!r}"
+                f"public door serves only person routes; refusing {declared.stable_name!r}"
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
-        return await identify_person(
+        return await identify_bearer(
             authorization,
             bindings=bindings,
             sessions=sessions,
+            issuer=issuer,
+            audience=resource_url,
+            max_lifetime=max_token_lifetime,
         )
 
     async def _identify_cookie(cookie_value: str | None) -> Caller | None:
@@ -167,12 +201,20 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
+        changes=changes,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(_no_store)
+    if (issuer is not None and issuer_url and resource_url and portal_origin
+            and fresh_proof_seconds is not None):
+        register_issuer_hand_offs(
+            app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
+                                   window=timedelta(seconds=fresh_proof_seconds)))
+        app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app
 
@@ -341,6 +383,28 @@ def public_operations(
             )
         )
     return tuple(routes)
+
+
+def live_changes(
+    *,
+    database_url: str,
+    topology: TopologySource,
+    authority: AuthorityService,
+    timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
+    clock: Clock | None = None,
+    health_interval: float = 15.0,
+    health_timeout: float = 5.0,
+    backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
+) -> ChangesRoute:
+    """The change stream, its documents audience and its one listening connection, which
+    opens and closes with the door that serves it."""
+    named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
+    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}, timings, clock)
+    listener = ChangeListener(
+        listen_dsn(database_url), hub, health_interval=health_interval,
+        health_timeout=health_timeout, backoff=backoff,
+    )
+    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:

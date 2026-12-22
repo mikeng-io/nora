@@ -11,8 +11,26 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args, runtime_checkable
 from uuid import UUID
 
+from nora.domain.api import ContractName
+from nora.domain.changes import Change
+
 #: A room as the policy keys it: `(platform, conversation_id)`.
 RoomKey = tuple[str, str]
+
+#: The collections a new document or a new revision touches.
+WRITTEN_COLLECTIONS = ("documents", "revisions")
+
+
+def document_change(room: RoomKey, collections: tuple[str, ...]) -> Change:
+    """The change a document write in `room` publishes; the room is the contract's scope."""
+    return Change(ContractName.DOCUMENTS, collections, room)
+
+
+def state_change_collections(before: str, after: str) -> tuple[str, ...]:
+    """What a change of state touches: nothing when it stays, revisions too when it hides them."""
+    if before == after:
+        return ()
+    return WRITTEN_COLLECTIONS if "deleted" in (before, after) else ("documents",)
 
 #: Keep lifecycle states aligned with the database constraint.
 DocumentState = Literal["active", "archived", "deleted"]

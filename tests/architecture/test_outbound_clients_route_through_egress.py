@@ -18,6 +18,8 @@ SEAMS = {
     "discord": "aiohttp for direct REST and Gateway; voice sockets require isolation",
     "redis": "socket guard admits only the case's Redis Unix socket",
     "sqlalchemy": "case database DSN and socket guard for the asyncpg transport",
+    "asyncpg": "the change listener's one connection to the engine's own database DSN; "
+               "the socket guard as for sqlalchemy, and no subject opens the public door",
     "socket": "owned and admitted DNS/connect/send only",
     "ssl": "TLS handshakes and writes over the guarded socket",
     "urllib.request": "Life360 collector runs outside the subject; socket guard refuses egress",

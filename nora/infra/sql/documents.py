@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.documents import (
+    WRITTEN_COLLECTIONS,
     DocumentAuthority,
     DocumentCommitUncertainError,
     DocumentCursor,
@@ -37,10 +38,13 @@ from nora.domain.documents import (
     StoredRevision,
     VisiblePage,
     VisibleSlice,
+    document_change,
     ensure_utc_document,
     is_handle,
     normalize_query,
+    state_change_collections,
 )
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema import (
     DOCUMENT_OPERATION,
     DOCUMENT_REVISION,
@@ -317,6 +321,7 @@ class SqlDocumentStore:
                 sa.insert(DOCUMENT_REVISION).values(_revision_values(document_id, 1, revision))
             )
             stored = await self._one(conn, document_id)
+            await publish(conn, document_change((platform, conversation_id), WRITTEN_COLLECTIONS))
         if stored is None:  # written in this transaction a moment ago
             raise RuntimeError(f"document {document_id} vanished inside its own transaction")
         return stored
@@ -372,6 +377,11 @@ class SqlDocumentStore:
                     )
                 )
                 stored = await self._one(conn, document_id)
+                if stored is not None:
+                    await publish(conn, document_change(
+                        (stored.summary.platform, stored.summary.conversation_id),
+                        WRITTEN_COLLECTIONS,
+                    ))
                 await _commit_transaction(trans, operation=operation)
                 committed = True
             except IntegrityError:
@@ -436,6 +446,11 @@ class SqlDocumentStore:
                         )
                     )
                 stored = await self._one(conn, document_id)
+                touched = state_change_collections(current_state, state)
+                if stored is not None and touched:
+                    await publish(conn, document_change(
+                        (stored.summary.platform, stored.summary.conversation_id), touched,
+                    ))
                 await _commit_transaction(trans, operation=operation)
                 committed = True
             finally:

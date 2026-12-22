@@ -1,7 +1,7 @@
 """Account-exact authentication evidence, distinct from service authority and consent."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from nora.domain.identity import Identifier
@@ -95,6 +95,38 @@ class PersonSession:
             raise ValueError("PersonSession.authenticated_at must be timezone-aware")
         if self.expires_at.tzinfo is None or self.expires_at.utcoffset() is None:
             raise ValueError("PersonSession.expires_at must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class IssuedToken:
+    """What the issuer says of one live access token of a client sign-in: whose, through
+    which client, and for which audiences. Never the token itself."""
+
+    subject: str
+    client_id: str
+    audience: tuple[str, ...]
+    lifetime: timedelta  # from issue to expiry, as the issuer states it
+    approved: bool = False  # carries the mark Nora puts on what a person approved
+
+    def __post_init__(self) -> None:
+        if not self.subject.strip() or not self.client_id.strip():
+            raise ValueError("IssuedToken needs a subject and a client")
+
+
+@dataclass(frozen=True)
+class ConsentRequest:
+    """A client sign-in waiting for a person's approval: the person the issuer was told is
+    signed in, the client asking and what it asks for."""
+
+    subject: str
+    client_id: str
+    client_name: str
+    scopes: tuple[str, ...]
+    audience: tuple[str, ...]
+    grant_types: tuple[str, ...] = ()
+    redirect_uris: tuple[str, ...] = ()
+    public: bool = False
+    own_lifespans: bool = True
 
 
 @dataclass(frozen=True)

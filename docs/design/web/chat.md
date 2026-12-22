@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the conversation with Nora in the portal: one direct room, asking about what is on screen, progress and notifications"
+subject: "the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications"
 owns:
   - asked about: "the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text"
   - progress: "which step a running pass is at, named in plain words and never with its content"
@@ -16,10 +16,10 @@ links:
 ## One conversation
 
 Talking with Nora in the portal is talking in the person's
-[direct room](../identity/direct-messages.md). The portal is one more surface of
-it, beside the person's chat accounts: the history shows every line of the room,
-marked with where it was said, and something begun on a phone's messenger
-continues in the portal.
+[portal room](../identity/direct-messages.md#the-portal-room): their private conversation
+with her on her own surface, apart from the one on their chat accounts. The portal
+shows its lines and no others. Nothing said on Signal, WhatsApp or another account
+appears in it, and nothing said in it is sent there.
 
 - The portal needs no bridge, because Nora owns both ends. [Nora's
   API](../api/contracts.md#telling-nora-something) is the intake: a `message` operation
@@ -29,7 +29,7 @@ continues in the portal.
   a platform would. The surface is her API, one for every client of it: a message from
   the [command line](../api/callers.md#the-command-line) is said there too. There is no
   account to resolve or link. The sender is the signed-in person and the room is their
-  direct room; Nora stamps both, and neither is taken from the request. The message's
+  portal room; Nora stamps both, and neither is taken from the request. The message's
   handle on this surface is its operation's identity, so sending it twice records it
   once.
 - **It is durable before it is acknowledged.** The message and the turn it is owed are
@@ -46,12 +46,11 @@ continues in the portal.
   [until its work is durable](../platform/README.md#inbound): admission is asked again,
   and the scope's slot is taken. The operation is never sent again for it, and a reply
   already recorded is never written twice.
-- A reply goes to the surface the message came from. A reply to the portal is
-  delivered once it is recorded where the person can read it, so its outcome is
-  never uncertain. It is not also sent to their chat account.
-- Something due later is not a reply. When it was begun in the portal it goes to the
-  chat account the person last wrote from, where they will see it, and to the portal
-  only when they have none.
+- A reply is delivered once it is recorded in the portal room, where the person reads
+  it, so its outcome is never uncertain. It is never sent to a chat account.
+- Something due later that was begun in the portal is delivered there too, never to a
+  chat account. A device the person lets be [notified](#notifications) is told that she
+  wrote.
 - The portal opens no group conversation. Nora reaches a group from here only by a
   relay or an approved [draft](cards.md#drafts).
 
@@ -72,7 +71,7 @@ its reference and the part that was picked; code keeps the part only if that lin
 it. So her own words can be put back to her and never words she did not write.
 
 A reference that no longer resolves is shown to her as unavailable. Asking is
-offered only where the direct room can read: what belongs to an affiliate unit is
+offered only where the portal room can read: what belongs to an affiliate unit is
 shown there but cannot be asked about, because a direct room
 [reads no affiliate unit](../cognition/boundaries.md#scope).
 

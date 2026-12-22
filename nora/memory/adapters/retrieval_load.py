@@ -120,8 +120,6 @@ def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict
     kind = image.get("source_kind")
     content: dict[str, object] = {"kind": kind}
     content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
-    if image.get("media_withheld"):
-        return content
     if ((place := image.get("location")) and (person := image.get("person"))
             and (target is None or location_shown(person, target))):
         content["location"] = place
