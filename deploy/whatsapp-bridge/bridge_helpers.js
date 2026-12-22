@@ -806,6 +806,9 @@ export function extractMessageEvent(msg, { lidToPhone = {}, phoneToLid = {}, rec
     // in one second would otherwise tie, and the later could be discarded.
     timestamp_ms: (editOf && toNumber(proto?.timestampMs)) || timestampMs(msg.messageTimestamp),
     mentioned,
+    // WhatsApp's tag-everyone: a count of mentions that are not JIDs, 1 for a tag-all. It names
+    // nobody, so it is not in `mentioned`.
+    tags_everyone: toNumber(contextInfo?.nonJidMentions) === 1,
     quoted,
     media,
     edit_of: editOf,

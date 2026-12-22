@@ -85,6 +85,13 @@ test('a text turn produces the NormalizedMessage dict + routing fields', () => {
   assert.deepEqual(msg.mentions, []);
 });
 
+test('the bridge flag rides the message dict as tags_everyone, strictly true', () => {
+  assert.equal(parseEvent({ ...MSG, tags_everyone: true }).msg.tags_everyone, true);
+  assert.equal(parseEvent(MSG).msg.tags_everyone, false);
+  assert.equal(parseEvent({ ...MSG, tags_everyone: 'yes' }).msg.tags_everyone, false);
+  assert.deepEqual(parseEvent({ ...MSG, tags_everyone: true }).msg.mentions, []);
+});
+
 test('DM conversations use the phone-JID form', () => {
   const { msg } = parseEvent({
     ...MSG, chat_jid: '85290000100@s.whatsapp.net', is_group: false, is_group_name: undefined,

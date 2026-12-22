@@ -627,7 +627,9 @@ async def touch_planes(
 async def message_graph_cues(
     conn: AsyncConnection, message: NormalizedMessage, self_ids: frozenset[str],
 ) -> tuple[str, ...]:
-    addressed = message.conversation_type == "dm" or bool(message.mentions & self_ids)
+    addressed = (
+        message.conversation_type == "dm" or message.addressed_by_tag(self_ids) is not None
+    )
     if not addressed and message.quote is not None:
         addressed = bool(await conn.scalar(sa.select(sa.exists().where(
             MESSAGES.c.platform == message.platform,

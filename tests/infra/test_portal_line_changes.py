@@ -1,5 +1,6 @@
-"""A new line of a portal room tells its owner's open streams, and nobody else's, that `graph`
-`messages` changed, from the append's own transaction through Postgres and the real stream.
+"""A new line of a portal room, or the end of a turn it is owed, tells its owner's open streams, and
+nobody else's, that `graph` `messages` changed, from the writer's own transaction through Postgres
+and the real stream.
 
 Nothing waits on a notice that must not come: a test that expects silence publishes a marker after
 the write, reads up to it, then lets the stream's grid run before it looks. Placeholders.
@@ -32,6 +33,7 @@ from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_chan
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.infra.sql.bridge_store import BridgeWork, SqlBridgeStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -298,6 +300,52 @@ async def test_the_notice_logs_metrics_and_spans_name_no_person_room_line_or_tex
     for secret in (OTHER, PERSON, FORMER, ROOM, UNIT, "Generated secret words"):
         assert secret not in told
     provider.shutdown()
+
+
+# --- a turn's end ------------------------------------------------------------
+
+
+async def _claimed_turn(scenario: Scenario, holder: str, platform: str = PORTAL) -> BridgeWork:
+    """A turn owed in `holder`'s room on `platform`, claimed as a runner claims it."""
+    bridge = SqlBridgeStore(scenario.engine)
+    async with scenario.engine.begin() as conn:
+        await bridge.enqueue_work(conn, event_id=None, kind="turn", ordinal=0, platform=platform,
+                                  account_key=platform, conversation_id=holder, payload={})
+    work = await bridge.claim_next(owner="fixture-runner", platform=platform,
+                                   conversation_id=holder)
+    assert work is not None
+    return work
+
+
+async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool = False) -> bool:
+    async with scenario.engine.begin() as conn:
+        return await SqlBridgeStore(scenario.engine).finish_work(
+            conn, work.id, generation=work.generation - stale, state=state)
+
+
+async def test_a_portal_turn_that_ends_without_a_line_tells_its_person_once(live: Live) -> None:
+    ada_task, ada = await live.stream(OTHER)
+    _, ben = await live.stream(PERSON)
+
+    assert await _end(live.scenario, await _claimed_turn(live.scenario, OTHER), "done")
+    assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
+
+    await live.quiet(ada, ben)  # one notice for Ada, none for Ben
+    assert not ada_task.done()
+
+
+async def test_a_bridged_turn_a_refused_fence_and_a_turn_tried_again_tell_nobody(
+    live: Live,
+) -> None:
+    ada_task, ada = await live.stream(OTHER)
+    portal = await _claimed_turn(live.scenario, OTHER)
+
+    assert await _end(live.scenario, await _claimed_turn(live.scenario, OTHER, "signal"), "done")
+    assert not await _end(live.scenario, portal, "done", stale=True)
+    assert await _end(live.scenario, portal, "retryable_failure")
+
+    assert await live.quiet(ada) == []
+    assert not ada_task.done()
 
 
 # --- done when 6 -------------------------------------------------------------

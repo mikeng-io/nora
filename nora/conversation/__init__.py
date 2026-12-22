@@ -4,12 +4,14 @@ route below stays importable by the composition root without the tool adapter tr
 from typing import Any
 
 from nora.conversation.adapters.api import messages_route as messages_route
+from nora.conversation.adapters.owed_turns import SqlOwedTurns as SqlOwedTurns
 from nora.conversation.adapters.portal_message import SqlPortalLines as SqlPortalLines
 from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
 )
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
+from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
 

@@ -1,7 +1,7 @@
 """Compare after custody so both versions contain handles. A newer edit with unchanged text is still
 written, because Signal addresses the next edit by its timestamp; only a true duplicate writes
-nothing. Changed mentions alone count as a change. A failed write ends as `audit_refused` and never
-raises."""
+nothing. Changed mentions or a changed tag-everyone alone count as a change. A failed write ends as
+`audit_refused` and never raises."""
 
 from __future__ import annotations
 
@@ -26,12 +26,16 @@ async def run(
     decision: Any = None,
 ) -> EditRecordOutcome:
     same_text = (message.body or "") == (original.body or "")
+    carries_tags = message.edit_of is None or message.edit_of.mentions_known
     same_mentions = (
-        original.mentions is None
-        or (message.edit_of is not None and not message.edit_of.mentions_known)
-        or message.mentions == original.mentions
+        original.mentions is None or not carries_tags or message.mentions == original.mentions
     )
-    unchanged = same_text and same_mentions
+    # A version stored before the flag was kept (None) cannot be told apart from this one.
+    same_tags = (
+        original.tags_everyone is None or not carries_tags
+        or message.tags_everyone == original.tags_everyone
+    )
+    unchanged = same_text and same_mentions and same_tags
     if unchanged and message.timestamp == (original.edited_ts or original.ts):
         return "edit_unchanged"
     inner = (
