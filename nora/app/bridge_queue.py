@@ -904,6 +904,10 @@ class WorkRunner:
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, queue_link=queue_link, slot_key=slot_key)
+        hold = CURRENT_HOLD.get()
+        if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
+            # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
+            raise HoldLost(hold.room)
         # A vetoed turn is terminal the same way a silent one is — the guards
         # refused, and a re-run would pay a model call to refuse again.
         if disposition in ("message_send", "recovered", "silent", "vetoed"):
@@ -911,7 +915,7 @@ class WorkRunner:
                                      "disposition": disposition}
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}
-        elif (hold := CURRENT_HOLD.get()) is not None and hold.lost:
+        elif hold is not None and hold.lost:
             # Stopped because a peer may hold the room: reparked by `_dispatch`, never counted.
             raise HoldLost(hold.room)
         else:

@@ -95,6 +95,7 @@ class RoomHold:
             CURRENT_HOLD.set(self)
             return await work
 
+        outer = CURRENT_HOLD.get()
         task: asyncio.Task[T] = asyncio.ensure_future(bound())
         self._task = task
         keeper = asyncio.ensure_future(self._keep())
@@ -106,6 +107,8 @@ class RoomHold:
                 raise HoldLost(self.room) from None
             raise
         finally:
+            if outer is not None and self.spoke:
+                outer.spoke = True  # a relay's words were heard: its caller must not repeat them
             keeper.cancel()
             await asyncio.gather(keeper, return_exceptions=True)
         return result

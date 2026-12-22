@@ -29,7 +29,7 @@ from nora.app.bridge_queue import (
     stream_name,
 )
 from nora.domain.models import NormalizedMessage
-from nora.engagement.slots import ConversationSlots
+from nora.engagement.slots import ConversationSlots, RoomHold
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES, ROOM_HOLD
@@ -492,6 +492,42 @@ async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
     await runner._execute(live)
     assert (await _work_row(store, live.id))["state"] == "done"
     assert h.sink.texts == ["recovered"]   # exactly one send, on retry
+
+
+async def test_a_reply_refused_by_a_stall_past_the_hold_is_still_owed(
+        bridge, redis_client, harness_factory, monkeypatch):
+    """The process freezes between confirming its hold and the send, past the hold's end: nothing
+    leaves, and the turn is retried instead of ending as a refusal the guards chose."""
+    h = await harness_factory(script=[ScriptedTurn(  # one attempt: no prose to recover a send from
+        tool_calls=[("message_send", {"text": "hello"})], final_text="")])
+    store, _, stream = bridge
+    h._engagement._slots = ConversationSlots(
+        maxlen=4, spawn=asyncio.ensure_future, holds=SqlRoomHolds(store._engine))
+    env = _envelope("nora are you there", 2021)
+    await _produce(redis_client, stream, env)
+    await _read_once(_reader(redis_client, store), store, env.event_id)
+    runner = _runner(store, redis_client, h, lease_seconds=30)
+    await runner._execute(await store.claim_next(owner="w-test", lease_seconds=30))
+    turn = await store.claim_next(owner="w-test", lease_seconds=30)
+
+    confirm = RoomHold.confirm
+
+    async def confirm_then_stall(self):
+        confirmed = await confirm(self)
+        self._valid_until = 0.0
+        return confirmed
+
+    with monkeypatch.context() as frozen:
+        frozen.setattr(RoomHold, "confirm", confirm_then_stall)
+        await runner._execute(turn)
+    assert h.sink.texts == []
+    assert (await _work_row(store, turn.id))["state"] == "pending"
+
+    h.set_script(FakeAgentRunner([ScriptedTurn(
+        tool_calls=[("message_send", {"text": "hello"})], final_text="hello")]))
+    await runner._execute(await store.claim_next(owner="w-test", lease_seconds=30))
+    assert h.sink.texts == ["hello"]
+    assert (await _work_row(store, turn.id))["state"] == "done"
 
 
 async def test_stale_generation_attempt_fences_without_effects(

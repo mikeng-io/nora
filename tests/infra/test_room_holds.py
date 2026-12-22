@@ -649,6 +649,30 @@ async def test_a_relay_that_sent_before_its_hold_was_lost_says_it_went(processes
     assert (await _send(relay))["status"] == "ok"
 
 
+async def test_a_job_that_relayed_before_its_hold_was_lost_is_never_delivered_again(
+    clean_pg_url, processes,
+):
+    a, job, heard = processes(), _job(), []
+    jobs = _store(clean_pg_url, "a")
+
+    async def relays_then_loses_its_room(occasion):
+        other = await a.try_acquire(("signal", "another-room"))
+        await other.run(_confirmed_speech(heard))
+        await a.release_and_dispatch(("signal", "another-room"))
+        CURRENT_HOLD.get().lose()
+        await asyncio.sleep(0)
+
+    try:
+        await jobs.create(job)
+        poller = _delivery(jobs, a, relays_then_loses_its_room, job)
+        await poller.tick()
+        await poller.tick()
+        assert heard == ["delivered"]  # the other room hears it once
+        assert (await jobs.get(job.id)).state.value == "failed"
+    finally:
+        await jobs.aclose()
+
+
 async def test_a_job_delivered_before_its_hold_was_lost_is_done(clean_pg_url, processes):
     job = _job()
     jobs = _store(clean_pg_url, "a")
