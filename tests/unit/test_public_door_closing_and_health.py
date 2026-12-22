@@ -116,3 +116,34 @@ async def test_stopping_ends_though_a_connection_never_closes(
         await process.shutdown()
 
     assert probing.ended == "interrupted"
+
+
+async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
+    """One question stops at once, the other is still closing its connection."""
+    probing = _Probing()
+
+    async def _closing() -> bool:
+        await probing.run(0)
+        return True
+
+    async def _at_once() -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    async def _never() -> None:
+        return None
+
+    readiness = Readiness({"quick": _at_once, "database": _closing}, boot=_never, timeout=60.0)
+    checking = asyncio.ensure_future(readiness.check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    await probing.closing.wait()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not checking.done()
+
+    probing.answers.set()
+    with pytest.raises(asyncio.CancelledError):
+        await checking
+    assert probing.ended == "closed"
