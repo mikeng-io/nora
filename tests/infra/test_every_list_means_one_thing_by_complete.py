@@ -38,6 +38,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "sessions"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
     ("system", "health"): "answers the whole list in one page",
+    ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "queues"): "answers the whole list in one page",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",

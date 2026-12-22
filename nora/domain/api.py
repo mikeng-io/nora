@@ -271,12 +271,14 @@ class Scope:
 @dataclass(frozen=True)
 class Page(Generic[T]):
     """Ordered slice of items with an opaque cursor; `complete` is false only when something is
-    missing that following `next_cursor` will not bring."""
+    missing that following `next_cursor` will not bring. `covers` is the time the items speak for,
+    from and until, where the answer states one."""
 
     items: tuple[T, ...]
     order: str
     next_cursor: str | None = None
     complete: bool = True
+    covers: tuple[datetime, datetime] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.items, tuple):

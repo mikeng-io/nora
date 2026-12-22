@@ -124,6 +124,8 @@ class SubCollectionRoute(Generic[ItemT]):
     query_type: type[BaseModel] | None = None
     paged: bool = False
     item_param: str = "sub_id"
+    #: Whether its pages say which time they speak for (`Page.covers`).
+    covers: bool = False
 
     def __post_init__(self) -> None:
         if not _COLLECTION_RE.fullmatch(self.name):
