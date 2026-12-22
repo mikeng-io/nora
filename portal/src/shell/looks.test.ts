@@ -30,3 +30,9 @@ test("two faces on a page share no inner names, and take their colours from the 
   expect(one).toContain("var(--face)");
   expect(one).not.toMatch(/#01010|#02020|#03030/);
 });
+
+test("a face carries only its drawing, and its eyes can move apart from it", () => {
+  const svg = face("person-a", undefined, "x");
+  expect(svg).not.toMatch(/<metadata|<script|\son\w+=/);
+  expect(svg).toMatch(/<g class="eyes"><use[^>]*component="eyes"/);
+});

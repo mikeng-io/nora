@@ -32,18 +32,28 @@ const style = new Style(moods);
 const PAINT = { "#010101": "var(--face-bg)", "#020202": "var(--face)", "#030303": "var(--face-ink)" };
 const kept = new Map<string, string>();
 
+/** The drawing without what is not drawn, its eyes in a group of their own because they move on their own. */
+function bare(source: string): string {
+  const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+  root.querySelector("metadata")?.remove();
+  const eyes = root.querySelector('use[data-dicebear-component="eyes"]');
+  const own = root.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "g");
+  own.setAttribute("class", "eyes");
+  eyes?.replaceWith(own);
+  if (eyes) own.append(eyes);
+  return new XMLSerializer().serializeToString(root);
+}
+
 /** The face as SVG. `uid` keeps its inner names apart from those of every other face on the page. */
 export function face(id: string, look: Look | undefined, uid: string): string {
   const { shape, eyes, mouth } = look ?? {};
   const key = [id, shape, eyes, mouth].join("/");
   let svg = kept.get(key);
   if (!svg) {
-    svg = new Drawn(style, {
+    svg = bare(new Drawn(style, {
       seed: id, backgroundColor: ["#010101"], faceColor: ["#020202"], inkColor: ["#030303"], cheeksProbability: 60,
       faceVariant: from(SHAPES, shape), eyesVariant: from(EYES, eyes, 6), mouthVariant: from(MOUTHS, mouth, 6),
-    }).toString().replace(/<!--.*?-->|<metadata.*?<\/metadata>/gs, "")
-      // The eyes move on their own, so they need a place of their own to move in.
-      .replace(/<use[^>]*component="eyes"\/>/, '<g class="eyes">$&</g>');
+    }).toString());
     for (const [stand, colour] of Object.entries(PAINT)) svg = svg.replaceAll(stand, colour);
     kept.set(key, svg);
   }
