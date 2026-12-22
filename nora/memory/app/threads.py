@@ -7,15 +7,12 @@ read opens and again before release; a change in between makes the read unavaila
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Literal, TypeVar
 
 from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
-from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -28,12 +25,21 @@ from nora.memory.app.api_reads import (
     Unsettled,
     now_utc,
 )
+from nora.memory.app.member_reads import (
+    MemberAccess,
+    MemberGraph,
+    ending,
+    raw_text,
+    read_twice,
+    reasoning,
+    row_identities,
+    row_people,
+)
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import (
     DeedAccount,
     GraphReadBudget,
     GraphReadResult,
-    GraphReadTime,
     GraphRow,
     ReadProjection,
 )
@@ -67,25 +73,14 @@ _RESTS: frozenset[str] = frozenset({"rests_on", "draws_on", "cites"})
 #: What a thread may show of a row it reaches: never a pass's output, act or deed item.
 _SHOWN_SOURCES = frozenset({"claim", "messages", "graph_exchange", "intention"})
 _RAW_WORDS = frozenset({"messages", "graph_exchange"})
-_REASONING = frozenset({"told", "deduced", "induced", "abduced"})
 _CLAIM_STATES = {"live": "current", "awaiting_weighing": "disputed", "retired": "retired",
                  "ended": "retired"}
-_ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
 _OUTCOMES = frozenset({"answered", "silent", "failed", "cut_off"})
 
 T = TypeVar("T")
 ThreadKind = Literal["intention", "situation"]
 ThreadState = Literal["open", "settled"]
 ClaimState = Literal["current", "disputed", "retired"]
-
-
-class MemberGraph(Protocol):
-    def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
-    ) -> AbstractAsyncContextManager[MemberRead]: ...
-
-
-MemberAccess = Callable[[str], Awaitable[Any]]
 
 
 @dataclass(frozen=True)
@@ -249,12 +244,7 @@ class ThreadReads:
             if len(opened) != 1:
                 raise NotVisible
             row = opened[0]
-            shape = _Walk()
-            parents, resting = await _shape(read, shape, (row,), content=True)
-            if not shape.complete:
-                raise Unsettled
-            mine = parents.get(row.graph_id, ()), resting.get(row.graph_id, ())
-            if not (is_anchor(row, *mine) or was_anchor(row, *mine)):
+            if await thread_of(read, row) is None:
                 raise NotVisible
             (draft,) = await _assemble(read, walk, (row,), self._guard.read_clock(), detail=True)
             return replace(draft, complete=walk.complete)
@@ -272,18 +262,10 @@ class ThreadReads:
         self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],
         names: Callable[[T], Iterable[str]],
     ) -> tuple[T, Mapping[str, ActivePerson]]:
-        """Run `work` in one snapshot, then look up names and ask access again, after it."""
-        time = GraphReadTime(self._guard.read_clock())
-        async with asyncio.timeout(self._timeout):
-            async with self._graph.open_member(unit, viewer, time, THREAD_BUDGET) as read:
-                if unit not in read.snapshot.units:
-                    raise NotVisible
-                result = await work(read, _Walk())
-            people = await self._guard.active_people(names(result))
-            after = await self._viewer_access(viewer)
-        if isinstance(after, CheckResult) or _access_key(after) != _access_key(read.snapshot):
-            raise Unsettled
-        return result, people
+        return await read_twice(
+            self._graph, self._guard, self._viewer_access, self._timeout, THREAD_BUDGET,
+            viewer, unit, lambda read: work(read, _Walk()), names,
+        )
 
     def _render(
         self, draft: _Draft, people: Mapping[str, ActivePerson], *, detail: bool = False,
@@ -297,18 +279,18 @@ class ThreadReads:
             room=self._guard.room_name(anchor.origin_room, draft.rooms, self._room_label),
             kind="intention" if anchor.kind == "intention" else "situation",
             text=self._text(anchor), state="open" if is_open(anchor) else "settled",
-            reasoning=None if account else _reasoning(anchor),
+            reasoning=None if account else reasoning(anchor),
             asserted_at=None if account else anchor.asserted_at,
-            ending=_ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
+            ending=ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
             items_since=draft.counts.get(anchor.graph_id),
-            people=_people(anchor, people),
+            people=row_people(anchor, people),
             next_delivery_at=due_at(anchor, now) if is_open_intention(anchor) else None,
             changed_at=draft.key.changed_at,
             rests_on=tuple(self._row(row, people, draft.counts) for row in rests),
-            next=tuple(ShownNext(k.graph_id, self._text(k), _people(k, people), due_at(k, now))
+            next=tuple(ShownNext(k.graph_id, self._text(k), row_people(k, people), due_at(k, now))
                        for k in kids if is_open_intention(k)),
             happened=(
-                *[ShownClosed(k.graph_id, self._text(k), _ending(k), ended_at(k), self._closer(
+                *[ShownClosed(k.graph_id, self._text(k), ending(k), ended_at(k), self._closer(
                     draft.closers.get(k.graph_id), people, draft.counts))
                   for k in kids if k.state == "ended"],
                 *[self._deed(d) for d in draft.deeds],
@@ -317,7 +299,7 @@ class ThreadReads:
         )
 
     def _text(self, row: GraphRow) -> str | None:
-        raw = _raw_text(row)
+        raw = raw_text(row)
         return self._guard.safe_text(raw) if raw else None
 
     def _row(
@@ -330,7 +312,7 @@ class ThreadReads:
         return ShownRow(
             id=row.graph_id, text=self._text(row), at=_at(row),
             by=people.get(author) if isinstance(author, str) else None,
-            part=row.part if claim else None, reasoning=_reasoning(row) if claim else None,
+            part=row.part if claim else None, reasoning=reasoning(row) if claim else None,
             state=_CLAIM_STATES.get(row.state) if claim else None,  # type: ignore[arg-type]
             items_since=counts.get(row.graph_id),
         )
@@ -413,7 +395,7 @@ async def _assemble(
             now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
-            names=tuple(person for row in named for person in _identities(row)),
+            names=tuple(person for row in named for person in row_identities(row)),
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
         ))
     return drafts
@@ -421,6 +403,19 @@ async def _assemble(
 
 async def _nothing() -> ShownThread:
     raise NotVisible
+
+
+async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
+    """The address of the thread `row` anchors, or anchored when it ended, else None; a
+    bound that stops the walk to what it serves leaves it unknown, never absent."""
+    shape = _Walk()
+    parents, resting = await _shape(read, shape, (row,), content=True)
+    if not shape.complete:
+        raise Unsettled
+    mine = parents.get(row.graph_id, ()), resting.get(row.graph_id, ())
+    if not (is_anchor(row, *mine) or was_anchor(row, *mine)):
+        return None
+    return thread_address(read.scope.unit, row.graph_id)
 
 
 async def _shape(
@@ -516,19 +511,6 @@ def _shows(read: MemberRead, row: GraphRow) -> bool:
     return not (row.source in _RAW_WORDS and read.from_direct_room(row))
 
 
-def _raw_text(row: GraphRow) -> str | None:
-    image = row.image or {}
-    if row.source == "messages":
-        value = image.get("current_body") or image.get("body")
-    elif row.source == "claim":
-        content = image.get("content")
-        value = content.get("text") if isinstance(content, Mapping) else content
-    else:
-        value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
-            image.get("content"))
-    return value if isinstance(value, str) else None
-
-
 def _changed(row: GraphRow) -> datetime | None:
     """When a row last changed; an ended intention shows its end, never when it was said."""
     return ended_at(row) if _ended_intention(row) else row.asserted_at
@@ -540,35 +522,3 @@ def _at(row: GraphRow) -> datetime | None:
 
 def _ended_intention(row: GraphRow) -> bool:
     return row.kind == "intention" and row.state == "ended"
-
-
-def _reasoning(row: GraphRow) -> str | None:
-    return _known(row, "reasoning", _REASONING)
-
-
-def _ending(row: GraphRow) -> str | None:
-    return _known(row, "ending", _ENDINGS)
-
-
-def _known(row: GraphRow, key: str, values: frozenset[str]) -> str | None:
-    value = (row.image or {}).get(key)
-    return value if isinstance(value, str) and value in values else None
-
-
-def _identities(row: GraphRow) -> Iterable[str]:
-    image = row.image or {}
-    author = image.get("person_id")
-    if row.source == "messages" and isinstance(author, str):
-        yield author
-    listed = image.get("identities")
-    if row.kind in ("intention", "claim") and isinstance(listed, list | tuple):
-        yield from (p for p in listed if isinstance(p, str))
-
-
-def _people(row: GraphRow, people: Mapping[str, ActivePerson]) -> tuple[ActivePerson, ...]:
-    found = (people[p] for p in _identities(row) if p in people)
-    return tuple({person.id: person for person in found}.values())
-
-
-def _access_key(snapshot: Any) -> tuple[Any, ...]:
-    return (snapshot.units, snapshot.rooms, snapshot.direct_units, dict(snapshot.room_units))
