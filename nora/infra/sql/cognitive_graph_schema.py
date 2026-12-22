@@ -222,7 +222,7 @@ CLAIM = sa.Table(
     sa.Column("grade", sa.Text),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
     sa.CheckConstraint(
-        "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill')",
+        "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill', 'sighting')",
         name="ck_claim_part",
     ),
     sa.CheckConstraint("state = 'tombstoned' OR content IS NOT NULL", name="ck_claim_content"),

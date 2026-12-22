@@ -27,6 +27,7 @@ from nora.memory.adapters.query_engine_ranges import (
 from nora.memory.adapters.query_engine_rows import handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.retrieval_load import (
     _CONDITION_FIELDS,
     _ROLE,
@@ -111,6 +112,7 @@ async def _load_rows(
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
     deed_details = await _deed_details(read, base)
+    sighted = await sighted_people(read, base)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
@@ -121,6 +123,8 @@ async def _load_rows(
             image = {**image, "result": f"Your document {handle} {description}"}
         if graph_id in deed_details:
             image = {**image, **deed_details[graph_id]}
+        if graph_id in sighted:
+            image = {**image, "sighted": sighted[graph_id]}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))

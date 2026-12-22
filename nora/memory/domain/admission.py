@@ -47,6 +47,7 @@ from nora.memory.domain.review_admission import (
     claim_evidence_refusal,
     review_operation,
 )
+from nora.memory.domain.sightings import SightingRefusal, misplaced_sighting
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -66,7 +67,7 @@ WriteRefusal = Literal[
     "not_this_delivery", "passive_commit_only", "citation_outside_pass",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded",
-    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal,
+    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
 
@@ -111,6 +112,7 @@ _OCCASIONS = {
     "wake": ("committed", "inferred"),
     "operator": ("inferred",),
     "review": ("inferred",),
+    "recognition": ("inferred",),
 }
 _OCCASION_PARTS = {
     "operator": frozenset(skills.LEARNED_PARTS), "review": frozenset({"grade"}),
@@ -252,6 +254,8 @@ class _Admission:
         if self.context.occasion == "review" and not review_operation(proposal):
             raise _RefusalError("occasion_basis", "basis")
         base, survivor = self._transition(proposal)
+        if misplaced_sighting(proposal, self.context.occasion, base):
+            raise _RefusalError("occasion_part", "part")
         if self.context.occasion == "operator" and (
             self.context.writer != "operator" or not isinstance(proposal, Retire)
             or base is None or base.kind != "claim" or base.part not in _OCCASION_PARTS["operator"]

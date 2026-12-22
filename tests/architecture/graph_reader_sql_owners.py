@@ -6,6 +6,9 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_load", "_document_entries"),
         ("nora.memory.adapters.query_engine_load", "_deed_details"),
     }
+    # Whom the selected items show, opened again through the same audience.
+    | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
+       ("nora.memory.adapters.sighting_limits", "sighting_revoked")}
     | {
         ("nora.memory.adapters.query_engine_rows", name)
         for name in (

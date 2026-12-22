@@ -3748,6 +3748,11 @@ SOCIAL_PERCEPTION = sa.Table(
     sa.Column("reason", sa.Text),
     sa.Column("at", sa.DateTime(timezone=True), nullable=False),
     _recorded_at(),
+    # What looking for faces found, whoever they were; null where nobody looked.
+    sa.Column("faces", sa.Text),
+    sa.CheckConstraint(
+        "faces IN ('found', 'nothing_found', 'unavailable')", name="ck_social_perception_faces",
+    ),
     sa.CheckConstraint("origin IN ('poll', 'backfill')", name="ck_social_perception_origin"),
     sa.CheckConstraint(
         "outcome IN ('ok', 'nothing_found', 'unavailable', 'failed', 'capped')",

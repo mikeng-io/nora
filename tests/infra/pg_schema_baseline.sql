@@ -1589,7 +1589,7 @@ CONSTRAINT ck_claim_guess CHECK (((state = 'tombstoned'::text) OR (part <> 'gues
 CONSTRAINT ck_claim_inferred_detail CHECK (((basis = 'inferred'::text) = ((reasoning IS NOT NULL) AND (confidence IS NOT NULL)))),
 CONSTRAINT ck_claim_kind CHECK ((kind = 'claim'::text)),
 CONSTRAINT ck_claim_non_guess CHECK (((part = 'guess'::text) OR ((prediction IS NULL) AND (window_end IS NULL)))),
-CONSTRAINT ck_claim_part CHECK ((part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'lesson'::text, 'situation'::text, 'grade'::text, 'skill'::text]))),
+CONSTRAINT ck_claim_part CHECK ((part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'lesson'::text, 'situation'::text, 'grade'::text, 'skill'::text, 'sighting'::text]))),
 CONSTRAINT ck_claim_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_claim_state CHECK ((state = ANY (ARRAY['live'::text, 'superseded'::text, 'hidden'::text, 'awaiting_weighing'::text, 'retired'::text, 'tombstoned'::text])))
 CONSTRAINT ck_claim_support_graph_basis CHECK ((basis = 'computed'::text)),
@@ -2116,6 +2116,7 @@ CONSTRAINT ck_social_item_state_place CHECK (((place IS NULL) OR (source_state =
 CONSTRAINT ck_social_item_state_state CHECK ((source_state = ANY (ARRAY['gone'::text, 'hidden'::text, 'place'::text])))
 CONSTRAINT ck_social_item_story_frame_expires CHECK (((source_kind <> 'story_frame'::text) OR (expires_at IS NOT NULL)))
 CONSTRAINT ck_social_perception_calls CHECK ((calls >= 0)),
+CONSTRAINT ck_social_perception_faces CHECK ((faces = ANY (ARRAY['found'::text, 'nothing_found'::text, 'unavailable'::text]))),
 CONSTRAINT ck_social_perception_origin CHECK ((origin = ANY (ARRAY['poll'::text, 'backfill'::text]))),
 CONSTRAINT ck_social_perception_outcome CHECK ((outcome = ANY (ARRAY['ok'::text, 'nothing_found'::text, 'unavailable'::text, 'failed'::text, 'capped'::text])))
 CONSTRAINT ck_social_poll_graph_basis CHECK ((basis = 'observed'::text)),
@@ -4778,6 +4779,7 @@ extraction_id bigint NOT NULL,
 extraction_id bigint,
 extractor_confidence double precision NOT NULL,
 extractor_confidence double precision NOT NULL,
+faces text,
 fact_id uuid NOT NULL,
 fact_id uuid NOT NULL,
 fact_key text,

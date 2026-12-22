@@ -15,7 +15,7 @@ from typing import Any
 from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
-_PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade"})
+_PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade", "sighting"})
 #: Claim parts that are never a member's to read.
 _OPERATOR_PARTS = frozenset({"lesson"})
 _EVIDENCE_KINDS = frozenset({MESSAGE, UNRESOLVED})
