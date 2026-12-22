@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Literal, TypeGuard
+from weakref import WeakValueDictionary
 
 import aiohttp
 import discord
@@ -90,6 +91,7 @@ class ClientChannelDirectory:
     def __init__(self, client_getter: Callable[[], Any]) -> None:
         self._client_getter = client_getter
         self._fetched: dict[str, Any] = {}
+        self._lookups: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     async def resolve(self, *, channel_id: str) -> Any | None:
         """The channel from the cache, else from Discord, so a public thread outside the cache (an
@@ -100,6 +102,12 @@ class ClientChannelDirectory:
         cached = client.get_channel(int(channel_id)) or self._fetched.get(channel_id)
         if cached is not None:
             return cached
+        # One lookup per thread at a time, first come first served, so an edit that arrives during
+        # its message's lookup waits behind it.
+        async with self._lookups.setdefault(channel_id, asyncio.Lock()):
+            return self._fetched.get(channel_id) or await self._fetch(client, channel_id)
+
+    async def _fetch(self, client: Any, channel_id: str) -> Any | None:
         try:
             async with asyncio.timeout(_FETCH_SECONDS):
                 fetched = await client.fetch_channel(int(channel_id))

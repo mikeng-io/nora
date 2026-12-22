@@ -4,6 +4,7 @@ same path admitting an open thread or a forum post, cached or resolved from Disc
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -149,6 +150,29 @@ async def test_an_open_threads_events_reach_its_parent_room(tmp_path, kind, cach
     bridge, journal, thread = _world(tmp_path, PUBLIC, cache=cache)
     await _fire(bridge, kind, thread, cache)
     assert _rooms(journal) and set(_rooms(journal)) == {CONV}
+
+
+async def test_an_edit_waits_behind_its_messages_lookup(tmp_path):
+    bridge, journal, thread = _world(tmp_path, PUBLIC, cache="archived")
+    client, answer = bridge.current_client(), asyncio.Event()
+    lookups: list[int] = []
+
+    async def slow_first(channel_id: int) -> Any:
+        lookups.append(channel_id)
+        if len(lookups) == 1:
+            await answer.wait()
+        return thread
+
+    client.fetch_channel = slow_first
+    message = asyncio.create_task(bridge._capture_message(_message(_partial())))
+    edit = asyncio.create_task(bridge._capture_edit(_message(_partial(), edited=True)))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    answer.set()
+    await asyncio.gather(message, edit)
+    edits = [Envelope.from_fields(r["envelope"]).message["edit_of"] is not None
+             for r in journal.recover()]
+    assert (edits, len(lookups)) == ([False, True], 1)
 
 
 async def test_a_forum_post_reaches_the_forum_room(tmp_path):
