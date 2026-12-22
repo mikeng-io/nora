@@ -665,6 +665,16 @@ class IdentityAccess:
             raise CircleUnavailableError("current provider circle source is unavailable")
         return await self._presence_accounts.current_memberships()
 
+    async def current_circles(self) -> dict[str, frozenset[str]]:
+        """Who shares each selected circle now, recorded first where this access records; without
+        a managed source it is unavailable."""
+        from nora.domain.presence_circles import CircleUnavailableError
+
+        if self._presence_accounts is None:
+            raise CircleUnavailableError("current provider circle source is unavailable")
+        circles: dict[str, frozenset[str]] = await self._presence_accounts.current_circles()
+        return circles
+
     async def life360_refs(
         self, *, scope: Scope | None = None,
     ) -> tuple[tuple[Life360Membership, PersonRef], ...]:

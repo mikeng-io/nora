@@ -194,6 +194,39 @@ async def test_window_mark_strong_cue_new_item_excludes_own_and_is_idempotent(
     assert await SqlGraphStimuli(engine).read(_UNIT) == raised
 
 
+async def test_window_mark_re_reads_tagging_everyone_as_addressing_her(
+    engine: AsyncEngine,
+) -> None:
+    """The cue is computed when a message is written and again from the stored row when the
+    window is marked; both must give the same answer, so the stored envelope keeps the flag."""
+    now = _AT + timedelta(minutes=1)
+    reg = _registration(clock=lambda: now)
+    records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
+    plain = replace(
+        _Writer(engine, reg)._message(), timestamp=int(now.timestamp() * 1000), body="Dinner?")
+    await records.append(message=plain, person_id=_PERSON)
+    tagged = replace(
+        plain, timestamp=int((now + timedelta(seconds=10)).timestamp() * 1000),
+        tags_everyone=True)
+    await records.append(message=tagged, person_id=_PERSON)
+
+    def addressed(stimuli) -> int:
+        return sum(1 for s in stimuli if s.source == "messages" and "addresses_nora" in s.cues)
+
+    written = await SqlGraphStimuli(engine).read(_UNIT)
+    assert addressed(written) == 1, "written: only the tagged message addresses her"
+
+    await _clear_stimuli(engine)
+    rooms, people = _scope()
+    await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=_AT + timedelta(minutes=5), registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+
+    assert addressed(await SqlGraphStimuli(engine).read(_UNIT)) == 1
+
+
 async def _seed_stay_build(
     engine: AsyncEngine, reg, *, started_ms: int, ended_ms: int,
     open_start_ms: int | None = None, open_dwell_ms: int = 600_000,

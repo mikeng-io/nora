@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -83,20 +84,37 @@ def sign_in_steps(sign_in: CodeSignIn) -> tuple[SignInStep[Any, Any], ...]:
             return SignInStepResult(status=401)
         return SignInStepResult(status=503)
 
+    return _declared(_request_code, _redeem_session)
+
+
+def unavailable_sign_in_steps() -> tuple[SignInStep[Any, Any], ...]:
+    """Declare the same two steps for a door that cannot send a code: each answers unavailable,
+    so none says a code was sent when nothing was."""
+
+    async def _unavailable(_req: BaseModel) -> SignInStepResult:
+        return SignInStepResult(status=503)
+
+    return _declared(_unavailable, _unavailable)
+
+
+def _declared(
+    request_code: Callable[[Any], Awaitable[SignInStepResult]],
+    redeem_session: Callable[[Any], Awaitable[SignInStepResult]],
+) -> tuple[SignInStep[Any, Any], ...]:
     return (
         SignInStep(
             step=SignInStepName.CODE,
             request_type=SignInCodeRequest,
             response_type=SignInCodeResponse,
             success_status=202,
-            handler=_request_code,
+            handler=request_code,
         ),
         SignInStep(
             step=SignInStepName.SESSION,
             request_type=SignInSessionRequest,
             response_type=SignInSessionResponse,
             success_status=200,
-            handler=_redeem_session,
+            handler=redeem_session,
             sets_session_cookie=True,
         ),
     )

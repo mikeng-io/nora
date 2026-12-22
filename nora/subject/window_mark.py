@@ -17,7 +17,7 @@ from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.lineage import room_key
-from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
+from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json, parse_tags_everyone
 from nora.domain.social_stream import HIDING_STATES
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
@@ -116,7 +116,7 @@ async def _messages(
     m = MESSAGES.c
     rows = (await conn.execute(sa.select(
         m.id, m.graph_id, m.platform, m.conversation_id, m.conversation_type,
-        m.sender_id, m.sender_name, m.ts, m.body, m.mentions_json, m.quoted_ts,
+        m.sender_id, m.sender_name, m.ts, m.body, m.mentions_json, m.raw_json, m.quoted_ts,
         m.is_nora, m.person_id, m.origin_room, _event_time(MESSAGES).label("at"),
     ).where(
         m.unit == unit, visible_message_parent(), _in_window(MESSAGES, since, until),
@@ -130,6 +130,7 @@ async def _messages(
             row.platform, row.conversation_id, row.conversation_type or "group",
             row.sender_id, row.sender_name or "", int(row.ts), row.body or "", {},
             quote=quote, mentions=parse_mentions_json(row.mentions_json) or frozenset(),
+            tags_everyone=parse_tags_everyone(row.raw_json) is True,
         )
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
         stimulus = item_stimulus(
@@ -158,7 +159,7 @@ async def _edits(
 ) -> AsyncIterator[tuple[int, GraphStimulus]]:
     e, m = MESSAGE_EDIT.c, MESSAGES.c
     rows = (await conn.execute(sa.select(
-        e.id, e.graph_id, e.body, e.mentions_json, e.ts, e.origin_room,
+        e.id, e.graph_id, e.body, e.mentions_json, e.raw_json, e.ts, e.origin_room,
         _event_time(MESSAGE_EDIT).label("at"),
         m.id.label("parent_id"), m.platform, m.conversation_id, m.conversation_type,
         m.sender_id, m.sender_name, m.person_id, m.is_nora,
@@ -174,6 +175,7 @@ async def _edits(
             row.platform, row.conversation_id, row.conversation_type or "group",
             row.sender_id, row.sender_name or "", int(row.ts), row.body or "", {},
             mentions=parse_mentions_json(row.mentions_json) or frozenset(),
+            tags_everyone=parse_tags_everyone(row.raw_json) is True,
         )
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
         stimulus = item_stimulus(
