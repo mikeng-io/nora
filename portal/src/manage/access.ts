@@ -1,3 +1,4 @@
+import { sampled } from "../api/demo";
 import type { Action, ManageOp, Place, Statement } from "../api/proposed";
 
 /** What stands for somebody on one place, as one thing. To talk and to see are two statements, so one may stand without the other. */
@@ -21,7 +22,7 @@ export function given(own: Statement[]): Given {
 }
 
 /** What it takes to make this what stands on a place. What a member list holds cannot be taken back: `listed` says so, and then only a deny ends it. */
-export function toChoose(own: Statement[], who: Who, { id: place, primary }: Pick<Place, "id" | "primary">, choice: Choice): { ops: ManageOp[]; listed: boolean } {
+export function toChoose(own: Statement[], who: Who, { id: place, primary = false }: Pick<Place, "id" | "primary">, choice: Choice): { ops: ManageOp[]; listed: boolean } {
   const want = ALLOWS[choice], ops: ManageOp[] = [];
   const add = (kind: ManageOp["kind"], actions: Action[]) => { if (actions.length) ops.push({ kind, subject: who, actions, place }); };
   // Shut out of the unit where private messages are allowed, somebody has none of those either.
@@ -32,10 +33,10 @@ export function toChoose(own: Statement[], who: Who, { id: place, primary }: Pic
     add("deny", all.filter((a) => !states(own, a, "deny")));
     return { ops, listed: false };
   }
-  const kept = TALK.filter((a) => !want.includes(a) && held(a)?.sources.includes("member_list"));
+  const kept = TALK.filter((a) => !want.includes(a) && held(a)?.sources.some((from) => from.kind === "member_list"));
   add("retract_deny", all.filter((a) => states(own, a, "deny") && !kept.includes(a)));
   add("allow", want.filter((a) => !held(a)));
-  add("retract_allow", TALK.filter((a) => !want.includes(a) && held(a)?.sources.includes("authored")));
+  add("retract_allow", TALK.filter((a) => !want.includes(a) && held(a)?.sources.some((from) => from.kind === "authored")));
   add("deny", kept.filter((a) => !states(own, a, "deny")));
   return { ops, listed: kept.length > 0 };
 }
@@ -50,8 +51,10 @@ export function above(places: Place[], place: Place): Place[] {
   return next ? [next, ...above(places, next)] : [];
 }
 
+/** No operation of Nora's changes any of this yet, so only the sample can be changed. */
+const changeable = sampled;
 /** Whether the one who asks may write this there. */
-export const may = (place: Place | undefined, action: Action) => !!place?.actions.includes(action);
+export const may = (place: Place, action: Place["actions"][number]) => changeable && place.actions.includes(action);
 
 export const LOOKS_AFTER = ["manage_members", "manage_grants", "delegate"] as const;
 /** Whether somebody was given to look after a place. */

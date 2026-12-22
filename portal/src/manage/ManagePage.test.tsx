@@ -132,6 +132,34 @@ test("whoever may not decide it reads the same in words, with nothing to press",
   await press(row("Jonas").querySelector("button"));
   expect(at("lifts").textContent).toContain("Talk");
   expect(box.querySelectorAll(".person1 [role=radio], .person1 .b, .person1 [role=switch]")).toHaveLength(0);
+  await press(row("Theo").querySelector("button"));
+  expect([...box.querySelectorAll(".person1 .kept .st")].map((s) => s.textContent)).toEqual(["Yes", "No", "No"]);
+  expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(0);
+});
+
+test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {
+  const { nora } = await open();
+  expect(box.querySelector(".note.bad")).toBeNull();
+  const places = (await nora.resources()).payload!.map((p) => (p.kind === "space" ? { ...p, listing: "unavailable" as const } : p));
+  for (const view of ["people", "rooms"] as const) {
+    await act(async () => root!.unmount());
+    vi.spyOn(nora, "resources").mockResolvedValue({ outcome: "ok", when: "w", payload: places });
+    await open(view);
+    expect(box.textContent).toContain(view === "people" ? "Some rooms of Crag club may be missing here" : "Its rooms can't be listed right now");
+  }
+});
+
+test("where another place's member list holds it, that place is named", async () => {
+  const { nora } = await open();
+  const { statements } = nora;
+  await act(async () => root!.unmount());
+  vi.spyOn(nora, "statements").mockImplementation(async (place) => {
+    const read = await statements(place);
+    return { ...read, payload: read.payload!.map((s) => ({ ...s, sources: [{ kind: "member_list" as const, resource: "place-crag" }] })) };
+  });
+  await open();
+  await press(row("Jonas").querySelector("button"));
+  expect(at("lifts").textContent).toContain("From the member list of Crag club");
 });
 
 test("whoever cannot prove themselves yet is not given to look after it, and that is said", async () => {

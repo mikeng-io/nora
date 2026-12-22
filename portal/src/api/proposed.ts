@@ -108,28 +108,32 @@ export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 
-/* What whoever looks after something reads and changes there (docs/design/web/manage.md): `GET /v1/management/resources`
-   and `/statements?resource=`, which hold statements and never a verdict. */
+/* What whoever looks after something reads there (docs/design/web/manage.md), in the shape of `GET /v1/management/resources`
+   and `/statements?resource=`, which are on their way to master. They hold statements and never a verdict. */
 
 /** What a statement allows or denies, as docs/design/identity/access.md names them. */
 export type Action = "speak" | "view" | "direct" | "manage_members" | "manage_grants" | "delegate";
-/** One place in the part of the tree that the one who asks manages. Its top has no parent, whatever may lie above. */
+/** One place that the one who asks manages, with the management actions they hold there. One whose parent is not theirs has none, so there may be several tops. */
 export type Place = {
-  id: string; kind: "workspace" | "unit" | "space" | "room"; name: string | null; parent: string | null; platform: string | null;
-  /** The management actions that the one who asks holds there. */
-  actions: Action[];
+  id: string; kind: "workspace" | "unit" | "space" | "room"; name?: string | null; parent: string | null; platform?: string | null;
+  actions: ("delegate" | "manage_grants" | "manage_members")[];
   /** Named in the settings file, or found in its server. A retired one is no longer there and keeps its statements. */
   origin: "declared" | "discovered"; retired: boolean;
-  /** Of a unit, whether it is the one where private messages are allowed; of a room, what Nora does in it. */
-  primary: boolean; settings: RoomSettings | null;
+  /** Of a server, whether its rooms could be listed. */
+  listing?: "complete" | "unavailable" | null; settings?: RoomSettings | null;
+  /** Whether it is the unit where private messages are allowed. No read says so yet. */
+  primary?: boolean;
 };
-/** Whether she takes in everything said there or only what is said to her, what she may use, and whether she may say there where people are. */
-export type RoomSettings = { hears: "all" | "addressed"; tools: string[]; tells_where: boolean };
-/** What stands on one place for one subject. It stands while any of its sources holds it; one that is not in force yet is written and will be. */
-export type Statement = {
-  subject: Person | "anyone"; place: string; action: Action; effect: "allow" | "deny";
-  sources: ("authored" | "member_list")[]; since: string; in_force: boolean;
-};
+/** What Nora does in a room: takes in what is not said to her, says where people are, is where she writes from for the unit and does so unasked, and hears its server's voice channels. */
+export type RoomSettings = { purpose?: string | null; ambient: boolean; tools: string[]; location_disclosure: boolean; home_room: boolean; proactive: boolean; voice: boolean };
+/** Somebody's own act or a member list, which names whose it is only where the one who asks manages that. */
+export type Source = { kind: "authored" | "member_list"; resource?: string | null };
+export type StatementItem = { subject: Person | "anyone"; action: Action; effect: "allow" | "deny"; sources: Source[]; since: string; in_force: boolean };
+/** One statement with the place it stands on. It stands while any of its sources holds it; one that is not in force is written and has no effect yet, or none any more. */
+export type Statement = StatementItem & { place: string };
+
+/* What nobody can ask of Nora yet: who is in reach, and changing any of it. */
+
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must, and null where that is not known. */
 export type Managed = { person: Person; suspended: boolean; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };

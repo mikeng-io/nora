@@ -1,5 +1,5 @@
 // The sample's unit as somebody who looks after it reads and changes it.
-import type { Action, Done, ManageOp, Managed, Person, Place, Read, Statement } from "../proposed";
+import type { Action, Done, ManageOp, Managed, Person, Place, Read, RoomSettings, Source, Statement } from "../proposed";
 import { now as clockNow } from "../../now";
 import { ago, people, rooms } from "./common";
 import { announce } from "./state";
@@ -10,33 +10,34 @@ const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].ma
 
 const UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
 const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
-  ({ parent: UNIT, platform: null, actions: ["manage_members", "manage_grants", "delegate"], origin: "declared", retired: false, primary: false, settings: null, ...p });
+  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, ...p });
+const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
-  place({ id: `room-crag-${name}`, kind: "room", name, parent: CRAG, platform: "discord", origin: "discovered", settings: { hears: name === "general" ? "all" : "addressed", tools: ["Weather", "Places"], tells_where: false }, ...more });
+  place({ id: `room-crag-${name}`, kind: "room", name, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
   place({ id: UNIT, kind: "unit", name: "Friends", parent: null, primary: true }),
-  place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: { hears: "all", tools: ["Weather", "Places", "Transport", "Music"], tells_where: true } }),
-  place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: { hears: "all", tools: ["Places", "Transport"], tells_where: true } }),
-  place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord" }),
+  place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
+  place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: does(["Places", "Transport"], { location_disclosure: true }) }),
+  place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord", listing: "complete" }),
   channel("general"), channel("topos"), channel("lifts"), channel("summer-trip", { retired: true }),
-  place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: { hears: "addressed", tools: ["Places"], tells_where: false } }),
+  place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: does(["Places"], { ambient: false }) }),
 ];
 
-const TALK: Action[] = ["view", "speak"];
-const state = (subject: Person | "anyone", actions: Action[], at: string, days: number, { effect = "allow", sources = ["authored"], in_force = true }: Partial<Statement> = {}): Statement[] =>
+const TALK: Action[] = ["view", "speak"], AUTHORED: Source = { kind: "authored" };
+const state = (subject: Person | "anyone", actions: Action[], at: string, days: number, { effect = "allow", sources = [AUTHORED], in_force = true }: Partial<Statement> = {}): Statement[] =>
   actions.map((action) => ({ subject, place: at, action, effect, sources, since: ago(24 * days), in_force }));
-const list: Partial<Statement> = { sources: ["member_list"] }, deny: Partial<Statement> = { effect: "deny" };
+const list = (resource: string): Partial<Statement> => ({ sources: [{ kind: "member_list", resource }] }), deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [
   ...state(you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96),
   ...state(theo, [...TALK, "direct", "manage_members"], UNIT, 90),
-  ...state(mei, TALK, rooms.hikers.id, 61, list), ...state(mei, ["direct"], UNIT, 61), ...state(mei, TALK, CRAG, 40), ...state(mei, TALK, KYOTO, 11),
-  ...state(ravi, TALK, rooms.hikers.id, 58, list), ...state(ravi, ["direct"], UNIT, 58), ...state(ravi, TALK, "room-crag-lifts", 9),
+  ...state(mei, TALK, rooms.hikers.id, 61, list(rooms.hikers.id)), ...state(mei, ["direct"], UNIT, 61), ...state(mei, TALK, CRAG, 40), ...state(mei, TALK, KYOTO, 11),
+  ...state(ravi, TALK, rooms.hikers.id, 58, list(rooms.hikers.id)), ...state(ravi, ["direct"], UNIT, 58), ...state(ravi, TALK, "room-crag-lifts", 9),
   ...state(ada, ["view"], CRAG, 21), ...state(ada, TALK, "room-crag-topos", 20),
   ...state(jonas, TALK, "room-crag-lifts", 9),
-  ...state(lin, TALK, rooms.flat.id, 44, list),
+  ...state(lin, TALK, rooms.flat.id, 44, list(rooms.flat.id)),
   ...state(tobias, TALK, CRAG, 33), ...state(tobias, TALK, "room-crag-general", 6, deny),
-  ...state(bo, TALK, rooms.flat.id, 30, list), ...state(bo, [...TALK, "direct"], UNIT, 2, deny),
+  ...state(bo, TALK, rooms.flat.id, 30, list(rooms.flat.id)), ...state(bo, [...TALK, "direct"], UNIT, 2, deny),
   ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
@@ -60,12 +61,12 @@ function apply(op: ManageOp): Done {
   const is = (s: Statement) => subject(s) === op.subject && s.place === op.place && s.effect === effect && op.actions.includes(s.action);
   // Only what somebody gave can be taken back; a member list keeps its own hold.
   statements = statements.flatMap((s) => {
-    const sources = is(s) ? s.sources.filter((from) => from !== "authored") : s.sources;
+    const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
     return sources.length ? [{ ...s, sources }] : [];
   });
   if (op.kind.startsWith("retract")) return { outcome: "complete" };
   const held = statements.filter(is).map((s) => s.action), fresh = state(who, op.actions.filter((a) => !held.includes(a)), op.place, 0, { effect, in_force: false });
-  statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, "authored" as const] } : s)), ...fresh];
+  statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, AUTHORED] } : s)), ...fresh];
   void pause(SETTLES).then(() => {
     statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
     announce("manage");

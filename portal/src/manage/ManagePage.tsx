@@ -42,7 +42,7 @@ export function ManagePage({ view }: { view: View }) {
           <h1>{top?.name ?? t("manage.title")}</h1>
           <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
         </div>
-        {tops.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={top!.id} onValueChange={setChosen} items={tops.map((u) => ({ value: u.id, label: u.name }))} />}
+        {tops.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={top!.id} onValueChange={setChosen} items={tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") }))} />}
       </div>
       <nav className="tabs" aria-label={t("manage.title")}>
         {VIEWS.map((v) => (
@@ -101,6 +101,7 @@ function People({ people, unit, places, statements }: { people: Managed[]; unit:
             <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} value={find} onChange={(e) => setFind(e.target.value)} />
           </div>
         )}
+        {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: p.name ?? "" })}</p>)}
         <Board statements={statements} people={shown} unit={unit} rooms={places.filter((p) => p.kind === "room" && !p.retired)} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} statements={statements} />}
         </Board>

@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { portalLines } from "./messages";
-import { proposed, type Me, type Read } from "./proposed";
+import { proposed, type Me, type Read, type Statement } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -71,13 +71,13 @@ export const q = {
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
   health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
-  /** What the one who asks manages, with every statement on it: read a place at a time, and shown only once all of it is there. */
+  /** What the one who asks manages, with every statement on it: read a place at a time, and shown only once all of it is there. Statements do not say where they stand, so the page keeps it with them. */
   managed: queryOptions({
     queryKey: ["managed", "places"],
     queryFn: async () => {
       const { payload: places, ...answer } = await proposal(proposed.resources());
       const each = await Promise.all((places ?? []).map((p) => proposal(proposed.statements(p.id))));
-      return { ...answer, payload: places && { places, statements: each.flatMap((e) => e.payload ?? []) } };
+      return { ...answer, payload: places && { places, statements: each.flatMap((e, i) => (e.payload ?? []).map((s): Statement => ({ ...s, place: places[i]!.id }))) } };
     },
   }),
   managedPeople: queryOptions({ queryKey: ["managed", "people"], queryFn: () => proposal(proposed.managedPeople()) }),

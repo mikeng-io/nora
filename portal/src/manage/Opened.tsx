@@ -39,7 +39,7 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
     does(place.id, ops);
   };
   const whole = on(statements, who, unit.id), direct = !!states(whole, "direct") && !states(whole, "direct", "deny");
-  const keeps = may(unit, "delegate") || LOOKS_AFTER.some((a) => states(whole, a));
+  const keeps = unit.actions.includes("delegate") || LOOKS_AFTER.some((a) => states(whole, a));
   return (
     <div className={anyone ? "person1 alone swap" : "person1 swap"}>
       <div>
@@ -55,7 +55,7 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
                 <div className="one">
                   <div>
                     <b>{called(place)}</b>
-                    <Notes own={own} />
+                    <Notes own={own} places={places} />
                     {above(places, place).map((by) => ({ by, over: given(on(statements, who, by.id)) })).filter(({ over }) => over !== "none").map(({ by, over }) => (
                       <span className="small soft" key={by.id}>{t("manage.over", { what: t(GIVEN[over]), place: by.name ?? "" })}</span>
                     ))}
@@ -81,9 +81,9 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
               <ul className="accounts">{member.accounts.map((a) => <li key={a.platform + a.label} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? platformName(a.platform)}</li>)}</ul>
             </section>
           )}
-          {unit.primary && may(unit, "manage_grants") && (
+          {unit.primary && unit.actions.includes("manage_grants") && (
             <section>
-              <Kept id="k-direct" name={t("manage.privately")} note={t("manage.privatelyNote", { name })} on={direct} busy={busy || !!member?.suspended} onChange={(to) => does("direct", ([
+              <Kept id="k-direct" name={t("manage.privately")} note={t("manage.privatelyNote", { name })} on={direct} fixed={!!member?.suspended || !may(unit, "manage_grants")} busy={busy} onChange={(to) => does("direct", ([
                 [to && states(whole, "direct", "deny"), "retract_deny"], [to && !states(whole, "direct"), "allow"], [!to, "retract_allow"],
               ] as const).flatMap(([wanted, kind]) => (wanted ? [{ kind, subject: who, actions: ["direct"] as Action[], place: unit.id }] : [])))} />
               {sure("direct")}
@@ -96,7 +96,7 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
               {LOOKS_AFTER.map((action) => {
                 const held = !!states(whole, action) && !states(whole, action, "deny");
                 return (
-                  <Kept key={action} id={`k-${action}`} name={t(KEEPS[action].name)} note={t(KEEPS[action].note)} on={held} busy={busy || !!member?.suspended || !may(unit, "delegate") || (!held && member?.ready === false)} onChange={(to) => {
+                  <Kept key={action} id={`k-${action}`} name={t(KEEPS[action].name)} note={t(KEEPS[action].note)} on={held} fixed={!!member?.suspended || !may(unit, "delegate")} busy={busy || (!held && member?.ready === false)} onChange={(to) => {
                     const ops: ManageOp[] = [{ kind: to ? "allow" : "retract_allow", subject: who, actions: [action], place: unit.id }];
                     if (!to && !me) return does("keeps", ops);
                     setAsked({ at: "keeps", ops, go: t(to ? "manage.keeps.give" : "manage.keeps.take"), text: to ? t(`manage.sure.${action}`, { name, unit: unit.name ?? "" }) : t("manage.sure.own") });
@@ -113,25 +113,28 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
 }
 
 /** Where what stands on a place comes from and since when, and what of it is not as plain as the choice beside it. */
-function Notes({ own }: { own: Statement[] }) {
+function Notes({ own, places }: { own: Statement[]; places: Place[] }) {
   const talk = own.filter((s) => s.action === "speak" || s.action === "view"), first = talk.find((s) => s.effect === "deny") ?? talk[0];
   if (!first) return null;
-  const denied = talk.filter((s) => s.effect === "deny");
+  const denied = talk.filter((s) => s.effect === "deny"), list = first.sources.find((s) => s.kind === "member_list");
+  // Named only where it is another place's list, and one that the viewer manages.
+  const from = places.find((p) => p.id === list?.resource && p.id !== first.place);
   return (
     <>
       {given(own) === "speak" && <span className="small">{t("manage.given.speak")}</span>}
       {denied.length === 1 && <span className="small">{t(denied[0]!.action === "speak" ? "manage.only.speak" : "manage.only.view")}</span>}
-      <span className="small soft">{t(first.sources.includes("member_list") ? "manage.fromList" : "manage.since", { when: clock(first.since) })}</span>
+      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : "manage.since", { when: clock(first.since), place: from?.name ?? "" })}</span>
       {talk.some((s) => !s.in_force) && <span className="small soft">{t("manage.notYet")}</span>}
     </>
   );
 }
 
-function Kept({ id, name, note, on, busy, onChange }: { id: string; name: string; note: string; on: boolean; busy: boolean; onChange: (on: boolean) => void }) {
+/** Something somebody holds or does not: a switch, or in words where it is not the reader's to change. */
+function Kept({ id, name, note, on, fixed, busy, onChange }: { id: string; name: string; note: string; on: boolean; fixed: boolean; busy: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="kept">
       <div><b id={id}>{name}</b><span className="small soft">{note}</span></div>
-      <Switch aria-labelledby={id} checked={on} disabled={busy} onCheckedChange={onChange} />
+      {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={id} checked={on} disabled={busy} onCheckedChange={onChange} />}
     </div>
   );
 }
