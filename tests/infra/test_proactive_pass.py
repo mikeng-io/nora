@@ -375,6 +375,7 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "media_fetch",
         "media_search",
         "message_send",
+        "poll_create",
         "graph_read",
         "graph_search",
         "clock_read",

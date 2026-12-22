@@ -467,6 +467,16 @@ class SqlBridgeStore:
                 BRIDGE_ACTION.c.owner_id == owner_id))
             return [dict(r) for r in rows.mappings()]
 
+    async def vote_count(self, platform: str, account_key: str, poll: str) -> int:
+        """Votes this account has started on one poll, the one being cast included."""
+        async with self._engine.connect() as conn:
+            return int((await conn.execute(sa.select(sa.func.count()).where(
+                BRIDGE_ACTION.c.platform == platform,
+                BRIDGE_ACTION.c.account_key == account_key,
+                BRIDGE_ACTION.c.op == "vote",
+                BRIDGE_ACTION.c.request["poll"].astext == poll,
+                BRIDGE_ACTION.c.state.in_(("started", "confirmed", "uncertain"))))).scalar_one())
+
     async def work_generation(self, conn: AsyncConnection,
                               work_id: str) -> int | None:
         row = (await conn.execute(sa.select(BRIDGE_WORK.c.generation).where(

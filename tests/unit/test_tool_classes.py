@@ -79,7 +79,7 @@ SHARED_BOB = "fixture-shared-bob"
 _BEFORE_CALLED_SIGNAL = frozenset({
     "activity_query", "activity_read", "clock_read", "file_fetch", "gif_search", "image_create",
     "location_query", "location_read", "math_run", "media_fetch", "media_search", "member_list",
-    "member_search", "member_update", "message_send",
+    "member_search", "member_update", "message_send", "poll_create",
     "place_list", "place_read", "room_list", "route_search", "routine_read", "transcript_read",
     "transcript_search", "version_list", "version_read",
     "web_fetch", "web_search",
@@ -185,14 +185,14 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     }),
     (ToolScope(platform="discord", tag_turn=False, worker=True), {
         "computer_cancel", "document_list", "document_revise", "graph_commit", "graph_dispute",
-        "graph_read", "graph_search", "member_update", "social_engage", "social_read",
+        "graph_read", "graph_search", "member_update", "poll_vote", "social_engage", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "video_create",
     }),
     (ToolScope(platform="discord", tag_turn=False, engagement=True), {
         "checkpoint_update", "computer_cancel", "document_publish", "document_revise",
         "document_set_status", "graph_dispute", "member_update", "music_cancel", "music_play",
-        "music_read", "music_update", "skills", "social_engage", "social_read",
+        "music_read", "music_update", "poll_vote", "skills", "social_engage", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "tool_load", "video_create",
     }),

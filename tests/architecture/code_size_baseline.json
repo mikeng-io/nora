@@ -31,7 +31,7 @@
  "deploy/signal-bridge/wrapper.py": {
   "comment_blocks": 3,
   "file_lines": 822,
-  "internal_docstrings": 11
+  "internal_docstrings": 10
  },
  "deploy/stt/server.py": {
   "comment_blocks": 2,
@@ -191,7 +191,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1355
+  "file_lines": 1357
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -267,7 +267,7 @@
   "file_lines": 1513
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1759,
+  "file_lines": 1758,
   "functions": {
    "DiscordBridge._observation_events": 200
   }

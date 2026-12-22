@@ -454,6 +454,10 @@ class ReplyGuard(HookProvider):
                 if (key == name and not _flag(tool_input, "more")
                         and not _flag(tool_input, "heads_up")):
                     self._turn_is_over |= self.counts[name] >= self._budgets[name]
+            elif name == "poll_create":
+                # A poll is the answer once it lands; a failed one leaves her free to say so.
+                if self._landed(getattr(event, "result", None)):
+                    self._spoke = self._turn_is_over = True
             else:
                 self._spoke = True
                 self._turn_is_over |= self.counts.get(name, 0) >= self._budgets.get(name, 0)

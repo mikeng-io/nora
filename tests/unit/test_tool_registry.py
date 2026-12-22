@@ -200,7 +200,7 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     "subagent_create", "subagent_cancel",
     # the worker's checkpoint replaces a row's value, an act.
     "checkpoint_update",
-    "message_send",
+    "message_send", "poll_create", "poll_vote",
     # DEC-137: generation is an external side effect (provider call +
     # artifact hosting), never a read — the Dreamer may not generate.
     "image_create",

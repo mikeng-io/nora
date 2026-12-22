@@ -45,6 +45,9 @@ VERBS: tuple[str, ...] = (
     # the call itself, which the trace retains and the shared view projects to every later read.
     # Neither `write` nor `create` says so.
     "conclude",
+    # `vote` casts or replaces her selection in someone's poll: `send` would imply a message and
+    # `update` a record of hers, and the platforms name the act a vote.
+    "vote",
     # Documents (ADR 0020): `publish` makes a written piece readable in the web
     # app AND is how it is revised, one act with two outcomes (a new document, or
     # the next revision of one). `create` would say the thing is always new and

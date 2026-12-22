@@ -47,7 +47,7 @@ def test_the_registry_exposes_every_declared_tool():
         "transcript_search",
         "clock_read",
         "transcript_read",
-        "message_send",
+        "message_send", "poll_create",
         "gif_search",
         # which rooms this group has, and what is
         # said in one of them.
@@ -151,6 +151,8 @@ def test_budgets_match_todays_table():
         "message_send": 6, "gif_search": 2,
         "room_list": 4,
         "poll_list": 2, "poll_read": 4, "observation_query": 2,
+        # One poll, with one corrected try; a vote, then one change of mind.
+        "poll_create": 2, "poll_vote": 2,
         "member_list": 2, "member_search": 8, "member_update": 8,
         "graph_search": 16,
         "graph_read": 16,
@@ -198,7 +200,7 @@ def test_math_run_is_not_terminal_and_ends_no_turn():
     out and still has to say it. `time_shiftable` is meaningless here: unlike `clock_read`, `1485/7`
     does not depend on when it is asked."""
     assert ToolRegistry().terminal_tools() == frozenset(
-        {"message_send"}
+        {"message_send", "poll_create"}
     )
 
 def test_budgets_do_not_require_runtime_dependencies():
@@ -251,13 +253,13 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
            "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
-           "poll_list", "poll_read", "observation_query",
+           "poll_list", "poll_read", "poll_vote", "observation_query",
            "document_list", "document_revise", "social_read"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
         "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
-        "poll_list", "poll_read", "observation_query",
+        "poll_list", "poll_read", "poll_vote", "observation_query",
         "document_list", "document_revise", "social_read",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
@@ -550,6 +552,6 @@ def test_a_dreamer_build_omits_noticed_and_people_tools_that_a_tag_turn_holds():
 
     assert dreamer - tag == set()
     assert tag - dreamer == {
-        "member_update", "message_send", "image_create",
+        "member_update", "message_send", "poll_create", "image_create",
         "music_play", "music_cancel", "music_update",
     }

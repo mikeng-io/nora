@@ -447,6 +447,8 @@ func (v *V1) runOp(ctx context.Context, req ActionRequest) (string, string, []st
 
 	case "edit":
 		return reject("unsupported", "instagram has no outbound edit")
+	case "poll", "vote":
+		return reject("unsupported", "instagram messaging carries no polls")
 	}
 	return reject("invalid", "unknown op")
 }

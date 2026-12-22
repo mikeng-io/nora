@@ -57,6 +57,12 @@ pinned message.
 | pin | a covered pin set changed by deltas or snapshots |
 | shared artifact | source metadata linked to custody and perception; a preview is not the content; each responder's answer is separate, and an unreadable response is no withdrawal or attendance claim |
 
+Nora's own poll and vote are observations too. Her bridge drops her own
+platform events, so once the platform confirms her act the bridge captures it
+as the event a member's client would have produced: same object, option and
+voter identities, same admission, so later votes resolve against her poll. An
+unconfirmed act is never captured.
+
 Typing is never evidence: it is not persisted, shown or allowed to wake a
 pass. Presence, read receipts and passive social collection do not widen
 because this contract exists.
