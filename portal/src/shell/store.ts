@@ -18,3 +18,12 @@ export function store<T>(initial: T) {
     },
   };
 }
+
+/** A device may refuse storage; what needs it then goes without. */
+export function attempt<T>(work: () => T, otherwise: T): T {
+  try {
+    return work();
+  } catch {
+    return otherwise;
+  }
+}

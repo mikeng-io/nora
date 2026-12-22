@@ -3,6 +3,7 @@ import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
+import { Unavailable } from "../api/client";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
@@ -14,7 +15,7 @@ import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { signedOut, turn } from "./session";
+import { followOthers, recall, turn } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar } from "./people";
@@ -51,13 +52,15 @@ export function Frame() {
   const signedIn = demo.signedIn.use();
   const client = useQueryClient();
   const person = turn.use();
-  useEffect(() => { if (!signedIn) signedOut(client); }, [signedIn, client]);
+  useEffect(() => followOthers(client), [client]);
   return signedIn ? <Inside key={person} /> : <Navigate to="/sign-in" />;
 }
 
 function Inside() {
   useLiveChanges();
   useSignalRead();
+  const { isPaused, error } = useQuery(q.me);
+  useEffect(() => { if (isPaused || error instanceof Unavailable) recall(); }, [isPaused, error]);
   const offline = useOffline();
   const open = talk.open.use();
   const wide = useMedia(WIDE);

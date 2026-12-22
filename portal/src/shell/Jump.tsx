@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
 import { startAdding } from "../circle/moment";
 import { askAbout, talk } from "../conversation/state";
-import { say } from "../conversation/unsent";
+import { say, unsent } from "../conversation/unsent";
 import { t } from "../i18n";
 import { isDark } from "./dark";
 import { Spool } from "./icons";
@@ -50,7 +50,8 @@ function Box() {
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
   const found = matching(items, said).slice(0, said ? 8 : 9);
-  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
+  const { who } = unsent.use();
+  const shown: Item[] = said && who !== null ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
   const chosen = Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   const take = (i: Item | undefined) => {

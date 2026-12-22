@@ -178,8 +178,8 @@ function Devices() {
   const [ending, setEnding] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const { act, busy, failure } = useAct();
-  const written = holdsText(unsent.use());
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const own = unsent.use();
+  const written = holdsText(own);
   const end = async (id: string, here: boolean) => {
     if (here && written && !warned) return setWarned(true);
     setEnding(id);
@@ -188,7 +188,7 @@ function Devices() {
       const outcome = data?.payload?.outcome;
       return { outcome: outcome === "complete" || outcome === "rejected" ? outcome : "unavailable" };
     });
-    if (done && here && me) discard(me);
+    if (done && here && own.who !== null) discard(own.who);
   };
   return (
     <div className="blk">

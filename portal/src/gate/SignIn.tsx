@@ -1,10 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, MessageCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
 import { t } from "../i18n";
+import { signedOut } from "../shell/session";
 import { Brand } from "./Brand";
 
 type Step = { at: "choose" } | { at: "account" } | { at: "code"; challenge: string; platform: "signal" | "whatsapp" };
@@ -20,6 +22,9 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const client = useQueryClient();
+  // Whoever was here before, the next person starts from nothing.
+  useEffect(() => signedOut(client), [client]);
   const enter = () => {
     demo.signedIn.set(true);
     void navigate({ to: "/", viewTransition: true });

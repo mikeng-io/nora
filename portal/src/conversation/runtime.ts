@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { dayLabel, hourMinute } from "../time";
 import { shown } from "./lines";
 import { talk } from "./state";
-import { drop, refuse, say, took, type, unsent, writer, type Waiting } from "./unsent";
+import { drop, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said, and whether she refused it. */
 export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean };
@@ -39,7 +39,7 @@ export function useConversation(offline: boolean) {
   const first = latest.data?.payload?.lines[0]?.id;
   // Lines already said never change, so they are read once, back from the first one here.
   const before = useInfiniteQuery({ ...q.portalEarlier(first ?? ""), enabled: false });
-  const written = unsent.use().waiting;
+  const { who, waiting: written } = unsent.use();
   useSending(offline);
 
   const recorded = useMemo(
@@ -69,6 +69,7 @@ export function useConversation(offline: boolean) {
 
   const runtime = useExternalStoreRuntime<Entry>({
     messages: entries,
+    isDisabled: who === null,
     convertMessage: asMessage,
     onNew: take,
     hasEarlier: before.data ? before.hasNextPage : latest.data?.payload?.earlier ?? false,
@@ -94,14 +95,14 @@ function useSending(offline: boolean) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (offline || !next) return;
-    const who = writer();
     let again: ReturnType<typeof setTimeout>;
+    let over = false;
     void proposed.sendMessage(next).catch((): Act => ({ outcome: "unavailable" })).then(({ outcome }) => {
-      if (writer() !== who) return;
-      if (outcome === "unavailable") again = setTimeout(() => setAttempt((n) => n + 1), 5000);
+      // Its writer may have left meanwhile. Then nothing here bears its id, and the answer changes nothing.
+      if (outcome === "unavailable") { if (!over) again = setTimeout(() => setAttempt((n) => n + 1), 5000); }
       else if (outcome === "complete") took(next.id);
       else refuse(next.id);
     });
-    return () => clearTimeout(again);
+    return () => { over = true; clearTimeout(again); };
   }, [offline, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 }

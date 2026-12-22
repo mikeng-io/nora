@@ -97,11 +97,13 @@ How it moves is [desk motion](../appearance/motion.md).
 
 ## What stays on the device
 
-The device keeps the app itself, what the person has typed but not sent, and what they
-ticked on a [list](../documents/catalog.md) of hers. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+The device keeps the app itself, what the person has typed but not sent, what they
+ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. One she would not take stays with its
+shown nor sent while anyone else is signed in. So nothing can be typed or ticked until
+the portal knows who is there; when Nora cannot be asked, that is whoever was signed in
+last, which signing out and the sign-in page forget. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 

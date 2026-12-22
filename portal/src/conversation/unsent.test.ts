@@ -13,7 +13,6 @@ const told = () => dispatchEvent(new StorageEvent("storage", { key: null }));
 
 beforeEach(() => {
   localStorage.clear();
-  sessionStorage.clear();
 });
 
 describe("what is written and not sent", () => {
@@ -77,23 +76,27 @@ describe("what is written and not sent", () => {
     expect(texts(one)).toEqual([]);
   });
 
-  it("outlives a reload while it is not known who is here, and is then theirs", async () => {
+  it("cannot be written while it is not known who writes", async () => {
     const p = await page();
+    p.type("hello");
     p.say("hello", null);
+    p.ownStorage.setItem("ticks", "[1]");
+    expect(p.unsent.get()).toEqual({ who: null, draft: "", waiting: [] });
     expect(device()).toBe("");
-    const reloaded = await page();
-    expect(texts(reloaded)).toEqual(["hello"]);
-    reloaded.writtenBy("a");
-    expect(device()).toContain("hello");
-    expect(sessionStorage.length).toBe(0);
   });
 
-  it("goes when nobody was known and the session ends", async () => {
+  it("is not touched by an answer to what somebody else sent", async () => {
     const p = await page();
-    p.say("hello", null);
-    p.writtenBy(null);
+    p.writtenBy("a");
+    p.say("from a", null);
+    const { id } = p.unsent.get().waiting[0]!;
     p.writtenBy("b");
-    expect(texts(p)).toEqual([]);
-    expect(sessionStorage.length).toBe(0);
+    p.say("from b", null);
+    p.refuse(id);
+    p.took(id);
+    expect(p.unsent.get().waiting).toMatchObject([{ text: "from b" }]);
+    expect(p.unsent.get().waiting[0]).not.toHaveProperty("refused");
+    p.writtenBy("a");
+    expect(texts(p)).toEqual(["from a"]);
   });
 });

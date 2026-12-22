@@ -58,7 +58,7 @@ given its lines by `runtime.ts`. Diagrams, the conversation and documents load w
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
 kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
-who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
+who wrote it (`src/conversation/unsent.ts`), once `src/shell/session.ts` knows who that is, and signing out throws it away after saying so.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
 
 ## Language
