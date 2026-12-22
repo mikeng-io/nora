@@ -376,6 +376,26 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
 
 
+@pytest.mark.parametrize("damage", ["missing", "unreadable"])
+async def test_an_unreadable_admission_file_holds_the_update_and_never_refuses_it(world, damage):
+    artifact = world.tmp / "proj" / "telegram.json"
+    if damage == "missing":
+        artifact.unlink()
+    else:
+        artifact.write_text('{"revision": 1, "enab')
+    uid = world.fake.push(message=_message(GROUP, "sent before admission was known"))
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _until(lambda: bridge.state == "admission_unavailable")
+    assert uid in world.fake.pending_ids, "the update was never confirmed"
+    assert world.envelopes_in_journal() == []
+    world.project()  # the publisher writes it: the held update is admitted, not lost
+    await _confirmed_past(world, uid)
+    assert bridge.state == "reading"
+    assert [e["message"]["body"] for e in world.envelopes_in_journal()] == [
+        "sent before admission was known"]
+
+
 # ---- 4 · restarts -------------------------------------------------------------------------
 
 

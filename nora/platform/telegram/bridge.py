@@ -5,7 +5,8 @@ bridge never read together, including while one replaces the other. The bot's
 identity is read before anything is captured. An update is confirmed (the next
 `getUpdates` carries a higher offset) only after its journal append synced or
 admission refused it; a crash in between redelivers it and its source key
-recognises the repeat. A journal that cannot append stops the reading. A refused
+recognises the repeat. A journal that cannot append stops the reading, and an
+admission file that cannot be read holds the update rather than refusing it. A refused
 token is misconfiguration, an unreachable Telegram is retried, and a second
 reader or a webhook stops capture and is reported, never removed."""
 
@@ -54,11 +55,12 @@ log = logging.getLogger("nora.platform.telegram.bridge")
 LONG_POLL_SECONDS = 25
 _POLL_BUDGET_SECONDS = LONG_POLL_SECONDS + 15
 _LOCK_RETRY_SECONDS = 5.0
+_ADMISSION_RETRY_SECONDS = 5.0
 _MAX_BACKOFF_SECONDS = 60.0
 
 ReadingState = Literal[
     "starting", "standby", "reading", "unreachable", "token_refused",
-    "conflict", "journal_failed",
+    "conflict", "journal_failed", "admission_unavailable",
 ]
 READING_STATES: frozenset[str] = frozenset(get_args(ReadingState))
 
@@ -155,15 +157,28 @@ class TelegramBridge:
 
     # ---- admission ---------------------------------------------------------
 
-    def load_projection(self) -> dict[str, Any]:
+    def load_projection(self) -> dict[str, Any] | None:
+        """What policy admits, or None when it cannot be read: unknown, never a refusal."""
         try:
-            return json.loads((self.cfg.projection_dir / f"{PLATFORM}.json").read_text())
-        except (OSError, json.JSONDecodeError):
-            return {"revision": 0, "enabled": False}
+            proj = json.loads((self.cfg.projection_dir / f"{PLATFORM}.json").read_text())
+        except (OSError, ValueError):
+            return None
+        return proj if isinstance(proj, dict) else None
+
+    async def _admission(self) -> dict[str, Any]:
+        """Wait for a readable projection: confirming the update meanwhile would lose it."""
+        while (proj := self.load_projection()) is None:
+            if self.state != "admission_unavailable":
+                log.error("telegram admission file cannot be read; holding the update")
+            self.state = "admission_unavailable"
+            await self._sleep(_ADMISSION_RETRY_SECONDS)
+        if self.state == "admission_unavailable":
+            self.state = "reading"
+        return proj
 
     def _projected_unit(self, room: str) -> str | None:
         return projected_room_unit(
-            self.cfg.projection_dir / f"{PLATFORM}.json", self.load_projection(), room)
+            self.cfg.projection_dir / f"{PLATFORM}.json", self.load_projection() or {}, room)
 
     def _count(self, outcome: UpdateOutcome, reason: str = "") -> None:
         if self._metrics is not None:
@@ -260,7 +275,7 @@ class TelegramBridge:
             self._count(parsed.outcome, parsed.reason)
             return
         msg = parsed.message
-        proj = self.load_projection()
+        proj = await self._admission()
         if not admitted(proj, conversation_id=msg.conversation_id, sender_id=msg.sender_id,
                         conversation_type=msg.conversation_type):
             self._count("denied", "admission")
