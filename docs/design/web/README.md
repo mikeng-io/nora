@@ -41,7 +41,7 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went and what is coming; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices and the outside clients you allowed |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
@@ -97,12 +97,22 @@ How it moves is [desk motion](../appearance/motion.md).
 
 ## What stays on the device
 
-The device keeps the app itself and what the person has typed but not sent. It
-keeps nothing Nora holds: offline, the portal says so rather than showing an old
+The device keeps the app itself, what the person has typed but not sent, what they
+ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. Signing out discards it, after
-saying so.
+shown nor sent while anyone else is signed in. One she would not take stays with its
+writer, who sends it again or lets it go. Signing out discards all of it, after saying so
+when something was not sent.
+
+**Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
+read until then, and what she answers one person is never held where the next could see it.
+She is asked again whenever it may have changed: the network returned, the page was left and
+is looked at again, another open page changed it, or a read was refused. Until she has
+answered, what is on screen stays, and nothing is read, sent or done. When she cannot be
+asked, whoever was signed in last on the device finds their own unsent words and nothing of
+hers, and nothing is sent until she has said who is there. Signing out and the sign-in page
+forget who that was, and a change on one open page reaches the others.
 
 ## Invariants
 

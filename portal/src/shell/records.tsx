@@ -1,0 +1,54 @@
+import { useQuery } from "@tanstack/react-query";
+import type { LinkProps } from "@tanstack/react-router";
+import { FileText, UsersRound } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
+import { q } from "../api/queries";
+import { useWeek } from "../circle/data";
+import { PlaceIcon } from "../circle/parts";
+import { t } from "../i18n";
+import { useThreads } from "../threads/data";
+import { Spool } from "./icons";
+import { Avatar, platformName, useNames } from "./people";
+
+/** Something the person may see that has a name and a page. */
+export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search"> };
+
+/** Everything the person may see, by name: what the jump box goes to and `@` points at. */
+export const useRecords = (): Known[] => useAll().known;
+
+/** One record by its kind and id, and whether Nora answered at all when it is not there. */
+export function useRecord(kind: Known["kind"], id: string): { record: Known | undefined; error: unknown; answered: boolean } {
+  const { known, reads } = useAll();
+  return { record: known.find((r) => r.kind === kind && r.id === id), ...reads[kind] };
+}
+
+function useAll() {
+  const names = useNames();
+  const spoken = useQuery(q.rooms);
+  const rooms = spoken.data?.payload?.items;
+  const people = useQuery(q.identities);
+  const identities = people.data?.payload?.items;
+  const written = useQuery(q.documents);
+  const documents = written.data?.payload?.items;
+  const map = useQuery(q.week);
+  const { items: threads, error, all } = useThreads();
+  const week = useWeek();
+  const known = useMemo((): Known[] => [
+    ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } } })),
+    ...(identities ?? []).map((p): Known => ({
+      kind: "person", id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
+      to: week?.tracks(0).some((tr) => tr.person.id === p.id) ? { to: "/circle", search: { who: p.id } } : { to: "/people/$id", params: { id: p.id } },
+    })),
+    ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } } })),
+    ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } } })),
+    ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } } })),
+  ], [threads, identities, week, rooms, documents, names]);
+  const read = (r: { error: unknown; data?: unknown }) => ({ error: r.error, answered: !!r.data });
+  return { known, reads: { thread: { error, answered: all }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
+}
+
+/** Those whose name or kind holds every word typed. */
+export function matching<T extends { name: string; note?: string }>(all: T[], text: string): T[] {
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return all.filter((r) => words.every((w) => `${r.name} ${r.note ?? ""}`.toLowerCase().includes(w)));
+}

@@ -159,7 +159,9 @@ class IngestPipeline:
             "ingest",
             **{TRACE_KIND: "plumbing",
                "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
+               # A private chat's id is somebody's number.
+               **({} if message.conversation_type == "dm"
+                  else {"nora.conversation_id": message.conversation_id}),
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},
         ):
@@ -189,7 +191,7 @@ class IngestPipeline:
         # operator has not allowlisted is not recorded at all.
         with span("ingest.scope"):
             admitted = await scope_stage.run(
-                message=message, policy=self._allowlist, access=self._access, metrics=m,
+                message=message, policy=self._allowlist, metrics=m,
             )
         if not admitted:
             # Ends here, and ENDS VISIBLY: without the attribute an unallowlisted

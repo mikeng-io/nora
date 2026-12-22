@@ -186,6 +186,22 @@ jobs:
       - run: npm run check --prefix app
       - run: npm run build --prefix app
 
+  portal-static:
+    needs: classify
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-static']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --prefix portal
+      - run: npm run check --prefix portal
+      - run: npm run build --prefix portal
+
   whatsapp-bridge:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
@@ -675,7 +691,7 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' && 5 ||
           github.event_name == 'push' && 3 || 1 }}
     if: ${{ always() && inputs.level != 'named' }}
-    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     permissions:
       contents: read

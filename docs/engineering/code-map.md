@@ -50,7 +50,8 @@ are `config.py`, `config_google_cloud.py`, `config_identity.py`, `config_wake.py
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still
 to move.
 
-Outside `nora/`: the portal in `app/`, and the services in `deploy/`.
+Outside `nora/`: the portal in `portal/`, a static app ([ADR 0044](../adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)); the old
+portal in `app/` until the new one replaces it; and the services in `deploy/`.
 
 `tests/test_architecture_doc.py` keeps this map connected to the tree in one direction: every
 package and top-level module under `nora/` appears here. A name this map lists that no longer
