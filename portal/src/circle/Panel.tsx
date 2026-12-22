@@ -6,6 +6,7 @@ import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
+import { Glaze } from "../shell/Glaze";
 import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
@@ -44,9 +45,9 @@ export function Panel() {
     : day > 0 ? <DayAhead week={week} day={day} />
     : <Everyone week={week} />;
   return (
-    <div className="panel" ref={box}>
-      {body && <div className="in swap" key={adding ? "add" : shown}>{body}</div>}
-    </div>
+    <Glaze className="panel">
+      <div className="scrolls" ref={box}>{body && <div className="in swap" key={adding ? "add" : shown}>{body}</div>}</div>
+    </Glaze>
   );
 }
 

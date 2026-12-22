@@ -1,0 +1,53 @@
+// How the ribbon lies on each page. A page says it in parts of the space it leaves free, so it
+// lies the same way on any window.
+import type { Pose } from "./strands";
+
+type Box = { left: number; top: number; width: number; height: number };
+type Way = Omit<Pose, "line" | "wide"> & { line: [number, number][]; wide: [number, number, number] };
+
+const WAYS = {
+  threads: { line: [[1.46, -0.1], [0.62, 0.2], [1.1, 0.62], [0.5, 1.12]], wide: [0.16, 0.1, 0.2], turns: 2.2, shown: 0.55, gilt: 0, tied: 0.12 },
+  thread: { line: [[-0.36, 0.12], [0.5, -0.1], [0.7, 0.5], [1.5, 0.24]], wide: [0.08, 0.12, 0.2], turns: 1.8, shown: 0.5, gilt: 0, tied: 0.12 },
+  people: { line: [[1.5, 0.2], [0.7, 0.05], [0.9, 0.7], [0.3, 1.1]], wide: [0.2, 0.09, 0.16], turns: 2, shown: 0.5, gilt: 0, tied: 0.12 },
+  documents: { line: [[1.5, 0.16], [0.86, 0.5], [1.02, 0.8], [0.7, 1.1]], wide: [0.1, 0.07, 0.18], turns: 1.6, shown: 0.5, gilt: 0, tied: 0.12 },
+  you: { line: [[-0.36, 0.5], [0.3, 0.06], [0.66, 0.4], [1.5, 0.04]], wide: [0.2, 0.09, 0.2], turns: 2, shown: 0.55, gilt: 0, tied: 0.12 },
+  settings: { line: [[-0.36, 0.84], [0.34, 0.56], [0.6, 1.14], [1.5, 0.6]], wide: [0.1, 0.16, 0.24], turns: 2.6, shown: 0.85, gilt: 0, tied: 0.12 },
+  none: { line: [[1.2, -0.2], [1, 0.2], [1.1, 0.6], [1.2, 1.2]], wide: [0.1, 0.1, 0.1], turns: 2, shown: 0, gilt: 0, tied: 0.12 },
+} satisfies Record<string, Way>;
+
+const PAGES: [RegExp, keyof typeof WAYS][] = [
+  [/^\/$/, "threads"], [/^\/threads\//, "thread"], [/^\/(people|rooms)\//, "people"], [/^\/documents/, "documents"],
+  [/^\/you/, "you"], [/^\/(settings|manage|privacy|terms|approve)/, "settings"],
+];
+
+/** The ribbon's lie on a page. The map is a world of its own, so there it is put away. */
+export function poseFor(path: string, box: Box): Pose {
+  const way: Way = WAYS[PAGES.find(([p]) => p.test(path))?.[1] ?? "none"];
+  const unit = Math.min(box.width, box.height * 1.2);
+  return {
+    ...way,
+    line: way.line.map(([x, y]) => [box.left + x * box.width, box.top + y * box.height]),
+    wide: way.wide.map((w) => w * unit) as Pose["wide"],
+  };
+}
+
+/** From the last knot of the story on the sign-in page: one cord that opens out to everyone. */
+export function poseFromCord([x, y]: [number, number], width: number, height: number): Pose {
+  const low = height * 0.97;
+  return {
+    line: [[x, y], [x, y + (low - y) * 1.5], [width * 0.46, height * 1.02], [width * 1.06, height * 0.7]],
+    wide: [0.6, Math.min(74, height * 0.09), height * 0.3], turns: 2.3, shown: 1, gilt: 0.42, tied: 1,
+  };
+}
+
+/** From the loose end of her clasp: what she holds, going out across the top of her page. */
+export function poseFromClasp([x, y]: [number, number], { left, width, height }: Box): Pose {
+  // On a phone there is little way to go before the edge, so it goes there almost straight.
+  const narrow = width < 640;
+  return {
+    line: narrow
+      ? [[x, y], [x + width * 0.2, y + 64], [left + width * 0.8, y + 40], [left + width * 1.2, y - 60]]
+      : [[x, y], [x + width * 0.24, y + height * 0.21], [left + width * 0.8, y + height * 0.21], [left + width * 1.5, y - height * 0.04]],
+    wide: narrow ? [0.6, 20, 70] : [0.6, Math.min(48, height * 0.07), height * 0.17], turns: narrow ? 1.6 : 2.1, shown: 0.9, gilt: 0.4, tied: 1,
+  };
+}

@@ -1,4 +1,4 @@
-"""Web tests for `GET /v1/documents/blobs/{key}` on Nora's public v1 API door."""
+"""Web tests for `GET /v1/files/blobs/{key}` on Nora's public v1 API door."""
 
 from __future__ import annotations
 
@@ -234,12 +234,12 @@ async def test_contract_document_matches_router_and_rejects_invalid_registration
         for method in methods
     }
     assert doc_pairs == router_pairs
-    assert ("get", "/v1/documents/blobs/{key}") in doc_pairs
-    assert set(doc["paths"]["/v1/documents/blobs/{key}"]) == {"get"}
+    assert ("get", "/v1/files/blobs/{key}") in doc_pairs
+    assert set(doc["paths"]["/v1/files/blobs/{key}"]) == {"get"}
 
-    blob_op = doc["paths"]["/v1/documents/blobs/{key}"]["get"]
+    blob_op = doc["paths"]["/v1/files/blobs/{key}"]["get"]
     assert blob_op["x-nora-kind"] == "blob"
-    assert blob_op["x-nora-contract"] == "documents"
+    assert blob_op["x-nora-contract"] == "files"
     assert blob_op["x-nora-collection"] == "blobs"
     assert blob_op["x-nora-callers"] == ["person"]
     assert blob_op["x-nora-outcomes"] == ["ok", "nothing_found", "unavailable"]
@@ -247,8 +247,8 @@ async def test_contract_document_matches_router_and_rejects_invalid_registration
         "image/png", "image/jpeg", "image/gif", "image/webp",
     }
 
-    assert (await client.get("/v1/documents/blobs/any-key")).status == 401
-    bad_qs = await client.get("/v1/documents/blobs/any-key?extra=1", headers=HEADERS_A)
+    assert (await client.get("/v1/files/blobs/any-key")).status == 401
+    bad_qs = await client.get("/v1/files/blobs/any-key?extra=1", headers=HEADERS_A)
     assert bad_qs.status == 400
 
     async def _noop(_caller: Caller, _key: str) -> Read[BlobPayload]:
@@ -261,14 +261,14 @@ async def test_contract_document_matches_router_and_rejects_invalid_registration
         )
 
     person_only = BlobRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="document_blobs",
         callers=frozenset({CallerKind.PERSON}),
         media_types=("image/png",),
         handler=_noop,
     )
     op_only = BlobRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="op_blobs",
         callers=frozenset({CallerKind.OPERATOR}),
         media_types=("image/png",),
@@ -308,16 +308,16 @@ async def test_non_get_methods_and_disallowed_callers_equal_unknown_path(
     own_key = encode_blob_key(doc_a, sha)
 
     # Positive control: GET on own_key returns 200 with bytes.
-    ok_get = await client.get(f"/v1/documents/blobs/{own_key}", headers=HEADERS_A)
+    ok_get = await client.get(f"/v1/files/blobs/{own_key}", headers=HEADERS_A)
     assert ok_get.status == 200 and await ok_get.read() == PNG
 
     # HEAD, PUT, POST and DELETE on a declared blob path equal an unknown path byte for byte.
     for method in ("head", "put", "post", "delete"):
         r_unknown = await client.request(
-            method, "/v1/documents/does-not-exist/abc", headers=HEADERS_A,
+            method, "/v1/files/does-not-exist/abc", headers=HEADERS_A,
         )
         u_body = await r_unknown.read()
-        for path in (f"/v1/documents/blobs/{own_key}", "/v1/documents/blobs/any-key"):
+        for path in (f"/v1/files/blobs/{own_key}", "/v1/files/blobs/any-key"):
             r_blob = await client.request(method, path, headers=HEADERS_A)
             b_body = await r_blob.read()
             assert r_blob.status == r_unknown.status == 404, (method, path)
@@ -341,7 +341,7 @@ async def test_non_get_methods_and_disallowed_callers_equal_unknown_path(
         )
 
     person_only = BlobRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="document_blobs",
         callers=frozenset({CallerKind.PERSON}),
         media_types=("image/png",),
@@ -359,8 +359,8 @@ async def test_non_get_methods_and_disallowed_callers_equal_unknown_path(
     )
     op_client = await aiohttp_client(op_app)
     for method in ("get", "head", "put", "post", "delete"):
-        r_blob = await op_client.request(method, f"/v1/documents/blobs/{own_key}")
-        r_unknown = await op_client.request(method, "/v1/documents/missing/abc")
+        r_blob = await op_client.request(method, f"/v1/files/blobs/{own_key}")
+        r_unknown = await op_client.request(method, "/v1/files/missing/abc")
         assert r_blob.status == r_unknown.status == 404, method
         assert await r_blob.read() == await r_unknown.read(), method
         assert _stable_headers(r_blob) == _stable_headers(r_unknown), method
@@ -400,12 +400,12 @@ async def test_room_isolation_not_found_parity_and_detail_blobs(aiohttp_client: 
     expected_key_a = encode_blob_key(doc_a, sha_a)
     for ref in (str(doc_a), handle_of(doc_a)):
         detail = (await (await client.get(
-            f"/v1/documents/documents/{ref}", headers=HEADERS_A,
+            f"/v1/files/documents/{ref}", headers=HEADERS_A,
         )).json())["payload"]
         assert detail["media"] == [sha_a]
         assert detail["blobs"] == [{"key": expected_key_a, "hash": sha_a}]
         rev_detail = (await (await client.get(
-            f"/v1/documents/documents/{ref}/revisions/1", headers=HEADERS_A,
+            f"/v1/files/documents/{ref}/revisions/1", headers=HEADERS_A,
         )).json())["payload"]
         assert rev_detail["media"] == [sha_a]
         assert rev_detail["blobs"] == [{"key": expected_key_a, "hash": sha_a}]
@@ -418,13 +418,13 @@ async def test_room_isolation_not_found_parity_and_detail_blobs(aiohttp_client: 
 
     # Positive controls: each person reads their own room's picture.
     key_b = encode_blob_key(doc_b, sha_b)
-    ok_a = await client.get(f"/v1/documents/blobs/{expected_key_a}", headers=HEADERS_A)
+    ok_a = await client.get(f"/v1/files/blobs/{expected_key_a}", headers=HEADERS_A)
     assert ok_a.status == 200 and await ok_a.read() == PNG
-    ok_b = await client.get(f"/v1/documents/blobs/{key_b}", headers=HEADERS_B)
+    ok_b = await client.get(f"/v1/files/blobs/{key_b}", headers=HEADERS_B)
     assert ok_b.status == 200 and await ok_b.read() == JPEG
 
     # Bob cannot read Alice's picture.
-    bob_for_a = await client.get(f"/v1/documents/blobs/{expected_key_a}", headers=HEADERS_B)
+    bob_for_a = await client.get(f"/v1/files/blobs/{expected_key_a}", headers=HEADERS_B)
     assert bob_for_a.status == 404
     assert (await bob_for_a.json())["outcome"] == "nothing_found"
 
@@ -444,7 +444,7 @@ async def test_room_isolation_not_found_parity_and_detail_blobs(aiohttp_client: 
     )
     canonical_baseline: str | None = None
     for label, key in not_found_keys:
-        r = await client.get(f"/v1/documents/blobs/{key}", headers=HEADERS_A)
+        r = await client.get(f"/v1/files/blobs/{key}", headers=HEADERS_A)
         raw_bytes = await r.read()
         assert r.status == 404, label
         assert r.headers["Cache-Control"] == "no-store", label
@@ -489,7 +489,7 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
     for name, data, media_type in samples:
         sha = shas[name]
         key = encode_blob_key(doc_a, sha)
-        resp = await client.get(f"/v1/documents/blobs/{key}", headers=HEADERS_A)
+        resp = await client.get(f"/v1/files/blobs/{key}", headers=HEADERS_A)
         assert resp.status == 200, name
         assert resp.content_type == media_type, name
         assert resp.headers["Content-Length"] == str(len(data)), name
@@ -506,7 +506,7 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
 
     # Matching If-None-Match after full access check -> 304 with no body.
     r304 = await client.get(
-        f"/v1/documents/blobs/{png_key}",
+        f"/v1/files/blobs/{png_key}",
         headers={**HEADERS_A, "If-None-Match": f'"{png_sha}"'},
     )
     assert r304.status == 304
@@ -516,7 +516,7 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
 
     # Non-matching If-None-Match -> 200 with bytes.
     r200 = await client.get(
-        f"/v1/documents/blobs/{png_key}",
+        f"/v1/files/blobs/{png_key}",
         headers={**HEADERS_A, "If-None-Match": '"different"'},
     )
     assert r200.status == 200 and await r200.read() == PNG
@@ -524,7 +524,7 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
     # Disallowed viewer (Bob) with the EXACT right ETag (or *) -> 404, NEVER 304.
     for inm in (f'"{png_sha}"', f'W/"{png_sha}"', "*"):
         denied = await client.get(
-            f"/v1/documents/blobs/{png_key}",
+            f"/v1/files/blobs/{png_key}",
             headers={**HEADERS_B, "If-None-Match": inm},
         )
         assert denied.status == 404, inm
@@ -533,14 +533,14 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
 
     assert (
         metrics.get(
-            "nora_api_reads_total", contract="documents", collection="blobs", outcome="ok",
+            "nora_api_reads_total", contract="files", collection="blobs", outcome="ok",
         )
         == 6.0
     )
     assert (
         metrics.get(
             "nora_api_reads_total",
-            contract="documents",
+            contract="files",
             collection="blobs",
             outcome="nothing_found",
         )
@@ -579,7 +579,7 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
     key = encode_blob_key(doc_id, sha)
 
     # Positive control while Room A access holds.
-    pos = await client.get(f"/v1/documents/blobs/{key}", headers=HEADERS_A)
+    pos = await client.get(f"/v1/files/blobs/{key}", headers=HEADERS_A)
     assert pos.status == 200 and await pos.read() == PNG
 
     for extra_headers in ({}, {"If-None-Match": f'"{sha}"'}):
@@ -590,7 +590,7 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
         armed = True
 
         resp = await client.get(
-            f"/v1/documents/blobs/{key}", headers={**HEADERS_A, **extra_headers},
+            f"/v1/files/blobs/{key}", headers={**HEADERS_A, **extra_headers},
         )
         raw = await resp.read()
         assert blobs.reads == 1, "bytes must have been read before the release check ran"
@@ -622,7 +622,7 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     key_fail = encode_blob_key(doc_fail, sha)
     client_fail = await aiohttp_client(app_fail)
     with caplog.at_level(logging.DEBUG):
-        r_blob_down = await client_fail.get(f"/v1/documents/blobs/{key_fail}", headers=HEADERS_A)
+        r_blob_down = await client_fail.get(f"/v1/files/blobs/{key_fail}", headers=HEADERS_A)
     assert r_blob_down.status == 503
     assert r_blob_down.headers["Cache-Control"] == "no-store"
     assert (await r_blob_down.json())["outcome"] == "unavailable"
@@ -633,7 +633,7 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     assert (
         metrics.get(
             "nora_api_reads_total",
-            contract="documents",
+            contract="files",
             collection="blobs",
             outcome="unavailable",
         )
@@ -649,7 +649,7 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     )
     client_unwired = await aiohttp_client(app_unwired)
     r_unwired = await client_unwired.get(
-        f"/v1/documents/blobs/{encode_blob_key(doc_unwired, sha)}", headers=HEADERS_A,
+        f"/v1/files/blobs/{encode_blob_key(doc_unwired, sha)}", headers=HEADERS_A,
     )
     assert r_unwired.status == 503
     assert r_unwired.headers["Cache-Control"] == "no-store"
@@ -666,7 +666,7 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     grants_keto.down = True
     client_keto = await aiohttp_client(app_keto)
     r_keto = await client_keto.get(
-        f"/v1/documents/blobs/{encode_blob_key(doc_k, sha_k)}", headers=HEADERS_A,
+        f"/v1/files/blobs/{encode_blob_key(doc_k, sha_k)}", headers=HEADERS_A,
     )
     assert r_keto.status == 503
     assert r_keto.headers["Cache-Control"] == "no-store"
@@ -677,7 +677,7 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     sha_d = await blobs_doc.put(data=PNG)
     client_doc = await aiohttp_client(app_doc)
     r_doc = await client_doc.get(
-        f"/v1/documents/blobs/{encode_blob_key(uuid4(), sha_d)}", headers=HEADERS_A,
+        f"/v1/files/blobs/{encode_blob_key(uuid4(), sha_d)}", headers=HEADERS_A,
     )
     assert r_doc.status == 503
     assert r_doc.headers["Cache-Control"] == "no-store"

@@ -88,8 +88,6 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 )
             if name == "graph_commit" and field_name == "serves":
                 field["description"] = "Parent intentions only. Put the person in owed_to."
-    if name == "graph_commit" and "Recurrence" in definitions:
-        definitions["Recurrence"]["description"] = "How often the delivery repeats."
 
 
 def _pass_context() -> PassContext | None:

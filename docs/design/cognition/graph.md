@@ -4,7 +4,7 @@ subject: "basis and scope, the planes, the five kinds, intentions, edges and pre
 owns:
   - basis: "the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked"
   - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure"
-  - entity: "an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged"
+  - entity: "an anchor row for a person, room, unit, Nora, game, place, topic or kept thing, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
   - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
   - claim: "an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites"
@@ -139,7 +139,7 @@ row inspectable.
 
 | kind | basis | is | lifecycle |
 |---|---|---|---|
-| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic | admitted, merged, retired |
+| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic, a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
 | **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
 | **aggregate** | computed | a derivation over items: computed episodes (exchanges, deeds, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
@@ -198,10 +198,10 @@ neither, while every source that could have closed it was healthy) or
 **unknown** (its time passed and a source it depended on was not healthy).
 An outage is never a leak.
 
-- A recurring series ends achieved only when every occurrence has its own
-  fulfilling delivery whose outcome is done. Silence, an uncertain or failed
-  send, or a heads-up leaves that occurrence owed, and a series with an owed
-  occurrence ends leaked or unknown at its window, never achieved.
+- A recurring series ends achieved only when every occurrence has its own fulfilling
+  delivery whose outcome is done. Silence, an uncertain or failed send, or a heads-up
+  leaves it owed, and such a series ends leaked or unknown at its window. A **repeating
+  look**, such as a daily price check, owes nothing while silent: its first such delivery ends it.
 
 A maintain intention ends **ceased** (its holds-while was observed false) or
 **dropped** (its drop-when was met); its watches stop when it ends. While its

@@ -104,6 +104,10 @@ _NOT_A_BUILDER = {
     "nora/conversation/app/direct_transcript.py": (
         "the person's own direct-room read for the portal; renders no transcript for a model"
     ),
+    # A portal turn's `transcript_read` store: `transcript_read` joins the rows it returns.
+    "nora/engagement/portal_records.py": (
+        "hands rows to `transcript_read`, which joins them through the injected MediaJoin"
+    ),
     "nora/subject/effect_capture.py": (
         "custody of the raw canonical effects bound for the judge; its one "
         "model-bound projection renders through grading.bind_evidence"

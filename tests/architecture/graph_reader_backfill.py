@@ -314,7 +314,7 @@ AS_OF_SITES: dict[Site, tuple[str, str]] = {
     ),
 }
 _MATCHER = ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._series_pending")
-_SERIES_OWNER = "79582676124b3f0f69c3"
+_SERIES_OWNER = "5e45c07dabfb6b2d5a36"
 #: A recurring series' completion: one count of closed occurrences whose own pass delivered,
 #: under the act read's visibility guards; counts and a verdict only, nothing reaches a model.
 SERIES_SITES: dict[Site, tuple[str, str]] = {
@@ -339,6 +339,25 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "only under the braked rules with a waiting stimulus and each back to the local midnight "
         "and cooldown before its oldest one; keys and times only.",
     ),
+} | {
+    # A told look starts no later pass, so the due list also reads its own delivery's verdict.
+    Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
+    for symbol, fingerprint, owner, proof in (
+        ("_available", "1492637f9e13a1eb200a", "ecfc7e8e0b9d00c795cd",
+         "Lists due occurrences of open, visible intentions without a proactive claim or "
+         "with a released one, less a repeating look that has told its person; returns "
+         "scheduling keys, the delivery room and who is owed."),
+        ("_look_told", "3cd93622edb77cb29cd9", "cd5ed95e679b26da2994",
+         "Tests whether a repeating look has a fulfilling delivery of its own whose latest "
+         "outcome is done, by exact unit and intention; returns one yes or no to the due "
+         "list."),
+        ("_look_told", "d86d75d6ba83a8c7fffa", "cd5ed95e679b26da2994",
+         "Projects a constant for a fulfilling delivery of the exact unit and intention "
+         "whose latest outcome is done."),
+        ("_look_told", "02d6b6cc562fb64892f3", "cd5ed95e679b26da2994",
+         "Reads the latest outcome verdict of that exact delivery; compared inside the test "
+         "and never returned."),
+    )
 }
 #: The act check records the verdict
 #: and authority state already used by the act check. The wake and edit owners changed around
@@ -346,6 +365,11 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
+    # The prior-send reads are the same; one filter keeps a told look's earlier delivery.
+    Site("nora.memory.adapters.delivery_arbitration", "_acts",
+         "23159095f83348cba73d"): "c378ac8285c2d56497dd",
+    Site("nora.memory.adapters.delivery_arbitration", "_acts",
+         "838be6889e5463cde735"): "c378ac8285c2d56497dd",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",

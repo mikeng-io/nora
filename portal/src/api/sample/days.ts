@@ -92,19 +92,19 @@ function events(offset: number): MapEvent[] {
   const planned: Record<number, MapEvent[]> = {
     0: [{
       ...asked("thread-football", theo, [[theo, "going"], [ravi, "going"], [you, null], [mei, "no"]]),
-      title: "Football", use: "sport", from: iso(0, 1200), part: null, places: ["place-pitch"],
+      title: "Football", use: "sport", from: iso(0, 1200), to: iso(0, 1320), part: null, places: ["place-pitch"],
     }],
     1: [{
       ...asked("thread-print", mei, [[mei, "going"], [you, "going"], [theo, "maybe"]]),
-      title: "Print night", use: "gathering", from: iso(1, 1140), part: null, places: ["place-studio"],
+      title: "Print night", use: "gathering", from: iso(1, 1140), to: iso(1, 1320), part: null, places: ["place-studio"],
     }],
     2: [{
       ...asked("thread-boiler", theo, [[theo, "going"]]),
-      title: "Boiler repair", use: "repair", from: null, part: "morning", places: ["place-flat"],
+      title: "Boiler repair", use: "repair", from: null, to: null, part: "morning", places: ["place-flat"],
     }],
     3: [{
       ...asked("thread-dinner", you, [[you, "going"], [theo, null], [mei, "going"], [ravi, "going"]]),
-      title: "Dinner for eight", use: "food", from: iso(3, 1170), part: null, places: ["place-pier", "place-kiln"],
+      title: "Dinner for eight", use: "food", from: iso(3, 1170), to: null, part: null, places: ["place-pier", "place-kiln"],
     }],
   };
   const added = sampleState.events.filter((e) => dayStart(offset) <= Date.parse(e.from) && Date.parse(e.from) < dayStart(offset + 1));
@@ -112,7 +112,7 @@ function events(offset: number): MapEvent[] {
     ...(planned[offset] ?? []),
     ...added.map((e): MapEvent => ({
       ...asked(e.thread, you, [[you, "going"], ...e.invited.map((id): [Person, null] => [Object.values(people).find((p) => p.id === id)!, null])]),
-      title: e.title, use: "gathering", from: e.from, part: null, places: [e.place],
+      title: e.title, use: "gathering", from: e.from, to: e.to, part: null, places: [e.place],
     })),
   ];
 }

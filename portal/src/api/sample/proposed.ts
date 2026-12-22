@@ -1,15 +1,14 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
-import { SignedOut } from "../client";
 import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
-import { sampleThreads, threadRoom } from "./threads";
+import { threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
@@ -97,7 +96,7 @@ async function answer(said: Said) {
   for (const step of steps) {
     progress = { step };
     announce("conversation");
-    await pause(900);
+    await pause(1500);
   }
   progress = null;
   const { text, ...more } = reply(said);
@@ -160,11 +159,9 @@ export const sampleProposed = {
     if (!(id in threadRoom)) return read<ThreadExtra>(null);
     return read({
       thread: id,
-      room: roomName(threadRoom[id] ?? null),
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
       stopped: sampleState.stopped.has(id),
-      ahead: (sampleThreads().find((th) => th.id === id)?.next ?? []).flatMap((n) => (n.text && n.next_delivery_at ? [{ text: n.text, at: n.next_delivery_at }] : [])),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {
@@ -211,14 +208,14 @@ export const sampleProposed = {
     return { ...complete, id };
   },
   /** Adding an event is a message to Nora. She takes it, sets it up a moment later and says so. */
-  async addEvent(e: { text: string; title: string; from: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act> {
+  async addEvent(e: { text: string; title: string; from: string; to: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act> {
     await pause(250);
     lines = [...lines, line(`l${seq++}`, "person", clockNow().toISOString(), e.text)];
     announce("conversation");
     void pause(2500).then(() => {
       const id = `thread-added-${seq++}`;
       if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "public", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
-      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, place: e.place ?? `place-${id}`, invited: e.invited });
+      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, place: e.place ?? `place-${id}`, invited: e.invited });
       threadRoom[id] = e.room;
       lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "It is on the map, and I have asked them." : "It is on the map.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
       announce("map");
@@ -226,9 +223,16 @@ export const sampleProposed = {
     });
     return complete;
   },
-  async me(): Promise<Read<Me>> {
-    if (!demo.signedIn.get()) throw new SignedOut();
-    return read({ person: you, may_manage: true, operator: true });
+  async people(): Promise<Read<Person[]>> {
+    return read([you, theo, mei, ravi]);
+  },
+  async looks(): Promise<Read<{ person: string; look: Look }[]>> {
+    return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
+  },
+  async setLook(look: Look): Promise<Act> {
+    sampleState.looks.set(you.id, look);
+    announce("people");
+    return complete;
   },
   async roomPeople(room: string): Promise<Read<Person[]>> {
     if (room === rooms.hikers.id) return read([you, theo, mei, ravi]);
@@ -286,7 +290,7 @@ export const sampleProposed = {
 
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([
-      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "documents"], granted_at: ago(24 * 10), last_used: ago(5) },
+      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "files"], granted_at: ago(24 * 10), last_used: ago(5) },
     ].filter((g) => !sampleState.endedGrants.has(g.id)));
   },
   async endClient(id: string): Promise<Act> {

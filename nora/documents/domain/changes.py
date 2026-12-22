@@ -22,7 +22,7 @@ class NamedRoomsView:
 
     def sees(self, change: Change) -> bool:
         """Only a documents change in a room that names this person."""
-        if change.contract is not ContractName.DOCUMENTS or len(change.scope) != 2:
+        if change.contract is not ContractName.FILES or len(change.scope) != 2:
             return False
         return (change.scope[0], change.scope[1]) in self.rooms
 

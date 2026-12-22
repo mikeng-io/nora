@@ -1,4 +1,4 @@
-"""Route declarations for what the computer made, in the `documents` contract of Nora's v1 API."""
+"""Route declarations for what the computer made, in the `files` contract of Nora's v1 API."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def computer_exports_route(
         return _map_read(result, _to_detail)
 
     return CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="exports",
         stable_name="computer_exports",
         item_type=ExportItem,
@@ -173,7 +173,7 @@ def computer_exports_blob_route(
         )
 
     return BlobRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="computer_export_blobs",
         callers=frozenset({CallerKind.PERSON}),
         media_types=EXPORT_MEDIA_TYPES,

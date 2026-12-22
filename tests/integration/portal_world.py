@@ -166,8 +166,9 @@ class Process:
 
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
-            access: Any = None) -> Process:
-    """One Nora process: its own slots and pipeline over the world's database."""
+            access: Any = None, lines: SqlTranscriptHistory | None = None) -> Process:
+    """One Nora process: its own slots and pipeline over the world's database; `lines` is its
+    reader of the portal room's lines."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -180,7 +181,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=SqlTranscriptHistory(world.engine))
+        portal_lines=lines or SqlTranscriptHistory(world.engine))
     runner = WorkRunner(
         store=bridge, redis=None, ingest=None, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),

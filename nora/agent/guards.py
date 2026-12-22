@@ -408,8 +408,8 @@ class Deliverer:
             media_blobs=media_blobs,
         )
         # In a portal room her line is the delivery: written once, sent, never left pending.
-        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1)
-                if self._target.platform == PORTAL else None)
+        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1, fulfils,
+                           bool(attachments)) if self._target.platform == PORTAL else None)
         try:                                                   # record-first
             row_id = line.row_id if line else await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
@@ -433,7 +433,7 @@ class Deliverer:
         act_refusal = None
         try:
             async def send() -> SendResult:
-                return await (line.record(attachments) if line else adapter.send(
+                return await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
                     preview=outbound.preview, attachments=attachments, quote=quote,

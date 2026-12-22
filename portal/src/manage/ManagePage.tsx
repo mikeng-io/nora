@@ -12,7 +12,7 @@ import { age } from "../time";
 
 /** For those allowed a management act: people, rooms and access within their reach, and Nora's health. */
 export function ManagePage() {
-  const identities = useQuery(q.identities);
+  const people = useQuery(q.people);
   const grants = useQuery(q.grants);
   const rooms = useQuery(q.rooms);
   const health = useQuery(q.health);
@@ -29,17 +29,17 @@ export function ManagePage() {
         <div>
           <section className="blk">
             <h2>{t("manage.people")}</h2>
-            <ReadNotice error={identities.error} what={t("read.people")} />
+            <ReadNotice error={people.error} what={t("read.people")} />
             <ReadNotice error={grants.error} what={t("read.grants")} />
             <ul className="list">
-              {identities.data?.payload?.items.map((p) => {
+              {people.data?.payload?.map((p) => {
                 const theirs = grants.data?.payload?.filter((g) => g.person.id === p.id) ?? [];
                 return (
                   <li key={p.id}>
                     <Link className="li" to="/people/$id" params={{ id: p.id }}>
-                      <Avatar person={{ id: p.id, name: p.display_name }} />
+                      <Avatar person={p} />
                       <div>
-                        <b>{p.display_name}</b>
+                        <b>{p.name}</b>
                         <div className="small soft">{theirs.map((g) => `${g.action}: ${g.where}`).join(" · ")}</div>
                       </div>
                     </Link>

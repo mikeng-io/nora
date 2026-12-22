@@ -863,6 +863,8 @@ func (s *Sink) spoolMedia(ctx context.Context, env *Envelope, f mediaFetch) {
 // and a crash-recovery reuse so the queued envelope looks identical either
 // way.
 func wireRef(ref map[string]any, rec *CustodyRecord, env *Envelope) {
+	// The app fetches custody bytes by platform_id, on every bridge.
+	ref["platform_id"] = rec.Key
 	ref["attachment_key"] = rec.Key
 	ref["fetch_token"] = "attachment:" + rec.Key
 	ref["size"] = rec.Size

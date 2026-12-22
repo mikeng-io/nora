@@ -6,7 +6,7 @@ mentions and one-time codes are not offered: each answers as where a platform la
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.actions import ActionOwner
@@ -20,13 +20,16 @@ NORA_ON_PORTAL = "nora"
 
 @dataclass(frozen=True)
 class PortalSurface:
-    """Bound to the durable turn that answers, so her line's handle names that turn."""
+    """Bound to the durable turn that answers, so her line's handle names that turn, and numbers
+    it after the lines that turn already wrote: its gate leaves that number in `next_line`."""
 
     platform: str = PORTAL
     action_owner: ActionOwner | None = None
+    first_line: int = 0
+    next_line: dict[str, int] = field(default_factory=dict, compare=False, repr=False)
 
     def bind_owner(self, owner: ActionOwner) -> PortalSurface:
-        return replace(self, action_owner=owner)
+        return replace(self, action_owner=owner, first_line=self.next_line.pop(owner.id, 0))
 
     async def resolve_identity(self) -> PlatformIdentity:
         return PlatformIdentity(platform=PORTAL, primary=NORA_ON_PORTAL)

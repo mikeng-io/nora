@@ -12,6 +12,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { ownStorage } from "../conversation/unsent";
 import { locale, t, tn } from "../i18n";
 import { nowMs } from "../now";
+import { Digits } from "../shell/Digits";
 import type { components, Props } from "./catalog";
 import { Chart } from "./chart";
 import { Diagram } from "./mermaid";
@@ -80,7 +81,7 @@ function Picture({ props: { media, alt, caption } }: Part<"Image">) {
   return (
     <figure className="fig bare">
       {held && !gone
-        ? <img src={`/v1/documents/blobs/${encodeURIComponent(held.key)}`} alt={alt} loading="lazy" onError={() => setGone(true)} />
+        ? <img src={`/v1/files/blobs/${encodeURIComponent(held.key)}`} alt={alt} loading="lazy" onError={() => setGone(true)} />
         : <div className="nopic" role="img" aria-label={alt}>{t("document.noPicture")}</div>}
       {caption && <figcaption>{caption}</figcaption>}
     </figure>
@@ -101,13 +102,17 @@ function Checklist({ props: { title, items } }: Part<"Checklist">) {
   };
   return (
     <div className="plate">
-      <p className="both"><b>{title ?? t("document.checklist")}</b><span className="small soft" role="status">{t("document.ticked", { done: ticked.size, all: items.length })}</span></p>
+      <p className="both done">
+        <svg className="ring" viewBox="0 0 24 24" data-all={ticked.size === items.length || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - ticked.size / items.length }} /></svg>
+        <b>{title ?? t("document.checklist")}</b>
+        <span className="small soft" role="status">{t("document.ticked", { done: ticked.size, all: items.length })}</span>
+      </p>
       <ul>
         {items.map((it, i) => (
           <li key={i}>
             <label className="tick">
               <input type="checkbox" checked={ticked.has(i)} onChange={() => flip(i)} />
-              <span>{it.text}{it.note && <span className="small soft">{it.note}</span>}</span>
+              <span><span className="say-it">{it.text}</span>{it.note && <span className="small soft">{it.note}</span>}</span>
               {it.owner && <span className="tag">{it.owner}</span>}
             </label>
           </li>
@@ -144,7 +149,7 @@ function Countdown({ props: { label, date, time, detail } }: Part<"Countdown">) 
   return (
     <div className="stat">
       <span className="small soft">{label}</span>
-      <b>{words}</b>
+      <b>{words && <Digits text={words} />}</b>
       <span className="small soft">{[date, time, detail].filter(Boolean).join(" · ")}</span>
     </div>
   );
@@ -247,7 +252,7 @@ export const parts = {
   Badge: ({ props }: Part<"Badge">) => <span className="tag"><ToneIcon tone={props.tone} />{props.text}</span>,
   KeyValue: ({ props }: Part<"KeyValue">) => <dl>{props.items.map((it, i) => <div key={i}><dt>{it.key}</dt><dd>{it.value}</dd></div>)}</dl>,
   Stat: ({ props }: Part<"Stat">) => (
-    <div className="stat"><span className="small soft">{props.label}</span><b>{props.value}</b>{props.detail && <span className="small soft"><ToneIcon tone={props.tone} />{props.detail}</span>}</div>
+    <div className="stat"><span className="small soft">{props.label}</span><b><Digits text={props.value} /></b>{props.detail && <span className="small soft"><ToneIcon tone={props.tone} />{props.detail}</span>}</div>
   ),
   Accordion: ({ props }: Part<"Accordion">) => (
     <div className="plate">
@@ -260,7 +265,7 @@ export const parts = {
   Map: Places,
   Image: Picture,
   Callout: ({ props }: Part<"Callout">) => (
-    <div className="callout" role="note"><b><ToneIcon tone={props.tone} />{props.title}</b>{props.text && <p>{props.text}</p>}</div>
+    <div className={`callout ${props.tone}`} role="note"><b><ToneIcon tone={props.tone} />{props.title}</b>{props.text && <p>{props.text}</p>}</div>
   ),
   Timeline: ({ props }: Part<"Timeline">) => (
     <ol className="line">

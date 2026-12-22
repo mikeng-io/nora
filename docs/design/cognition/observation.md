@@ -58,9 +58,8 @@ written in orient and cited to the item.
 - Recording is unconditional within the admitted source scope.
 - Social observation covers admitted members and their opted-in accounts; a
   stranger on a member's item stays a handle and is not read as a member.
-- Face matching identifies only a person labelled by themselves or the
-  operator; an unmatched face stays unknown, and a non-member's biometric
-  vector is transient, never stored.
+- Who a picture shows is claimed only under [recognition](../media/recognition.md)'s
+  rules; an unmatched face stays unknown.
 - Media custody stays with the source room.
 
 ## Source coverage

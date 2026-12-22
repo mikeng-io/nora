@@ -390,10 +390,12 @@ def public_operations(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     portal_answered: bool = False,
+    transcript: TranscriptRows | None = None,
+    screen: Callable[[str], str | None] | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered` says a runner answers portal turns."""
+    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -434,7 +436,7 @@ def public_operations(
             raise ValueError("portal_lines, direct_access and primary_unit go together")
         routes.append(message_operations_route(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
-            answered=portal_answered,
+            answered=portal_answered, transcript=transcript, screen=screen,
         ))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
@@ -465,7 +467,7 @@ def live_changes(
     is given, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}
+        ContractName.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
@@ -479,7 +481,7 @@ def live_changes(
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `documents` blob route for two owners, chosen by key shape; each checks access."""
+    """One `files` blob route for two owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         owner = exports if is_export_blob_key(key) else documents
