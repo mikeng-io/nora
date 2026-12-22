@@ -299,7 +299,9 @@ class PublicDoorProcess:
         """Close the streams with the listener, then what the parts built, then the pool."""
         tasks, self._tasks = self._tasks, ()
         for task in tasks:
-            task.cancel()
+            # A second cancel would interrupt a connection that is being closed for the first.
+            if not task.cancelling():
+                task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         running, self._running = self._running, None
         if running is None:
