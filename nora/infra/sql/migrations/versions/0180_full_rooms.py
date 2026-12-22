@@ -7,8 +7,8 @@ Nothing else is rewritten. A row already full is left as it is, so a second run 
 
 from alembic import op
 
-revision = "0179_full_rooms"
-down_revision = "0177_learned_skills"
+revision = "0180_full_rooms"
+down_revision = "0179_direct_line_owner"
 branch_labels = None
 depends_on = None
 

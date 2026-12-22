@@ -53,7 +53,7 @@ from tests.infra.test_item_registration import engine as engine
 
 _FULL = room_key("signal", _ROOM)
 _MIGRATION = (Path(__file__).resolve().parents[2]
-              / "nora/infra/sql/migrations/versions/0179_full_rooms.py")
+              / "nora/infra/sql/migrations/versions/0180_full_rooms.py")
 
 
 async def _bare_rooms(engine) -> dict[str, list[str]]:
@@ -345,7 +345,7 @@ def test_a_0168_database_upgrades_to_full_rooms_once_and_loses_no_row(pg_admin):
             with sync.begin() as conn:
                 conn.exec_driver_sql(_SEED_0168.format(hub=hub))
                 written = _rows_at(conn)
-            command.upgrade(config, "0177_learned_skills")
+            command.upgrade(config, "0179_direct_line_owner")
             with sync.connect() as conn:
                 before = _rows_at(conn)
                 history = conn.scalar(sa.text("SELECT count(*) FROM row_history"))
