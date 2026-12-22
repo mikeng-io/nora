@@ -40,10 +40,12 @@ async def test_the_newest_edit_decides_the_earlier_version_not_the_original(stor
 
 
 async def test_an_edit_that_could_not_carry_tags_records_unknown(store):
-    """`EditTarget.mentions_known=False`: the platform never said the edit tagged nobody."""
+    """`EditTarget.mentions_known=False`: the platform never said the edit tagged nobody, and a
+    raw event that happens to use the flag's name does not answer for it."""
     row = await store.append(message=dataclasses.replace(_msg(body="a"), tags_everyone=True))
     await store.append_edit(message_id=row, message=dataclasses.replace(
-        _edit("b", 5), edit_of=EditTarget(sent_ts=1, mentions_known=False)))
+        _edit("b", 5), raw={"tags_everyone": True},
+        edit_of=EditTarget(sent_ts=1, mentions_known=False)))
 
     found = await _found(store)
 

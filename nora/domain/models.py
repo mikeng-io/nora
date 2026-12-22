@@ -442,7 +442,7 @@ def recorded_edit_raw_json(message: NormalizedMessage) -> str:
     """As `recorded_raw_json`, but an edit that could not carry tags (`EditTarget.mentions_known`)
     stores no flag, so a later comparison reads «unknown», not «false»."""
     if message.edit_of is not None and not message.edit_of.mentions_known:
-        return json.dumps(message.raw)
+        return json.dumps({k: v for k, v in message.raw.items() if k != TAGS_EVERYONE_KEY})
     return recorded_raw_json(message)
 
 
