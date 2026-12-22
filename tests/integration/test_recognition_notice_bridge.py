@@ -36,7 +36,8 @@ async def test_the_bridges_ledger_settles_the_notice_without_a_second_send(
     bridge, client, signal = bridge_app
     world = World(bridge.store._engine, tmp_path)
     world.policy = Policy((Conversation(
-        "signal", frozenset({ROOM}), frozenset({ADA, BEN, CLEO}), primary_id=ROOM, unit=UNIT),))
+        "signal", frozenset({ROOM}), frozenset({ADA, BEN, CLEO}), primary_id=ROOM, unit=UNIT,
+        proactive=True),))
     world.use_files(tmp_path)
     world.put(ROOM, ADA, BEN)
     endpoint = BridgeEndpoint(

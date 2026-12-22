@@ -119,7 +119,7 @@ class World:
         self.grants = FakeGrantStore()
         self.policy = Policy(tuple(
             Conversation("signal", frozenset({room}), frozenset(PEOPLE), primary_id=room,
-                         unit=unit, home_room=room == HOME)
+                         unit=unit, home_room=room == HOME, proactive=True)
             for room, unit in ((AWAY, ELSEWHERE), (HOME, UNIT), (MUTE, UNIT), (SIDE, UNIT))))
         doctrine = tmp_path / "doctrine"
         doctrine.mkdir()

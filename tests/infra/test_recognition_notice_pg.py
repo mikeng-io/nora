@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -14,6 +15,7 @@ import pytest
 from nora.app.api import recognition
 from nora.domain.recognition import NoticeAttempt
 from nora.infra.sql.engine import create_sql_engine
+from nora.policy import Policy
 from tests.infra.recognition_notice_world import (
     ADA,
     ADA_FORMER,
@@ -65,6 +67,16 @@ async def test_a_room_is_told_once_when_recognition_starts_there(world: World) -
     for _ in range(4):
         await world.tick(DAY)
     assert world.rooms_sent() == [HOME]
+
+
+async def test_a_room_where_nora_may_not_speak_unprompted_gets_no_notice(world: World) -> None:
+    world.policy = Policy(tuple(replace(room, proactive=False) for room in world.policy.rooms()))
+    world.restart()
+
+    await world.noticed()
+
+    assert world.rooms_sent() == []
+    assert await world.told_in() == set()
 
 
 async def test_a_newcomer_gets_a_notice_at_most_a_day_after_the_last(world: World) -> None:

@@ -37,7 +37,7 @@ _LEDGER_GRACE = timedelta(minutes=10)
 _ENGLISH = (
     "I can now recognise the people here in pictures. "
     "I learn by myself from posts I already read, so nobody has to do anything. "
-    "Matching faces happens on the machine I run on, and I send the faces I learn nowhere. "
+    "Matching faces happens on the machine I run on, and what I learn of them stays there. "
     "As before, the whole picture still goes to the AI model that describes it. "
     "To turn this off for yourself, which deletes what I learned of your face, "
     "open the You page: {you}"
@@ -90,7 +90,7 @@ class _LinkedRecords:
 
 
 class RecognitionNotifier:
-    """Watches every group room and sends the notice where somebody has not been told."""
+    """Sends the notice in rooms open to unprompted speech where somebody has not been told."""
 
     def __init__(
         self, *, notices: SqlRecognitionNotice, access: IdentityAccess, policy: Policy,
@@ -156,7 +156,9 @@ class RecognitionNotifier:
     async def _room(self, room: Conversation) -> None:
         key = (room.platform, room.primary_id)
         adapter = self._adapters.get(room.platform)
-        if not room.unit or adapter is None or not self._is_live(room.platform):
+        # Speaking unprompted is granted room by room (`Conversation.proactive`), never assumed.
+        if not (room.unit and room.proactive) or adapter is None or not self._is_live(
+                room.platform):
             return
         now = self._clock()
         if await self._notices.attempted_since(*key, now - _ROOM_LIMIT):
