@@ -293,12 +293,15 @@ async def test_an_edit_shows_present_words_a_removal_none_and_forgetting_no_row(
     await touch(scenario, "message_edit", "item:edited-edit", edited, body="present words",
                 at=ago(minutes=2))
     gone = await message(scenario, "item:removed", "taken back", at=ago(minutes=4))
+    await media(scenario, "item:removed-media", gone, at=ago(minutes=4, seconds=1))
     await touch(scenario, "message_delete", "item:removed-delete", gone, at=ago(minutes=1))
     await message(scenario, "item:forgotten-message", "never again", at=ago(minutes=5))
     await forget(scenario, "item:forgotten-message")
-    words = await door.payload(ids="item:edited,item:removed,item:forgotten-message")
+    words = await door.payload(
+        ids="item:edited,item:removed,item:removed-media,item:forgotten-message")
     assert [(item["id"], item["words"], item["text"]) for item in words["items"]] == [
-        ("item:edited", "sent", "present words"), ("item:removed", "none", None)]
+        ("item:edited", "sent", "present words"), ("item:removed", "none", None),
+        ("item:removed-media", "none", None)]
     page = await door.payload(until=_iso(NOW))
     assert "item:forgotten-message" not in {item["id"] for item in page["items"]}
 

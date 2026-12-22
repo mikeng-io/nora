@@ -366,15 +366,14 @@ def _native(row: GraphRow) -> object:
 
 
 def _item_text(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | None:
-    """A message as it stands now, none once removed; a picture's description; an exchange's."""
-    image = row.image or {}
-    if row.source == "messages":
+    """A message or its picture as it stands now, none once removed; an exchange's text."""
+    if row.source in ("messages", "media_item"):
         native = _native(row)
         if not isinstance(native, int) or messages.get(native, (False, True))[1]:
             return None
-        return raw_text(row)
-    if row.source == "media_item":
-        value = image.get("description")
+        if row.source == "messages":
+            return raw_text(row)
+        value = (row.image or {}).get("description")
         return value if isinstance(value, str) else None
     return raw_text(row) if row.source == "graph_exchange" else None
 
