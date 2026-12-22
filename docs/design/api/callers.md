@@ -163,7 +163,8 @@ addition to a contract is a command without a change to the command line.
   request, named by a code that is short-lived and used once, so two sign-ins at the same
   time cannot take each other's. The command line keeps one sign-in per server, where only
   that user can read it, and `nora login` names the server. `nora logout` ends it at the
-  issuer before forgetting it, and says so when it could not.
+  issuer before forgetting it. When it could not, it says so, and keeps the sign-in if
+  asking again could end it.
 - **Fresh proof** is asked for in the browser in the same way, for the same acts. It is proof
   for the one operation shown there, and for no other.
 - Output is for people by default and the contract's own shape on request, so a script

@@ -1,0 +1,167 @@
+"""Client sign-ins: the door's check of an issued token, and Nora's answers to the issuer.
+
+The issuer (Ory Hydra) holds clients, approvals and tokens and knows no person. It hands the
+browser to Nora to take the code a command line showed, to ask who is signed in and to ask
+consent; Nora answers from the browser's session and consents only on that person's
+approval, made with fresh proof (docs/design/api/callers.md, «Client sign-in»).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from nora.domain.api import Caller, CallerKind
+from nora.domain.authentication import ConsentRequest, PersonSession
+from nora.domain.managed import Outcome, OutcomeStatus, denied, unavailable
+from nora.domain.managed_ports import BindingStore
+from nora.people.app.authentication import (
+    PersonAuthenticationError,
+    bearer_token,
+    identify_person_token,
+    person_caller,
+)
+from nora.people.domain.sessions import Issuer, SessionAuthority
+
+# Hydra prefixes its access tokens; a Kratos session token never carries this prefix.
+ISSUED_TOKEN_PREFIX = "ory_at_"  # noqa: S105 — a prefix, not a credential
+# How long ago a session may have been proven and still approve a client sign-in.
+FRESH_PROOF_WINDOW = timedelta(minutes=5)
+DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+# The longest a token may live from issue to expiry: Hydra's own default for an access token.
+MAX_TOKEN_LIFETIME = timedelta(hours=1)
+# Hydra states a 1 h token as 3601 s from issue to expiry.
+_LIFETIME_GRACE = timedelta(minutes=1)
+# The only scope an approval grants: it lets the command line renew its own token.
+GRANTED_SCOPES = frozenset({"offline_access"})
+
+
+async def identify_client_token(
+    token: str, *, bindings: BindingStore, issuer: Issuer, audience: str,
+    max_lifetime: timedelta = MAX_TOKEN_LIFETIME,
+) -> Caller | None:
+    """The person an issued token speaks for, asked of the issuer on every request. One no
+    person approved here, for another audience or living too long, is nobody; 503 if no answer."""
+    outcome, issued = await issuer.introspect(token)
+    if outcome.status is OutcomeStatus.DENIED:
+        return None
+    if outcome.status is not OutcomeStatus.COMPLETE or issued is None:
+        raise PersonAuthenticationError("token check unavailable")
+    if not issued.approved or issued.subject == issued.client_id:
+        return None  # a client's own token (client credentials) speaks for no person
+    if audience not in issued.audience:
+        return None
+    if issued.lifetime > max_lifetime + _LIFETIME_GRACE:
+        return None  # a client may change its own lifetimes after a person approved it
+    return await person_caller(issued.subject, session_id=None, bindings=bindings)
+
+
+async def identify_bearer(
+    authorization: str | None, *, bindings: BindingStore, sessions: SessionAuthority,
+    issuer: Issuer | None, audience: str | None,
+    max_lifetime: timedelta = MAX_TOKEN_LIFETIME,
+) -> Caller | None:
+    """A bearer credential on the public door: an issued token when the door has an issuer,
+    otherwise a session token."""
+    token = bearer_token(authorization)
+    if token is not None and token.startswith(ISSUED_TOKEN_PREFIX):
+        if issuer is None or audience is None:
+            return None
+        return await identify_client_token(
+            token, bindings=bindings, issuer=issuer, audience=audience,
+            max_lifetime=max_lifetime)
+    return await identify_person_token(token, bindings=bindings, sessions=sessions)
+
+
+def has_fresh_proof(session: PersonSession, *, now: datetime, window: timedelta) -> bool:
+    """Whether the session was proven within `window`. A stand-in: the shared fresh-proof
+    check must replace it before anything goes live."""
+    return timedelta(0) <= now - session.authenticated_at <= window
+
+
+@dataclass(frozen=True)
+class HandOff:
+    """Nora's answer to one hand-off: where the browser goes next, or what is waiting."""
+
+    outcome: Outcome
+    redirect_to: str | None = None
+    asked: ConsentRequest | None = None
+
+
+def _person(caller: Caller) -> str | None:
+    return caller.person_id if caller.kind is CallerKind.PERSON else None
+
+
+async def take_code(caller: Caller, *, challenge: str, user_code: str, issuer: Issuer) -> HandOff:
+    """Join the signed-in browser to the waiting request whose code the person typed."""
+    if _person(caller) is None:
+        return HandOff(denied("not-a-person"))
+    outcome, target = await issuer.accept_code(challenge=challenge, user_code=user_code)
+    return HandOff(outcome, target)
+
+
+async def answer_login(caller: Caller, *, challenge: str, issuer: Issuer) -> HandOff:
+    """Tell the issuer who is signed in: the person the session proves and nobody else."""
+    person = _person(caller)
+    if person is None:
+        return HandOff(denied("not-a-person"))
+    outcome, target = await issuer.accept_login(challenge=challenge, subject=person)
+    return HandOff(outcome, target)
+
+
+def approvable(asked: ConsentRequest) -> bool:
+    """Only the command line is approvable: a public device-grant client with no redirect and
+    no token lifetimes of its own. Its name is its own claim and decides nothing."""
+    return (asked.public and not asked.redirect_uris and not asked.own_lifespans
+            and DEVICE_GRANT in asked.grant_types
+            and set(asked.grant_types) <= {DEVICE_GRANT, "refresh_token"})
+
+
+async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOff:
+    outcome, asked = await issuer.consent_request(challenge=challenge)
+    if outcome.status is not OutcomeStatus.COMPLETE or asked is None:
+        return HandOff(outcome)
+    if asked.subject != _person(caller):
+        return HandOff(denied("refused"))  # someone else's request reads as an unknown one
+    return HandOff(outcome, asked=asked)
+
+
+async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) -> HandOff:
+    """The client sign-in waiting for this person's approval, so the page can name it."""
+    found = await _own_request(caller, challenge, issuer)
+    if found.asked is not None and not approvable(found.asked):
+        return HandOff(denied("refused"))
+    return found
+
+
+async def decide_consent(
+    caller: Caller, *, challenge: str, client_id: str, approve: bool, session_token: str,
+    sessions: SessionAuthority, issuer: Issuer, audience: str, now: datetime,
+    window: timedelta = FRESH_PROOF_WINDOW,
+) -> HandOff:
+    """Approve or refuse the waiting client sign-in the person was shown. Approving needs
+    fresh proof on the very session asking, names the client and grants only this Nora."""
+    found = await _own_request(caller, challenge, issuer)
+    if found.asked is None:
+        return found
+    if found.asked.client_id != client_id:
+        return HandOff(denied("refused"))
+    if not approve:
+        outcome, target = await issuer.refuse_consent(challenge=challenge)
+        return HandOff(outcome, target)
+    who, session = await sessions.whoami(session_token)
+    if who.status is OutcomeStatus.DENIED:
+        return HandOff(denied("refused"))
+    if who.status is not OutcomeStatus.COMPLETE or session is None:
+        return HandOff(unavailable(who.detail or "session-unavailable"))
+    if session.session_id != caller.session_id:
+        return HandOff(denied("refused"))
+    if not has_fresh_proof(session, now=now, window=window):
+        return HandOff(denied("fresh-proof-needed"))
+    if audience not in found.asked.audience or not approvable(found.asked):
+        return HandOff(denied("refused"))
+    outcome, target = await issuer.accept_consent(
+        challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
+        audience=(audience,), approved_with=session.session_id,
+    )
+    return HandOff(outcome, target)
