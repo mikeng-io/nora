@@ -10,7 +10,7 @@ from aiohttp import web
 from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import ChangeKind, FilesCollection, GraphCollection
+from nora.domain.changes import ChangeKind, FilesCollection, HoldingsCollection, LinesCollection
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
@@ -34,7 +34,7 @@ Hook = Callable[[], Awaitable[None]]
 
 
 class ChangeNotice(BaseModel):
-    """A files notice, one of the two shapes a stream's `data:` line carries."""
+    """A files notice, one of the shapes a stream's `data:` line carries."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -49,7 +49,18 @@ class LineNotice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     contract: Literal[ContractName.GRAPH]
-    collection: GraphCollection
+    collection: LinesCollection
+    kind: ChangeKind
+
+
+class HoldingsNotice(BaseModel):
+    """A `graph` notice: something Nora holds that the caller may see, a claim, an intention or
+    one of their lines, changed, so the holdings and the threads that show it may have."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contract: Literal[ContractName.GRAPH]
+    collection: HoldingsCollection
     kind: ChangeKind
 
 
@@ -108,7 +119,8 @@ def register_changes_route(
 
 def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: ChangesRoute) -> None:
     """Describe the stream in the contract document."""
-    for name, model in (("changes.notice", ChangeNotice), ("changes.line_notice", LineNotice)):
+    for name, model in (("changes.notice", ChangeNotice), ("changes.line_notice", LineNotice),
+                        ("changes.holdings_notice", HoldingsNotice)):
         raw = model.model_json_schema(ref_template=SCHEMA_REF_TEMPLATE)
         register_schema_defs(schemas, raw)
         schemas[name] = raw
@@ -130,6 +142,7 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
                         "schema": {"anyOf": [
                             {"$ref": "#/components/schemas/changes.notice"},
                             {"$ref": "#/components/schemas/changes.line_notice"},
+                            {"$ref": "#/components/schemas/changes.holdings_notice"},
                         ]},
                     }},
                 },
