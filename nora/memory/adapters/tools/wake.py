@@ -104,7 +104,7 @@ GradeStage = Callable[
 def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
     """One proposed grade's outcome, with what the judge can do about a refusal."""
     if outcome is None:
-        return {"status": "staged", "note": "Kept for admission when the review ends."}
+        return {"status": "ok", "note": "Kept for admission when the review ends."}
     result = _entry(outcome, raw, claim=True)
     if not isinstance(outcome, Refusal):
         return result

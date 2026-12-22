@@ -29,6 +29,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ReviewInput, WakeInput, wire
+from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
@@ -194,7 +195,7 @@ async def test_a_refused_grade_is_repaired_from_the_items_behind_the_claim(scena
     assert "create_claim" in wrong_op["note"]
     assert (claim_cited["status"], claim_cited.get("reason")) == ("refused", "unrooted_citation")
     assert "noted" in claim_cited["note"] and "graph_read" in claim_cited["note"]
-    assert item_cited["status"] == "staged"
+    assert item_cited["status"] == "ok"
 
 
 @pytest.mark.parametrize(("health", "graded"), [("up", ["expired"]), ("down", [])])
@@ -217,7 +218,7 @@ async def test_expired_is_saved_from_a_later_exchange_only_when_its_source_was_h
     too_early, computed = _proposed(model)
     assert too_early["reason"] == "no_later_evidence" and "exchange" in too_early["note"]
     assert "afterwards" not in model.prompt()
-    assert computed["status"] == ("staged" if graded else "refused")
+    assert computed["status"] == ("ok" if graded else "refused")
 
 
 async def test_a_staged_grade_admission_refuses_is_logged_with_its_reason(scenario, caplog):
@@ -235,7 +236,7 @@ async def test_a_staged_grade_admission_refuses_is_logged_with_its_reason(scenar
     model = _model("guess", "refuted", "later", model=GradedMeanwhile)
     await _review(scenario, model)()
 
-    assert _proposed(model)[0]["status"] == "staged"
+    assert _proposed(model)[0]["status"] == "ok"
     assert [row.id for row in await grade_rows(scenario)] == ["other"]
     [record] = [r for r in caplog.records if r.name == "nora.app.review_pass"]
     assert "already_graded" in record.getMessage()
@@ -269,6 +270,36 @@ async def test_rows_left_ungraded_back_off_without_holding_up_new_ones(scenario)
         await review(tick)
         held = tick
     assert await grade_rows(scenario) == []
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "nothing_due", "raises"])
+async def test_rows_whose_docket_cannot_be_built_wait_and_are_reviewed_later(
+    scenario, monkeypatch, failure,
+):
+    await guess(scenario)
+    model = WakeModel([])
+    review = _review(scenario, model)
+    assemble, reads = PassAssembler.assemble, []
+
+    async def broken(self, *args, **kwargs):
+        reads.append(args[0])
+        if failure == "raises":
+            raise OSError("generated failure")
+        built = await assemble(self, *args, **kwargs)
+        return (replace(built, status="unavailable") if failure == "unavailable"
+                else replace(built, review_due=()))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PassAssembler, "assemble", broken)
+        for _ in range(2):
+            await review(NOW)
+        assert (reads, model.turn) == (["review"], 0)
+        retry = NOW + timedelta(seconds=REVIEW_RETRY_SECONDS)
+        assert await review.next_admission(UNIT, NOW, retry) == (retry, "review_retry")
+        early = retry - timedelta(seconds=1)
+        assert await review.next_admission(UNIT, NOW, early) == (retry, "review_stranded")
+    await review(retry)
+    assert model.turn == 1 and "Generated prediction" in model.prompt()
 
 
 async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(scenario):

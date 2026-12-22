@@ -251,8 +251,16 @@ class ReviewPass:
                 if previous is not None else 0
             )
             for room in (*rooms[start:], *rooms[:start]):
-                if await self._review_scope(unit, room, now, targets[room], due):
-                    return
+                before = dict(held)
+                try:
+                    if await self._review_scope(unit, room, now, targets[room], due):
+                        return
+                finally:
+                    # Without an attempt, the rows asked for wait too, or every tick reads them.
+                    if held == before:
+                        self._failed.add(unit)
+                        self._hold(unit, ((entry.graph_id, entry.revision)
+                                          for entry in targets[room]), self._clock())
         except Exception:
             self._failed.add(unit)
             log.exception("Review pass failed")
