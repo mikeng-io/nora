@@ -442,7 +442,8 @@ def _invalid_field(field: str, raw: dict) -> str:
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
-        return "Compare a field the kind carries, equals to a text value: " + "; ".join(
+        return "Compare a field the kind carries, once, equals to a text value. For either of " \
+            "two values open two intentions. Fields: " + "; ".join(
             f"{kind}: {', '.join(sorted(fields)) or 'none'}"
             for family in MATCH_FAMILIES.values() for kind, fields in family.kinds.items()
         ) + "."

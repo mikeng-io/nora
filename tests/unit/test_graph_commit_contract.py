@@ -219,6 +219,9 @@ def test_an_admitted_series_uses_its_end_bound(
         ("event-trip-bounds-no-place", {"kind": "trip_began"}, "trigger.value.where.0.field"),
         ("item-watch-has-no-fields", {"family": "watch", "kind": "changed", "where": [
             {"field": "price", "op": "present"}]}, "trigger.value.where.0.field"),
+        ("event-field-compared-twice", {"family": "social", "kind": "post", "where": [
+            {"field": "network", "op": "equals", "value": "instagram"},
+            {"field": "network", "op": "equals", "value": "x"}]}, "trigger.value.where.1.field"),
         ("event-op-outside-the-set", {"where": [{"field": "place", "op": "near", "value": 1}]},
          "trigger.value.where.0.op"),
         ("event-present-with-a-value", {"where": [

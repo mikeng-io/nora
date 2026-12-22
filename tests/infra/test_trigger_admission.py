@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -27,24 +27,24 @@ from tests.infra.test_cognitive_graph_admission import PASS, PERSON, _authority
 from tests.infra.test_cognitive_graph_admission import engine as engine
 
 
-async def _record(engine) -> None:
+async def _record(engine, at: datetime) -> None:
     """The person's position and Instagram posts are recorded; nothing else of theirs is."""
+    ms = int(at.timestamp() * 1000)
     async with engine.begin() as conn:
         await conn.execute(sa.insert(PRESENCE_FIXES).values(
-            circle_id="generated", person_id=PERSON.person_id, unit=PASS.unit, ts=1, lat=0.0,
-            lng=0.0, wire_state="live", recorded_at=1))
+            circle_id="generated", person_id=PERSON.person_id, unit=PASS.unit, ts=ms, lat=0.0,
+            lng=0.0, wire_state="live", recorded_at=ms))
         await conn.execute(sa.insert(REGISTRY).values(
             id="generated-poll", unit=PASS.unit, kind="item", table_name="social_poll"))
         await conn.execute(sa.insert(SOCIAL_POLL).values(
             network="instagram", person=PERSON.person_id, stage="probe", outcome="unchanged",
-            unit=PASS.unit, graph_id="generated-poll",
-            asserted_at=datetime(2026, 1, 1, tzinfo=UTC)))
+            unit=PASS.unit, graph_id="generated-poll", asserted_at=at))
 
 
 async def _admit_trigger(engine, *, location: bool = True, about: str = PERSON.person_id,
-                         recorded: bool = True, **value: object):
-    if recorded:
-        await _record(engine)
+                         recorded: timedelta | None = timedelta(), **value: object):
+    if recorded is not None:
+        await _record(engine, datetime.now(UTC) - recorded)
     persons, policy, guard = _authority()
     def held(location: bool) -> Policy:
         return Policy(tuple(
@@ -132,16 +132,25 @@ async def test_a_watch_trigger_needs_an_entity_and_a_watch_on_it(engine, about, 
         else (Refusal("unresolved_match", "trigger.value.about"),))
 
 
+_NOW, _STOPPED = timedelta(), timedelta(days=8)
+_POST = {"family": "social", "kind": "post"}
+
+
+def _on(network: str) -> dict:
+    return {**_POST, "where": [{"field": "network", "op": "equals", "value": network}]}
+
+
 @pytest.mark.parametrize(("recorded", "value", "admitted"), [
-    (True, {"kind": "stay_ended"}, True),
-    (False, {"kind": "stay_ended"}, False),
-    (True, {"family": "social", "kind": "post"}, True),
-    (True, {"family": "social", "kind": "post", "where": [
-        {"field": "network", "op": "equals", "value": "instagram"}]}, True),
-    (True, {"family": "social", "kind": "post", "where": [
-        {"field": "network", "op": "equals", "value": "x"}]}, False),
-    (False, {"family": "social", "kind": "post"}, False),
-], ids=["position", "no-position", "posts", "its-network", "another-network", "no-posts"])
+    (_NOW, {"kind": "stay_ended"}, True),
+    (None, {"kind": "stay_ended"}, False),
+    (_STOPPED, {"kind": "stay_ended"}, False),
+    (_NOW, _POST, True),
+    (_NOW, _on("instagram"), True),
+    (_NOW, _on("x"), False),
+    (None, _POST, False),
+    (_STOPPED, _POST, False),
+], ids=["position", "no-position", "position-stopped", "posts", "its-network",
+        "another-network", "no-posts", "posts-stopped"])
 async def test_a_trigger_waits_only_for_what_something_records(
     engine, recorded, value, admitted,
 ) -> None:
@@ -149,3 +158,11 @@ async def test_a_trigger_waits_only_for_what_something_records(
     assert await _admit_trigger(engine, recorded=recorded, **value) == (
         (Stored("arrival"),) if admitted
         else (Refusal("unrecorded_match", "trigger.value.family"),))
+
+
+@pytest.mark.parametrize("value", [{"kind": "stay_ended"}, _POST], ids=["position", "posts"])
+async def test_a_replay_sees_only_what_was_recorded_by_then(engine, value) -> None:
+    then = datetime.now(UTC) - timedelta(days=1)
+    replay = engine.execution_options(semantic_clock=lambda: then)
+    assert await _admit_trigger(replay, **value) == (
+        Refusal("unrecorded_match", "trigger.value.family"),)
