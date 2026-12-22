@@ -148,7 +148,8 @@ class FakeMemberRead:
         placed = place_room(self.scope, room)
         if self.closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
-        if placed is None or placed[1] is not None or not since:
+        shared = placed is not None and placed[1] is None and placed[0] in self.scope.rooms
+        if not shared or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         times = [
             row.event_time for key, row in self._rows.items()

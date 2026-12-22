@@ -194,7 +194,6 @@ async def test_items_since_counts_every_full_id_of_the_room_and_no_bare_one(kind
             also_ids={("signal", ROOM): frozenset({_ALSO})},
         )
         await _record_lines(scenario, backend, {ROOM: "group"})
-    # A thread counts after the situation it shows, so the room is placed by then.
     await _member_row(scenario, backend, "situation")
     said = AT + timedelta(minutes=1)
     for graph_id, room in (("first-id", f"signal:{ROOM}"), ("also-id", f"signal:{_ALSO}"),
@@ -210,7 +209,14 @@ async def test_items_since_counts_every_full_id_of_the_room_and_no_bare_one(kind
                                 exposure="external", at=said)
     async with backend.open_member(UNIT, OTHER, GraphReadTime(AT + timedelta(days=1)),
                                    _BUDGET) as read:
-        assert [row.graph_id for row in (await read.open_rows(("situation",))).values] == [
-            "situation"]
         counted = await read.items_since(f"signal:{ROOM}", (AT,))
     assert (counted.status, counted.values) == ("ok", (3,))
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+@pytest.mark.parametrize("room", [OTHER_ROOM, DM])
+async def test_items_since_refuses_a_room_the_viewer_does_not_share(kind, room, scenario):
+    backend = await _member_backend(kind, scenario)
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
+        counted = await read.items_since(f"signal:{room}", (AT,))
+    assert (counted.status, counted.cause) == ("unavailable", "reading_room_unavailable")

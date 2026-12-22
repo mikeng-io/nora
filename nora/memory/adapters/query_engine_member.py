@@ -278,7 +278,7 @@ class _MemberSession(SqlGraphRead):
     ) -> GraphReadResult[int | None]:
         """Items the member may see after each of `since`, in a shared room they may view, from
         one read of the newest; one older than all that read counts as None."""
-        place = self._places.get(ref)
+        place = place_room(self.scope, ref)
         shared = place is not None and place[1] is None and place[0] in self.scope.rooms
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")

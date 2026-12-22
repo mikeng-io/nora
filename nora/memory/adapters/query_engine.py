@@ -47,7 +47,6 @@ class SqlGraphQueryEngine:
     ) -> None:
         self._engine = engine
         self._access = RetrievalAccess(access, lineage)
-        self._lineage = lineage
         self._viewer_access = viewer_access
 
     @asynccontextmanager
