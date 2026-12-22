@@ -10,7 +10,7 @@ from aiohttp import web
 from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import ChangeKind, DocumentsCollection, GraphCollection
+from nora.domain.changes import ChangeKind, FilesCollection, GraphCollection
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
@@ -34,12 +34,12 @@ Hook = Callable[[], Awaitable[None]]
 
 
 class ChangeNotice(BaseModel):
-    """A documents notice, one of the two shapes a stream's `data:` line carries."""
+    """A files notice, one of the two shapes a stream's `data:` line carries."""
 
     model_config = ConfigDict(extra="forbid")
 
-    contract: Literal[ContractName.DOCUMENTS]
-    collection: DocumentsCollection
+    contract: Literal[ContractName.FILES]
+    collection: FilesCollection
     kind: ChangeKind
 
 

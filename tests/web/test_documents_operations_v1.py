@@ -1,4 +1,4 @@
-"""Web tests for `POST /v1/documents/operations` and `GET /v1/documents/operations/{id}`."""
+"""Web tests for `POST /v1/files/operations` and `GET /v1/files/operations/{id}`."""
 
 from __future__ import annotations
 
@@ -207,10 +207,10 @@ async def test_contract_document_lists_operations_and_malformed_requests_record_
         for method in methods
     }
     assert doc_pairs == router_pairs
-    assert ("post", "/v1/documents/operations") in doc_pairs
-    assert ("get", "/v1/documents/operations/{id}") in doc_pairs
+    assert ("post", "/v1/files/operations") in doc_pairs
+    assert ("get", "/v1/files/operations/{id}") in doc_pairs
 
-    post_op = doc["paths"]["/v1/documents/operations"]["post"]
+    post_op = doc["paths"]["/v1/files/operations"]["post"]
     assert post_op["x-nora-operation-kinds"] == [
         "archive", "delete", "restore", "publish", "revise",
     ]
@@ -235,11 +235,11 @@ async def test_contract_document_lists_operations_and_malformed_requests_record_
         json.dumps({"id": valid_id, "kind": "restore", "subject": valid_doc,
                     "observed_revision": 1, "revision": 0}).encode(),
     ):
-        r = await client.post("/v1/documents/operations", data=bad, headers=HEADERS_A)
+        r = await client.post("/v1/files/operations", data=bad, headers=HEADERS_A)
         assert r.status == 400, bad
 
     too_big = await client.post(
-        "/v1/documents/operations", data=b"{" + b" " * 5000 + b"}", headers=HEADERS_A,
+        "/v1/files/operations", data=b"{" + b" " * 5000 + b"}", headers=HEADERS_A,
     )
     assert too_big.status == 413
     assert store._operations == {}
@@ -264,7 +264,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     # 1. Archive -> archived, read back matches and carries no title/spec.
     op_arch = str(uuid4())
     r_arch = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_arch, "kind": "archive", "subject": str(doc_id), "observed_revision": 2},
         headers=HEADERS_A,
     )
@@ -274,7 +274,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     assert b_arch["payload"]["state"] == "archived" and b_arch["payload"]["revision"] == 2
     assert "Secret Title" not in json.dumps(b_arch)
 
-    read_arch = await client.get(f"/v1/documents/operations/{op_arch}", headers=HEADERS_A)
+    read_arch = await client.get(f"/v1/files/operations/{op_arch}", headers=HEADERS_A)
     assert read_arch.status == 200
     b_read = await read_arch.json()
     assert b_read["outcome"] == "ok" and b_read["payload"] == b_arch["payload"]
@@ -283,7 +283,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     states_before = len(store._states[doc_id])
     op_arch_again = str(uuid4())
     r_again = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_arch_again, "kind": "archive", "subject": str(doc_id),
               "observed_revision": 2},
         headers=HEADERS_A,
@@ -294,7 +294,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     # 2. Restore without revision -> active again.
     op_unarch = str(uuid4())
     r_unarch = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_unarch, "kind": "restore", "subject": str(doc_id), "observed_revision": 2},
         headers=HEADERS_A,
     )
@@ -306,7 +306,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     # 3. Restore with revision=1 -> publishes revision 3 authored by portal:alice ("person").
     op_rev = str(uuid4())
     r_rev = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={
             "id": op_rev, "kind": "restore", "subject": str(doc_id),
             "observed_revision": 2, "revision": 1,
@@ -321,14 +321,14 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     assert saved_rev3 is not None and saved_rev3.written_by == "portal:alice"
     assert saved_rev3.title == "Secret Title v1"
     revs_api = await (
-        await client.get(f"/v1/documents/documents/{doc_id}/revisions", headers=HEADERS_A)
+        await client.get(f"/v1/files/documents/{doc_id}/revisions", headers=HEADERS_A)
     ).json()
     assert revs_api["payload"]["items"][0]["written_by"] == "person"
 
     # 4. Delete -> deleted; cannot be restored via API afterwards.
     op_del = str(uuid4())
     r_del = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_del, "kind": "delete", "subject": str(doc_id), "observed_revision": 3},
         headers=HEADERS_A,
     )
@@ -337,7 +337,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     assert b_del["outcome"] == "complete" and b_del["payload"]["state"] == "deleted"
 
     r_after_del = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_id),
               "observed_revision": 3},
         headers=HEADERS_A,
@@ -346,7 +346,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     assert r_after_del.status == 200 and b_after_del["outcome"] == "rejected"
     assert b_after_del["payload"]["reason"] == "no_such_document"
 
-    assert 'nora_api_operations_total{contract="documents",kind="archive",outcome="complete"}' in (
+    assert 'nora_api_operations_total{contract="files",kind="archive",outcome="complete"}' in (
         metrics.render()
     )
 
@@ -373,8 +373,8 @@ async def test_idempotency_conflict_and_per_actor_isolation(aiohttp_client: Any)
         "id": shared_op_id, "kind": "restore", "subject": str(doc_a),
         "observed_revision": 2, "revision": 1,
     }
-    first = await client.post("/v1/documents/operations", json=body_rev, headers=HEADERS_A)
-    second = await client.post("/v1/documents/operations", json=body_rev, headers=HEADERS_A)
+    first = await client.post("/v1/files/operations", json=body_rev, headers=HEADERS_A)
+    second = await client.post("/v1/files/operations", json=body_rev, headers=HEADERS_A)
     assert first.status == second.status == 200
     b1, b2 = await first.json(), await second.json()
     assert b1["outcome"] == b2["outcome"] == "complete"
@@ -383,7 +383,7 @@ async def test_idempotency_conflict_and_per_actor_isolation(aiohttp_client: Any)
 
     # Same id with another effect -> rejected operation_conflict, nothing changed, original kept.
     conflict = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": shared_op_id, "kind": "delete", "subject": str(doc_a), "observed_revision": 3},
         headers=HEADERS_A,
     )
@@ -391,24 +391,24 @@ async def test_idempotency_conflict_and_per_actor_isolation(aiohttp_client: Any)
     assert conflict.status == 200 and b_conf["outcome"] == "rejected"
     assert b_conf["payload"]["reason"] == "operation_conflict"
     assert (await store.get(document_id=doc_a)).summary.state == "active"
-    saved = await (await client.get(f"/v1/documents/operations/{shared_op_id}",
+    saved = await (await client.get(f"/v1/files/operations/{shared_op_id}",
                                     headers=HEADERS_A)).json()
     assert saved["payload"] == b1["payload"]
 
     # Bob cannot read Alice's operation id before he uses it, and can use the same id independently.
-    bob_miss = await (await client.get(f"/v1/documents/operations/{shared_op_id}",
+    bob_miss = await (await client.get(f"/v1/files/operations/{shared_op_id}",
                                        headers=HEADERS_B)).json()
     assert bob_miss["outcome"] == "nothing_found" and bob_miss["payload"] is None
 
     bob_arch = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": shared_op_id, "kind": "archive", "subject": str(doc_b), "observed_revision": 1},
         headers=HEADERS_B,
     )
     b_bob = await bob_arch.json()
     assert bob_arch.status == 200 and b_bob["outcome"] == "complete"
     assert b_bob["payload"]["kind"] == "archive" and b_bob["payload"]["subject"] == str(doc_b)
-    alice_still = await (await client.get(f"/v1/documents/operations/{shared_op_id}",
+    alice_still = await (await client.get(f"/v1/files/operations/{shared_op_id}",
                                           headers=HEADERS_A)).json()
     assert alice_still["payload"]["kind"] == "restore"
 
@@ -433,7 +433,7 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
     # Stale observed_revision rejected with current revision, nothing changed, record stored.
     stale_id = str(uuid4())
     r_stale = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": stale_id, "kind": "archive", "subject": str(doc_a), "observed_revision": 1},
         headers=HEADERS_A,
     )
@@ -442,13 +442,13 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
     assert b_stale["payload"]["reason"] == "stale_revision"
     assert b_stale["payload"]["revision"] == 2
     assert (await store.get(document_id=doc_a)).summary.state == "active"
-    saved = await (await client.get(f"/v1/documents/operations/{stale_id}",
+    saved = await (await client.get(f"/v1/files/operations/{stale_id}",
                                     headers=HEADERS_A)).json()
     assert saved["outcome"] == "ok" and saved["payload"] == b_stale["payload"]
 
     # Stale observed_revision on revision restore still reports stale_revision with head.
     r_stale_rev = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
               "observed_revision": 1, "revision": 1},
         headers=HEADERS_A,
@@ -460,14 +460,14 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
 
     # Already-current and missing-revision rejections on restore.
     r_cur = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
               "observed_revision": 2, "revision": 2},
         headers=HEADERS_A,
     )
     assert (await r_cur.json())["payload"]["reason"] == "already_current"
     r_miss = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
               "observed_revision": 2, "revision": 9},
         headers=HEADERS_A,
@@ -477,7 +477,7 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
     # Archived document refuses revision restore with not_active.
     await store.set_state(document_id=doc_a, state="archived", set_by="alice")
     r_inact = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
               "observed_revision": 2, "revision": 1},
         headers=HEADERS_A,
@@ -494,7 +494,7 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
         document_id=doc_a, base_revision=3, revision=_rev("Alice v4", sha="4" * 64),
     )
     r_inv = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
               "observed_revision": 4, "revision": 3},
         headers=HEADERS_A,
@@ -505,12 +505,12 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
     # and trace; Bob's document is untouched.
     for kind in ("archive", "delete", "restore"):
         r_foreign = await client.post(
-            "/v1/documents/operations",
+            "/v1/files/operations",
             json={"id": str(uuid4()), "kind": kind, "subject": str(doc_b), "observed_revision": 1},
             headers=HEADERS_A,
         )
         r_unknown = await client.post(
-            "/v1/documents/operations",
+            "/v1/files/operations",
             json={"id": str(uuid4()), "kind": kind, "subject": str(uuid4()),
                   "observed_revision": 1},
             headers=HEADERS_A,
@@ -567,7 +567,7 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
     # Positive control: Alice can archive and un-archive while access holds.
     pos_id = str(uuid4())
     pos = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": pos_id, "kind": "archive", "subject": str(doc_id), "observed_revision": 2},
         headers=HEADERS_A,
     )
@@ -587,7 +587,7 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
         grants.arm = True
         op_id = str(uuid4())
         resp = await client.post(
-            "/v1/documents/operations", json={"id": op_id, **payload}, headers=HEADERS_A,
+            "/v1/files/operations", json={"id": op_id, **payload}, headers=HEADERS_A,
         )
         body = await resp.json()
         assert grants.calls == 2
@@ -603,7 +603,7 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
     # Even while grants are down or revoked, Alice can still read back her own earlier record.
     grants.arm = False
     grants.down = True
-    read_back = await client.get(f"/v1/documents/operations/{pos_id}", headers=HEADERS_A)
+    read_back = await client.get(f"/v1/files/operations/{pos_id}", headers=HEADERS_A)
     assert read_back.status == 200 and (await read_back.json())["outcome"] == "ok"
 
 
@@ -624,7 +624,7 @@ async def test_pre_transaction_failure_is_unavailable_and_lost_commit_is_uncerta
     store.change_state = refused  # type: ignore[method-assign]
     pre_id = str(uuid4())
     r_pre = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": pre_id, "kind": "archive", "subject": str(doc_id), "observed_revision": 1},
         headers=HEADERS_A,
     )
@@ -638,7 +638,7 @@ async def test_pre_transaction_failure_is_unavailable_and_lost_commit_is_uncerta
 
     store.change_state = lost_commit  # type: ignore[method-assign]
     r_unc = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "archive", "subject": str(doc_id),
               "observed_revision": 1},
         headers=HEADERS_A,
@@ -663,7 +663,7 @@ async def test_cookie_requires_matching_origin_while_bearer_and_read_need_none(
     # Cookie with no Origin -> 403, nothing changed, no record.
     op_no_origin = str(uuid4())
     r_none = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_no_origin, "kind": "archive", "subject": str(doc_id),
               "observed_revision": 1},
         headers=cookie_header,
@@ -674,7 +674,7 @@ async def test_cookie_requires_matching_origin_while_bearer_and_read_need_none(
 
     # Cookie with foreign Origin -> 403, nothing changed.
     r_foreign = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "archive", "subject": str(doc_id),
               "observed_revision": 1},
         headers={**cookie_header, "Origin": "https://evil.example"},
@@ -685,19 +685,19 @@ async def test_cookie_requires_matching_origin_while_bearer_and_read_need_none(
     # Cookie with exact portal Origin -> 200 complete.
     op_ok = str(uuid4())
     r_ok = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": op_ok, "kind": "archive", "subject": str(doc_id), "observed_revision": 1},
         headers={**cookie_header, "Origin": PORTAL_ORIGIN},
     )
     assert r_ok.status == 200 and (await r_ok.json())["outcome"] == "complete"
 
     # Reading the record back with cookie and NO Origin -> 200 ok (it is a read).
-    r_read = await client.get(f"/v1/documents/operations/{op_ok}", headers=cookie_header)
+    r_read = await client.get(f"/v1/files/operations/{op_ok}", headers=cookie_header)
     assert r_read.status == 200 and (await r_read.json())["outcome"] == "ok"
 
     # Bearer with NO Origin -> 200 complete.
     r_bearer = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_id),
               "observed_revision": 1},
         headers=HEADERS_A,
@@ -715,20 +715,20 @@ async def test_publish_and_revise_answer_unsupported_and_store_nothing(
         {"id": str(uuid4()), "kind": "publish", "subject": str(uuid4()), "observed_revision": 1},
         {"id": str(uuid4()), "kind": "revise", "subject": str(uuid4()), "observed_revision": 1},
     ):
-        resp = await client.post("/v1/documents/operations", json=payload, headers=HEADERS_A)
+        resp = await client.post("/v1/files/operations", json=payload, headers=HEADERS_A)
         body = await resp.json()
         assert resp.status == 200
         assert body["outcome"] == "unsupported"
         assert body["payload"] is None
         read_back = await client.get(
-            f"/v1/documents/operations/{payload['id']}", headers=HEADERS_A,
+            f"/v1/files/operations/{payload['id']}", headers=HEADERS_A,
         )
         assert (await read_back.json())["outcome"] == "nothing_found"
     assert store._operations == {}
 
     # publish without observed_revision is malformed (400).
     missing_rev = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": str(uuid4()), "kind": "publish", "subject": str(uuid4())},
         headers=HEADERS_A,
     )
@@ -742,14 +742,14 @@ async def test_publish_and_revise_answer_unsupported_and_store_nothing(
     )
     recorded_id = str(uuid4())
     archived = await client.post(
-        "/v1/documents/operations",
+        "/v1/files/operations",
         json={"id": recorded_id, "kind": "archive", "subject": str(doc_id), "observed_revision": 1},
         headers=HEADERS_A,
     )
     assert archived.status == 200 and (await archived.json())["outcome"] == "complete"
     for kind in ("publish", "revise"):
         reuse = await client.post(
-            "/v1/documents/operations",
+            "/v1/files/operations",
             json={"id": recorded_id, "kind": kind, "subject": str(doc_id), "observed_revision": 1},
             headers=HEADERS_A,
         )
@@ -757,6 +757,6 @@ async def test_publish_and_revise_answer_unsupported_and_store_nothing(
         assert reuse.status == 200 and body["outcome"] == "rejected"
         assert body["payload"]["reason"] == "operation_conflict"
     kept = await (await client.get(
-        f"/v1/documents/operations/{recorded_id}", headers=HEADERS_A,
+        f"/v1/files/operations/{recorded_id}", headers=HEADERS_A,
     )).json()
     assert kept["outcome"] == "ok" and kept["payload"]["kind"] == "archive"
