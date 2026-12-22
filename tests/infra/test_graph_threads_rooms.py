@@ -116,8 +116,7 @@ async def _plan(scenario: Scenario) -> str:
 
 
 async def _rows_in(scenario: Scenario, room: str, tag: str) -> None:
-    """A claim, an open and an ended intention, a deed, a location row and an item, all
-    said in `room` and joined to the plan."""
+    """Every kind of row a thread shows, said in `room` and joined to the plan."""
     await scenario.claim(f"claim-{tag}", part="situation", exposure="external",
                          origin_room=room, lineage=_said_in(room),
                          content={"text": f"Claim {tag}"})
