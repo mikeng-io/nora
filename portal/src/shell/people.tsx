@@ -44,12 +44,13 @@ export function Avatars({ people }: { people: Person[] }) {
 export const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", type: "conjunction" }));
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
-export function useNames(): (people: Person[], inside?: boolean) => string {
+export function namesOf(people: Pick<Person, "id" | "name">[], me: string | undefined, inside = false): string {
+  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
+  return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
+}
+export function useNames(): (people: Pick<Person, "id" | "name">[], inside?: boolean) => string {
   const me = useMe()?.person.id;
-  return (people, inside = false) => {
-    const n = list().format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
-    return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
-  };
+  return (people, inside) => namesOf(people, me, inside);
 }
 
 const PLATFORMS: Record<string, MessageKey> = {

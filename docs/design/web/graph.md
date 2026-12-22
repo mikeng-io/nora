@@ -31,7 +31,7 @@ It is a piece of cloth. The ground is what happened, and threads rise from it to
 | in the picture | is | told apart by |
 |---|---|---|
 | a stitch on the ground | an item: something said, shared, seen or looked up | its strip and colour, whose it is |
-| a bead just above it | an aggregate: what code counted or put together | an open ring |
+| a bead just above it | an aggregate: what code counted or put together, such as a conversation | an open ring |
 | a knot higher up | a claim: what Nora believes | how it is tied: whole when she is sure, with a hole when fairly sure, an open loop when she guesses |
 | a button at the top | an intention: what she means to do | a ring around a dot |
 | a thread between two of them | an edge: the higher rests on the lower | taut where she is sure, slack where she guesses |
@@ -122,10 +122,17 @@ two steps, because only one of them decides what the picture looks like:
   shown as the same thing.
 - **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
   Other words are read only where somebody looks.
+- **Not every row has words.** What was said, a picture and Nora's sentences have them. A conversation, a
+  count, a reaction or a page she read has none, so the place says what it is and whose, and a telling
+  leaves it out. What was said in a conversation is read in the messages it leads down to.
+- **A row that leads down to more than one answer can name says that there may be more**, where it is read.
+  That is no fault of the read, and nothing is asked for again because of it.
+- **Until the first months are all there** the place says that they are being read and how much came. With
+  nothing in them it goes further back by itself, and only at the end says that Nora holds nothing yet.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
   else. What is shown becomes true again by itself: when the place is looked at again, when notices
   come again after a break, and on a notice, the shape that is loaded is read again and replaces what
-  is held, without anything moving, and however many notices come it is not read without a pause. A
+  is held, without anything moving, and however many notices come it is not read without a pause, a longer one the longer a reading takes. A
   row that is opened is always read again. When less may be seen than before, all of it is let go at
   once and read anew.
 

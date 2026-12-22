@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Holding } from "../api/proposed";
+import type { Holding } from "../api/holdings";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 30_000 });
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
-vi.mock("../api/proposed", async () => ({ proposed: (await import("./testing")).answers }));
+vi.mock("../api/holdings", async (original) => ({ ...(await original<object>()), ...(await import("./testing")).answers }));
 
 let root: Root | undefined, box: HTMLElement, client: ReturnType<typeof memory>;
 async function open(rows: Holding[], search: GraphSearch = {}, how: Partial<typeof nora> = {}) {
@@ -119,7 +119,7 @@ test("the keyboard walks only what is there at the moment shown", async () => {
   for (const key of ["ArrowUp", "ArrowRight", "ArrowRight"]) await press(key);
   expect(heard()).toContain("words of belief");
   await press("ArrowDown");
-  expect(heard()).toContain("words of talk");
+  expect(heard()).toContain("A conversation");
 });
 
 test("when a row or the list is closed the keyboard is back where it was", async () => {
@@ -191,7 +191,7 @@ test("a story waits at its first step until every word of it was read, and then 
 });
 
 test("a story has all it came from before it begins, however old that is", async () => {
-  const old = matter().map((r) => ({ ...r, at: new Date(Date.parse(r.at) - 200 * 86_400_000).toISOString() }));
+  const old = matter().map((r) => ({ ...r, at: new Date(Date.parse(r.at!) - 200 * 86_400_000).toISOString() }));
   await open(old, { tell: "aim" }, { silent: "words" });
   await pass(10_000);
   expect(find(".greel li")).toBeNull();
@@ -304,9 +304,76 @@ test("a row that is let go of while it is read leaves the page by itself, and a 
   nora.lacks = ["talk"];
   await act(async () => { void client.invalidateQueries(); });
   await pass(60_000);
-  expect(find(".gself").textContent).toContain("words of talk");
+  expect(find(".gself").textContent).toContain("A conversation");
   expect(find(".gnote").textContent).toContain("could not be read");
   nora.lacks = [];
   await pass(130_000);
   expect(find(".gnote").textContent).not.toContain("could not be read");
+});
+
+test("a belief that is questioned while it is told is not said to be known any more", async () => {
+  await open(matter(), { tell: "aim" });
+  await act(async () => void find(".greel button").click());
+  await click(box.querySelectorAll(".greel li button")[2]!);
+  expect(find(".gsay").textContent).toMatch(/Nora knew.*words of belief/);
+  nora.rows = nora.rows.map((r) => (r.id === "belief" ? { ...r, state: "disputed" } : r));
+  await act(async () => { void client.invalidateQueries({ queryKey: ["graph"] }); });
+  await pass(61_000);
+  expect(find(".gsay").textContent).toMatch(/questioned.*words of belief/);
+  expect(find(".gsay").textContent).not.toContain("knew");
+});
+
+test("what has no words says what it is, at once, and whose", async () => {
+  const people = [{ id: "ann", name: "Ann" }, ben];
+  const seen = async (r: Holding) => {
+    await open([r], { row: r.id }, { silent: "words" });
+    const words = [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+    await act(async () => root!.unmount());
+    return words;
+  };
+  expect(await seen(row("a", "aggregate", "exchange", 2, { people }))).toEqual(["A conversation", "Ann and you talked"]);
+  expect(await seen(row("b", "aggregate", "exchange", 2))).toEqual(["A conversation", "Some people talked"]);
+  expect(await seen(row("c", "item", "reaction", 2, { by: "ann" }))).toEqual(["Ann reacted", "A reaction to a message"]);
+  // She does not say which of them were her own.
+  expect(await seen(row("d", "item", "reaction", 2))).toEqual(["There was a reaction", "A reaction to a message"]);
+  expect(await seen(row("e", "item", "page", 2, { by: "nora" }))).toEqual(["Nora looked it up", "A page on the web"]);
+  expect(await seen(row("f", "item", "message", 2, { by: "unnamed" }))).toEqual(["Somebody said", "…"]);
+  expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
+});
+
+test("a row that may rest on more than one answer can name says so, and any other does not", async () => {
+  const many = Array.from({ length: 70 }, (_, i) => row(`m-${i}`, "item", "message", 5 + i / 100, { by: "ann" }));
+  await open([...many, row("long", "aggregate", "exchange", 4, { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
+  const side = () => find(".gread > .gside").textContent;
+  expect(side()).not.toContain("more than can be shown");
+  await click(find(".gread > .gside .gmore"));
+  await click(find(".gread > .gside .gmore"));
+  expect(side()).toContain("more than can be shown");
+  expect(find(".gnote").textContent).toBe("");
+  await act(async () => go({ row: "belief" }));
+  await pass(100);
+  expect(side()).not.toContain("more than can be shown");
+});
+
+test("that there is nothing is said only once all was looked through", async () => {
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  expect(find(".nomap").textContent).toContain("Reading further back");
+  await pass(20_000);
+  expect(find(".nomap")).toBeNull();
+  await act(async () => root!.unmount());
+  await open([]);
+  await pass(20_000);
+  expect(find(".nomap").textContent).toContain("Nora holds nothing for you yet");
+});
+
+test("until the picture is there the page says that it is being read and how much came, and when it cannot be read only that", async () => {
+  const many = Array.from({ length: 300 }, (_, i) => row(`said-${i}`, "item", "message", 1 + i / 10, { by: "ann" }));
+  await open(many, {}, { takes: 1_800 });
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  expect(find(".ghead .mono").textContent).toBe("250");
+  await pass(10_000);
+  expect(find(".ghead").textContent).toContain("Stitches are what happened");
+  await act(async () => root!.unmount());
+  await open(many, {}, { silent: "shapes" });
+  expect([find(".ghead").textContent, find(".gnote").textContent]).toEqual(["What Nora holds", expect.stringContaining("can't be read right now")]);
 });
