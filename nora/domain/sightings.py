@@ -26,7 +26,7 @@ class SightingBook(Protocol):
         already held or taken back by a person. How many are new."""
         ...
 
-    async def retire(self, unit: str, person_id: str, *, still: Collection[str]) -> int:
+    async def retire_unsupported(self, unit: str, person_id: str, *, still: Collection[str]) -> int:
         """End a person's sightings whose reference is from no picture in `still`. How many."""
         ...
 

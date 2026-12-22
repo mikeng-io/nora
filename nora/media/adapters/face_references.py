@@ -117,7 +117,7 @@ class SqlFaceReferences:
             } for face in kept])
         return len(kept)
 
-    async def standing(
+    async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> dict[str, PersonStanding]:
         """How each person stands in `unit` now. A person whose ids, membership or notice cannot
@@ -159,7 +159,7 @@ class SqlFaceReferences:
         """A unit's references, without anyone off, no longer a member, not told in this unit,
         or unreadable."""
         held = await self.held(unit)
-        people = await self.standing(unit, {ref.person_id for ref in held})
+        people = await self.standings(unit, {ref.person_id for ref in held})
         return tuple(ref for ref in held if people[ref.person_id].standing == "nameable")
 
     async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]:

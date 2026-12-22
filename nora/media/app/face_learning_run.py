@@ -103,7 +103,7 @@ class LearningRun:
         people are read from files nothing else notices a leave or a link."""
         held = await self._references.held(unit)
         people = {ref.person_id for ref in held} | await self._sightings.people(unit)
-        standing = await self._references.standing(unit, people)
+        standing = await self._references.standings(unit, people)
         for person_id, person in standing.items():
             if person.standing in ("left", "off"):
                 await self._references.delete_person(person_id, unit=unit)
@@ -118,10 +118,10 @@ class LearningRun:
             still = {face.picture_sha256 for face in faces}
             # Ended before too, so a crash between the two leaves the next tick the same loss.
             for person_id in ids:
-                await self._sightings.retire(unit, person_id, still=still)
+                await self._sightings.retire_unsupported(unit, person_id, still=still)
             await self._references.replace(unit, ids[0], faces)
             for person_id in ids:
-                await self._sightings.retire(unit, person_id, still=still)
+                await self._sightings.retire_unsupported(unit, person_id, still=still)
 
     async def _learn(self, unit: str) -> None:
         gathered = await self._gather(await self._items.pictures(
@@ -130,7 +130,7 @@ class LearningRun:
             return  # No picture is held, so nothing says anyone's references are wrong.
         settings = MatcherSettings(matcher=gathered.fingerprint)
         stored = await self._references.held(unit)
-        people = await self._references.standing(
+        people = await self._references.standings(
             unit, {item.poster for item, *_ in gathered.faces} | {r.person_id for r in stored})
         faces = [
             face for item, picture, found, truncated in gathered.faces
@@ -218,12 +218,12 @@ class LearningRun:
             still |= {face.picture_sha256 for face in faces}
             if lost:
                 # Ended before too, so a crash between the two leaves the next run the same loss.
-                await self._sightings.retire(unit, person, still=still)
+                await self._sightings.retire_unsupported(unit, person, still=still)
             if faces or any(own.person == person for _, own in held):
                 await self._references.replace(
                     unit, person, faces[:max(settings.max_references, len(kept))])
             if lost:
-                await self._sightings.retire(unit, person, still=still)
+                await self._sightings.retire_unsupported(unit, person, still=still)
 
     @staticmethod
     def _names(face: Face, known: Sequence[Reference], settings: MatcherSettings) -> str | None:

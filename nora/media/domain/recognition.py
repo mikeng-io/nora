@@ -104,7 +104,7 @@ class References(Protocol):
 
     async def held(self, unit: str) -> tuple[FaceReference, ...]: ...
 
-    async def standing(
+    async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> Mapping[str, PersonStanding]: ...
 

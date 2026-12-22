@@ -40,7 +40,7 @@ class AdmittedSightings:
                 unit, sighting_claim(unit, entry), entry.item, matcher=entry.matcher)
         return new
 
-    async def retire(self, unit: str, person_id: str, *, still: Collection[str]) -> int:
+    async def retire_unsupported(self, unit: str, person_id: str, *, still: Collection[str]) -> int:
         ended = 0
         for held in await self._store.of(unit, person_id):
             if held.reference not in still:

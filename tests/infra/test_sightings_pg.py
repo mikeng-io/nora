@@ -165,7 +165,7 @@ async def test_an_earlier_moment_shows_the_names_known_then(world: World) -> Non
     await world.perception().tick()
     item, claim = await world.graph_id("dinner"), (await _claim(world))["id"]
     between = await world.clock()
-    assert await world.sightings.retire(FRIENDS, "bea", still=()) > 0
+    assert await world.sightings.retire_unsupported(FRIENDS, "bea", still=()) > 0
     assert await _reads(world, item, claim) == set()
     assert "item" in await _reads(world, item, claim, at=between)
     assert await _reads(world, item, claim, at=before) == set()
