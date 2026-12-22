@@ -342,6 +342,21 @@ async def test_a_cancelled_or_failed_submission_leaves_its_identity_free(
     assert await _rows(clean_pg_url) == []
 
 
+async def test_an_owner_still_working_when_the_hold_nears_its_end_is_stopped_unanswered(
+    clean_pg_url, engines, aiohttp_client,
+):
+    notes, _seals, routes = owners()
+    notes.gate = asyncio.Event()  # never answers
+    a = await _door(aiohttp_client, routes, SqlRoomHolds(engines(), seconds=0.4, work=True))
+    op_id = str(uuid4())
+    async with asyncio.timeout(5):
+        status, body = await submit(a, "note", op_id)
+    assert (status, body["outcome"]) == (503, "unavailable")
+    b = await _door(aiohttp_client, routes, SqlRoomHolds(engines(), work=True))
+    assert (await submit(b, "seal", op_id))[1]["outcome"] == "complete"  # the first is over
+    assert notes.applied == [] and await _rows(clean_pg_url) == []
+
+
 async def test_a_route_with_one_owner_and_a_read_back_take_no_hold(
     clean_pg_url, engines, aiohttp_client,
 ):

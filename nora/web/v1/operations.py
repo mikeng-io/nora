@@ -343,9 +343,10 @@ class IdentityLocks:
                 if monotonic() >= deadline:
                     raise _UnansweredError
                 await asyncio.sleep(_RETRY_SECONDS)
-            # ponytail: no renewal, so the one connection is free for the owner; an owner that
-            # answers after the lease lets a peer's submission of the identity through.
-            yield
+            # Never renewed, so the one connection is free for the owner: an owner that has not
+            # answered while the hold still runs is stopped, and the submission is unanswered.
+            async with asyncio.timeout(self._holds.seconds * 3 / 4):
+                yield
         finally:
             if taken is not False:
                 try:
