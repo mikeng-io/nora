@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Hashable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, TypeVar, Union
 
 from aiohttp import web
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -22,6 +24,7 @@ from nora.domain.api import (
     OperationAnswer,
     OperationOutcome,
     OperationRequest,
+    Read,
     ReadOutcome,
     ReadRequest,
 )
@@ -72,6 +75,11 @@ _REFUSED: dict[str, Any] = {
     },
     "required": ["error"],
 }
+
+_SHARED_PATH = (
+    "An identity another owner of this contract already holds is `rejected` with no payload "
+    "and changes nothing; its record reads back by id."
+)
 
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
 FreshProofCheck = Callable[[Caller], Awaitable[FreshProofStep | None]]
@@ -225,17 +233,108 @@ def validate_operation_routes(
     seen_names: set[str],
     seen_paths: set[str],
 ) -> None:
-    """Refuse duplicate stable names or paths across declared operation routes."""
+    """Refuse duplicate stable names or paths; owners sharing a path must agree on its callers,
+    declare each kind once and give every request type an `id`."""
     for route in operations:
         if not isinstance(route, OperationRoute):
             raise TypeError("operations entries must be OperationRoute instances")
         if route.stable_name in seen_names:
             raise ValueError(f"duplicate route stable name: {route.stable_name!r}")
         seen_names.add(route.stable_name)
-        for path in (route.submit_path, route.get_path):
+    for owners in _owners_by_path(operations):
+        if len(owners) > 1:
+            if len({owner.callers for owner in owners}) > 1:
+                raise ValueError(f"owners of {owners[0].submit_path!r} name different callers")
+            kinds = [spec for owner in owners for spec in owner.kinds]
+            if len({spec.kind for spec in kinds}) != len(kinds):
+                raise ValueError(f"a kind is declared twice on {owners[0].submit_path!r}")
+            if any("id" not in spec.request_type.model_fields for spec in kinds):
+                raise ValueError(f"a request type on {owners[0].submit_path!r} has no id")
+        for path in (owners[0].submit_path, owners[0].get_path):
             if path in seen_paths:
                 raise ValueError(f"duplicate route path: {path!r}")
             seen_paths.add(path)
+
+
+def _owners_by_path(operations: Sequence[OperationRoute]) -> list[tuple[OperationRoute, ...]]:
+    """The routes of each contract, in declaration order: one path, one or several owners."""
+    grouped: dict[ContractName, list[OperationRoute]] = {}
+    for route in operations:
+        grouped.setdefault(route.contract, []).append(route)
+    return [tuple(owners) for owners in grouped.values()]
+
+
+def _path_name(owners: tuple[OperationRoute, ...]) -> str:
+    return owners[0].stable_name if len(owners) == 1 else f"{owners[0].contract.value}_operations"
+
+
+class _UnansweredError(Exception):
+    """An owner of a shared path could not say whether it holds an identity."""
+
+
+class IdentityLocks:
+    """One identity at a time on a shared path, so two submissions of it are never both new.
+    In-process is enough: one process serves the door. An entry nobody holds or waits on is
+    dropped, so the table does not grow with use."""
+
+    def __init__(self) -> None:
+        self.held: dict[Hashable, tuple[asyncio.Lock, int]] = {}
+
+    @asynccontextmanager
+    async def hold(self, key: Hashable) -> AsyncIterator[None]:
+        lock, users = self.held.get(key, (asyncio.Lock(), 0))
+        self.held[key] = (lock, users + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            lock, users = self.held[key]
+            if users == 1:
+                del self.held[key]
+            else:
+                self.held[key] = (lock, users - 1)
+
+
+IDENTITY_LOCKS = web.AppKey("identity_locks", IdentityLocks)
+
+
+async def _ask(owners: Sequence[OperationRoute], request: ReadRequest) -> list[Any]:
+    return list(
+        await asyncio.gather(*(o.get_handler(request) for o in owners), return_exceptions=True),
+    )
+
+
+def _holds(read: Any) -> bool:
+    return isinstance(read, Read) and read.outcome is ReadOutcome.OK
+
+
+async def _submit_to_owner(
+    owner: OperationRoute, others: Sequence[OperationRoute], request: OperationRequest,
+) -> OperationAnswer[Any]:
+    """Send to the kind's owner once every other owner says it does not hold the identity."""
+    reads = await _ask(others, ReadRequest(caller=request.caller, item_id=str(request.payload.id)))
+    held = next((read for read in reads if _holds(read)), None)
+    if held is not None:  # the same identity with a different effect: not a result of this kind
+        return OperationAnswer(outcome=OperationOutcome.REJECTED, payload=None,
+                               observed_at=held.observed_at, source=held.source, scope=held.scope)
+    if not all(isinstance(r, Read) and r.outcome is ReadOutcome.NOTHING_FOUND for r in reads):
+        raise _UnansweredError
+    return await owner.submit_handler(request)
+
+
+async def _read_back(
+    owners: tuple[OperationRoute, ...], request: ReadRequest,
+) -> tuple[Read[Any], type[BaseModel]]:
+    """The owner that holds the identity answers; nothing found only when every owner answered."""
+    if len(owners) == 1:
+        return await owners[0].get_handler(request), owners[0].result_type
+    reads = await _ask(owners, request)
+    for owner, read in zip(owners, reads, strict=True):
+        if _holds(read):
+            return read, owner.result_type
+    if all(isinstance(r, Read) and r.outcome is ReadOutcome.NOTHING_FOUND for r in reads):
+        return reads[0], owners[0].result_type
+    raise _UnansweredError
 
 
 def operation_callers_for_path(
@@ -262,14 +361,18 @@ def _build_union_adapter(kinds: tuple[OperationKindSpec, ...]) -> TypeAdapter[An
 
 
 def _make_submit_view(
-    route: OperationRoute,
+    owners: tuple[OperationRoute, ...],
     *,
     portal_origin: str | None,
     record_operation: RecordOperation | None,
     trace_id: TraceIdFn,
+    locks: IdentityLocks,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    adapter = _build_union_adapter(route.kinds)
-    needs_fresh_proof = frozenset(spec.kind for spec in route.kinds if spec.fresh_proof)
+    route = owners[0]
+    adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
+    owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
+    needs_fresh_proof = frozenset(spec.kind for o in owners for spec in o.kinds if spec.fresh_proof)
+    name = _path_name(owners)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
@@ -292,18 +395,25 @@ def _make_submit_view(
             return web.json_response({"error": "bad_request"}, status=400)
 
         kind: str = payload.kind
+        owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
-            if kind in needs_fresh_proof and route.fresh_proof is not None:
-                step = await route.fresh_proof(caller)
+            if kind in needs_fresh_proof and owner.fresh_proof is not None:
+                step = await owner.fresh_proof(caller)
                 if step is not None:
                     if record_operation is not None:
                         record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
                     return web.json_response(
                         {"error": "fresh_proof_required", "step": step.value}, status=403)
-            answer = await route.submit_handler(op_request)
+            if len(owners) == 1:
+                answer = await owner.submit_handler(op_request)
+            else:
+                identity = (route.contract, caller.kind, caller.person_id, str(payload.id))
+                async with locks.hold(identity):
+                    others = [o for o in owners if o is not owner]
+                    answer = await _submit_to_owner(owner, others, op_request)
             status, body = serialize_operation_answer(
-                answer, result_type=route.result_type, trace_id=trace_id(),
+                answer, result_type=owner.result_type, trace_id=trace_id(),
             )
             outcome = answer.outcome
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
@@ -316,7 +426,7 @@ def _make_submit_view(
             outcome = OperationOutcome.UNAVAILABLE
             status = 503
             body = unavailable_operation_envelope(
-                source=route.stable_name,
+                source=name,
                 when=datetime.now(UTC),
                 trace_id=trace_id(),
             )
@@ -328,11 +438,13 @@ def _make_submit_view(
 
 
 def _make_get_view(
-    route: OperationRoute,
+    owners: tuple[OperationRoute, ...],
     *,
     record_read: RecordReadFn,
     trace_id: TraceIdFn,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
+    route = owners[0]
+
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
         if caller.kind not in route.callers:
@@ -344,10 +456,8 @@ def _make_get_view(
             return web.json_response({"error": "not_found"}, status=404)
         read_request = ReadRequest(caller=caller, item_id=item_id)
         try:
-            read = await route.get_handler(read_request)
-            status, body = serialize_item_read(
-                read, item_type=route.result_type, trace_id=trace_id(),
-            )
+            read, result_type = await _read_back(owners, read_request)
+            status, body = serialize_item_read(read, item_type=result_type, trace_id=trace_id())
             outcome = read.outcome
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
             log.error(
@@ -358,7 +468,7 @@ def _make_get_view(
             outcome = ReadOutcome.UNAVAILABLE
             status = 503
             body = unavailable_envelope(
-                source=route.stable_name,
+                source=_path_name(owners),
                 when=datetime.now(UTC),
                 trace_id=trace_id(),
             )
@@ -378,19 +488,21 @@ def register_operation_routes(
     trace_id: TraceIdFn,
 ) -> None:
     """Register `POST /v1/{contract}/operations` and `GET /v1/{contract}/operations/{id}`."""
-    for route in operations:
+    app[IDENTITY_LOCKS] = locks = IdentityLocks()
+    for owners in _owners_by_path(operations):
         app.router.add_post(
-            route.submit_path,
+            owners[0].submit_path,
             _make_submit_view(
-                route,
+                owners,
                 portal_origin=portal_origin,
                 record_operation=record_operation,
                 trace_id=trace_id,
+                locks=locks,
             ),
         )
         app.router.add_get(
-            route.get_path,
-            _make_get_view(route, record_read=record_read, trace_id=trace_id),
+            owners[0].get_path,
+            _make_get_view(owners, record_read=record_read, trace_id=trace_id),
         )
 
 
@@ -413,12 +525,14 @@ def add_operation_paths(
     operations: Sequence[OperationRoute],
 ) -> None:
     """Add OpenAPI 3.1 entries for declared operation submit and read-back routes."""
-    for route in operations:
+    for owners in _owners_by_path(operations):
+        route, name = owners[0], _path_name(owners)
+        kinds = [(owner, spec) for owner in owners for spec in owner.kinds]
         callers = sorted(c.value for c in route.callers)
         kind_refs: list[dict[str, str]] = []
         mapping: dict[str, str] = {}
-        for spec in route.kinds:
-            ref = _register_schema(schemas, f"{route.stable_name}.{spec.kind}", spec.request_type)
+        for owner, spec in kinds:
+            ref = _register_schema(schemas, f"{owner.stable_name}.{spec.kind}", spec.request_type)
             kind_refs.append(ref)
             mapping[spec.kind] = ref["$ref"]
         body_schema: dict[str, Any] = (
@@ -429,20 +543,20 @@ def add_operation_paths(
                 "discriminator": {"propertyName": "kind", "mapping": mapping},
             }
         )
-        result_type: Any = route.result_type
+        result_type: Any = Union[tuple(owner.result_type for owner in owners)]  # noqa: UP007
         submit_model: Any = OperationEnvelope[result_type]
-        submit_ref = _register_schema(schemas, f"{route.stable_name}.result", submit_model)
+        submit_ref = _register_schema(schemas, f"{name}.result", submit_model)
         read_model: Any = ReadEnvelope[result_type]
-        read_ref = _register_schema(schemas, f"{route.stable_name}.record", read_model)
+        read_ref = _register_schema(schemas, f"{name}.record", read_model)
         paths[route.submit_path] = {
             "post": {
-                "operationId": f"submit_{route.stable_name}",
+                "operationId": f"submit_{name}",
                 "x-nora-contract": route.contract.value,
-                "x-nora-name": route.stable_name,
+                "x-nora-name": name,
                 "x-nora-callers": callers,
                 "x-nora-kind": "operation",
-                "x-nora-operation-kinds": [k.kind for k in route.kinds],
-                "x-nora-fresh-proof": [k.kind for k in route.kinds if k.fresh_proof],
+                "x-nora-operation-kinds": [spec.kind for _, spec in kinds],
+                "x-nora-fresh-proof": [spec.kind for _, spec in kinds if spec.fresh_proof],
                 "x-nora-outcomes": list(OPERATION_OUTCOMES),
                 "parameters": [_PERSON_PARAMETER],
                 "requestBody": {
@@ -482,12 +596,14 @@ def add_operation_paths(
                 },
             },
         }
+        if len(owners) > 1:
+            paths[route.submit_path]["post"]["description"] = _SHARED_PATH
         paths[route.get_path] = {
             "get": {
-                "operationId": f"get_{route.stable_name}",
+                "operationId": f"get_{name}",
                 "x-nora-contract": route.contract.value,
                 "x-nora-collection": "operations",
-                "x-nora-name": route.stable_name,
+                "x-nora-name": name,
                 "x-nora-callers": callers,
                 "x-nora-kind": "operation_record",
                 "x-nora-outcomes": list(READ_OUTCOMES),
