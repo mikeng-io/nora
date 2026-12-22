@@ -29,8 +29,8 @@ direct room is keyed, owned, admitted and kept continuous across a person's acco
 
 **A direct room is owned by its identity.** Nora is the other party, never a
 subject. Each line of it records, when it is written, the identity that holds its
-address then, and that identity alone reads it back; a line whose holder was unknown
-then is read by nobody.
+address then, and that identity alone reads it back. A line whose holder was unknown
+then, or that came from anyone but the holder and Nora, is read by nobody.
 
 - Only its identity talks with Nora there, and only while allowed `direct`;
   nobody else holds any action on it.

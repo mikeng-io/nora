@@ -65,10 +65,11 @@ async def resolve_live_mentions(
 
 
 async def direct_line_owner(
-    message: NormalizedMessage, resolve: DirectOwnerResolver | None, metrics: Any,
+    message: NormalizedMessage, person_id: str | None, is_nora: bool,
+    resolve: DirectOwnerResolver | None, metrics: Any,
 ) -> str | None:
-    """The holder of a direct line's address, never its author; None for a group line. An
-    unknown or unreadable holder leaves the line unowned and counted, never unstored."""
+    """The holder of a direct line's address; None for a group line. An unknown or unreadable
+    holder, or a line someone else sent there, is stored unowned and counted."""
     if message.conversation_type != "dm":
         return None
     owner, reason = None, "unknown"
@@ -77,6 +78,8 @@ async def direct_line_owner(
             owner = await resolve(message.platform, message.conversation_id)
         except Exception:  # noqa: BLE001 — store the line unowned; names no person or address
             reason = "unavailable"
+    if owner is not None and not is_nora and person_id != owner:
+        owner, reason = None, "other_sender"  # never shown to the holder as their own words
     if owner is None and metrics is not None:
         metrics.inc("nora_direct_lines_unowned_total", platform=message.platform, reason=reason)
     return owner

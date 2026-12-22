@@ -377,7 +377,7 @@ class SqlRecordStore:
         if registration is not None and unit is not None and author is None and not is_nora:
             author = await registration.scope.person_id(message.platform, message.sender_id)
         mentions = await resolve_live_mentions(message, self._mention_persons)
-        owner = await direct_line_owner(message, self._direct_owner, self._metrics)
+        owner = await direct_line_owner(message, person_id, is_nora, self._direct_owner, self._metrics)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, mentions, owner,
         )).returning(MESSAGES.c.id)

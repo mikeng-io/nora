@@ -360,7 +360,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_direct_lines_unowned_total",
         "Direct lines stored with no owner, so no person reads them: the address resolved "
-        "to no person (unknown) or its holder could not be read (unavailable).",
+        "to no person (unknown), its holder could not be read (unavailable), or the "
+        "sender is not known to be its holder (other_sender).",
         ("platform", "reason"),
     ),
     # Count unresolved mentions because the safe placeholder hides resolution failures.

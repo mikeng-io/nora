@@ -123,6 +123,20 @@ async def test_a_group_line_records_no_owner_and_is_not_counted_unowned(engine, 
                        reason="unknown") == 0
 
 
+@pytest.mark.parametrize("sender", ["p2", None], ids=["another-person", "unresolved"])
+async def test_a_line_not_known_to_come_from_the_holder_is_stored_unowned_and_counted(
+    engine, world, sender,
+):
+    metrics = Metrics()
+
+    row_id = await say(record_store(engine, world, metrics=metrics), ADA_SIGNAL, person=sender,
+                       ts=T0, body="not ada's words", sender="+85290000002")
+
+    assert row_id and await _owner(engine, row_id) is None
+    assert metrics.get("nora_direct_lines_unowned_total", platform="signal",
+                       reason="other_sender") == 1
+
+
 @pytest.mark.parametrize("reason", ["unknown", "unavailable"])
 async def test_a_line_whose_holder_cannot_be_named_is_stored_unowned_counted_and_not_logged(
     engine, world, caplog, reason,
