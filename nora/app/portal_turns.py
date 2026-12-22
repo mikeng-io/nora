@@ -1,9 +1,8 @@
 """A portal turn's own steps before it takes its room's slot (docs/design/web/chat.md «One
-conversation»). The acts of the lines a turn already wrote are settled. One that answers ends the
-turn with no model call: one turn never answers twice. A heads-up alone leaves the answer owed
-(docs/design/cognition/acts.md), so the turn runs again, its next line numbered after them. Then
-`direct` is asked again on the primary unit: denied ends the turn, and a `direct` that cannot be
-asked puts it back without spending an attempt."""
+conversation»). The lines it already wrote have their acts settled; one that answers ends it with no
+model call, so a turn never answers twice, and a heads-up alone leaves it owed. Then `direct` is
+asked again on the primary unit: denied ends the turn, and a `direct` that cannot be asked puts it
+back without spending an attempt; allowed, its next line is numbered after those it wrote."""
 
 from __future__ import annotations
 

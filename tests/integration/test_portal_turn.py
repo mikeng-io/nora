@@ -414,8 +414,7 @@ class _Scripted(Echo):
 
 
 async def _runs_again(world, turn_id: int, said: tuple[dict, ...], then: str) -> list[Echo]:
-    """The turn's first run says `said` and then fails or dies; the turn is then run again. The
-    models that ran it."""
+    """The models that ran the turn: first `said` then a failure or a death, then once more."""
     first = process(world, _Scripted((said, then)))
     if then == "fails":
         try:
