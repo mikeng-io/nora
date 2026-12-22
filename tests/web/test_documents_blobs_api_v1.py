@@ -548,6 +548,52 @@ async def test_earlier_revision_all_rasters_headers_and_if_none_match(
     )
 
 
+async def test_one_part_of_the_bytes_is_served_only_to_whoever_may_have_them_all(
+    aiohttp_client: Any,
+) -> None:
+    app, store, blobs, *_ = await _setup_world()
+    client = await aiohttp_client(app)
+    sha = await blobs.put(data=PNG)
+    doc = uuid4()
+    await store.create(
+        document_id=doc, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+        created_by="alice", revision=_rev("Alice Doc", media=(sha,)),
+    )
+    path, size, etag = f"/v1/files/blobs/{encode_blob_key(doc, sha)}", len(PNG), f'"{sha}"'
+
+    async def ask(headers: dict[str, str]) -> tuple[int, str | None, bytes]:
+        resp = await client.get(path, headers=headers)
+        return resp.status, resp.headers.get("Content-Range"), await resp.read()
+
+    for asked, start, stop in (
+        ("bytes=0-1", 0, 2), ("bytes=4-", 4, size), ("bytes=-3", size - 3, size),
+        ("bytes=2-9999", 2, size), ("bytes=-9999", 0, size),
+    ):
+        got = await ask({**HEADERS_A, "Range": asked})
+        assert got == (206, f"bytes {start}-{stop - 1}/{size}", PNG[start:stop]), asked
+    part = await client.get(path, headers={**HEADERS_A, "Range": "bytes=0-1"})
+    assert part.content_type == "image/png"
+    assert part.headers["Content-Length"] == "2"
+    assert part.headers["Accept-Ranges"] == "bytes"
+    assert part.headers["ETag"] == etag
+    assert part.headers["Cache-Control"] == "private, no-store"
+
+    assert await ask({**HEADERS_A, "Range": f"bytes={size}-"}) == (416, f"bytes */{size}", b"")
+    # What cannot be read as one part, or was kept for other bytes, is answered whole.
+    for odd in ("bytes=5-2", "bytes=0-1,3-4", "bytes=-", "lines=0-1", "bytes=x-"):
+        assert await ask({**HEADERS_A, "Range": odd}) == (200, None, PNG), odd
+    parted = {**HEADERS_A, "Range": "bytes=0-1"}
+    assert (await ask({**parted, "If-Range": etag}))[0] == 206
+    assert await ask({**parted, "If-Range": '"other"'}) == (200, None, PNG)
+    assert await ask({**parted, "If-Range": f"W/{etag}"}) == (200, None, PNG)
+    assert (await ask({**parted, "If-None-Match": etag}))[0] == 304
+
+    for asked in ("bytes=0-1", f"bytes={size}-"):
+        status, content_range, body = await ask({**HEADERS_B, "Range": asked})
+        assert (status, content_range) == (404, None), asked
+        assert json.loads(body)["outcome"] == "nothing_found"
+
+
 @pytest.mark.parametrize("fail_second", [False, True])
 async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
     aiohttp_client: Any, fail_second: bool,
@@ -582,7 +628,9 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
     pos = await client.get(f"/v1/files/blobs/{key}", headers=HEADERS_A)
     assert pos.status == 200 and await pos.read() == PNG
 
-    for extra_headers in ({}, {"If-None-Match": f'"{sha}"'}):
+    for extra_headers in (
+        {}, {"If-None-Match": f'"{sha}"'}, {"Range": "bytes=0-3"}, {"Range": "bytes=999-"},
+    ):
         grants.down = False
         armed = False
         await authority.publish()
@@ -594,7 +642,8 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
         )
         raw = await resp.read()
         assert blobs.reads == 1, "bytes must have been read before the release check ran"
-        assert PNG not in raw
+        assert PNG not in raw and PNG[:4] not in raw
+        assert "Content-Range" not in resp.headers
         assert resp.headers["Cache-Control"] == "no-store"
         body = json.loads(raw)
         assert body["payload"] is None

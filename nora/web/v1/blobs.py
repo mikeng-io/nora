@@ -132,6 +132,22 @@ def _etag_matches(values: Sequence[str], etag: str) -> bool:
     return False
 
 
+def _part(request: web.Request, etag: str, size: int) -> tuple[int, int] | None:
+    """The one part asked for as `[start, stop)`, or None for the whole. `start >= size` is past
+    the end. A range Nora cannot read, or one kept for other bytes, is answered whole."""
+    if "Range" not in request.headers or request.headers.get("If-Range", etag) != etag:
+        return None
+    try:
+        asked = request.http_range
+    except ValueError:
+        return None
+    if asked.start is None or (asked.start == 0 and asked.stop is None):
+        return None
+    if asked.start < 0:
+        return max(0, size + asked.start), size
+    return asked.start, size if asked.stop is None else min(asked.stop, size)
+
+
 def add_blob_paths(
     paths: dict[str, Any],
     schemas: dict[str, Any],
@@ -181,11 +197,40 @@ def add_blob_paths(
                         "required": False,
                         "schema": {"type": "string"},
                     },
+                    {
+                        "name": "Range",
+                        "in": "header",
+                        "required": False,
+                        "description": "One part, as `bytes=first-last`.",
+                        "schema": {"type": "string"},
+                    },
+                    {
+                        "name": "If-Range",
+                        "in": "header",
+                        "required": False,
+                        "description": "The ETag the part belongs to; any other gets the whole.",
+                        "schema": {"type": "string"},
+                    },
                 ],
                 "responses": {
                     "200": {
                         "description": "Blob bytes (outcome is ok).",
                         "headers": {"ETag": etag_hdr, "Cache-Control": cache_hdr},
+                        "content": {
+                            mt: {"schema": {"type": "string", "format": "binary"}}
+                            for mt in blob.media_types
+                        },
+                    },
+                    "206": {
+                        "description": "The part asked for, after the same access check.",
+                        "headers": {
+                            "ETag": etag_hdr,
+                            "Cache-Control": cache_hdr,
+                            "Content-Range": {
+                                "description": "`bytes first-last/size`.",
+                                "schema": {"type": "string"},
+                            },
+                        },
                         "content": {
                             mt: {"schema": {"type": "string", "format": "binary"}}
                             for mt in blob.media_types
@@ -204,6 +249,7 @@ def add_blob_paths(
                         "description": "Nothing found (outcome is nothing_found).",
                         "content": {"application/json": {"schema": env_ref}},
                     },
+                    "416": {"description": "The part begins past the end of the bytes."},
                     "503": {
                         "description": "Unavailable: the read, or the check of who is calling.",
                         "content": {
@@ -244,13 +290,28 @@ def _make_blob_view(
                     raise TypeError("blob handler returned an undeclared payload or media type")
                 etag = f'"{payload.sha256}"'
                 headers = {
-                    **_BLOB_HEADERS, "Content-Disposition": payload.disposition, "ETag": etag,
+                    **_BLOB_HEADERS,
+                    "Content-Disposition": payload.disposition,
+                    "ETag": etag,
+                    "Accept-Ranges": "bytes",
                 }
                 record(route.contract.value, "blobs", ReadOutcome.OK.value)
                 if _etag_matches(request.headers.getall("If-None-Match", []), etag):
                     return web.Response(status=304, headers=headers)
+                size = len(payload.data)
+                part = _part(request, etag, size)
+                if part is None:
+                    return web.Response(
+                        body=payload.data, content_type=payload.media_type, headers=headers,
+                    )
+                start, stop = part
+                if start >= size:
+                    headers["Content-Range"] = f"bytes */{size}"
+                    return web.Response(status=416, headers=headers)
+                headers["Content-Range"] = f"bytes {start}-{stop - 1}/{size}"
                 return web.Response(
-                    body=payload.data,
+                    status=206,
+                    body=payload.data[start:stop],
                     content_type=payload.media_type,
                     headers=headers,
                 )
