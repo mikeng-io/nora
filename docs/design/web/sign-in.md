@@ -102,6 +102,8 @@ the phone receives it.
 
 - An identity is given a [management action](../identity/access.md#the-access-model) only
   once it has a passkey or a second factor, and it keeps at least one while it holds any.
+  Whoever gives the action first confirms with the person which of them are theirs; any
+  other is removed, because it may have been added from a borrowed phone.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
 - The first administrator's is set up with the operator at the host, and so is a
   replacement when every one is lost.

@@ -36,7 +36,7 @@ A room joined Nora only when the operator edited a file on the host.
    approve. An administrator's side is approved in the portal.
 6. **An administrator always has a passkey or a second factor.** A code sent to a chat account is
    never an administrator's proof and never adds one.
-7. **Each platform has one tool, which forwards the platform's own calls from a closed table** of
+7. **Each platform has one tool, offered either to read or to change, which forwards the platform's own calls from a closed table** of
    operations and parameters. The tool answers a request for help from that table.
 
 The design is in [administration](../design/identity/administration.md),

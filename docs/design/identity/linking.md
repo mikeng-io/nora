@@ -60,7 +60,10 @@ chat of an account they hold:
 - These private messages are read from any account, whether or not it is allowed a
   [direct room](direct-messages.md#admission), and they open none.
 - An account that is not registered is first registered as an identity of its own, then
-  linked. Unless the holders name the other, the identity registered first survives.
+  linked.
+- **The identity registered first survives**, and only the portal lets the holders name the
+  other. An identity that holds a management action always survives one that does not;
+  between two that do, the survivor keeps the passkeys and second factors of both.
 - An unregistered account is answered only when it brings a live code, so a stranger
   learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
@@ -103,8 +106,8 @@ approved survivor. The retired id stays resolvable to the survivor as a
 ## Unlinking
 
 The authenticated holder of an exact account can unlink it. An account that a link brought
-in can also be unlinked from an account the surviving identity held before that link, so
-nobody joins it for good through a borrowed phone. An account brought in has no such power
+in can also be unlinked from an account the surviving identity held before that link, so a
+borrowed phone cannot join a stranger to it for good. An account brought in has no such power
 over the accounts that were there before it. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried. The
