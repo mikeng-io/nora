@@ -2,6 +2,7 @@
 // beside it with the same keys.
 export const en = {
   "nav.label": "Places",
+  "nav.here": "(open now)",
   "nav.group": "Your group",
   "nav.threads": "Threads",
   "nav.circle": "Circle",
