@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { listen, live } from "./changes";
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   stop = listen(client);
 });
 afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+const notice = (kind = "content_changed") => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "graph", collection: "messages", kind }) });
 const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
 
 test("a notice makes only what it names be read again, and what may no longer be seen goes at once", () => {
@@ -40,6 +41,61 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(line("a"))).toBeUndefined();
   for (const data of ["not json", "{}", '{"contract":"graph","collection":"else","kind":"access_changed"}']) stream!.onmessage({ data });
   expect(client.getQueryData(["claims"])).toBe("held");
+});
+
+test("notices that come faster than a read takes do not keep it from ending, and the last of them is still read", async () => {
+  let said = 0;
+  const reads = vi.fn(async () => { const now = said; await new Promise((r) => setTimeout(r, 3_000)); return now; });
+  const leave = new QueryObserver(client, { queryKey: line("b"), queryFn: reads, initialData: -1, staleTime: Infinity }).subscribe(() => {});
+  for (said = 1; said <= 10; said += 1) { notice(); await vi.advanceTimersByTimeAsync(2_000); }
+  expect(client.getQueryData(line("b"))).toBeGreaterThan(5);
+  said = 10;
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(client.getQueryData(line("b"))).toBe(10);
+  // One after another, not one for each notice, and none when nothing more came.
+  expect(reads.mock.calls.length).toBeLessThan(10);
+  said = 11;
+  notice();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(client.getQueryData(line("b"))).toBe(11);
+  leave();
+});
+
+test("what changes while the first read is going on, or the one after a reset, is read as well", async () => {
+  let said = 0;
+  const leave = new QueryObserver(client, { queryKey: line("c"), queryFn: async () => { const now = said; await new Promise((r) => setTimeout(r, 3_000)); return now; } }).subscribe(() => {});
+  for (const kind of ["content_changed", "access_changed"]) {
+    if (kind === "access_changed") notice(kind);
+    await vi.advanceTimersByTimeAsync(1_000);
+    said += 1;
+    notice();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(client.getQueryData(line("c"))).toBe(said);
+  }
+  leave();
+});
+
+test("a notice after the page was left during a read does not hold the tab", async () => {
+  const real = client.invalidateQueries.bind(client);
+  // Without the limit a failure would go round for ever and never be told.
+  const rounds = vi.spyOn(client, "invalidateQueries").mockImplementation((...of) => { if (rounds.mock.calls.length > 100) throw new Error("goes round without end"); return real(...of); });
+  const leave = new QueryObserver(client, { queryKey: line("e"), queryFn: () => new Promise((r) => setTimeout(r, 3_000, 1)) }).subscribe(() => {});
+  leave();
+  notice();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rounds).toHaveBeenCalledTimes(1);
+});
+
+test("a notice does not drop the older lines that somebody is waiting for", async () => {
+  const older = new InfiniteQueryObserver(client, { queryKey: line("d"), queryFn: async ({ pageParam }) => { await new Promise((r) => setTimeout(r, 3_000)); return pageParam; }, initialPageParam: 0, getNextPageParam: (last: number) => last + 1 });
+  const leave = older.subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(3_000);
+  void older.fetchNextPage();
+  await vi.advanceTimersByTimeAsync(1_000);
+  notice();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(older.getCurrentResult().data?.pages).toEqual([0, 1]);
+  leave();
 });
 
 test("a page that listens again reads again, and waits longer each time it is refused", () => {

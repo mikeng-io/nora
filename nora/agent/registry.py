@@ -221,7 +221,7 @@ class ToolRegistry:
             (frozenset() if social_items is not None else frozenset({"social_read"}))
             | (frozenset() if social_actions is not None else SOCIAL_ACTION_TOOLS)
             | (frozenset() if observations is not None
-               else frozenset({"poll_list", "poll_read", "observation_query"}))
+               else frozenset({"poll_list", "poll_read", "poll_vote", "observation_query"}))
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
             | (frozenset() if browser is not None and computer_admission is not None
                and browser_manager is not None else frozenset({"web_browse"}))

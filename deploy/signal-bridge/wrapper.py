@@ -66,6 +66,7 @@ from nora.platform.bridge.service import (
 from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.media import SignalMediaSource
 from nora.platform.signal.parser import parse_event, parse_observations
+from nora.platform.signal.poll import SignalPolls
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
 
@@ -134,18 +135,15 @@ def _valid_account_key(cfg: BridgeConfig) -> None:
 
 
 class _SignalExecutor:
-    """Signal's half of the durable action contract — the `DurableActionService`
-    executor the /v1/actions route and the receipt lane share. The ledger
-    decides WHEN an effect may run; this only performs it, with Signal's own
-    honesty: `SignalReactor`/`SignalSender` never raise, so every non-`ok`
-    answer that is not a definitive `retryable` refusal is `uncertain` — the
-    dropped-answer case may still have landed."""
+    """Perform an action the ledger reserved. Every non-ok answer that is not a definitive
+    `retryable` refusal is `uncertain`: a dropped answer may still have landed."""
 
     def __init__(self, sender: SignalSender, reactor: SignalReactor,
-                 attach_dir: Path | None = None) -> None:
+                 attach_dir: Path | None = None, polls: SignalPolls | None = None) -> None:
         self._sender = sender
         self._reactor = reactor
         self._attach_dir = attach_dir
+        self._polls = polls
 
     async def __call__(self, action: dict[str, Any]) -> ActionReply:
         aid = str(action.get("action_id") or "")
@@ -202,6 +200,8 @@ class _SignalExecutor:
                     to_timestamp=r.get("to_timestamp"),
                     remove=bool(r.get("remove", False)), request_id=aid)
                 return ActionReply("confirmed" if res.ok else "uncertain")
+            if op in ("poll", "vote") and self._polls is not None:
+                return await self._polls(op, target, r, aid)
             return ActionReply("rejected", kind="unsupported", message=op)
         except Exception as exc:  # noqa: BLE001 — effect boundary; logged by type, outcome stays honest
             log.error("effect error: %s", type(exc).__name__)
@@ -209,12 +209,7 @@ class _SignalExecutor:
                 "uncertain", kind="transport", message=type(exc).__name__)
 
     def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Custody bytes live under `/v1/attachments/{key}` — read them back
-        so the send carries real bytes, not a stale ref. A miss returns None
-        and the whole send is REJECTED upstream — deliberately NOT
-        `DiscordRestActionService._attachment`'s policy, which drops the
-        attachment and delivers text-only (whatsapp rejects the same way
-        this does)."""
+        """Real custody bytes, or None: a missing attachment rejects the whole send."""
         if self._attach_dir is None or not isinstance(att, dict):
             return None
         key = str(att.get("key") or "")
@@ -305,7 +300,9 @@ class Bridge:
         self._pending_receipts: dict[str, Envelope] = {}
         # The action service serves both HTTP actions and receipts.
         self._executor = _SignalExecutor(
-            self.sender, self.reactor, attach_dir=cfg.attach_dir)
+            self.sender, self.reactor, attach_dir=cfg.attach_dir, polls=SignalPolls(
+                cfg.signal_http, account=cfg.signal_account, capture=self._handle_own,
+                ledger=self.store, account_key=cfg.account_key))
         self._publisher = JournalPublisher(
             journal=self.journal, producer=self.producer,
             on_enqueued=self._receipt_step,
@@ -319,7 +316,7 @@ class Bridge:
             store=self.store, platform=PLATFORM,
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
-            ops=frozenset({"send", "react"}), metrics=metrics,
+            ops=frozenset({"send", "react", "poll", "vote"}), metrics=metrics,
             effects=effects, room_unit=self._projected_unit,
         )
         self._dirty = self._publisher._dirty
@@ -377,10 +374,13 @@ class Bridge:
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60.0)
 
-    async def _handle(self, event: dict) -> None:
+    async def _handle_own(self, event: dict) -> None:
+        await self._handle(event, own=True)
+
+    async def _handle(self, event: dict, *, own: bool = False) -> None:
         msg = parse_event(event, own_account=self.cfg.signal_account)
-        parsed = parse_observations(
-            event, own_account=self.cfg.signal_account,
+        parsed = parse_observations(  # her own acts are recorded, never her own messages
+            event, own_account="" if own else self.cfg.signal_account,
             account_key=self.cfg.account_key)
         observations = parsed.observations if parsed is not None else ()
         if msg is None and not observations:

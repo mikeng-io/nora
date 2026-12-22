@@ -117,10 +117,23 @@ class DiscordSender:
             target, message, headers=headers, attachments=attachments,
             text_len=len(text), channel_id=channel_id, request_id=request_id)
 
+    async def poll(
+        self, target: ConversationTarget, message: dict, *, request_id: str = "",
+    ) -> tuple[SendResult, dict]:
+        """Post a poll body as given; the created message carries the answer ids votes name."""
+        _guild, _, channel_id = target.conversation_id.partition("/")
+        if target.conversation_type != "group" or not channel_id:
+            return SendResult(ok=False), {}
+        bodies: list[dict] = []
+        result = await self._post(
+            target, message, headers={"Authorization": f"Bot {self._token}"}, attachments=(),
+            text_len=0, channel_id=channel_id, request_id=request_id, bodies=bodies)
+        return result, (bodies[0] if bodies else {})
+
     async def _post(
         self, target: ConversationTarget, message: dict, *,
         headers: dict, attachments: tuple[OutboundAttachment, ...],
-        text_len: int, channel_id: str, request_id: str,
+        text_len: int, channel_id: str, request_id: str, bodies: list[dict] | None = None,
     ) -> SendResult:
         """One POST (multipart with attachments) — `send` keeps the refusals."""
         # A thread is a channel to Discord: a reply posts there while the room stays the parent.
@@ -177,7 +190,10 @@ class DiscordSender:
             log.error(
                 "send failed: %s (channel=%s, id=%s)", type(exc).__name__, post_channel, request_id
             )
-            return SendResult(ok=False)
+            # A poll may have reached Discord before its answer was lost.
+            return SendResult(ok=False, uncertain=bodies is not None)
+        if bodies is not None and isinstance(body, dict):
+            bodies.append(body)
         message_id = body.get("id") if isinstance(body, dict) else None
         log.info("sent %d chars to %s (id=%s)", text_len, target.conversation_id, request_id)
         return SendResult(

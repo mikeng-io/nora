@@ -197,6 +197,12 @@ function resolveId(jid, ctx) {
   return { jid: j, id: senderForm(j, forms.phone, forms.lid), forms };
 }
 
+/** Her own JIDs, phone form first, from the paired session. */
+function selfJids(ctx) {
+  const { phone, lid } = ctx.self || {};
+  return [phone && `${phone}@s.whatsapp.net`, lid && `${lid}@lid`].filter(Boolean);
+}
+
 /**
  * The envelope routing fields for a stanza in a chat: conversation id/type,
  * the actor in sender form, and the actor's honest status. A group stanza
@@ -210,6 +216,9 @@ function stanzaContext(msg, ctx) {
     ? (msg.key?.participant || msg.key?.participantAlt || '')
     : msg.key?.remoteJid;
   const actor = actorJidRaw ? resolveId(actorJidRaw, ctx) : { jid: '', id: '' };
+  // Her own stanza names no participant, and a DM's remoteJid is the peer: the session names her.
+  const [selfJid] = msg.key?.fromMe ? selfJids(ctx) : [];
+  const actorId = selfJid ? resolveId(selfJid, ctx).id : actor.id;
   // DM conversation id mirrors normalize.js exactly: the sender's resolved
   // phone first (a LID-JID DM resolves through the session map), else the
   // chat's own digits for a phone JID, else the raw JID — so a sidecar's
@@ -220,8 +229,8 @@ function stanzaContext(msg, ctx) {
   return {
     conversationId: conversationIdFor(chatJid, resolvedPhone),
     conversationType: group ? 'group' : 'dm',
-    actorId: actor.id,
-    actorStatus: actor.id ? 'known' : 'not_supplied',
+    actorId,
+    actorStatus: actorId ? 'known' : 'not_supplied',
     pushName: msg.pushName || null,
   };
 }
@@ -353,7 +362,7 @@ function pollCreation(msg, poll, ctx) {
 /** JID candidates for a decrypt identity — primary form plus the alt/LID
  * forms the key derivation may have used (GCM tag validates each try). */
 function jidCandidates(key, ctx) {
-  const out = new Set();
+  const out = new Set(key?.fromMe ? selfJids(ctx) : []);
   for (const raw of [key?.participant, key?.participantAlt, key?.remoteJid, key?.remoteJidAlt]) {
     const j = normalizeJid(raw);
     if (!j || isGroupJid(j)) continue;
