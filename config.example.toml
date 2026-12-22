@@ -816,10 +816,6 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the
 # printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.
 
-# [api.services.example-bridge]
-# contracts = ["intake", "management"]      # what it may reach, reads included
-# kinds = []                                # `contract.kind` operations it may submit
-
-# sources = ["discord"]
-# platform_account = "discord:example-account"
+# [api.services.example-bridge]   # optional: kinds = ["contract.kind"], sources, platform_account
+# contracts = ["intake"]           # what it may reach, reads included
 # recogniser_env = "NORA_SERVICE_EXAMPLE_BRIDGE"

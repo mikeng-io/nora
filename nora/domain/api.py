@@ -7,7 +7,7 @@ import binascii
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -141,6 +141,7 @@ class CallerKind(StrEnum):
 SERVICE_CREDENTIAL_PREFIX = "nora_service_"
 _SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 _OPERATION_KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_RECOGNISER_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,28 @@ class ServiceRegistration:
     def submits(self, contract: ContractName, kind: str) -> bool:
         """Whether this service may submit operations of `kind` in `contract`."""
         return f"{contract.value}.{kind}" in self.kinds
+
+
+def recognise_services(
+    registered: Iterable[tuple[ServiceRegistration, str]],
+) -> tuple[tuple[bytes, ServiceRegistration], ...]:
+    """Each service with the digest its `sha256:` recogniser names. Refuses a duplicate name, a
+    missing or malformed recogniser and one credential shared by two; no message names a value."""
+    entries: list[tuple[bytes, ServiceRegistration]] = []
+    names: dict[bytes, str] = {}
+    for registration, recogniser in registered:
+        name = registration.name
+        if any(known.name == name for _, known in entries):
+            raise ValueError(f"service {name!r} is registered twice")
+        if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
+            raise ValueError(f"service {name!r}: its recogniser is missing or is not "
+                             "`sha256:` and 64 lowercase hex digits")
+        digest = bytes.fromhex(recogniser.removeprefix("sha256:"))
+        if digest in names:
+            raise ValueError(f"services {names[digest]!r} and {name!r} share one credential")
+        names[digest] = name
+        entries.append((digest, registration))
+    return tuple(entries)
 
 
 @dataclass(frozen=True)

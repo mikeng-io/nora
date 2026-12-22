@@ -43,10 +43,14 @@ _CALLERS = {
     **{f"Bearer service-{name}": Caller(CallerKind.SERVICE, service=ServiceRegistration(
         name=name, contracts=frozenset({ContractName.INTAKE}), kinds=_KINDS))
        for name in ("ada", "bridge")},
+    "Bearer service-bridge-noted": Caller(CallerKind.SERVICE, service=ServiceRegistration(
+        name="bridge", contracts=frozenset({ContractName.INTAKE}),
+        kinds=frozenset({"intake.note"}))),
 }
 ADA, BOB = {"Authorization": "Bearer ada"}, {"Authorization": "Bearer bob"}
 OPERATOR = {"Authorization": "Bearer operator"}
-BRIDGE, SERVICE_ADA = ({"Authorization": f"Bearer service-{n}"} for n in ("bridge", "ada"))
+BRIDGE, SERVICE_ADA, BRIDGE_NOTED = ({"Authorization": f"Bearer service-{n}"}
+                                     for n in ("bridge", "ada", "bridge-noted"))
 
 
 class Note(BaseModel):
@@ -80,7 +84,8 @@ class SealRecord(BaseModel):
 
 @dataclass
 class Owner:
-    """A small owner keeping its own records per (actor, id); `fault` breaks its read."""
+    """A small owner keeping its own records per (actor, id); `fault` breaks its read, and with
+    `only` set it raises for any other caller kind, as a person-only owner does."""
 
     name: str
     record: type[BaseModel]
@@ -92,8 +97,14 @@ class Owner:
     gate: asyncio.Event | None = None
     entered: asyncio.Event = field(default_factory=asyncio.Event)
     raises: bool = False
+    only: CallerKind | None = None
+
+    def _serves(self, caller: Caller) -> None:
+        if self.only is not None and caller.kind is not self.only:
+            raise ValueError(f"{self.name} serves only {self.only.value} callers")
 
     async def submit(self, request: OperationRequest) -> OperationAnswer[Any]:
+        self._serves(request.caller)
         self.entered.set()
         if self.gate is not None:
             await self.gate.wait()
@@ -109,6 +120,7 @@ class Owner:
 
     async def get(self, request: ReadRequest) -> Read[Any]:
         assert request.item_id is not None
+        self._serves(request.caller)
         self.asked.append(request.item_id)
         now = datetime.now(UTC)
         if self.fault == "raises":
@@ -319,6 +331,45 @@ async def test_one_path_holds_an_operators_kind_and_a_services_kind_and_neither_
     assert notes.applied == [] and seals.applied == [] and notes.asked == [] and seals.asked == []
     assert (await submit(client, "note", str(uuid4()), OPERATOR))[1]["outcome"] == "complete"
     assert (await submit(client, "seal", str(uuid4()), BRIDGE))[1]["outcome"] == "complete"
+
+
+async def test_a_shared_path_asks_only_the_owners_that_can_serve_the_caller(
+    aiohttp_client: Any,
+) -> None:
+    notes, seals, (notes_route, seals_route) = owners()
+    notes.only, seals.only = CallerKind.PERSON, CallerKind.SERVICE
+    client = await door(aiohttp_client, (notes_route, replace(
+        seals_route, callers=frozenset({CallerKind.SERVICE}), fresh_proof=None,
+        kinds=(OperationKindSpec("seal", Seal),))))
+    shared, persons, services = str(uuid4()), str(uuid4()), str(uuid4())
+    for kind, op_id, headers in (("note", shared, ADA), ("seal", shared, BRIDGE),
+                                 ("note", persons, ADA), ("seal", services, BRIDGE)):
+        status, body = await submit(client, kind, op_id, headers)
+        assert (status, body["outcome"]) == (200, "complete")
+    for headers, op_id, found in ((ADA, shared, {"id": shared, "noted": True}),
+                                  (BRIDGE, shared, {"id": shared, "sealed": True}),
+                                  (ADA, services, None), (BRIDGE, persons, None)):
+        resp = await client.get(f"{PATH}/{op_id}", headers=headers)
+        body = await resp.json()
+        assert (resp.status, body["payload"]) == (200, found)
+    assert notes.applied == [shared, persons] and seals.applied == [shared, services]
+
+
+async def test_a_kind_dropped_from_a_services_registration_still_holds_its_identities(
+    aiohttp_client: Any,
+) -> None:
+    _, seals, routes = owners()
+    services_only = frozenset({CallerKind.SERVICE})
+    client = await door(aiohttp_client, (replace(routes[0], callers=services_only), replace(
+        routes[1], callers=services_only, fresh_proof=None,
+        kinds=(OperationKindSpec("seal", Seal),))))
+    op_id = str(uuid4())
+    assert (await submit(client, "seal", op_id, BRIDGE))[1]["outcome"] == "complete"
+    assert (await submit(client, "note", op_id, BRIDGE_NOTED))[1]["outcome"] == "rejected"
+    resp = await client.get(f"{PATH}/{op_id}", headers=BRIDGE_NOTED)
+    assert (await resp.json())["payload"] == {"id": op_id, "sealed": True}
+    assert (await submit(client, "seal", str(uuid4()), BRIDGE_NOTED))[0] == 404
+    assert seals.applied == [op_id]
 
 
 async def test_fresh_proof_is_asked_for_its_own_kind_and_a_refusal_asks_no_owner_anything(

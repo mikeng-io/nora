@@ -11,13 +11,17 @@ import logging
 import re
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from nora.__main__ import build_parser
+import nora.__main__ as main_module
+from nora.__main__ import StartupError, build_app, build_parser
 from nora.app.service_credentials import cmd_auth_service, service_directory
 from nora.config import ConfigError, load
 from nora.domain.api import Caller, CallerKind, ContractName, ServiceRegistration
+from nora.people import OPERATOR_TOKEN_ENV
 from nora.web.v1.services import Services, issue_service_credential
 
 BRIDGE = ServiceRegistration(
@@ -180,6 +184,83 @@ def test_settings_that_cannot_hold_stop_the_load_with_a_clear_message(
 ) -> None:
     with pytest.raises(ConfigError, match=match):
         load(_with_services(example_config_path, table), require_secrets=False)
+
+
+def _start_with(config: Path, monkeypatch: pytest.MonkeyPatch, table: str,
+                **secrets: str) -> Path:
+    for name in (OPERATOR_TOKEN_ENV, "NORA_SERVICE_EXAMPLE_BRIDGE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
+    (config.parent / "secret.toml").write_text(
+        "[credentials]\n" + "".join(f'{k} = "{v}"\n' for k, v in secrets.items()),
+        encoding="utf-8")
+    return _with_services(config, table)
+
+
+def _bad_secrets() -> list[tuple[str, dict[str, str], str]]:
+    registered, recogniser = issue_service_credential()
+    unregistered, _ = issue_service_credential()
+    return [
+        (_TABLE, {OPERATOR_TOKEN_ENV: registered, "NORA_SERVICE_EXAMPLE_BRIDGE": recogniser},
+         f"{OPERATOR_TOKEN_ENV} has the form of a service credential"),
+        ("", {OPERATOR_TOKEN_ENV: unregistered},
+         f"{OPERATOR_TOKEN_ENV} has the form of a service credential"),
+        (_TABLE, {"NORA_SERVICE_EXAMPLE_BRIDGE": "sha256:" + "A" * 64},
+         "'example-bridge': its recogniser is missing or is not"),
+    ]
+
+
+@pytest.mark.parametrize("case", range(3))
+def test_a_service_shaped_operator_token_or_a_bad_recogniser_stops_the_load(
+    example_config_path: Path, monkeypatch: pytest.MonkeyPatch, case: int,
+) -> None:
+    table, secrets, message = _bad_secrets()[case]
+    path = _start_with(example_config_path, monkeypatch, table, **secrets)
+    with pytest.raises(ConfigError, match=re.escape(message)) as refused:
+        load(path)
+    assert not any(value in str(refused.value) for value in secrets.values())
+
+
+def test_an_operator_token_of_its_own_beside_a_registered_service_loads(
+    example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, recogniser = issue_service_credential()
+    path = _start_with(example_config_path, monkeypatch, _TABLE,
+                       NORA_SERVICE_EXAMPLE_BRIDGE=recogniser,
+                       **{OPERATOR_TOKEN_ENV: "synthetic-operator-token-own"})
+    assert load(path).api.registrations()[0][0].name == "example-bridge"
+
+
+@pytest.mark.parametrize("case", range(3))
+def test_a_bad_service_secret_is_a_startup_error_before_anything_is_built(
+    example_config_path: Path, monkeypatch: pytest.MonkeyPatch, case: int,
+) -> None:
+    table, secrets, message = _bad_secrets()[case]
+    path = _start_with(example_config_path, monkeypatch, table, **secrets)
+
+    async def _built(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("dependencies were built")  # a fault injector: nothing may open
+
+    monkeypatch.setattr(main_module, "build_dependencies", _built)
+    with pytest.raises(StartupError, match=re.escape(message)):
+        asyncio.run(build_app(path))
+
+
+def test_build_app_hands_the_app_the_services_it_read_once(
+    example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, recogniser = issue_service_credential()
+    path = _start_with(example_config_path, monkeypatch, _TABLE,
+                       NORA_SERVICE_EXAMPLE_BRIDGE=recogniser)
+
+    async def _built(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace()
+
+    for name, stub in (("build_dependencies", _built), ("setup_logging", lambda **_: None),
+                       ("setup_errors", lambda **_: None)):
+        monkeypatch.setattr(main_module, name, stub)
+    app = asyncio.run(build_app(path))
+    assert repr(app.services) == "Services(example-bridge)"
 
 
 def test_nora_auth_service_prints_a_credential_once_and_logs_neither(

@@ -281,6 +281,11 @@ def _path_callers(owners: Sequence[OperationRoute]) -> frozenset[CallerKind]:
     return frozenset().union(*_kind_callers(owners).values())
 
 
+def _owners_of(owners: Sequence[OperationRoute], caller: Caller) -> list[OperationRoute]:
+    """Owners with a kind of the caller's kind, registration aside: all that can hold its ids."""
+    return [o for o in owners if caller.kind in _path_callers((o,))]
+
+
 def _path_name(owners: tuple[OperationRoute, ...]) -> str:
     return owners[0].stable_name if len(owners) == 1 else f"{owners[0].contract.value}_operations"
 
@@ -439,7 +444,7 @@ def _make_submit_view(
             else:
                 identity = (route.contract, caller.actor, str(payload.id))
                 async with locks.hold(identity):
-                    others = [o for o in owners if o is not owner]
+                    others = [o for o in _owners_of(owners, caller) if o is not owner]
                     answer = await _submit_to_owner(owner, others, op_request)
             status, body = serialize_operation_answer(
                 answer, result_type=owner.result_type, trace_id=trace_id(),
@@ -485,7 +490,7 @@ def _make_get_view(
             return web.json_response({"error": "not_found"}, status=404)
         read_request = ReadRequest(caller=caller, item_id=item_id)
         try:
-            read, result_type = await _read_back(owners, read_request)
+            read, result_type = await _read_back(tuple(_owners_of(owners, caller)), read_request)
             status, body = serialize_item_read(read, item_type=result_type, trace_id=trace_id())
             outcome = read.outcome
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable

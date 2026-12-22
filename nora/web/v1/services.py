@@ -18,6 +18,7 @@ from nora.domain.api import (
     CallerKind,
     ContractName,
     ServiceRegistration,
+    recognise_services,
 )
 
 from .body import CALLER_KEY
@@ -25,7 +26,6 @@ from .operations import OperationRoute
 from .responses import not_found
 
 _CREDENTIAL_RE = re.compile(rf"^{SERVICE_CREDENTIAL_PREFIX}[A-Za-z0-9_-]{{43}}$")
-_RECOGNISER_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def _digest(credential: str) -> bytes:
@@ -39,26 +39,11 @@ def issue_service_credential() -> tuple[str, str]:
 
 
 class Services:
-    """The registered services, each with what recognises its credential. Refuses a duplicate
-    name, a missing or malformed recogniser and one credential shared by two services; no
-    message names a recogniser."""
+    """The registered services, each with what recognises its credential, as
+    `recognise_services` accepts them."""
 
     def __init__(self, registered: Iterable[tuple[ServiceRegistration, str]] = ()) -> None:
-        entries: list[tuple[bytes, ServiceRegistration]] = []
-        names: dict[bytes, str] = {}
-        for registration, recogniser in registered:
-            name = registration.name
-            if any(known.name == name for _, known in entries):
-                raise ValueError(f"service {name!r} is registered twice")
-            if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
-                raise ValueError(f"service {name!r}: its recogniser is missing or is not "
-                                 "`sha256:` and 64 lowercase hex digits")
-            digest = bytes.fromhex(recogniser.removeprefix("sha256:"))
-            if digest in names:
-                raise ValueError(f"services {names[digest]!r} and {name!r} share one credential")
-            names[digest] = name
-            entries.append((digest, registration))
-        self._entries = tuple(entries)
+        self._entries = recognise_services(registered)
 
     def __repr__(self) -> str:
         return f"Services({', '.join(r.name for _, r in self._entries)})"

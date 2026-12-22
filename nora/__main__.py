@@ -35,6 +35,7 @@ from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
+from .web.v1.services import Services
 from .web.voice import register_voice
 
 PRUNE_INTERVAL_SECONDS = 300.0
@@ -64,6 +65,10 @@ async def build_app(config_path: Path) -> App:
     except OSError as exc:
         raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
+        raise StartupError(str(exc)) from exc
+    try:  # built once, before anything opens; `load` has already refused a bad recogniser
+        services = service_directory(cfg)
+    except ValueError as exc:
         raise StartupError(str(exc)) from exc
 
     setup_logging(
@@ -100,14 +105,16 @@ async def build_app(config_path: Path) -> App:
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
     deps = await build_dependencies(cfg, boot_config=(config_path, source))
-    return App(cfg=cfg, deps=deps, config_path=config_path)
+    return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
 
 
 class App:
     def __init__(self, *, cfg, deps: Dependencies, config_path: Path | None = None,
-                 driven: bool = False) -> None:
+                 driven: bool = False, services: Services | None = None) -> None:
         self.cfg = cfg
         self.deps = deps
+        # The private door's services; none unless `build_app` read them from the settings.
+        self.services = services if services is not None else Services()
         self.config_path = config_path
         # A window driver (eval window, backfill) is the only scheduler: no wake or observe
         # loop, and no maintenance worker that writes on its own clock.
@@ -320,7 +327,7 @@ class App:
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
         self._api_runner = await open_private_door(
             self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""),
-            services=service_directory(self.cfg))
+            services=self.services)
 
     def _start_clocks(self) -> None:
         deps = self.deps
