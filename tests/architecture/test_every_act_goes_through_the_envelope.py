@@ -400,6 +400,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                              'SqlMusicStore.keep_sound publish': 1,
                              'SqlMusicStore.keep_sound sa.delete MUSIC_WORK': 1,
                              '_Change._release sa.delete MUSIC_SOUNDS': 1,
+                             '_Change._release sa.delete MUSIC_WORK': 1,
                              '_Change.report publish': 1,
                              '_Change.write publish': 1,
                              '_Change.write sa.delete MUSIC_WORK': 1},
