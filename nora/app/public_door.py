@@ -316,7 +316,8 @@ def public_door(parts: DoorParts) -> web.Application:
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit)
+                           authority=authority, direct_access=access, primary_unit=unit,
+                           thread_graph=parts.thread_graph)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in_unavailable=True, portal_origin=parts.portal_origin,
