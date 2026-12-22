@@ -16,7 +16,7 @@ from typing import Any
 
 import aiohttp
 
-from .envelope import Envelope
+from .envelope import MAX_EVENT_ID_CHARS, Envelope, wire_ok
 
 log = logging.getLogger("nora.platform.bridge.intake")
 
@@ -25,6 +25,7 @@ POST_TIMEOUT_SECONDS = 30.0
 #: Rejections that say the installation is wrong, not the event: kept and sent again.
 _INSTALLATION_REASONS = frozenset({"unknown_version", "unknown_kind"})
 _REFUSED_STATUS = {400: "unreadable", 401: "not_signed_in", 403: "refused", 404: "not_served"}
+_JSON = {"Content-Type": "application/json"}
 
 
 class EventSetAside(Exception):  # noqa: N818 — an outcome, not a fault
@@ -115,8 +116,13 @@ class IntakeSpool:
         self.directory.mkdir(parents=True, exist_ok=True)
         entry = {"at_ms": at_ms, "reason": reason, "envelope": envelope.to_fields()}
         held = self._held()
-        with self.set_aside_path.open("a") as fh:
-            fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        line = json.dumps(entry, separators=(",", ":")).encode() + b"\n"
+        with self.set_aside_path.open("a+b") as fh:
+            if fh.seek(0, os.SEEK_END) > 0:
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b"\n":
+                    line = b"\n" + line  # a torn last line stays a line of its own
+            fh.write(line)
             fh.flush()
             os.fsync(fh.fileno())
         held.append(entry)
@@ -147,6 +153,12 @@ def _reason(body: Mapping[str, Any]) -> str:
     return reason if isinstance(reason, str) and reason else "rejected"
 
 
+def sendable(envelope: Envelope) -> bool:
+    """Whether the door can read this event at all. One it cannot would be answered 400, which
+    says the installation is wrong and holds the journal for ever, so it is set aside unsent."""
+    return 0 < len(envelope.event_id) <= MAX_EVENT_ID_CHARS and wire_ok(envelope.to_fields())
+
+
 class IntakeProducer:
     """`StreamProducer`'s twin over `intake`: `enqueue` returns only once Nora's record of the
     event is durable, raises `EventSetAside` once the event is kept as evidence, and otherwise
@@ -171,10 +183,13 @@ class IntakeProducer:
         session = self._session
         if session is None or session.closed:
             session = self._session = aiohttp.ClientSession(timeout=self._timeout)
-        body = {"id": envelope.event_id, "kind": "event", "envelope": envelope.to_fields()}
+        body = json.dumps({"id": envelope.event_id, "kind": "event",
+                           "envelope": envelope.to_fields()},
+                          separators=(",", ":"), allow_nan=False).encode()
         try:
-            async with session.post(self._submit, json=body,
-                                          headers=self._headers) as resp:
+            # A redirect would hand the event to whoever it names: a refusal, never followed.
+            async with session.post(self._submit, data=body, allow_redirects=False,
+                                    headers={**self._headers, **_JSON}) as resp:
                 try:
                     answer = await resp.json(content_type=None)
                 except ValueError:
@@ -191,7 +206,11 @@ class IntakeProducer:
 
     async def hand_over(self, envelope: Envelope) -> str:
         """The canonical id once Nora holds the event, or the exception its answer calls for."""
+        if not sendable(envelope):
+            raise EventSetAside("broken")
         status, answer = await self._post(envelope)
+        if 300 <= status < 400:
+            raise self._refuse("redirected")
         if status == 413:
             raise EventSetAside("too_large")
         if status in _REFUSED_STATUS:

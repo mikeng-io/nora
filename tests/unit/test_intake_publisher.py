@@ -259,3 +259,14 @@ def test_a_bridge_hands_over_by_the_one_route_its_settings_name(environ, route) 
 def test_a_bridge_set_to_both_routes_or_neither_refuses_to_start(environ) -> None:
     with pytest.raises(SystemExit):
         inbound_route(environ)
+
+
+def test_a_set_aside_entry_after_a_torn_line_starts_a_line_of_its_own(tmp_path) -> None:
+    spool = IntakeSpool(tmp_path / "spool")
+    spool.directory.mkdir()
+    spool.set_aside_path.write_bytes(b'{"at_ms": 1, "reason": "bro')  # a full disk tore it
+    spool.set_aside(_envelope(1), "broken", at_ms=2)
+    spool.set_aside(_envelope(2), "too_large", at_ms=3)
+    held = IntakeSpool(tmp_path / "spool").set_aside_entries()
+    assert [e.get("reason") for e in held] == [None, "broken", "too_large"]
+    assert "unreadable" in held[0]

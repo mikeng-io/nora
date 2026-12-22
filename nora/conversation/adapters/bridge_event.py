@@ -24,8 +24,16 @@ from nora.domain.api import (
     ScopeKind,
     ServiceRegistration,
 )
-from nora.platform.bridge.envelope import KINDS, Envelope
-from nora.platform.bridge.rehydrate import message_from_dict
+from nora.domain.models import NormalizedMessage
+from nora.domain.observations import Observation
+from nora.platform.bridge.envelope import (
+    KINDS,
+    MAX_EVENT_ID_CHARS,
+    V1_KINDS,
+    Envelope,
+    wire_ok,
+)
+from nora.platform.bridge.rehydrate import message_from_dict, observation_from_dict
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 #: The largest envelope a bridge writes, with room: Discord's longest message, 4,000 characters,
@@ -60,7 +68,7 @@ class BridgeEventOperation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1, max_length=MAX_EVENT_ID_CHARS)
     kind: Literal["event"]
     envelope: dict[str, Any]
 
@@ -75,50 +83,102 @@ class BridgeEventItem(BaseModel):
     reason: RejectReason | None = None
 
 
-def _refusal(fields: dict[str, Any]) -> RejectReason:
-    """Why an envelope that `Envelope.from_fields` refused cannot be taken."""
-    version = fields.get("v")
-    if version not in (1, 2) or isinstance(version, bool):
+_TEXT_FIELDS = ("platform", "account_key", "kind", "source_key", "event_id", "conversation_id",
+                "conversation_type", "sender_id", "time_quality")
+
+
+def _known(fields: dict[str, Any]) -> RejectReason | None:
+    """An envelope of a version or kind Nora does not know: the bridge is newer than she is."""
+    version, kind = fields.get("v"), fields.get("kind")
+    if type(version) is not int or version not in (1, 2):
         return "unknown_version"
-    if fields.get("kind") not in KINDS:
+    if not isinstance(kind, str):
+        return "broken"
+    if kind not in KINDS:
         return "unknown_kind"
-    return "broken"
+    return "broken" if version == 1 and kind not in V1_KINDS else None
 
 
 def _whole(value: Any, *, optional: bool = True) -> bool:
-    """An integer a BIGINT column holds; a bool is not one."""
+    """A count or a time a BIGINT column holds; a bool is not one."""
     if value is None:
         return optional
     return type(value) is int and 0 <= value < 2**63
 
 
-def _storable(envelope: Envelope) -> bool:
-    """Whether each value fits its column and the ingest, so no retry fails on it in the store."""
-    try:
-        if envelope.message is not None:
-            message_from_dict(envelope.message)
-    except (AttributeError, KeyError, TypeError, ValueError):
+def _typed(fields: dict[str, Any]) -> bool:
+    """Every field has the type its column and the work that follows read, uncoerced."""
+    trace, receipt = fields.get("trace") or {}, fields.get("receipt")
+    return (all(isinstance(fields.get(name), str) for name in _TEXT_FIELDS)
+            and all(_whole(fields.get(n), optional=False) for n in ("received_ms", "queued_ms"))
+            and _whole(fields.get("sent_ms")) and _whole(fields.get("admission_rev"))
+            and isinstance(fields.get("sender_name"), str | None)
+            and isinstance(trace, dict) and all(isinstance(v, str) for v in trace.values())
+            and (receipt is None or (isinstance(receipt, dict)
+                                     and all(isinstance(v, str) for v in receipt.values())))
+            and isinstance(fields.get("attachments") or [], list)
+            and all(isinstance(a, dict) for a in fields.get("attachments") or []))
+
+
+def _message_typed(d: dict[str, Any]) -> bool:
+    """The message's own values have the types ingest reads, so it cannot fail there on them."""
+    quote, media = d.get("quote"), d.get("media") or []
+    return (isinstance(d.get("body"), str) and _whole(d.get("timestamp"), optional=False)
+            and isinstance(d.get("raw") or {}, dict) and isinstance(d.get("message_id", ""), str)
+            and isinstance(d.get("thread", ""), str)
+            and isinstance(d.get("mentions") or [], list)
+            and all(isinstance(m, str) for m in d.get("mentions") or [])
+            and (quote is None or (isinstance(quote, dict) and _whole(quote.get("quoted_ts"))
+                                   and isinstance(quote.get("author_id"), str)
+                                   and isinstance(quote.get("text") or "", str)))
+            and isinstance(media, list) and all(
+                isinstance(a, dict) and isinstance(a.get("platform_id"), str)
+                and _whole(a.get("size")) for a in media))
+
+
+def _bound(envelope: Envelope, message: NormalizedMessage | None,
+           observation: Observation | None) -> bool:
+    """Inner values name the envelope's own platform, room, room type and sender, no record."""
+    if message is not None and (
+            (message.platform, message.conversation_id, message.conversation_type,
+             message.sender_id, message.sender_name) != (
+                envelope.platform, envelope.conversation_id, envelope.conversation_type,
+                envelope.sender_id, envelope.sender_name)
+            # A quoted row id names a record of Nora's, which only a portal line quotes.
+            or (message.quote is not None and message.quote.row_id is not None)):
         return False
-    return (all(_whole(v, optional=False) for v in (envelope.received_ms, envelope.queued_ms))
-            and _whole(envelope.sent_ms) and _whole(envelope.admission_rev)
-            and isinstance(envelope.sender_name, str | None)
-            and isinstance(envelope.receipt, dict | None))
+    return observation is None or (
+        (observation.scope.platform, observation.scope.account_key,
+         observation.scope.conversation_id, observation.actor_id) == (
+            envelope.platform, envelope.account_key, envelope.conversation_id,
+            envelope.sender_id)
+        and (envelope.kind in V1_KINDS or envelope.kind == observation.object_kind))
 
 
 def _check(body: BridgeEventOperation) -> Envelope | RejectReason:
-    """The envelope, or why it is refused: too large, unreadable, or not the event it names."""
-    encoded = json.dumps(body.envelope, separators=(",", ":"))
-    if len(encoded.encode()) > ENVELOPE_MAX_BYTES:
+    """The envelope, or why it is refused; never raises: unstorable or mismatched is `broken`."""
+    fields = body.envelope
+    if not wire_ok(fields):
+        return "broken"
+    if len(json.dumps(fields, separators=(",", ":")).encode()) > ENVELOPE_MAX_BYTES:
         return "too_large"
+    if (unknown := _known(fields)) is not None:
+        return unknown
+    if not _typed(fields):
+        return "broken"
     try:
-        envelope = Envelope.from_fields(body.envelope)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return _refusal(body.envelope)
+        envelope = Envelope.from_fields(fields)
+        if envelope.message is not None and not _message_typed(envelope.message):
+            return "broken"
+        message = None if envelope.message is None else message_from_dict(envelope.message)
+        observation = (None if envelope.observation is None
+                       else observation_from_dict(envelope.observation))
+    except (AttributeError, LookupError, TypeError, ValueError):
+        return "broken"
     source = envelope.source_key.split(_SEP)
     if (envelope.event_id != body.id or len(source) != 5 or source[:4] != [
             envelope.platform, envelope.account_key, envelope.conversation_id, envelope.kind]
-            # Postgres stores no NUL, in text or in JSON.
-            or "\\u0000" in encoded or not _storable(envelope)):
+            or not _bound(envelope, message, observation)):
         return "broken"
     return envelope
 

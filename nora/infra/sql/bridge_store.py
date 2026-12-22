@@ -112,11 +112,14 @@ class SqlBridgeStore:
         """Check the id first, then the source digest because key rotation can give an
         existing event a new alias. Register both within the caller's transaction. An id held
         for another source raises `EventSourceConflictError` before anything is written."""
-        if (ref := await self._event_ref(conn, event_id)) is not None:
-            held = (await conn.execute(sa.select(BRIDGE_EVENT.c.source_digest).where(
-                BRIDGE_EVENT.c.id == ref))).scalar_one()
-            if held != source_digest:
-                raise EventSourceConflictError(ref)
+        alias = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
+            BRIDGE_EVENT_ALIAS.c.event_id == event_id))
+        ref = alias.scalar_one_or_none()
+        held = (await conn.execute(sa.select(BRIDGE_EVENT.c.source_digest).where(
+            BRIDGE_EVENT.c.id == (ref or event_id)))).scalar_one_or_none()
+        if held is not None and held != source_digest:
+            raise EventSourceConflictError(ref or event_id)
+        if ref is not None:
             return ref, False
         stmt = pg_insert(BRIDGE_EVENT).values(
             id=event_id, platform=platform, account_key=account_key,
