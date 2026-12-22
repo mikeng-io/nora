@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from aiohttp import web
 from pydantic import BaseModel, ConfigDict
@@ -38,7 +38,7 @@ class ChangeNotice(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    contract: ContractName
+    contract: Literal[ContractName.DOCUMENTS]
     collection: DocumentsCollection
     kind: ChangeKind
 
@@ -48,7 +48,7 @@ class LineNotice(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    contract: ContractName
+    contract: Literal[ContractName.GRAPH]
     collection: GraphCollection
     kind: ChangeKind
 

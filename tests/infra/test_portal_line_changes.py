@@ -17,11 +17,16 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.access import IdentityAccess
 from nora.app.api import live_changes
 from nora.conversation import DirectChangeAudience
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
+from nora.documents import DocumentChangeAudience
 from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_change, line_change
 from nora.domain.lineage import PORTAL
@@ -30,6 +35,7 @@ from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import ChangeStream, notice_frame
@@ -263,22 +269,35 @@ async def test_access_that_cannot_answer_is_no_reach_and_ends_a_stream_unnoticed
 # --- done when 5 -------------------------------------------------------------
 
 
-async def test_the_notice_logs_and_the_unanswered_case_name_no_person_room_line_or_text(
-    live: Live, caplog: pytest.LogCaptureFixture,
+async def test_the_notice_logs_metrics_and_spans_name_no_person_room_line_or_text(
+    live: Live, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    exporter, provider, metrics = InMemorySpanExporter(), TracerProvider(), Metrics()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
     caplog.set_level(logging.DEBUG)
+    store = _store(live.scenario)
+    store._metrics = metrics
     task, ada = await live.stream(OTHER)
-    await _line(live.scenario, OTHER, "Generated secret words")
+    row_id = await store.append(
+        message=_message(PORTAL, OTHER, "dm", OTHER, "Generated secret words"),
+        person_id=OTHER, delivery_status=DeliveryStatus.SENT)
     frame = await asyncio.wait_for(ada.get(), 15)
     live.access.explodes = True
     await asyncio.wait_for(task, 15)
 
+    # The whole frame: no line id has a place in it.
     assert json.loads(frame.removeprefix(b"data: ")) == {
         "contract": "graph", "collection": "messages", "kind": "content_changed"}
-    heard = " ".join(r.getMessage() for r in caplog.records)
+    records = [r.getMessage() for r in caplog.records]
+    assert "direct audience unanswered: RuntimeError" in records  # what is searched was written
+    ours = [m for r, m in zip(caplog.records, records, strict=True) if r.name.startswith("nora")]
+    assert not [m for m in ours if str(row_id) in m.split()]
+    told = " ".join(records) + metrics.render() + repr(
+        [(s.name, dict(s.attributes or {})) for s in exporter.get_finished_spans()])
     for secret in (OTHER, PERSON, FORMER, ROOM, UNIT, "Generated secret words"):
-        assert secret.encode() not in frame
-        assert secret not in heard
+        assert secret not in told
+    provider.shutdown()
 
 
 # --- done when 6 -------------------------------------------------------------
@@ -307,8 +326,6 @@ async def test_a_graph_payload_outside_the_shape_counts_as_missed(
 
 
 async def test_live_changes_has_both_audiences_when_given_the_direct_access() -> None:
-    from nora.documents import DocumentChangeAudience
-
     direct, unit = _Access.__new__(_Access), (lambda: UNIT)
     both = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                         authority=None, direct_access=direct, primary_unit=unit)  # type: ignore[arg-type]
@@ -321,6 +338,27 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]
+
+
+async def test_one_stream_hears_of_documents_and_lines_each_on_its_own(live: Live) -> None:
+    room = ("signal", ROOM)
+
+    async def rooms(_person: str) -> frozenset[tuple[str, str]]:
+        return frozenset({room})
+
+    live.hub.audiences[ContractName.DOCUMENTS] = DocumentChangeAudience(rooms)
+    task, ada = await live.stream(OTHER)
+    live.access.denied.add(OTHER)
+
+    # Losing `direct` is told for the messages alone.
+    assert await asyncio.wait_for(ada.get(), 15) == ACCESS_FRAME
+    async with live.scenario.engine.begin() as conn:
+        await publish(conn, Change(ContractName.DOCUMENTS, ("documents",), room))
+    await _line(live.scenario, OTHER, "Generated words she is not told of")
+    assert await asyncio.wait_for(ada.get(), 15) == notice_frame(
+        ContractName.DOCUMENTS, "documents", ChangeKind.CONTENT_CHANGED)
+    await live.quiet(ada)
+    assert not task.done()
 
 
 async def test_the_contract_document_lists_the_graph_notice_beside_the_documents_one(
@@ -337,6 +375,8 @@ async def test_the_contract_document_lists_the_graph_notice_beside_the_documents
     listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
     assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
         "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice"]
+    for name, contract in (("notice", "documents"), ("line_notice", "graph")):
+        assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
     assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
     assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [
         "documents", "revisions"]
