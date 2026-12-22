@@ -1,77 +1,93 @@
 import { beforeAll, expect, test } from "vitest";
-import type { GraphRow } from "../proposed";
-import { people, rooms } from "./common";
-import { graphRows } from "./graph";
+import type { HoldingWhole } from "../proposed";
+import { people, rooms, UNIT } from "./common";
+import { holding, holdings, holdingWords } from "./graph";
 import { claims } from "./merged";
-import { sampleState } from "./state";
+import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
 
-let rows: GraphRow[], of: Map<string, GraphRow>;
-function read(): GraphRow[] {
-  const all: GraphRow[] = [];
-  for (let cursor: string | null = null, page; ; cursor = page.next_cursor) {
-    page = graphRows(cursor);
-    expect(page.items.length).toBeLessThanOrEqual(500);
-    all.push(...page.items);
-    if (!page.next_cursor) return all;
+const LONG_AGO = "2000-01-01T00:00:00Z";
+let rows: HoldingWhole[], of: Map<string, HoldingWhole>;
+function read(asked: { since: string; until?: string } | { open: true } = { since: LONG_AGO }): string[] {
+  const all: string[] = [];
+  for (let cursor: string | null = null; ;) {
+    const page = holdings({ unit: UNIT, ...asked, cursor, limit: 5_000 });
+    expect(page.items.length).toBeLessThanOrEqual(1_000);
+    expect(page.items.every((r) => r.text === null)).toBe(true);
+    all.push(...page.items.map((r) => r.id));
+    if (!(cursor = page.next_cursor)) return all;
   }
 }
 beforeAll(() => {
-  rows = read();
+  rows = read().map((id) => holding(id)!);
   of = new Map(rows.map((r) => [r.id, r]));
 });
 
-test("the sample is as large as a group's half year, and no line leads to a row that is not in it", () => {
-  expect(rows.length).toBeGreaterThan(3_000);
+test("the sample is as large as a group's year, and no line leads to a row that is not in it", () => {
+  expect(rows.length).toBeGreaterThan(6_000);
   expect(of.size).toBe(rows.length);
   expect(rows.flatMap((r) => r.lines.filter((l) => !of.has(l.to)))).toEqual([]);
   expect(Math.max(...rows.map((r) => r.lines.length))).toBeLessThanOrEqual(32);
 });
 
+test("two stretches side by side have what one over both has, and what is open comes however old it is", () => {
+  const middle = rows[Math.floor(rows.length / 2)]!.at;
+  expect([...read({ since: middle }), ...read({ since: LONG_AGO, until: middle })]).toEqual(rows.map((r) => r.id));
+  const open = rows.filter((r) => r.state === "open" || (r.form === "situation" && (r.state === "current" || r.state === "disputed")));
+  expect(read({ open: true })).toEqual(open.map((r) => r.id));
+  expect(holdings({ unit: "another", since: LONG_AGO, cursor: null, limit: 10 }).items).toEqual([]);
+});
+
+test("words come for the rows that are asked for, and one that is not there is missing", () => {
+  const some = rows.filter((r) => r.text).slice(0, 3);
+  expect(holdingWords(UNIT, [...some.map((r) => r.id), "nobody"]).items.map((r) => r.text)).toEqual(some.map((r) => r.text));
+  expect(holdingWords(UNIT, rows.slice(0, 80).map((r) => r.id)).items).toHaveLength(50);
+  expect(holding("nobody")).toBeNull();
+});
+
 test("nothing rests on what came after it", () => {
-  const late = rows.flatMap((r) => r.lines.filter((l) => {
-    const to = of.get(l.to)!;
-    if (l.as === "about" || !r.at || !to.at) return false;
-    return l.as === "closed_by" ? to.at < r.at : to.at > r.at;
-  }));
+  const late = rows.flatMap((r) => r.lines.filter((l) => (l.type === "closed_by" ? of.get(l.to)!.at < r.at : of.get(l.to)!.at > r.at)));
   expect(late).toEqual([]);
 });
 
 test("a belief the person it is about calls wrong is gone at once, and what they had said, and every other row, stays", () => {
-  const cited = of.get("claim-bills")!.lines.filter((l) => l.as === "cites").map((l) => l.to);
+  const cited = of.get("claim-bills")!.lines.map((l) => l.to);
   expect(cited.length).toBeGreaterThan(0);
   sampleState.disputed.add("claim-bills");
+  announce("you");
   try {
     const left = read();
-    expect(left.map((r) => r.id)).toEqual(rows.map((r) => r.id).filter((id) => id !== "claim-bills"));
-    expect(cited.every((id) => left.some((r) => r.id === id))).toBe(true);
-    expect(left.flatMap((r) => r.lines).some((l) => l.to === "claim-bills")).toBe(false);
+    expect(left).toEqual(rows.map((r) => r.id).filter((id) => id !== "claim-bills"));
+    expect(cited.every((id) => left.includes(id))).toBe(true);
+    expect(left.flatMap((id) => holding(id)!.lines).some((l) => l.to === "claim-bills")).toBe(false);
   } finally {
     sampleState.disputed.clear();
+    announce("you");
   }
 });
 
-test("a belief about something that is over says when it ended, and one that somebody else questions says so", () => {
+test("a belief about something that is over is settled, with when it ended where that is known, and one that somebody else questions says so", () => {
   const beliefs = rows.filter((r) => r.kind === "claim");
   expect(new Set(beliefs.map((r) => r.state))).toEqual(new Set(["current", "settled", "disputed"]));
-  expect(beliefs.filter((r) => (r.state === "settled") !== !!r.ended_at)).toEqual([]);
+  expect(beliefs.filter((r) => r.state !== "settled" && r.ended_at)).toEqual([]);
+  expect(new Set(beliefs.filter((r) => r.state === "settled").map((r) => !!r.ended_at))).toEqual(new Set([true, false]));
 });
 
-test("words said outside a room the viewer is in never show, and what she believes about a person is only about the viewer", () => {
-  const known = Object.values(rooms).map((r) => r.id);
-  const said = rows.filter((r) => r.kind === "item" && (r.form === "message" || r.form === "sent"));
-  expect(said.filter((r) => r.text && !known.includes(r.room?.id ?? ""))).toEqual([]);
-  const kept = Object.values(claims().payload!.items).filter((c) => c.from_direct_room);
+test("what people said outside a room the viewer is in has no words, and what she believes about a person is only about the viewer", () => {
+  const known = Object.values(rooms).map((r) => r.id), said = rows.filter((r) => r.form === "message");
+  expect(said.filter((r) => r.text !== null && r.by !== "nora" && !known.includes(r.room?.id ?? ""))).toEqual([]);
+  const kept = claims().payload!.items.filter((c) => c.from_direct_room);
   expect(kept.length).toBeGreaterThan(0);
-  for (const c of kept) for (const l of of.get(c.id)!.lines.filter((l) => l.as === "cites")) expect(of.get(l.to)).toMatchObject({ text: null, room: null });
-  expect(said.some((r) => r.text)).toBe(true);
-  expect(said.some((r) => r.text === null)).toBe(true);
-  const traits = rows.filter((r) => ["trait", "fact", "guess"].includes(r.form));
-  const others = traits.filter((r) => r.lines.some((l) => l.as === "about" && of.get(l.to)?.form === "person" && l.to !== people.you.id));
-  expect(traits.length).toBeGreaterThan(0);
-  expect(others).toEqual([]);
+  for (const c of kept) for (const l of of.get(c.id)!.lines) expect(of.get(l.to)).toMatchObject({ text: null, room: null });
+  expect(said.filter((r) => r.by && r.by !== "nora" && !r.people.some((p) => p.id === r.by))).toEqual([]);
+  const about = rows.filter((r) => ["trait", "fact", "guess"].includes(r.form) && r.room === null).flatMap((r) => r.people.map((p) => p.id));
+  expect(about.filter((id) => id !== people.you.id)).toEqual([]);
 });
 
-test("the matters that are open are the ones Threads lists, by the same names", () => {
-  for (const th of sampleThreads(new Date())) expect(of.get(th.id)?.page).toEqual({ kind: "thread", id: th.id });
+test("every matter Threads lists is there and open, and leads to its thread by the same name", () => {
+  const open = read({ open: true });
+  for (const th of sampleThreads(new Date())) {
+    expect(open).toContain(th.id);
+    expect(of.get(th.id)).toMatchObject({ thread: th.id, text: th.text });
+  }
 });

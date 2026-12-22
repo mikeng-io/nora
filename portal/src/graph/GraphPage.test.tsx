@@ -1,22 +1,24 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { GraphRow } from "../api/proposed";
+import type { Holding } from "../api/proposed";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
 import GraphPage, { type GraphSearch } from "./GraphPage";
-import { ann, ben, given, hours, matter, row, surface } from "./testing";
+import { ben, given, hours, matter, memory, nora, NOW, row, surface } from "./testing";
 
 let go: (to: GraphSearch) => void;
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children }: { children: ReactNode }) => <a>{children}</a> }));
-vi.mock("../now", () => ({ nowMs: () => Date.parse("2026-05-10T12:00:00Z"), now: () => new Date("2026-05-10T12:00:00Z"), pace: () => 1 }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
+vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
+vi.mock("../api/proposed", async () => ({ proposed: (await import("./testing")).answers }));
 
-let root: Root | undefined, box: HTMLElement;
-async function open(rows: GraphRow[], search: GraphSearch = {}, complete = true) {
-  const client = new QueryClient();
-  client.setQueryData(["graph"], { outcome: "ok", when: hours(0), payload: { items: rows, order: "newest", complete, next_cursor: null } });
+let root: Root | undefined, box: HTMLElement, client: ReturnType<typeof memory>;
+async function open(rows: Holding[], search: GraphSearch = {}, how: Partial<typeof nora> = {}) {
+  client = memory();
+  nora.begin(rows);
+  Object.assign(nora, how);
   function Page() {
     const [at, setAt] = useState(search);
     go = setAt;
@@ -25,22 +27,24 @@ async function open(rows: GraphRow[], search: GraphSearch = {}, complete = true)
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><Page /></QueryClientProvider>));
   await pass(4_000);
+  // What was drawn in that time may ask for words of its own.
+  for (let i = 0; i < 3; i++) await pass(50);
 }
-const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const press = async (key: string) => { await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))); await pass(3_000); };
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).focus(); (el as HTMLElement).click(); }); await pass(600); };
 const find = <T extends Element = HTMLElement>(what: string) => box.querySelector<T>(what)!;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { this.call(); } disconnect() {} unobserve() {} });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(surface);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("convo") ? new DOMRect(1050, 0, 390, 900) : new DOMRect(0, 0, 1440, 900);
   });
   vi.stubGlobal("getComputedStyle", (el: HTMLElement) => ({ color: "rgb(1, 2, 3)", position: el.style.position, visibility: el.style.visibility }));
-  session.set({ ...session.get(), me: { person: ben, may_manage: false, operator: false } });
+  session.set({ ...session.get(), sure: true, me: { person: ben, may_manage: false, operator: false } });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
@@ -53,7 +57,7 @@ afterEach(async () => {
 });
 
 test.each([["no time at all", -0.0001], ["a day", 0.9], ["an hour", 1 / 24], ["three days", 2.9], ["a week", 7]])("whoever has been here for %s can watch it being woven, and it comes to an end", async (_, days) => {
-  await open([row("hello", "item", "message", days * 24, { by: ben }), row("hi", "item", "message", Math.min(0.5, days * 24), { by: ann })]);
+  await open([row("hello", "item", "message", days * 24, { by: "ben" }), row("hi", "item", "message", Math.min(0.5, days * 24), { by: "ann" })]);
   const weave = find(".gtime button"), was = weave.getAttribute("aria-label");
   await click(weave);
   expect(weave.getAttribute("aria-label")).not.toBe(was);
@@ -76,21 +80,17 @@ test("a matter is told to its end though nothing says when its next step is due,
   expect(find(".gacts")).toBeTruthy();
   expect(find(".gsay")).toBe(says);
   expect(find(".gtell").contains(document.activeElement)).toBe(true);
-  await click(find(".gacts button:nth-of-type(2)"));
+  // There is nothing else to tell, so nothing else is offered.
+  expect([...box.querySelectorAll(".gacts button")].map((b) => b.textContent)).toEqual(["Tell it again", "Look around"]);
+  await click(find(".gacts button"));
   expect(says.textContent).toContain("words of asked");
   expect(find(".gtell").contains(document.activeElement)).toBe(true);
   await press("Escape");
   expect(find(".gtell")).toBeNull();
 });
 
-test("somebody has no time, so a telling asked of them opens what is held about them instead", async () => {
-  await open([...matter(), row("ann", "entity", "person", null, { text: "Ann" })], { tell: "ann" });
-  expect(find(".gtell")).toBeNull();
-  expect(find(".gread h2").textContent).toBe("Ann");
-});
-
 test("a belief is worded as it stands: held, held at the time, or questioned and then never as sure", async () => {
-  const told = async (more: Partial<GraphRow>) => {
+  const told = async (more: Partial<Holding>) => {
     await open(matter().map((r) => (r.id === "belief" ? { ...r, ...more } : r)), { row: "belief" });
     const words = find(".gself").textContent!;
     await act(async () => root!.unmount());
@@ -154,7 +154,117 @@ test("the picture makes room when the conversation opens and closes beside it", 
 });
 
 test("that nothing came of a row is not said, and that part of the graph is missing is", async () => {
-  await open([row("alone", "item", "message", 5, { by: ann })], { row: "alone" }, false);
+  await open([row("alone", "item", "message", 5, { by: "ann" })], { row: "alone" }, { whole: false });
   expect(find(".gmid .gside").textContent).toBe("");
   expect(find(".gnote").textContent).toContain("could not be read");
+});
+
+test("a row shows at once with all that is known of it, and its words and the way to its thread when they come", async () => {
+  await open(matter(), {}, { silent: "words" });
+  await act(async () => go({ row: "aim" }));
+  expect(find(".gself h2").textContent).toBe("…");
+  expect(find(".gself").textContent).toContain("Nora means to");
+  expect([...box.querySelectorAll(".gabout a")].map((a) => a.getAttribute("href"))).toEqual(["/rooms/room"]);
+  expect(find(".gacts a")).toBeNull();
+  expect(find(".gnote").textContent).toContain("asked for again");
+  nora.silent = null;
+  await pass(10_000);
+  expect(find(".gself h2").textContent).toBe("words of aim");
+  expect(find(".gacts a").getAttribute("href")).toBe("/threads/thread-of-aim");
+  expect(find(".gnote").textContent).toBe("");
+});
+
+test("a story waits at its first step until every word of it was read, and then goes on by itself", async () => {
+  await open(matter(), { tell: "aim" }, { silent: "words" });
+  const at = () => [...box.querySelectorAll(".greel li button")].findIndex((b) => b.hasAttribute("aria-current"));
+  expect(box.querySelectorAll(".greel li")).toHaveLength(5);
+  await press("ArrowRight");
+  await pass(3_000);
+  expect(at()).toBe(0);
+  nora.silent = null;
+  for (let i = 0; i < 16; i++) await pass(1_000);
+  expect(at()).toBeGreaterThan(0);
+});
+
+test("a story has all it came from before it begins, however old that is", async () => {
+  const old = matter().map((r) => ({ ...r, at: new Date(Date.parse(r.at) - 200 * 86_400_000).toISOString() }));
+  await open(old, { tell: "aim" }, { silent: "words" });
+  await pass(10_000);
+  expect(find(".greel li")).toBeNull();
+  nora.silent = null;
+  await pass(60_000);
+  await click(find(".greel li button"));
+  expect(find(".gsay").textContent).toContain("words of asked");
+  expect(box.querySelectorAll(".greel li")).toHaveLength(5);
+  expect(nora.ones).toEqual([]);
+});
+
+test("a row of a story that may not be seen any more is not told, and the rest of it goes on", async () => {
+  await open(matter(), { tell: "aim" }, { silent: "words" });
+  nora.rows = nora.rows.filter((r) => r.id !== "agreed");
+  nora.silent = null;
+  await pass(10_000);
+  await pass(100);
+  await click(find(".greel li button"));
+  expect(box.querySelectorAll(".greel li")).toHaveLength(4);
+  await press("ArrowRight");
+  expect(find(".gsay").textContent).toContain("words of belief");
+});
+
+test("nothing more is said of a row under the hand once it may not be seen", async () => {
+  await open(matter(), {}, { silent: "words" });
+  find(".gstage").focus();
+  await press("ArrowRight");
+  expect(find(".ghover").textContent).toContain("Nora means to");
+  nora.rows = nora.rows.filter((r) => r.id !== "aim");
+  nora.silent = null;
+  await pass(10_000);
+  expect(find(".ghover")).toBeNull();
+});
+
+test("the moment drawn back says that beliefs are shown as they stand now, and now itself does not", async () => {
+  await open(matter());
+  expect(find(".gpast")).toBeNull();
+  const range = find<HTMLInputElement>(".gtime input"), draw = (to: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(range, to); range.dispatchEvent(new Event("input", { bubbles: true })); });
+  await draw("-0.25");
+  await pass(100);
+  expect(find(".gpast").textContent).toMatch(/as it stands now/);
+  await draw("0");
+  await pass(100);
+  expect(find(".gpast")).toBeNull();
+});
+
+test("with only what she believes and means to do, the page speaks of nothing else", async () => {
+  await open(matter().filter((r) => r.kind === "claim" || r.kind === "intention"));
+  expect([...box.querySelectorAll(".legend button")].map((b) => b.textContent)).toEqual(["She believes", "She means to do"]);
+  expect(find(".ghead p").textContent).not.toMatch(/Stitches/);
+  await click(find(".glistb"));
+  expect(box.querySelectorAll(".glist .chip")).toHaveLength(2);
+});
+
+test("the list finds the words that were read, and says that they are not all of them", async () => {
+  await open([...matter(), ...Array.from({ length: 200 }, (_, i) => row(`far-${i}`, "item", "message", 24 * (i / 4 + 2), { by: "ann" }))]);
+  await click(find(".glistb"));
+  const search = find<HTMLInputElement>(".glist input"), type = (to: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, to); search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(find(".glist .search + p").textContent).toMatch(/not all of it/);
+  await click(box.querySelectorAll(".glist .chip")[0]!);
+  await type("words of far-199");
+  expect(box.querySelectorAll(".glist .li")).toHaveLength(0);
+  await type("words of belief");
+  expect([...box.querySelectorAll(".glist .li")].map((l) => l.textContent)).toEqual([expect.stringContaining("words of belief")]);
+});
+
+test("what may not be seen any more goes from the page at once", async () => {
+  await open(matter(), { row: "belief" });
+  expect(find(".gread")).toBeTruthy();
+  nora.rows = nora.rows.filter((r) => r.id !== "belief");
+  nora.silent = "shapes";
+  await act(async () => { void client.resetQueries({ queryKey: ["graph"] }); });
+  await pass(100);
+  expect(box.textContent).not.toContain("words of");
+  nora.silent = null;
+  await act(async () => { void client.resetQueries({ queryKey: ["graph"] }); });
+  await pass(100);
+  expect(box.textContent).not.toContain("words of belief");
+  expect(find(".gnote").textContent).toContain("not there");
 });

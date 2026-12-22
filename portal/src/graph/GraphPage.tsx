@@ -3,30 +3,32 @@ import { useNavigate } from "@tanstack/react-router";
 import { Film, List, Maximize } from "lucide-react";
 import { Button } from "glisse";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { GraphKind } from "../api/proposed";
-import { q } from "../api/queries";
+import type { HoldingKind } from "../api/proposed";
 import { t } from "../i18n";
-import { nowMs } from "../now";
 import { talk } from "../conversation/state";
 import { useDark } from "../shell/dark";
 import { useMe } from "../shell/session";
+import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
 import { hand } from "./hand";
+import { graphQuery } from "./holdings";
 import { Labels } from "./Labels";
 import { KINDS, Listed } from "./Listed";
 import { Mark } from "./Mark";
-import { dated, graphOf, type Dated, type Graph, type Knot } from "./model";
+import { mattersOf, type Graph, type Knot } from "./model";
 import { Opened } from "./Opened";
 import { Passage } from "./Passage";
 import { scene, type Room, type Scene } from "./scene";
-import { storyOf, tellable, wayTo } from "./story";
+import { tellable, wayTo } from "./story";
 import { Telling } from "./Telling";
-import { quoted, useRowWords, wordsOf } from "./words";
+import { quoted, useRowWords, Words, wordsOf } from "./words";
 
 export type GraphSearch = { row?: string; tell?: string };
 type Place = ((s: Scene) => void) | null;
-/** How many of the newest lines from one row are drawn while it is read: a person has thousands. */
-const MOST = 400;
+/** How many of the rows around a pointer have their words read before it gets to them. */
+const AROUND = 30;
+/** Until the first read there is no graph. */
+const none = store<Graph | null>(null), quiet = store(0);
 
 /** What Nora holds, as cloth and thread: what happened is stitched on the ground, and threads rise from it to what she believes and means to do. */
 export default function GraphPage({ search, came }: { search: GraphSearch; came: string }) {
@@ -39,12 +41,12 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const [ready, setReady] = useState<Scene | null>(null);
   const [gone, setGone] = useState(false);
   const [listed, setListed] = useState(false);
-  const [over, setOver] = useState<Dated | null>(null);
-  const [kind, setKind] = useState<GraphKind | null>(null);
-  const me = useMe()?.person.id ?? "";
-  const read = useQuery(q.graph);
-  const rows = read.data?.payload?.items;
-  const graph = useMemo(() => rows && graphOf(rows, nowMs(), me), [rows, me]);
+  const [over, setOver] = useState<Knot | null>(null);
+  const [kind, setKind] = useState<HoldingKind | null>(null);
+  const read = useQuery(graphQuery(useMe()?.person.id ?? ""));
+  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use();
+  // Whatever shows words is drawn again when some came.
+  (held?.came ?? quiet).use();
   const dark = useDark();
   const navigate = useNavigate();
   /** What had the keyboard when a row or a telling was opened. It is given back when that is closed, as soon as it shows again. */
@@ -54,54 +56,68 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     void navigate({ to: "/graph", search: to, resetScroll: false, viewTransition: false });
   }, [navigate]);
   const open = useCallback((k: Knot | null) => go(k ? { row: k.row.id } : {}), [go]);
-  // What did not come about cannot be told, and without a picture nothing can: then it is read instead.
-  const asked = search.tell && !gone ? graph?.of(search.tell) : undefined;
-  const told = asked && storyOf(asked).length ? asked : undefined;
-  const row = search.row ?? (told ? undefined : search.tell);
-  const knot = row ? graph?.of(row) : undefined;
-  const away = !!(knot ?? told);
+  // Without a picture nothing can be told: then it is read instead. A row beyond the picture is read alone.
+  const id = search.row ?? search.tell;
+  const [alone, setAlone] = useState<{ id: string; there: boolean }>();
+  const asked = id ? graph?.of(id) : undefined;
+  const told = search.row || gone ? undefined : asked, knot = told ? undefined : asked;
+  useEffect(() => {
+    if (!held || !id || asked) return;
+    let left = false;
+    held.one(id).then((k) => { if (!left) setAlone({ id, there: !!k }); }, () => {});
+    return () => { left = true; };
+  }, [held, id, asked]);
+  const away = !!asked;
   const talking = talk.open.use();
   const words = useRowWords();
-  const latest = useRef({ away, over });
-  latest.current = { away, over };
+  const latest = useRef({ away, over, held });
+  latest.current = { away, over, held };
 
   useEffect(() => {
-    const s = scene(root.current!, canvas.current!, came, (at) => places.current.forEach((place) => place(at)), setGone);
+    const s = scene(root.current!, canvas.current!, came, {
+      drawn: (at) => places.current.forEach((place) => place(at)), gave: setGone, reached: (day) => latest.current.held?.earlier(day),
+    });
     if (!s) return setGone(true);
     drawn.current = s;
     const sized = new ResizeObserver(() => s.resize(roomIn(root.current!)));
     sized.observe(root.current!);
-    const off = hand(stage.current!, s, (k) => { if (!latest.current.away) setOver(k); }, (k) => { if (!latest.current.away) open(k); });
+    const off = hand(stage.current!, s, (k, around = []) => { if (!latest.current.away) (setOver(k), latest.current.held?.say(around.slice(0, AROUND), false)); }, (k) => { if (!latest.current.away) open(k); });
+    // The threads to a row that is read go along when its page is scrolled.
+    root.current!.addEventListener("scroll", s.ask, true);
     return () => { sized.disconnect(); off(); s.close(); drawn.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (graph && drawn.current) (drawn.current.hold(graph), setReady(drawn.current)); }, [graph]);
+  useEffect(() => {
+    if (graph) drawn.current?.hold(graph);
+    else drawn.current?.bare();
+    // Nor is one spoken of that may not be seen any more.
+    setOver((k) => (k && graph?.of(k.row.id) === k ? k : null));
+    setReady(graph ? drawn.current : null);
+  }, [graph]);
+  useEffect(() => held?.came.subscribe(() => drawn.current?.ask()), [held]);
   useEffect(() => drawn.current?.colour(), [dark]);
   useEffect(() => drawn.current?.resize(roomIn(root.current!)), [listed, ready, talking]);
   useEffect(() => drawn.current?.favour(kind && [Number(kind === "item"), Number(kind === "aggregate"), Number(kind === "claim"), Number(kind === "intention")].map((n) => 0.12 + n * 0.88) as [number, number, number, number]), [kind, ready]);
 
-  // Under a hand a row shows all that led to it and all that came of it.
+  // Under a hand a row shows all that led to it and all that came of it. One that is read leaves the picture with
+  // everything it is tied to, and each goes to its own words. A telling lights its own.
   useEffect(() => {
-    const s = ready;
-    if (!s || !graph || knot || told) return;
-    if (!over) return s.light(null);
+    if (!ready || !graph || told) return;
+    if (knot) {
+      setOver(null);
+      const links = [...knot.before, ...knot.after];
+      return ready.light({ knots: new Map([...links.map((l) => [l.from === knot ? l.to : l.from, 1.7] as const), [knot, 3.2]]), links, veil: 0.1, struck: knot, led: () => pinsIn(root.current!, graph) });
+    }
+    if (!over) return ready.light(null);
+    held!.say([over, ...over.before.map((l) => l.from), ...over.after.map((l) => l.to)]);
     const ways = [wayTo(over, "before", 160), wayTo(over, "after", 90)];
-    s.light({ knots: new Map([...ways.flatMap((w) => w.knots).map((k) => [k, 1.7] as const), [over, 2.8]]), links: ways.flatMap((w) => w.links), veil: 0.24, struck: over });
-  }, [over, ready, graph, knot, told]);
-
-  // A row that is read leaves the picture with everything it is tied to, and each goes to its own words.
-  useEffect(() => {
-    if (!ready || !graph || !knot) return;
-    setOver(null);
-    const links = [...knot.before, ...knot.after.slice(-MOST)];
-    ready.light({ knots: new Map([...links.map((l) => [l.from === knot ? l.to : l.from, 1.7] as const), [knot, 3.2]]), links, veil: 0.1, struck: knot, led: () => pinsIn(root.current!, graph) });
-    const back = () => ready.ask();
-    root.current!.addEventListener("scroll", back, true);
-    return () => { root.current?.removeEventListener("scroll", back, true); ready.light(null); };
-  }, [knot, ready, graph]);
+    ready.light({ knots: new Map([...ways.flatMap((w) => w.knots).map((k) => [k, 1.7] as const), [over, 2.8]]), links: ways.flatMap((w) => w.links), veil: 0.24, struck: over });
+  }, [over, ready, graph, held, knot, told, knot?.before.length]);
 
   const stories = useMemo(() => (graph ? tellable(graph) : []), [graph]);
-  const another = () => { const at = stories.findIndex((k) => k === told); go({ tell: stories[(at + 1) % stories.length]!.row.id }); };
-  const leave = () => { ready?.light(null); ready?.all(); go({}); };
+  const next = stories[(stories.findIndex((k) => k === told) + 1) % (stories.length || 1)];
+  const leave = () => { ready?.all(); go({}); };
+  const kinds = useMemo(() => KINDS.filter((kind) => graph?.knots.some((k) => k.row.kind === kind)), [graph]);
+  const hers = kinds.length > 0 && !kinds.some((k) => k === "item" || k === "aggregate");
 
   /** What the keyboard goes back to, while it does not show yet. */
   const late = useRef<HTMLElement | null>(null);
@@ -122,18 +138,19 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     if (!graph || !ready || knot || told) return;
     late.current = null;
     // Only what is there at the moment shown can be walked to.
-    const there = (k: Knot): k is Dated => dated(k) && k.t <= ready.moment;
-    const here = over ?? graph.open.find(there) ?? graph.knots.findLast(there);
+    const there = (k: Knot) => k.t <= ready.moment;
+    const here = over ?? mattersOf(graph).find(there) ?? graph.knots.findLast(there);
     const beside = (by: 1 | -1) => { const same = graph.knots.filter((k) => k.row.kind === here?.row.kind && there(k)); return same[same.indexOf(here!) + by]; };
-    const first = (k: Knot | undefined, way: "before" | "after") => k?.[way].filter((l) => l.as !== "answers").map((l) => (way === "before" ? l.from : l.to)).find(there);
+    const first = (k: Knot | undefined, way: "before" | "after") => k?.[way].map((l) => (way === "before" ? l.from : l.to)).find(there);
     const did: Record<string, () => void> = {
       ArrowLeft: () => step(over ? beside(-1) : here), ArrowRight: () => step(over ? beside(1) : here),
       ArrowUp: () => step(over ? first(here, "after") : here), ArrowDown: () => step(over ? first(here, "before") : here),
       Enter: () => { if (over) open(over); }, Escape: () => { setOver(null); ready.all(); }, "+": () => ready.zoom(1.6, undefined, 300), "=": () => ready.zoom(1.6, undefined, 300), "-": () => ready.zoom(0.62, undefined, 300),
     };
-    const step = (k: Dated | undefined) => {
+    const step = (k: Knot | undefined) => {
       if (!k) return;
       setOver(k);
+      held!.earlier(k.t);
       const [x] = ready.see(k.t, k.y, k.z), { left, right } = ready.room, [width] = ready.size;
       if (x < left + 60 || x > width - right - 60) ready.look(ready.at(k, left + (width - left - right) * 0.6, ready.see(k.t, k.y, k.z)[1], {}), 420);
     };
@@ -141,7 +158,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   };
 
   const far = useCallback((s: Scene) => {
-    root.current?.toggleAttribute("data-far", s.eye.day < s.whole.day * 1.25 && s.wound < 0.2 && s.moment >= 0);
+    root.current?.toggleAttribute("data-far", s.eye.day < s.whole.day * 1.25 && s.wound < 0.2 && s.now);
     if (latest.current.over && latest.current.over.t > s.moment) setOver(null);
     if (late.current && document.activeElement === stage.current) late.current.focus({ preventScroll: true });
     if (document.activeElement !== stage.current) late.current = null;
@@ -156,24 +173,25 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
       <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={(!graph && !!read.error) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
-        {graph && !gone && <Labels graph={graph} open={open} onScene={labels} />}
+        {held && !gone && <Labels held={held} open={open} onScene={labels} />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
-          <p>{t("graph.lead")}</p>
+          <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>
         </header>
         {graph && <div className="gkinds legend" role="group" aria-label={t("graph.kinds")} onPointerLeave={() => setKind(null)}>
-          {[...KINDS].reverse().map((k) => (
+          {[...kinds].reverse().map((k) => (
             <button key={k} aria-pressed={kind === k} onPointerEnter={(e) => e.pointerType !== "touch" && setKind(k)} onClick={() => setKind(kind === k ? null : k)}><Mark kind={k} />{t(`graph.kind.${k}`)}</button>
           ))}
           <span><svg className="gm open" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16C3 2 17 2 17 16" strokeWidth="2.4" strokeLinecap="round" /></svg>{t("graph.kind.open")}</span>
         </div>}
         <div className="gnote">
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
-          {read.data?.payload?.complete === false && <p role="status">{t("graph.partly")}</p>}
-          {(search.row ?? search.tell) && graph && !knot && !told && <p role="status">{t("graph.notThere")}</p>}
+          {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
+          {graph?.whole === false && <p role="status">{t("graph.partly")}</p>}
+          {id && !asked && alone?.id === id && !alone.there && <p role="status">{t("graph.notThere")}</p>}
         </div>
-        {read.data && !graph?.knots.length && <p className="nomap">{t("graph.nothing")}</p>}
-        <p className="sr" aria-live="polite">{over && !reading && t("graph.heard", { what: words.what(over.row), words: wordsOf(over.row), when: words.when(over.row) })}</p>
+        {graph?.knots.length === 0 && <p className="nomap">{t("graph.nothing")}</p>}
+        <p className="sr" aria-live="polite">{over?.read && !reading && t("graph.heard", { what: words.what(over.row), words: wordsOf(over), when: words.when(over.row) })}</p>
         {over && !reading && !told && ready && <Hovered knot={over} scene={ready} />}
         <div className="gtop">
           {stories[0] && !gone && <Button variant="filled" icon={<Film aria-hidden="true" />} onClick={() => go({ tell: stories[0]!.row.id })}><span className="long">{t("graph.tell")}</span></Button>}
@@ -182,9 +200,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           {graph && !gone && <Button icon={<Maximize aria-hidden="true" />} aria-label={t("graph.all")} title={t("graph.all")} onClick={() => ready?.all()} />}
         </div>
         {graph && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
-        {graph && (listed || gone) && !told && <Listed graph={graph} open={open} {...(!gone && { close: () => setListed(false) })} />}
-        {reading && <Opened knot={reading} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
-        {told && ready && <Telling key={told.row.id} scene={ready} knot={told} another={another} close={leave} />}
+        {held && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} {...(!gone && { close: () => setListed(false) })} />}
+        {reading && <Opened held={held!} knot={reading} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
+        {told && ready && <Telling key={told.row.id} held={held!} scene={ready} knot={told} {...(next && next !== told && { another: () => go({ tell: next.row.id }) })} close={leave} />}
       </div>
     </section>
   );
@@ -195,14 +213,14 @@ type Places = Map<string, NonNullable<Place>>;
 const keep = (places: Places, name: string, p: Place) => void (p ? places.set(name, p) : places.delete(name));
 
 /** The words of the row under a hand, beside it. */
-function Hovered({ knot: k, scene: s }: { knot: Dated; scene: Scene }) {
+function Hovered({ knot: k, scene: s }: { knot: Knot; scene: Scene }) {
   const words = useRowWords();
   const [x, y] = s.see(k.t, k.y, k.z), [width] = s.size;
   const flip = x > width - s.room.right - 300;
   return (
     <div className="ghover" data-flip={flip || undefined} style={{ left: x, top: Math.max(s.room.top + 40, y) }} aria-hidden="true">
       <span className="small soft">{words.what(k.row)}</span>
-      <p className={quoted(k.row) ? "quoted" : undefined}>{quoted(k.row) ? t("graph.quote", { words: k.row.text! }) : wordsOf(k.row)}</p>
+      <p className={quoted(k) ? "quoted" : undefined}><Words k={k} /></p>
       <span className="small soft">{[words.when(k.row), words.ended(k.row)].filter(Boolean).join(" · ")}</span>
     </div>
   );

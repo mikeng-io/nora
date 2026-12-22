@@ -44,3 +44,14 @@ export function toward(a: Eye, b: Eye, by: number): Eye {
   }
   return out;
 }
+
+/** The first and the last day that can be anywhere between two points across the page, whatever its height and its lane. */
+export function daysIn(e: Eye, left: number, right: number, lanes: number): [number, number] {
+  const corners = [[0, 0], [1, 0], [0, lanes], [1, lanes]] as const;
+  // Where the days meet there is no first one.
+  const meet = (x: number) => Math.cos(e.yaw) + ((x - e.x) * Math.sin(e.yaw) * Math.cos(e.tilt)) / e.far <= 0.08;
+  return [
+    meet(left) ? -Infinity : Math.min(...corners.map(([y, z]) => dayAt(e, left, y, z))),
+    meet(right) ? Infinity : Math.max(...corners.map(([y, z]) => dayAt(e, right, y, z))),
+  ];
+}

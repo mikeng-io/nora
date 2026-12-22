@@ -1022,6 +1022,9 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .gtime svg:not(.i) { position: absolute; left: 10px; right: 10px; top: -6px; width: calc(100% - 20px); height: 22px; fill: none; stroke: var(--p8); overflow: visible; }
 .gtime path { vector-effect: non-scaling-stroke; }
 .gtime .mono { min-width: 64px; text-align: right; }
+.gpast { position: absolute; right: 20px; bottom: calc(100% + 8px); padding: 4px 12px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); color: var(--soft); animation: near .24s var(--in); }
+.gwd { animation: near .32s var(--in); }
+.glist .search + .small { margin: 8px 4px 0; }
 .graph:not([data-state=whole]) .gtime { opacity: 0; visibility: hidden; }
 .gnote { position: absolute; z-index: 4; left: calc(var(--west) + 26px); top: 76px; max-width: min(360px, calc(100cqw - 32px)); }
 .gnote > p:not(.note) { padding: 10px 16px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); }

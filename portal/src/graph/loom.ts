@@ -8,8 +8,8 @@ import type { Eye } from "./eye";
 export const INK = { thread: 0, indigo: 1, copper: 2, petal: 3, paper: 4, shade: 5, person: 6 } as const;
 /** Whoever comes after these has the plain thread. */
 export const MOST_PEOPLE = 96;
-/** How a line runs: up to what rests on it, over to what ended it, along the ground to what it answers, or out to nothing. */
-export const WAY = { rise: 0, arch: 1, reply: 2, loose: 3 } as const;
+/** How a line runs: up to what rests on it, over to what ended it, or out to nothing. */
+export const WAY = { rise: 0, arch: 1, loose: 2 } as const;
 export const SHAPE = { stitch: 0, bead: 1, knot: 2, button: 3 } as const;
 
 /** Floats of a line: both ends (day, height, depth), the first with when it appears and the last with how thick it is; inks, way and slack; then, where it is lit, its ends on the page and how it shows. */
@@ -23,6 +23,7 @@ const EYE = `
 uniform vec4 eye, turn, frame; // day, px a day, a height and a lane; yaw and tilt as cos and sin; middle, page
 uniform float moment, zoom, px, fade, off, time;
 uniform vec2 wind; // how far all of it is still wound up, and the first day
+uniform vec2 span; // the day it is now, and the one it is woven from
 uniform vec3 inks[${INK.person + MOST_PEOPLE}];
 vec3 see(vec3 p) {
   vec3 v = vec3((p.x - eye.x) * eye.y, p.yz * eye.zw);
@@ -35,6 +36,8 @@ vec3 see(vec3 p) {
 float air(float w) { return mix(.14, 1., exp(-max(0., w - 1.) * .7)) * smoothstep(.3, .5, w); }
 /** The oldest unwinds first. */
 float held(float day) { return wind.x <= 0. ? 0. : smoothstep(0., 1., wind.x * 2.4 - clamp(day / wind.y, 0., 1.) * 1.4); }
+/** What is older is woven on from its near side, over so many pixels. */
+float woven(float day, float over) { return clamp((day - span.y) * eye.y / over, 0., 1.); }
 vec4 onPage(vec2 p) { return vec4(p / frame.zw * 2. - 1., 0., 1.) * vec4(1., -1., 1., 1.); }`;
 
 const lineShader = (parts: number) => `
@@ -54,7 +57,6 @@ vec3 way(float u) {
   vec3 d = b.xyz - a.xyz, p = a.xyz, q = b.xyz;
   if (look.z < .5) { p += vec3(d.x * .05, d.y * .6 - look.w * .06, d.z * .06); q -= vec3(d.x * .4, d.y * .1 + look.w * .14, d.z * .4); }
   else if (look.z < 1.5) { float lift = min(.62, .05 + .085 * sqrt(max(0., d.x))); p += vec3(d.x * .04, lift, d.z * .1); q += vec3(-d.x * .02, a.y - b.y + lift, 0.); }
-  else if (look.z < 2.5) { p += vec3(d.x * .2, .05, d.z * .2); q += vec3(-d.x * .2, .05, -d.z * .2); }
   else { p += vec3(d.x * .5, .06, 0.); q += vec3(-d.x * .1, .1, 0.); }
   float v = 1. - u;
   return v*v*v*a.xyz + 3.*v*v*u*p + 3.*v*u*u*q + u*u*u*b.xyz;
@@ -94,13 +96,14 @@ void main() {
   float u = float(gl_VertexID / 2) / ${parts}.;
   float side = float(gl_VertexID % 2) * 2. - 1.;
   back = held(a.x);
-  bool arch = look.z > .5 && look.z < 1.5 || look.z > 2.5;
+  bool arch = look.z > .5;
   // An arch is in the air until the day it lands, and has only come as far as the moment shown.
   open = arch && moment < b.x - .0005;
   float drawn = arch ? step(a.w, moment) : clamp((moment - a.w) * eye.y / 60. + 1., 0., 1.);
+  drawn *= woven(a.x, 60.);
   u = min(u, drawn * how.z);
   vec3 p = at(u), q = at(u + .012);
-  if (open && moment < 0. && way(u).x > moment) p.z = 99.;
+  if (open && moment < span.x && way(u).x > moment) p.z = 99.;
   vec2 d = normalize(q.xy - p.xy + vec2(1e-5));
   float flat_ = max(how.x, back);
   float thick = b.w * mix(zoom / p.z, 1.25, flat_) * .5;
@@ -153,7 +156,7 @@ void main() {
   vec3 p = see(at.xyz), q = see(at.xyz + vec3(6. / eye.y, 0., 0.));
   float near = p.z, back = held(at.x);
   p.xy = mix(p.xy, lit.xy, lit.z);
-  float grown = clamp((moment - at.w) * eye.y / 40. + 1., 0., 1.);
+  float grown = clamp((moment - at.w) * eye.y / 40. + 1., 0., 1.) * woven(at.x, 40.);
   shape = look.x; sure = look.w;
   bool open = shape > 2.5 && moment < end - .0005;
   big = look.z * mix(zoom / near, 1., lit.z) * grown * (open ? 1.45 : 1.);
@@ -211,8 +214,8 @@ const KEPT_FRAGMENT = "uniform sampler2D kept; out vec4 colour; void main() { co
 
 export type Look = {
   eye: Eye;
-  /** The moment shown, in days from now; at now itself what is still to come shows too. */
-  moment: number;
+  /** The moment shown and the day it is now; at now itself what is still to come shows too. And the day from which all of it is woven. */
+  moment: number; now: number; far: number;
   /** How much everything that is not lit still shows, and each shape of mark, from 0 to 1. */
   veil: number; only: readonly [number, number, number, number];
   /** How far the graph is still wound up in the ribbon it came from, where that lies, and the first day. */
@@ -220,13 +223,14 @@ export type Look = {
   time: number; zoom: number;
 };
 export type Strip = { from: number; to: number; near: number; far: number; ink: Rgb; strength: number };
-/** The numbers of a graph: `high` of its lines stand tall enough to throw a shadow and come first; what is open is apart, because it moves. */
-export type Cloth = { lines: Float32Array; high: number; marks: Float32Array; openLines: Float32Array; openMarks: Float32Array };
+/** The numbers of some rows: `high` of their lines stand tall enough to throw a shadow and come first. */
+export type Cloth = { lines: Float32Array; high: number; marks: Float32Array };
+type Bolt = { lines: Instances; marks: Instances; high: number };
 
 export function loom(canvas: HTMLCanvasElement, parts: number) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!gl) return null;
-  const common = ["eye", "turn", "frame", "moment", "zoom", "px", "fade", "off", "inks", "time", "wind"];
+  const common = ["eye", "turn", "frame", "moment", "zoom", "px", "fade", "off", "inks", "time", "wind", "span"];
   const line = program(gl, lineShader(parts), LINE_FRAGMENT, [...common, "pose", "lie", "shade"]);
   const mark = program(gl, MARK_VERTEX, MARK_FRAGMENT, [...common, "only"]);
   const ground = program(gl, GROUND_VERTEX, GROUND_FRAGMENT, [...common, "strip", "cloth"]);
@@ -239,30 +243,34 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
   let ratio = 1, width = 1, height = 1;
   const inks = new Float32Array((INK.person + MOST_PEOPLE) * 3);
   const none = new Float32Array(0);
-  const empty = () => ({ lines: instances(gl, none, LINE), marks: instances(gl, none, MARK) });
-  const all = { ...empty(), high: 0 }, open = empty(), lit = empty();
+  const bolt = ({ lines, marks, high }: Cloth): Bolt => ({ lines: instances(gl, lines, LINE), marks: instances(gl, marks, MARK), high });
+  const lit = bolt({ lines: none, marks: none, high: 0 });
+  /** What was brought to the chip stays there, for as long as the graph has it. */
+  const brought = new Map<Cloth, Bolt>();
+  let layers: Bolt[] = [], air = lit;
 
-  const set = (brush: typeof line, { eye, moment, zoom, time, wound, first }: Look, fade: number) => {
+  const set = (brush: typeof line, { eye, moment, now, far, zoom, time, wound, first }: Look, fade: number, cut = true) => {
     gl.useProgram(brush.p);
     gl.uniform4f(brush.at.eye!, eye.t, eye.day, eye.high, eye.deep);
     gl.uniform4f(brush.at.turn!, Math.cos(eye.yaw), Math.sin(eye.yaw), Math.cos(eye.tilt), Math.sin(eye.tilt));
     gl.uniform4f(brush.at.frame!, eye.x, eye.y, width, height);
     gl.uniform2f(brush.at.wind!, wound, first);
+    gl.uniform2f(brush.at.span!, now, cut ? far : -1e6);
     gl.uniform3fv(brush.at.inks!, inks);
     for (const [name, v] of [["moment", moment], ["zoom", zoom], ["px", ratio], ["fade", fade], ["off", eye.far], ["time", time]] as const) gl.uniform1f(brush.at[name]!, v);
   };
-  const lines = (from: Instances, look: Look, fade: number, shade = 0, count = from.count) => {
+  const lines = (from: Instances, look: Look, fade: number, cut: boolean, shade = 0, count = from.count) => {
     if (!count) return;
-    set(line, look, fade);
+    set(line, look, fade, cut);
     gl.uniform2fv(line.at.pose!, look.pose.line.flat());
     gl.uniform3fv(line.at.lie!, look.pose.wide);
     gl.uniform1f(line.at.shade!, shade);
     gl.bindVertexArray(from.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (parts + 1) * 2, count);
   };
-  const marks = (from: Instances, look: Look, fade: number, only: Look["only"] = [1, 1, 1, 1]) => {
+  const marks = (from: Instances, look: Look, fade: number, cut: boolean, only: Look["only"] = [1, 1, 1, 1]) => {
     if (!from.count) return;
-    set(mark, look, fade);
+    set(mark, look, fade, cut);
     gl.uniform4fv(mark.at.only!, only);
     gl.bindVertexArray(from.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, from.count);
@@ -275,6 +283,7 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
   const clear = () => (gl.clearColor(0, 0, 0, 0), gl.clear(gl.COLOR_BUFFER_BIT));
 
   return {
+    clear,
     ink(palette: Rgb[]) { inks.fill(0); inks.set(palette.flat().slice(0, inks.length)); },
     fit(w: number, h: number, by: number) {
       [width, height, ratio] = [w, h, by];
@@ -288,12 +297,17 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, kept, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
-    load(c: Cloth) {
-      refill(all.lines, c.lines, lineSize);
-      refill(all.marks, c.marks, markSize);
-      refill(open.lines, c.openLines, lineSize);
-      refill(open.marks, c.openMarks, markSize);
-      all.high = c.high;
+    /** Takes the layers of a graph and what is in the air; only what is new is sent to the chip. */
+    load(of: Cloth[], over: Cloth) {
+      const [now, was] = [new Set([...of, over]), brought];
+      for (const c of now) if (!was.has(c)) was.set(c, bolt(c));
+      for (const [c, { lines, marks }] of was) {
+        if (now.has(c)) continue;
+        for (const { vao, buffer } of [lines, marks]) (gl.deleteVertexArray(vao), gl.deleteBuffer(buffer));
+        was.delete(c);
+      }
+      layers = of.map((c) => was.get(c)!);
+      air = was.get(over)!;
     },
     /** `fresh` when anything but what is open or lit looks other than last time. */
     draw(look: Look, strips: Strip[], l: Float32Array, m: Float32Array, fresh: boolean, night: boolean) {
@@ -309,11 +323,12 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
         const shadow = night ? 0.3 : 0.075;
-        lines(all.lines, look, look.veil, shadow, all.high);
-        lines(open.lines, look, look.veil, shadow);
-        marks(all.marks, look, look.veil, look.only);
+        // The first layer holds what goes on, which is there however old it is.
+        layers.forEach((l, i) => lines(l.lines, look, look.veil, i > 0, shadow, l.high));
+        lines(air.lines, look, look.veil, false, shadow);
+        layers.forEach((l, i) => marks(l.marks, look, look.veil, i > 0, look.only));
         // A thin light line on dark looks thinner than a dark one on light.
-        lines(all.lines, look, look.veil * (night ? 1.35 : 1));
+        layers.forEach((l, i) => lines(l.lines, look, look.veil * (night ? 1.35 : 1), i > 0));
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
       clear();
@@ -321,12 +336,12 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
       gl.bindTexture(gl.TEXTURE_2D, kept);
       gl.bindVertexArray(bare);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      lines(open.lines, look, look.veil);
-      marks(open.marks, look, look.veil, look.only);
+      lines(air.lines, look, look.veil, false);
+      marks(air.marks, look, look.veil, false, look.only);
       refill(lit.lines, l, lineSize);
       refill(lit.marks, m, markSize);
-      lines(lit.lines, look, 1);
-      marks(lit.marks, look, 1);
+      lines(lit.lines, look, 1, false);
+      marks(lit.marks, look, 1, false);
       gl.bindVertexArray(null);
     },
   };

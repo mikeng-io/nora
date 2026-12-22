@@ -11,13 +11,14 @@ export type Plot = {
   every: number; days: number; hour: number;
   slots: Record<string, string[]>;
   said: Line[];
-  /** What Nora looks up, and what code counts. */
+  /** The page Nora reads for it, and what code counts. */
   looked?: string; counted?: string;
   /** What she takes from it: how she got there, how sure she is, and the sentence. */
   holds: ["told" | "deduced" | "induced" | "abduced", "low" | "medium" | "high", string][];
   means: string; steps: string[];
   told: string[]; end: Line;
-  place?: string; topic: string;
+  /** The matters of one kind, which are counted together. */
+  topic: string;
 };
 
 const IN = ["in", "in!", "count me in", "yes please", "in, if we start before nine", "yes but i need to be back by three", "in. bringing the stove", "obviously"];
@@ -26,7 +27,7 @@ const HOME = ["home. legs gone. worth it", "everyone down safe, thank you for wa
 
 export const PLOTS: Plot[] = [
   {
-    room: "hikers", every: 7, days: 3, hour: 20, topic: "Sunday walks", place: "peak",
+    room: "hikers", every: 7, days: 3, hour: 20, topic: "Sunday walks",
     slots: {
       hill: ["the ridge path", "the reservoir loop", "the lighthouse walk", "the east steps", "the island loop", "the old quarry trail", "the bamboo path", "the two-peaks walk"],
       hour: ["8:40", "9:00", "8:15", "9:30"], sky: ["dry until three", "cloud on the top, no rain", "clear and windy", "hot by eleven", "a shower at noon, then sun"],
@@ -39,14 +40,14 @@ export const PLOTS: Plot[] = [
       ["1", "there's a tap at the halfway hut", "steep for twenty minutes and then lovely", "bring more water than you think", "there's a kiosk but it was shut last time"],
       ["3", "i'll bring the good snacks", "last time somebody forgot the snacks. it was me", "packing a layer this time"],
     ],
-    looked: "Looked up Sunday's weather for {hill}: {sky}",
+    looked: "Sunday's weather for {hill}: {sky}",
     holds: [["told", "high", "Sunday's walk is {hill}, meeting at {hour}."], ["deduced", "medium", "The weather for Sunday is good enough: {sky}."]],
     means: "Keep Sunday's walk on {hill} together: who comes, when and where", steps: ["Check the sky the evening before", "Tell the room when and where to meet"],
     told: ["Sunday: {hill}, meeting at {hour}. The forecast says {sky}.", "All set for {hill}. {hour}, usual corner. It should be {sky}."],
     end: ["2", ...HOME],
   },
   {
-    room: "hikers", every: 16, days: 5, hour: 19, topic: "Eating out", place: "kiln",
+    room: "hikers", every: 16, days: 5, hour: 19, topic: "Eating out",
     slots: { table: ["the noodle place by the market", "Harbour Lane", "Kiln Street", "the rooftop place", "the dumpling counter", "that new curry kitchen"], day: ["thursday", "friday", "saturday"], n: ["four", "six", "five"] },
     said: [
       ["1", "dinner {day}? i owe everyone one", "are we eating together {day} or is that a dream", "i want {table} and i want company. {day}?"],
@@ -55,7 +56,7 @@ export const PLOTS: Plot[] = [
       ["1", "table for {n} then", "that makes {n} of us", "i'll say {n}, someone always turns up"],
       ["2", "last time we waited forty minutes on the pavement", "please let's not queue again", "i'll go early and hold the table"],
     ],
-    looked: "Looked up {table}: open {day}, tables for {n} until nine", counted: "{table} has come up in four dinners in two months",
+    looked: "{table}: open {day}, tables for {n} until nine", counted: "{table} has come up in four dinners in two months",
     holds: [["told", "high", "Dinner on {day} is for {n}."], ["deduced", "medium", "{table} takes {n} without a booking before seven."], ["abduced", "low", "A table inside may suit this group better: noise has come up twice."]],
     means: "Settle where the {n} of you eat on {day}", steps: ["Find a table for {n}", "Say in the room which place it is", "Send the way there an hour before"],
     told: ["{table} has room for {n} on {day} at seven. I'd go before half past.", "It's {table}, {day} at seven, {n} of you."],
@@ -85,14 +86,14 @@ export const PLOTS: Plot[] = [
       ["1", "someone can come {day}", "found a person, {day} morning", "they said {day}, between nine and never"],
       ["2", "i can be in", "i'm working from home that day", "can you leave the key"],
     ],
-    looked: "Looked up who repairs a {thing} nearby",
+    looked: "Who repairs a {thing} nearby",
     holds: [["told", "high", "Someone comes for the {thing} on {day}."], ["abduced", "low", "The {thing} may need replacing: it is the second time this year."]],
     means: "See that the {thing} gets repaired", steps: ["Remind whoever is in the evening before", "Ask how it went"],
     told: ["Someone comes for the {thing} tomorrow morning. Is one of you in?", "How did it go with the {thing}?"],
     end: ["2", "fixed. he said never touch it again", "it works. i'm scared to breathe near it", "all good, took ten minutes"],
   },
   {
-    room: "hikers", every: 14, days: 3, hour: 18, topic: "Football", place: "pitch",
+    room: "hikers", every: 14, days: 3, hour: 18, topic: "Football",
     slots: { n: ["two", "one", "three"], hour: ["8", "7", "half eight"] },
     said: [
       ["T", "pitch is booked, {hour} on sunday. need {n} more", "football sunday {hour}. i need {n} humans", "we are {n} short for football again"],
@@ -107,7 +108,7 @@ export const PLOTS: Plot[] = [
     end: ["R", "we lost and it was beautiful", "4 3!!! did you see it", "ice. so much ice"],
   },
   {
-    room: "hikers", every: 26, days: 6, hour: 22, topic: "Print nights", place: "studio",
+    room: "hikers", every: 26, days: 6, hour: 22, topic: "Print nights",
     slots: { made: ["postcards", "a two-colour poster", "tote bags", "labels for the jam", "a card for ravi"], day: ["monday", "wednesday"] },
     said: [
       ["M", "come make something {day}, i have too much ink", "studio's free {day}. printing {made}, who wants in", "print night {day}? the big press works again"],
@@ -157,7 +158,7 @@ export const PLOTS: Plot[] = [
       ["3", "i'm in for a third", "can we do {cake} cake", "yes and {cake} cake please"],
       ["I", "i'll order it, you do the cake", "ok, decided", "nobody say anything in the other room"],
     ],
-    looked: "Looked up {gift}: arrives in three days",
+    looked: "{gift}: arrives in three days",
     holds: [["told", "high", "The present is {gift}, split three ways."], ["told", "medium", "The cake is {cake}."]],
     means: "See that the present and the cake are there on the day", steps: ["Check that the present has arrived", "Remind whoever does the cake"],
     told: ["The present should have arrived today. Has anyone seen it?", "Tomorrow is the day. The cake is {cake}."],
@@ -172,14 +173,14 @@ export const PLOTS: Plot[] = [
       ["3", "not me, i'd fall asleep", "in if there's popcorn", "seen it, take tissues"],
       ["1", "seven o'clock one?", "i'll get the seats", "back row, always"],
     ],
-    looked: "Looked up when {film} is on: {day} at seven and half past nine",
+    looked: "{film}: {day} at seven and half past nine",
     holds: [["told", "high", "Some of you want to see {film} on {day}."], ["abduced", "low", "The early showing may go down better: the last late one lost half the room."]],
     means: "Get {film} into everyone's {day}", steps: ["Say which showing it is"],
     told: ["{film} is on at seven on {day}. The later one ends after midnight."],
     end: ["2", "i need to sit in silence for an hour", "ok that was wonderful", "popcorn was the best part"],
   },
   {
-    room: "hikers", every: 30, days: 4, hour: 8, topic: "Days on the water", place: "pier",
+    room: "hikers", every: 30, days: 4, hour: 8, topic: "Days on the water",
     slots: { island: ["the long island", "the little one with the cats", "the one with the good beach"], boat: ["9:20", "8:45", "10:10"] },
     said: [
       ["1", "ferry day? {island}", "i need the sea. {island} on saturday?", "{island}, saturday, swimming things"],
@@ -187,7 +188,7 @@ export const PLOTS: Plot[] = [
       ["3", "which boat", "the slow one please", "is it the pier with the good bakery"],
       ["1", "the {boat}", "{boat} or we miss lunch", "aiming for the {boat}"],
     ],
-    looked: "Looked up Saturday's boats to {island}: {boat}, then every two hours",
+    looked: "Saturday's boats to {island}: {boat}, then every two hours",
     holds: [["told", "high", "Saturday is {island}, on the {boat} boat."]],
     means: "Have everyone on the {boat} boat on Saturday", steps: ["Remind them the night before", "Say when the last boat comes back"],
     told: ["Boat at {boat} tomorrow. The last one back leaves at half past seven."],
@@ -215,7 +216,7 @@ export const PLOTS: Plot[] = [
       ["I", "tell us what you need", "i can help with {step}", "one last big walk before you go, promise"],
       ["R", "a van and some courage", "february probably", "i'll cry later, send boxes"],
     ],
-    looked: "Looked up what {step} takes",
+    looked: "What {step} takes",
     holds: [["told", "high", "Ravi is working on {step} for the move."], ["deduced", "medium", "That leaves until February for {step}."]],
     means: "Help Ravi get {step} done in time", steps: ["Ask in a week how it goes"],
     told: ["Ravi, how is it going with {step}? Two people offered to help."],
@@ -254,18 +255,14 @@ export const CHATTER: { room: "hikers" | "flat"; said: Line[] }[] = [
 ];
 
 /** What stays with her about how the rooms go and how she does, and what only Ines sees: beliefs that rest on many days. */
-export const LASTING: { about: "you" | "hikers" | "flat" | "nora"; form: "trait" | "guess" | "culture" | "lesson"; reasoning: "induced" | "abduced"; confidence: "low" | "medium" | "high"; text: string; counted: string; /** By somebody it is not about. */ disputed?: true }[] = [
-  { about: "hikers", form: "culture", reasoning: "induced", confidence: "high", text: "Plans in this room settle the night before, seldom sooner.", counted: "Eleven of fourteen plans settled after nine in the evening" },
-  { about: "hikers", form: "culture", reasoning: "induced", confidence: "high", text: "A walk is decided once two people have said yes.", counted: "Nine walks went ahead on the second yes", disputed: true },
-  { about: "hikers", form: "culture", reasoning: "induced", confidence: "medium", text: "Jokes come first here and the answer comes third.", counted: "The first reply is a joke in six of ten questions" },
-  { about: "hikers", form: "culture", reasoning: "abduced", confidence: "low", text: "Nobody likes to be the first to say no.", counted: "The first no comes after the second yes, eight times of nine" },
-  { about: "hikers", form: "culture", reasoning: "induced", confidence: "medium", text: "Noise matters when this group picks a place to eat.", counted: "Noise came up in five dinners of eight" },
-  { about: "flat", form: "culture", reasoning: "induced", confidence: "high", text: "Whoever notices it first buys it, and it is squared at the end of the month.", counted: "Nineteen shops, split evenly to within a few dollars" },
-  { about: "flat", form: "culture", reasoning: "induced", confidence: "medium", text: "Repairs get booked within two days of the first complaint.", counted: "Four repairs, booked after 1.6 days on average" },
-  { about: "nora", form: "lesson", reasoning: "induced", confidence: "high", text: "In Sunday hikers, ask the evening before, not the morning of.", counted: "Reminders the evening before were answered seven times of eight" },
-  { about: "nora", form: "lesson", reasoning: "induced", confidence: "medium", text: "One reminder is enough. A second one gets a joke instead of an answer.", counted: "Second reminders were answered once in five" },
-  { about: "nora", form: "lesson", reasoning: "induced", confidence: "medium", text: "Two places to choose from get a decision, five do not.", counted: "Choices of two settled in a day, longer ones in four" },
-  { about: "nora", form: "lesson", reasoning: "abduced", confidence: "low", text: "Say the weather with the plan. When it is left out, somebody asks.", counted: "The weather was asked for after three plans without it" },
+export const LASTING: { about: "you" | "hikers" | "flat"; form: "trait" | "guess"; reasoning: "induced" | "abduced"; confidence: "low" | "medium" | "high"; text: string; counted: string; /** By somebody it is not about. */ disputed?: true }[] = [
+  { about: "hikers", form: "trait", reasoning: "induced", confidence: "high", text: "Plans in this room settle the night before, seldom sooner.", counted: "Eleven of fourteen plans settled after nine in the evening" },
+  { about: "hikers", form: "trait", reasoning: "induced", confidence: "high", text: "A walk is decided once two people have said yes.", counted: "Nine walks went ahead on the second yes", disputed: true },
+  { about: "hikers", form: "trait", reasoning: "induced", confidence: "medium", text: "Jokes come first here and the answer comes third.", counted: "The first reply is a joke in six of ten questions" },
+  { about: "hikers", form: "trait", reasoning: "abduced", confidence: "low", text: "Nobody likes to be the first to say no.", counted: "The first no comes after the second yes, eight times of nine" },
+  { about: "hikers", form: "trait", reasoning: "induced", confidence: "medium", text: "Noise matters when this group picks a place to eat.", counted: "Noise came up in five dinners of eight" },
+  { about: "flat", form: "trait", reasoning: "induced", confidence: "high", text: "Whoever notices it first buys it, and it is squared at the end of the month.", counted: "Nineteen shops, split evenly to within a few dollars" },
+  { about: "flat", form: "trait", reasoning: "induced", confidence: "medium", text: "Repairs get booked within two days of the first complaint.", counted: "Four repairs, booked after 1.6 days on average" },
   { about: "you", form: "trait", reasoning: "induced", confidence: "medium", text: "You bring the food when someone else brings the plan.", counted: "You offered food in six of nine evenings" },
   { about: "you", form: "guess", reasoning: "abduced", confidence: "low", text: "You write less in the weeks you work late.", counted: "Half as many messages in three late weeks" },
 ];

@@ -3,10 +3,10 @@ import { isDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch } from "../thread/pace";
 import { poseFor } from "../thread/poses";
 import type { Pose } from "../thread/strands";
-import { clothOf, lineOf, markOf, palette, reachOf, strips, type Paint } from "./cloth";
-import { dayAt, holding, see, toward, type Eye } from "./eye";
-import { loom } from "./loom";
-import { dated, type Dated, type Graph, type Knot, type Link } from "./model";
+import { lineOf, markOf, palette, reachOf, strips, type Paint } from "./cloth";
+import { dayAt, daysIn, holding, see, toward, type Eye } from "./eye";
+import { loom, type Cloth } from "./loom";
+import type { Graph, Knot, Link } from "./model";
 
 export type Room = { left: number; right: number; top: number; bottom: number };
 /** The rows that are lit, how much larger than usual, and the lines between them; the rest goes back behind a veil. */
@@ -23,10 +23,16 @@ type Pins = ReadonlyMap<Knot, readonly [number, number]>;
 /** Only this long can something take: nothing that is no number, or never ends, gets into the frames. */
 const lasts = (ms: number) => ms > 0 && Number.isFinite(ms);
 const EVEN = [1, 1, 1, 1] as const;
+const NOTHING: Cloth = { lines: new Float32Array(0), high: 0, marks: new Float32Array(0) };
+/** How long it takes for older days to be woven on, in ms. */
+const ADDS = 1_400;
+/** How many days before the middle one can still be made out where the past goes back until its days meet. */
+const SIGHT = 90;
 const soft = (u: number) => u * u * (3 - 2 * u);
 const part = (a: number, b: number, by: number) => a + (b - a) * by;
 
-export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string, drawn: (at: Scene) => void, gave: (up: boolean) => void) {
+/** `reached` hears of the earliest day in sight whenever a hand goes towards the past. */
+export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string, { drawn, gave, reached }: { drawn: (at: Scene) => void; gave: (up: boolean) => void; reached: (day: number) => void }) {
   const first = loom(canvas, 26);
   if (!first) return null;
   let brush = first;
@@ -38,7 +44,9 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   let flight: { from: Eye; to: Eye; at: number; ms: number; dip: number } | null = null;
   let sweep: { from: number; to: number; at: number; ms: number; following: boolean } | null = null;
   let slide = { x: 0, speed: 0 };
-  let moment = 0, wound = 1, unwinding = 0;
+  /** The moment shown, whether it is now and goes on with it, and the day all of it is woven from, on its way to the first. */
+  let moment = 0, now = true, far = 0, adds: { from: number; at: number } | null = null;
+  let wound = 1, unwinding = 0;
   let veil = 1, only: readonly [number, number, number, number] = EVEN;
   let show: Show | null = null, since = 0;
   let pose: Pose = poseFor(came, { left: 0, top: 0, width: 1, height: 1 });
@@ -67,7 +75,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     const slim = Math.min(1, Math.max(0, (1.15 - wide / tall) / 0.65));
     const size = Math.min(1.3, Math.max(0.6, Math.min(tall / 680, wide / 720 + slim * 0.4)));
     return {
-      t: 0, day: 36 * size, high: 470 * size, deep: 56 * size * thin(), yaw: part(0.86, 1.24, slim), tilt: part(0.5, 0.58, slim), far: part(1_000, 820, slim) * size,
+      t: graph?.present ?? 0, day: 36 * size, high: 470 * size, deep: 56 * size * thin(), yaw: part(0.86, 1.24, slim), tilt: part(0.5, 0.58, slim), far: part(1_000, 820, slim) * size,
       x: room.left + wide * part(0.7, 0.72, slim), y: height - room.bottom - tall * part(0.13, 0.15, slim),
     };
   }
@@ -92,11 +100,17 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     ask();
   }
   /** Brings a day under a point across the page. */
-  const pull = (day: number, x: number) => look(bounded(holding(eye, day, x)));
+  function pull(day: number, x: number) {
+    const was = eye.t;
+    look(bounded(holding(eye, day, x)));
+    if (eye.t < was) toPast();
+  }
+  const toPast = () => reached(Math.max(eye.t - SIGHT, dayAt(eye, room.left, 0, 0)));
   function zoom(by: number, x = part(room.left, width - room.right, 0.6), ms = 0) {
     const from = flight?.to ?? eye;
     const kept = Math.min(graph?.last ?? 0, dayAt(from, x, 0, 0));
     look(bounded(holding(turned({ ...from, day: Math.min(1_600, Math.max(whole.day * 0.55, from.day * by)) }), kept, x)), ms);
+    if (by < 1) toPast();
   }
   /** The eye that has a place in the graph at a point of the page. */
   function at(p: { t: number; y: number; z: number }, x: number, y: number, e: Partial<Eye>): Eye {
@@ -116,16 +130,12 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   function settle(dt: number, now: number): boolean {
     const by = still() ? 1 : 1 - Math.exp(-dt * 11), on = new Set(show?.links);
     const pins = show?.led?.();
-    const spot = (k: Knot) => (dated(k) ? see(eye, k.t, k.y, k.z) : pins?.get(k));
     let busy = false;
-    for (const k of show?.knots.keys() ?? []) if (!held.has(k)) {
-      // What has no time has no place in the picture, so it comes from where it is read.
-      const [x, y] = spot(k) ?? [0, 0];
-      held.set(k, { x, y, led: dated(k) ? 0 : 1, shown: 0, grow: 1 });
-    }
+    for (const k of show?.knots.keys() ?? []) if (!held.has(k)) held.set(k, { x: 0, y: 0, led: 0, shown: 0, grow: 1 });
     for (const [k, h] of held) {
-      const to = pins?.get(k), grow = dated(k) || to ? show?.knots.get(k) : undefined;
-      const [px, py] = spot(k) ?? [h.x, h.y];
+      const to = pins?.get(k), grow = show?.knots.get(k);
+      const [px, py] = see(eye, k.t, k.y, k.z);
+      if (!h.shown) (h.x = px, h.y = py);
       const way = still() ? 1 : 1 - Math.exp(-dt * 7.5);
       if (to) (h.x += (to[0] - h.x) * way, h.y += (to[1] - h.y) * way);
       else if (h.led < 0.02) (h.x = px, h.y = py);
@@ -155,12 +165,12 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     for (const [link, s] of lines) {
       const a = held.get(link.from), b = held.get(link.to);
       if (!a || !b) continue;
-      const wide = (link.as === "cites" || link.as === "answers" ? 1.3 : 1.9) * (show?.drawn ? 1.35 : 1);
-      l.push(...lineOf(g, link, { ends: [a.x, a.y, b.x, b.y], led: Math.max(a.led, b.led), strength: 0.95 * s.shown * Math.min(a.shown, b.shown), drawn: show?.drawn && !still() ? soft(Math.min(1, (now - s.at) / show.drawn)) : 1, pluck, wide }));
+      const wide = (link.as === "cites" ? 1.3 : 1.9) * (show?.drawn ? 1.35 : 1);
+      l.push(...lineOf(g.people, link, { ends: [a.x, a.y, b.x, b.y], led: Math.max(a.led, b.led), strength: 0.95 * s.shown * Math.min(a.shown, b.shown), drawn: show?.drawn && !still() ? soft(Math.min(1, (now - s.at) / show.drawn)) : 1, pluck, wide }));
     }
     for (const [k, h] of held) {
-      if (h.led < 0.5) l.push(...(reachOf(g, k, 0.95 * h.shown * (1 - h.led * 2), 1.9) ?? []));
-      m.push(...markOf(g, k, h.grow, [h.x, h.y, h.led, h.shown]));
+      if (h.led < 0.5) l.push(...(reachOf(g.people, k, 0.95 * h.shown * (1 - h.led * 2), 1.9) ?? []));
+      m.push(...markOf(g.people, k, h.grow, [h.x, h.y, h.led, h.shown]));
     }
     return [new Float32Array(l), new Float32Array(m)];
   }
@@ -171,7 +181,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     const held_ = still() || ease === 2;
     if (beat) felt(t - beat);
     beat = t;
-    const moving = !!flight || !!sweep || Math.abs(slide.speed) > 0.02 || (!!graph && wound > 0) || busy || fresh;
+    const moving = !!flight || !!sweep || !!adds || Math.abs(slide.speed) > 0.02 || (!!graph && wound > 0) || busy || fresh;
     // The first frame after a rest is always drawn: there is nothing yet to wait out.
     if (!held_ && !moving && last && gap < DRIFT) return ask();
     last = t;
@@ -194,6 +204,12 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       api.seek(u === 1 ? sweep.to : part(sweep.from, sweep.to, u), sweep.following);
       if (u === 1) sweep = null;
     }
+    if (adds && graph) {
+      const u = held_ ? 1 : Math.min(1, Math.max(0, (t - adds.at) / ADDS));
+      far = part(adds.from, graph.first - 1, u * (2 - u));
+      if (u === 1) adds = null;
+      fresh = true;
+    }
     if (graph && wound > 0) {
       unwinding += dt;
       wound = held_ ? 0 : 1 - soft(Math.min(1, unwinding / 2.8));
@@ -202,35 +218,45 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     busy = settle(dt, t);
     if (paint && graph) {
       const zoomed = Math.min(2.3, Math.max(0.9, (eye.day / whole.day) ** 0.3)) * Math.min(1.2, Math.max(0.85, whole.high / 460));
-      brush.draw({ eye, moment, veil, only, wound, pose, first: graph.first, time, zoom: zoomed }, strips(graph, paint, moment), ...litNumbers(graph, t), fresh, paint.night);
+      brush.draw({ eye, moment, now: graph.present, far, veil, only, wound, pose, first: graph.first, time, zoom: zoomed }, strips(graph, paint, far, moment), ...litNumbers(graph, t), fresh, paint.night);
       fresh = false;
       drawn(api);
     }
     // At rest only what is still open drifts, so without it nothing runs.
-    const drifts = !held_ && !!graph?.open.length && moment >= 0 && veil > 0.02;
-    if (flight || sweep || busy || Math.abs(slide.speed) > 0.02 || (graph && wound > 0) || drifts) ask();
+    const drifts = !held_ && !!graph?.air.marks.length && now && veil > 0.02;
+    if (flight || sweep || adds || busy || Math.abs(slide.speed) > 0.02 || (graph && wound > 0) || drifts) ask();
     // Something above may have asked already, and one frame is all there is to wait for.
     if (!frame) last = beat = 0;
   };
   const ask = () => { if (!frame && !gone && !document.hidden) frame = requestAnimationFrame(paintOnce); };
 
-  /** The row nearest to a point of the page, among those a finger or a pointer can mean. */
-  function near(x: number, y: number, within: number): Dated | null {
-    let best: Dated | null = null, least = within;
-    for (const k of graph?.knots ?? []) {
-      if (k.t > moment) break;
-      const [px, py, w] = see(eye, k.t, k.y, k.z);
-      if (Math.abs(px - x) > least || Math.abs(py - y) > least || w > 4) continue;
-      // What she made of it is easier to mean than one stitch among hundreds.
-      const d = Math.hypot(px - x, py - y) * Math.max(1, w) + (k.row.kind === "item" ? 5 : k.row.kind === "aggregate" ? 3 : 0);
-      if (d < least) (least = d, best = k);
+  /** The rows that may be on the page between two points across it, by time; they stop at the moment shown. */
+  function* seen(left: number, right: number): Generator<Knot> {
+    if (!graph) return;
+    const { knots, lanes } = graph, [from, to] = daysIn(eye, left, right, lanes.length);
+    let low = 0, high = knots.length;
+    while (low < high) { const mid = (low + high) >> 1; if (knots[mid]!.t < from) low = mid + 1; else high = mid; }
+    for (; low < knots.length; low++) {
+      const k = knots[low]!;
+      if (k.t > to || k.t > moment) return;
+      yield k;
     }
-    return best;
+  }
+  /** The rows around a point of the page, the one that a finger or a pointer means most first, and how far off each is. */
+  function near(x: number, y: number, within: number): { k: Knot; off: number }[] {
+    const found: { k: Knot; off: number }[] = [];
+    for (const k of seen(x - within, x + within)) {
+      const [px, py, w] = see(eye, k.t, k.y, k.z);
+      if (Math.abs(px - x) > within || Math.abs(py - y) > within || w > 4) continue;
+      // What she made of it is easier to mean than one stitch among hundreds.
+      found.push({ k, off: Math.hypot(px - x, py - y) * Math.max(1, w) + (k.row.kind === "item" ? 5 : k.row.kind === "aggregate" ? 3 : 0) });
+    }
+    return found.sort((a, b) => a.off - b.off);
   }
 
   // The browser may take the drawing surface away, and gives it back empty.
   const lose = (e: Event) => { e.preventDefault(); gone = true; cancelAnimationFrame(frame); frame = 0; gave(true); };
-  const regain = () => { gone = false; brush = loom(canvas, 26) ?? brush; fit(); api.colour(); if (graph) brush.load(clothOf(graph)); gave(false); ask(); };
+  const regain = () => { gone = false; brush = loom(canvas, 26) ?? brush; fit(); api.colour(); if (graph) brush.load(graph.layers, graph.air); gave(false); ask(); };
   canvas.addEventListener("webglcontextlost", lose);
   canvas.addEventListener("webglcontextrestored", regain);
   const off = onStill(() => { fresh = true; ask(); });
@@ -238,24 +264,39 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
 
   const api = {
     get eye() { return eye; }, get whole() { return whole; }, get room() { return room; }, get size() { return [width, height] as const; },
-    get moment() { return moment; }, get wound() { return wound; }, get veil() { return veil; }, get thin() { return thin(); }, get flying() { return !!flight || !!sweep; },
+    get moment() { return moment; }, get now() { return now; }, get wound() { return wound; }, get veil() { return veil; }, get thin() { return thin(); }, get flying() { return !!flight || !!sweep; },
     /** Whether it is being woven by itself. */
     get running() { return !!sweep; },
     see: (t: number, y: number, z: number) => see(eye, t, y, z),
     colour() { paint = palette(canvas, graph, isDark()); brush.ink(paint.inks); fresh = true; ask(); },
+    /** Shows a graph, or the same one with more in it: then nothing that was there moves, and what is older is woven on. */
     hold(g: Graph) {
-      const opening = !graph;
+      const was = graph;
       graph = g;
-      held.clear();
-      lines.clear();
-      show = null;
-      brush.load(clothOf(g));
+      brush.load(g.layers, g.air);
       api.colour();
-      if (!opening) return;
+      if (now) moment = g.present;
+      if (was) {
+        if (g.first < was.first) adds = { from: far, at: performance.now() };
+        const next = { ...whole, t: g.present };
+        if (flight?.to === whole) flight = { ...flight, to: next };
+        else if (eye === whole) eye = next;
+        whole = next;
+        return;
+      }
+      far = g.first - 1;
       whole = overview();
       // It opens from above, where the ribbon lies flat, and comes down to where the arches stand.
       eye = { ...whole, tilt: 1.1, yaw: whole.yaw - 0.35, day: whole.day * 0.7 };
       look(whole, 3_000);
+    },
+    /** Nothing of it may be seen any more. The next graph opens like the first. */
+    bare() {
+      graph = show = adds = null;
+      held.clear();
+      lines.clear();
+      brush.load([], NOTHING);
+      brush.clear();
     },
     /** The page has another size, or something else lies over it: then only what lay over it moved, and the picture glides to make room. */
     resize(to: Room) {
@@ -276,14 +317,20 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       }
       ask();
     },
-    look, zoom, pull, near, light, at, ask,
-    all: (ms = 1_100) => { sweep = null; moment = 0; look(whole, ms); },
+    look, zoom, pull, seen, near, light, at, ask, toPast,
+    all(ms = 1_100) {
+      sweep = null;
+      api.seek(graph?.present ?? 0);
+      look(whole, ms);
+    },
     glide(x: number, speed: number) { slide = { x, speed: still() ? 0 : speed }; ask(); },
-    /** Shows another moment, and goes with it: the edge of what is woven stays where it was. */
+    /** Shows another moment, no later than now, and goes with it: the edge of what is woven stays where it was. */
     seek(day: number, following = false) {
       if (!Number.isFinite(day)) return;
-      if (following) { flight = null; eye = { ...eye, t: eye.t + Math.min(0, day) - moment }; }
-      moment = Math.min(0, day);
+      const to = Math.min(graph?.present ?? 0, day);
+      if (following) { flight = null; eye = { ...eye, t: eye.t + to - moment }; }
+      moment = to;
+      now = to === (graph?.present ?? 0);
       fresh = true;
       ask();
     },

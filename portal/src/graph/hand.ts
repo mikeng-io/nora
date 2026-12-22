@@ -1,10 +1,14 @@
 // What a hand does to the graph: it is drawn along by the day it was taken at, brought nearer
 // around the finger or the pointer, and a row it rests on answers.
 import { dayAt } from "./eye";
-import type { Dated } from "./model";
+import type { Knot } from "./model";
 import type { Scene } from "./scene";
 
-export function hand(el: HTMLElement, scene: Scene, over: (k: Dated | null) => void, take: (k: Dated | null) => void): () => void {
+/** How far around a pointer rows are thought of as next, in pixels. */
+const AROUND = 80;
+
+/** `over` hears which row the pointer is on, and which are around it, nearest first; `take` which one was pressed. */
+export function hand(el: HTMLElement, scene: Scene, over: (k: Knot | null, around?: Knot[]) => void, take: (k: Knot | null) => void): () => void {
   const fingers = new Map<number, { x: number; y: number }>();
   let dragged = false, down = { x: 0, y: 0 }, speed = 0, at = 0;
   const place = (e: MouseEvent) => { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
@@ -21,7 +25,11 @@ export function hand(el: HTMLElement, scene: Scene, over: (k: Dated | null) => v
     },
     pointermove(e) {
       const p = place(e), was = fingers.get(e.pointerId);
-      if (!was) { if (e.pointerType !== "touch" && !scene.flying) over(scene.near(p.x, p.y, within(e))); return; }
+      if (!was) {
+        if (e.pointerType === "touch" || scene.flying) return;
+        const around = scene.near(p.x, p.y, AROUND);
+        return over(around.find((o) => o.off < within(e))?.k ?? null, around.map((o) => o.k));
+      }
       const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
       if (other) {
         const apart = (q: { x: number; y: number }) => Math.max(20, Math.hypot(q.x - other.x, q.y - other.y));
@@ -39,7 +47,7 @@ export function hand(el: HTMLElement, scene: Scene, over: (k: Dated | null) => v
     pointerup(e) {
       if (!fingers.delete(e.pointerId) || fingers.size) return;
       const p = place(e);
-      if (!dragged) take(scene.near(p.x, p.y, within(e)));
+      if (!dragged) take(scene.near(p.x, p.y, within(e)).find((o) => o.off < within(e))?.k ?? null);
       else if (e.timeStamp - at < 90) scene.glide(p.x, speed);
     },
     pointercancel(e) { fingers.delete(e.pointerId); },

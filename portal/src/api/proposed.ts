@@ -112,37 +112,42 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
-/* The graph read, `GET /v1/graph/rows`: what Nora holds, as rows with the lines that leave them (docs/design/web/graph.md).
-   One unit, newest first, at most 500 rows to a page and 32 lines to a row; `since` bounds how far back it goes. */
+/* What Nora holds for the one who asks (docs/design/web/graph.md): one collection of a unit, whose rows are read without
+   their words first. `GET /v1/graph/holdings?unit&since&until&cursor&limit` is every row of a stretch of time, newest first;
+   `since` is in the stretch and `until` is not. With `open=true` and no stretch it is whatever is still open, however old. A
+   page may hold fewer rows than it was asked for. `?unit&ids=`, at most 50, answers the same rows with their words, and
+   `GET /v1/graph/holdings/{id}` one of them with its thread. One that may not be seen is missing, like one that never was. */
 
-export type GraphKind = "entity" | "item" | "aggregate" | "claim" | "intention";
-export type GraphForm =
-  | "person" | "nora" | "room" | "place" | "topic" | "document"
-  | "message" | "photo" | "link" | "reaction" | "movement" | "lookup" | "sent" | "notice"
-  | "exchange" | "outing" | "count" | "deed"
-  | "fact" | "trait" | "guess" | "situation" | "lesson" | "culture"
+type Named = { id: string; name: string };
+export type HoldingKind = "item" | "aggregate" | "claim" | "intention";
+export type HoldingForm =
+  | "message" | "photo" | "reaction" | "edit" | "removal" | "page" | "post" | "activity" | "notice" | "movement"
+  | "exchange" | "session" | "count" | "object" | "stay" | "trip" | "place" | "together" | "outing"
+  | "fact" | "trait" | "guess" | "situation"
   | "achieve" | "maintain";
-/** Every line runs from the row that needs it to the row it needs. One to a row the viewer may not see is not there. */
-export type GraphLine = { to: string; as: "cites" | "draws_on" | "rests_on" | "serves" | "closed_by" | "answers" | "about" };
-export type GraphRow = {
-  id: string; kind: GraphKind; form: GraphForm;
-  /** Its sentence, or the words said. None where the words stay in a direct room. */
+/** Every line runs from the row that needs it to the row it needs, which may lie outside the stretch that was asked for. One to a row the reader may not see is not there. */
+export type HoldingLine = { type: "cites" | "draws_on" | "rests_on" | "serves" | "closed_by"; to: string };
+export type Holding = {
+  id: string; kind: HoldingKind; form: HoldingForm;
+  /** When it happened or was decided. */
+  at: string;
+  /** Who said or did an item, one of `people` or `nora`, and null for what came from outside; whom any row concerns; and the room it is from, null for a direct one. */
+  by: string | null; people: Named[]; room: Named | null;
+  /** Her sentence, or the words that were said. Null in a list means that they were not sent; when they were asked for, that they stay in a direct room. */
   text: string | null;
-  /** When it happened or was decided; something that is simply there has none. */
-  at: string | null;
-  by: Person | null; room: { id: string; name: string } | null;
+  /** A belief is current, disputed by somebody it is not about, or settled once what it was about is over. One that is retired, or
+      that the person it is about disputes, never comes. What she means to do is open or ended. */
+  state: "current" | "disputed" | "settled" | "open" | "ended" | null;
   /** How a belief was reached and how strongly it is held. */
   reasoning: "told" | "deduced" | "induced" | "abduced" | null; confidence: "low" | "medium" | "high" | null;
-  /** A belief is current, settled once what it was about is over, or disputed by somebody it is not about. One that is retired, or
-      that the person it is about disputes, never comes. */
-  state: "open" | "settled" | "current" | "disputed" | null;
+  /** When it is due, and when and how it ended, where that is known. */
   due_at: string | null; ended_at: string | null; ending: "achieved" | "dropped" | "leaked" | "ceased" | "unknown" | null;
-  /** The page of its own it has in the portal. */
-  page: { kind: "thread" | "person" | "room" | "document" | "place"; id: string } | null;
-  lines: GraphLine[];
+  lines: HoldingLine[];
 };
-export type GraphRows = { items: GraphRow[]; order: "newest"; complete: boolean; next_cursor: string | null };
-
+/** One row alone, with the address of its thread where it has one. */
+export type HoldingWhole = Holding & { thread: string | null };
+export type Holdings = { items: Holding[]; order: "newest"; complete: boolean; next_cursor: string | null };
+export type HoldingsAsked = { unit: string; cursor: string | null; limit: number } & ({ since: string; until?: string } | { open: true });
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {

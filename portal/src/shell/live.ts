@@ -10,7 +10,7 @@ const READS: Record<Topic, string[][]> = {
   threads: [["threads"], ["thread"], ["thread-extra"], ["graph"]],
   conversation: [["portal-lines"], ["progress"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"], ["graph"]],
-  you: [["claims"], ["graph"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
+  you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
   manage: [["health"], ["grants"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"]],
@@ -24,6 +24,8 @@ export function useLiveChanges() {
   useEffect(
     () => onAnnounce((topic) => {
       for (const key of READS[topic]) void client.invalidateQueries({ queryKey: key });
+      // What somebody calls wrong about them is not there any more, so nothing that was read may stay.
+      if (topic === "you") void client.resetQueries({ queryKey: ["graph"] });
     }),
     [client],
   );
