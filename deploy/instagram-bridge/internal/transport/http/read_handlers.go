@@ -93,7 +93,19 @@ func (s *Server) handleStory(w http.ResponseWriter, r *http.Request) {
 		failEnvelope(r.Context(), w, "story", err, "igid", igid.String())
 		return
 	}
+	for _, it := range story.Items {
+		s.countTags("tags_story_frame", it.Tagged)
+		s.countTags("mentions_story_frame", it.Mentioned)
+	}
 	writeJSON(w, http.StatusOK, storyOf(story))
+}
+
+// countTags counts one item's tag or mention state at /metrics, never a
+// handle. A re-read of the same item counts again.
+func (s *Server) countTags(of string, t domain.Tags) {
+	if s.v1 != nil {
+		s.v1.Metrics.Count("item_" + of + "_" + string(t.State))
+	}
 }
 
 // maxCursorLength bounds `?after=`. The cursor is Instagram's opaque
@@ -131,6 +143,9 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		failEnvelope(r.Context(), w, "items", err, "igid", igid.String())
 		return
+	}
+	for _, it := range page.Items {
+		s.countTags("tags_"+it.Kind, it.Tagged)
 	}
 	writeJSON(w, http.StatusOK, itemsOf(page))
 }
