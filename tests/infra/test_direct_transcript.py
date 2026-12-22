@@ -242,6 +242,9 @@ async def test_the_portal_room_and_the_accounts_are_never_read_as_one(engine, wo
     # An unowned line makes only its own room incomplete.
     assert not (await reads.list_messages("p2", room="portal")).complete
     assert (await reads.list_messages("p2", room="accounts")).complete
+    await say(unowned, ADA_SIGNAL, person="p1", ts=T0 + 2_900, body="nor this")
+    assert (await reads.list_messages("p1", room="portal")).complete
+    assert not (await reads.list_messages("p1", room="accounts")).complete
 
 
 async def test_a_hidden_or_unsent_message_never_appears(engine, world, store, said):

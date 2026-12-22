@@ -24,6 +24,7 @@ __all__ = [
     "PERCEPTION",
     "PLATFORMS",
     "PLAY",
+    "PORTAL",
     "PRESENCE",
     "REASONING_MODES",
     "ROW",

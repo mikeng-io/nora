@@ -1,4 +1,4 @@
-"""Route declaration for `graph` `messages` on Nora's v1 API: the signed-in person's direct room."""
+"""Route declaration for `graph` `messages` on Nora's v1 API: the signed-in person's direct rooms."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class MessageAttachment(BaseModel):
 
 
 class MessageItem(BaseModel):
-    """One line of the viewer's direct room with Nora, on whichever account it was said."""
+    """One line of the direct room that was read: the viewer's or Nora's."""
 
     id: str
     text: str | None = None
