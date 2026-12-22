@@ -990,18 +990,17 @@ COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state
 # A table of its own because a renewal on `compute_jobs` would add a history version each time.
 # No foreign key: a lease outliving its job expires and is deleted by recovery.
 COMPUTE_JOB_LEASE = sa.Table(
-    "compute_job_lease",
-    METADATA,
-    sa.Column("job_id", pg.UUID(as_uuid=True), primary_key=True),
+    "compute_job_lease", METADATA, sa.Column("job_id", pg.UUID(as_uuid=True), primary_key=True),
     sa.Column("owner", sa.Text, nullable=False),
-    sa.Column("leased_until", sa.DateTime(timezone=True), nullable=False),
-)
+    sa.Column("leased_until", sa.DateTime(timezone=True), nullable=False))
 
-# `room_hold`: the acquisition holding a policy room's slot, until when; not history-tracked.
-ROOM_HOLD = sa.Table(
-    "room_hold", METADATA, sa.Column("room", sa.Text, primary_key=True),
+# Which acquisition holds a policy room's slot, or a unit's reflection or an operation identity's
+# digest, and until when; not history-tracked.
+ROOM_HOLD, WORK_HOLD = (sa.Table(
+    name, METADATA, sa.Column(key, sa.Text, primary_key=True),
     sa.Column("holder", sa.Text, nullable=False),
     sa.Column("held_until", sa.DateTime(timezone=True), nullable=False))
+    for name, key in (("room_hold", "room"), ("work_hold", "work")))
 
 
 # `tool_call_log` — one row per successful call to a `cacheable=True` tool, scoped to one

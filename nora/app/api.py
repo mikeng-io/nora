@@ -38,6 +38,7 @@ from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.room_hold import RoomHolds
 from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import (
@@ -164,6 +165,7 @@ def build_public_door(
     resource_url: str | None = None,
     fresh_proof_seconds: float | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
+    identities: RoomHolds | None = None,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
     both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
@@ -217,6 +219,7 @@ def build_public_door(
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
         changes=changes,
+        identities=identities,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:

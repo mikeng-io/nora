@@ -1,5 +1,6 @@
 """Compose the graph wake on the Dreamer runtime and the shared admission."""
 
+import functools
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
@@ -24,12 +25,14 @@ from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner, WakeRooms
 from nora.app.wake_poller import WakePoller
+from nora.app.wake_rooms import hold_room
 from nora.config import Config
 from nora.domain.media_join import MediaJoin
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
@@ -97,10 +100,11 @@ def build_wake(
             model=judge_model, revisions=revisions, policy=policy, clock=clock,
             metrics=metrics,
         )
-    running = audit.delivery_acts.running_called if audit.delivery_acts is not None else frozenset()
+    claims = memory.wire.wake_claims(
+        engine, access, lineage, hold_room=functools.partial(hold_room, policy), metrics=metrics)
     return WakePoller(
-        memory.wire.wake_claims(engine, access, lineage, running_called=running, metrics=metrics),
-        runner, metrics, clock, config=cfg.cognition, review=review_pass,
+        claims, runner, metrics, clock, config=cfg.cognition, review=review_pass,
+        holds=SqlRoomHolds(engine, work=True),
     )
 
 

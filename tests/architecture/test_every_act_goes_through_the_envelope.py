@@ -352,6 +352,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/observation_heads.py': {'SqlObservationHeadWriter._retire sa.delete ST': 1},
  'infra/sql/presence.py': {'PresenceStore._write_place_heads sa.delete table': 1,
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1},
+ # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
+ 'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},

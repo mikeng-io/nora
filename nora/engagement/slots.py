@@ -71,6 +71,16 @@ class RoomHold:
         self.lose()
         return False
 
+    async def release(self) -> None:
+        """End this hold and delete its row; a row that cannot be deleted expires."""
+        self.ended = True
+        if self._holds is None:
+            return
+        try:
+            await asyncio.shield(self._holds.release(self.room, self.holder))
+        except Exception as exc:  # noqa: BLE001 — the row expires on its own
+            log.warning("hold release failed (%s); it expires", type(exc).__name__)
+
     def lose(self) -> None:
         """End the work under this hold: it may no longer speak or renew."""
         self.lost = True

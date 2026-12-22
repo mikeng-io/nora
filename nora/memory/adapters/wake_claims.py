@@ -1,7 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -19,7 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
-from nora.memory.adapters.act_store import recover_pass_stimuli
+from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
@@ -179,12 +179,11 @@ async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
 class SqlWakeClaims:
     def __init__(
         self, engine: AsyncEngine, access: RetrievalAccess,
-        *, running_called: Set[tuple[str, str]] = frozenset(),
-        metrics: Metrics | None = None,
+        *, hold_room: HoldRoom | None = None, metrics: Metrics | None = None,
     ) -> None:
         self._engine = engine
         self._access = access
-        self._running_called = running_called
+        self._hold_room = hold_room
         self._metrics = metrics
         self._seen_units: set[str] = set()
 
@@ -248,7 +247,7 @@ class SqlWakeClaims:
         """Find the earliest wake or clock publication at or before `until` for `unit`."""
         claim_cutoff = until if claim_until is None else claim_until
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit, self._running_called)
+            await recover_pass_stimuli(conn, now, unit, self._hold_room)
             await _lock_claims(conn, unit)
             parked = (await conn.execute(sa.select(C.kind, C.graph_id, C.occurrence).where(
                 C.unit == unit, C.claimant == "wake", C.state == "parked",
@@ -448,7 +447,7 @@ class SqlWakeClaims:
     ) -> None:
         scope = C.unit == unit if unit is not None else sa.true()
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit, self._running_called)
+            await recover_pass_stimuli(conn, now, unit, self._hold_room)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),

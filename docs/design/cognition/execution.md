@@ -90,7 +90,9 @@ These are reasons to consider a pass, never reasons to speak.
 
 **Brakes**: single-flight per unit, global concurrency, unit cooldown, failure
 backoff, spend limits, per-source cooldown and daily cap, and an empty
-wake-capable agenda — decided without a model.
+wake-capable agenda — decided without a model. Single-flight holds across
+processes: a pass runs under an expiring hold on its unit, as a room's slot
+does, and a pass whose hold is lost stops.
 
 A wake claims the qualifying primary trigger group's stimuli first (oldest
 first), then fills any remaining capacity up to the batch bound oldest-first

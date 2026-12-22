@@ -1,6 +1,6 @@
-"""`RoomHolds` over SQLAlchemy Core: one `room_hold` row per held room, compared on Postgres's
-clock. Each statement is one row in its own transaction, so renewals and releases never deadlock,
-and no connection is held between them.
+"""`RoomHolds` over SQLAlchemy Core: one row per held room in `room_hold`, or per held unit or
+operation identity in `work_hold`, compared on Postgres's clock. Each statement is one row in its
+own transaction, so renewals and releases never deadlock, and no connection is held between them.
 """
 
 from __future__ import annotations
@@ -13,13 +13,13 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.compute_jobs import LEASE_SECONDS
-from nora.infra.sql.schema import ROOM_HOLD
+from nora.infra.sql.schema import ROOM_HOLD, WORK_HOLD
 
 _HOLD = ROOM_HOLD.c
 
 
-def _live() -> Any:
-    return _HOLD.held_until >= sa.func.now()
+def _live(table: sa.Table = ROOM_HOLD) -> Any:
+    return table.c.held_until >= sa.func.now()
 
 
 async def room_held(conn: AsyncConnection, room: str) -> bool:
@@ -29,11 +29,15 @@ async def room_held(conn: AsyncConnection, room: str) -> bool:
 
 
 class SqlRoomHolds:
-    """Satisfies `nora.domain.room_hold.RoomHolds`."""
+    """Satisfies `nora.domain.room_hold.RoomHolds`; `work=True` holds units and identities."""
 
-    def __init__(self, engine: AsyncEngine, *, seconds: float = LEASE_SECONDS) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, seconds: float = LEASE_SECONDS, work: bool = False,
+    ) -> None:
         self._engine = engine
         self.seconds = seconds
+        self._table = WORK_HOLD if work else ROOM_HOLD
+        self._key = self._table.c.work if work else self._table.c.room
 
     def _until(self) -> Any:
         # The statement's time, so a take that waited on a racing peer's row starts after it.
@@ -41,33 +45,39 @@ class SqlRoomHolds:
 
     async def take(self, room: str, holder: str, *, replaces: str | None = None) -> bool:
         """Hold a free or expired room, or one this process handed to `holder` from `replaces`."""
-        insert = pg.insert(ROOM_HOLD).values(room=room, holder=holder, held_until=self._until())
-        free = _HOLD.held_until < sa.func.now()
+        table = self._table
+        insert = pg.insert(table).values(
+            {self._key.name: room, "holder": holder, "held_until": self._until()})
+        c = table.c
+        free = c.held_until < sa.func.now()
         if replaces is not None:
-            free = sa.or_(free, _HOLD.holder == replaces)
+            free = sa.or_(free, c.holder == replaces)
         stmt = insert.on_conflict_do_update(
-            index_elements=[_HOLD.room],
+            index_elements=[self._key],
             set_={"holder": insert.excluded.holder, "held_until": insert.excluded.held_until},
             where=free,
-        ).returning(_HOLD.holder)
+        ).returning(c.holder)
         async with self._engine.begin() as conn:
             return (await conn.execute(stmt)).first() is not None
 
     async def renew(self, room: str, holder: str) -> bool:
         """Extend a hold that has not expired; an expired one is lost even if nobody took it."""
+        table = self._table
         stmt = (
-            sa.update(ROOM_HOLD)
-            .where(_HOLD.room == room, _HOLD.holder == holder, _live())
-            .values(held_until=self._until()).returning(_HOLD.room)
+            sa.update(table)
+            .where(self._key == room, table.c.holder == holder, _live(table))
+            .values(held_until=self._until()).returning(self._key)
         )
         async with self._engine.begin() as conn:
             return (await conn.execute(stmt)).first() is not None
 
     async def release(self, room: str, holder: str) -> None:
+        table = self._table
         async with self._engine.begin() as conn:
-            await conn.execute(
-                sa.delete(ROOM_HOLD).where(_HOLD.room == room, _HOLD.holder == holder))
+            await conn.execute(sa.delete(table).where(self._key == room, table.c.holder == holder))
 
     async def held(self, room: str) -> bool:
         async with self._engine.connect() as conn:
-            return await room_held(conn, room)
+            found = await conn.scalar(sa.select(sa.literal(1)).where(
+                self._key == room, _live(self._table)))
+            return found is not None

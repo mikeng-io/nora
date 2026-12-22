@@ -794,5 +794,5 @@ async def test_a_proactive_pass_that_lost_a_tool_record_never_leaves_a_whole_dee
     assert False not in await deeds()
     # Every marker write failed: recovery stores the marker before it folds the deed.
     async with scenario.engine.begin() as conn:
-        await recover_pass_stimuli(conn, datetime.now(UTC) + timedelta(days=3650), None, set())
+        await recover_pass_stimuli(conn, datetime.now(UTC) + timedelta(days=3650), None)
     assert await deeds() == [True]

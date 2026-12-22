@@ -744,7 +744,7 @@ async def test_a_deed_is_never_published_without_the_trigger_its_pass_had(
         await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
         await settle_pass()
     async with scenario.engine.begin() as conn:
-        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT, set())
+        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT)
     deeds = await _all_deeds(scenario)
     assert [deed["started_by"] for deed in deeds] == (["trigger-msg"] if failures == 1 else [])
 
@@ -758,5 +758,5 @@ async def test_recovery_still_publishes_a_pass_whose_trigger_was_never_known(sce
         await record_pass_started_by(None)
         await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
     async with scenario.engine.begin() as conn:
-        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT, set())
+        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT)
     assert [deed["started_by"] for deed in await _all_deeds(scenario)] == [None]

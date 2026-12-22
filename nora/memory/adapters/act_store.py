@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Set
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -29,6 +29,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, followed_roo
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
+from nora.infra.sql.room_holds import room_held
 from nora.memory.adapters.admission_store import _stamp
 from nora.memory.app.acts import PassItem
 from nora.memory.domain.acts import (
@@ -46,6 +47,8 @@ from nora.memory.domain.deeds import DeedItem, FoldedDeed, fold_deed
 
 ACT = NORA_ACT
 OUTCOME = NORA_ACT_OUTCOME
+#: The room a hold keys, from a pass's room and unit; None keeps the pass's own room.
+HoldRoom = Callable[[str, str], str | None]
 _PROVENANCE = ("writer", "occasion", "pass", "trace", "model", "rev_code",
                "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy")
 
@@ -563,14 +566,34 @@ async def publish_pass(
         await queue_recovery(conn, unit, pass_id, proactive, now)
 
 
+async def _called_room_held(
+    conn: AsyncConnection, unit: str, pass_id: str, hold_room: HoldRoom | None,
+) -> bool:
+    """Whether a called pass's room is held now: the pass may still run there, under its hold."""
+    rooms = {item.room for item in await read_deed_items(conn, unit, pass_id)
+             if item.occasion == "called" and item.room is not None}
+    for room in rooms:
+        if await room_held(conn, (hold_room and hold_room(room, unit)) or room):
+            return True
+    return False
+
+
 async def recover_pass_stimuli(
-    conn: AsyncConnection, now: datetime, unit: str | None, running: Set[tuple[str, str]],
+    conn: AsyncConnection, now: datetime, unit: str | None, hold_room: HoldRoom | None = None,
 ) -> None:
+    """Publish each due pending pass's deed, but leave a called pass whose room is held for the
+    next time. `hold_room` names the room a hold keys, from a pass's room and unit."""
     pending = PENDING_PASS_STIMULUS.c
     scope = pending.unit == unit if unit is not None else sa.true()
-    rows = await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
+    due = (await conn.execute(sa.select(pending.unit, pending.pass_id).where(
         scope, pending.eligible_at <= now,
-        sa.tuple_(pending.unit, pending.pass_id).not_in(sorted(running)),
+    ))).all()
+    free = [(row.unit, row.pass_id) for row in due
+            if not await _called_room_held(conn, row.unit, row.pass_id, hold_room)]
+    if not free:
+        return
+    rows = await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
+        pending.eligible_at <= now, sa.tuple_(pending.unit, pending.pass_id).in_(free),
     ).returning(*pending))
     for row in rows:
         items = await read_deed_items(conn, row.unit, row.pass_id)

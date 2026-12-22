@@ -127,7 +127,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "standing_decision", "standing_decision_revision", "standing_revision", "standing_thread",
     "standing_thread_revision", "sticker_index", "stimulus", "stimulus_claim",
     "stimulus_pending", "stimulus_retraction", "tag_debounce_state", "tag_trace",
-    "turn_verdict", "version_announcements", "video_readings",
+    "turn_verdict", "version_announcements", "video_readings", "work_hold",
 })
 
 

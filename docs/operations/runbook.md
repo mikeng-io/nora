@@ -802,6 +802,20 @@ python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/n
   'select room, holder, held_until, held_until < now() as expired from room_hold;'
 ```
 
+**A unit's reflection and an operation's identity (`work_hold`).** The same
+shape, one row per held thing: `wake:<unit>` while a reflection pass runs in
+that unit, or `operation:<digest>` while a submission on an operations path
+that several owners share waits for its owner's answer (the digest hides the
+id and the person). A reflection pass renews its row like a room's; a
+submission does not, and holds it for at most 60 s. After a crash the unit
+waits up to 60 s before any process reflects on it again, and a submission of
+an identity another process holds answers *unavailable* after 5 s.
+
+```bash
+python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -c \
+  'select work, holder, held_until, held_until < now() as expired from work_hold;'
+```
+
 The poller needs `[compute] enabled = true`, an enabled backend and a live fire
 path. `[subagent]` needs its Dreamer model and budgets; `[video_gen]` needs the
 MiniMax key and media storage. Enabling compute alone with no backend logs a

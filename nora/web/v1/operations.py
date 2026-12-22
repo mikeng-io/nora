@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Hashable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Annotated, Any, Generic, TypeVar, Union
+from uuid import uuid4
 
 from aiohttp import web
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -28,6 +32,7 @@ from nora.domain.api import (
     ReadOutcome,
     ReadRequest,
 )
+from nora.domain.room_hold import RoomHolds
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, SIGN_IN_MAX_BODY_BYTES, read_bounded_body
 from .envelope import (
@@ -43,6 +48,9 @@ log = logging.getLogger("nora.web.v1.operations")
 
 PayloadT = TypeVar("PayloadT")
 
+#: Seconds a submission waits for another process's hold on its identity before it is unavailable.
+IDENTITY_WAIT_SECONDS = 5.0
+_RETRY_SECONDS = 0.25
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PERSON_HEADER = "Nora-Person"
 _PERSON_PARAMETER: dict[str, Any] = {
@@ -277,19 +285,22 @@ class _UnansweredError(Exception):
 
 
 class IdentityLocks:
-    """One identity at a time on a shared path, so two submissions of it are never both new.
-    In-process is enough: one process serves the door. An entry nobody holds or waits on is
-    dropped, so the table does not grow with use."""
+    """One identity at a time on a shared path, so two submissions of it are never both new. This
+    process queues its own on a lock; with `holds` each also holds the identity, as a digest, where
+    every process sees it. An entry nobody holds or waits on is dropped."""
 
-    def __init__(self) -> None:
-        self.held: dict[Hashable, tuple[asyncio.Lock, int]] = {}
+    def __init__(self, holds: RoomHolds | None = None, *, wait: float = IDENTITY_WAIT_SECONDS):
+        self.held: dict[str, tuple[asyncio.Lock, int]] = {}
+        self._holds = holds
+        self._wait = wait
 
     @asynccontextmanager
-    async def hold(self, key: Hashable) -> AsyncIterator[None]:
+    async def hold(self, identity: tuple[str, str | None, str]) -> AsyncIterator[None]:
+        key = "operation:" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         lock, users = self.held.get(key, (asyncio.Lock(), 0))
         self.held[key] = (lock, users + 1)
         try:
-            async with lock:
+            async with lock, self._shared(key):
                 yield
         finally:
             lock, users = self.held[key]
@@ -297,6 +308,33 @@ class IdentityLocks:
                 del self.held[key]
             else:
                 self.held[key] = (lock, users - 1)
+
+    @asynccontextmanager
+    async def _shared(self, key: str) -> AsyncIterator[None]:
+        """Hold `key` until the owner answered; a peer's hold past the wait is unanswered."""
+        if self._holds is None:
+            yield
+            return
+        holder, deadline = uuid4().hex, monotonic() + self._wait
+        taken: bool | None = None
+        try:
+            while True:
+                taken = None
+                if taken := await self._holds.take(key, holder):
+                    break
+                if monotonic() >= deadline:
+                    raise _UnansweredError
+                await asyncio.sleep(_RETRY_SECONDS)
+            # ponytail: no renewal, so the one connection is free for the owner; an owner that
+            # answers after the lease lets a peer's submission of the identity through.
+            yield
+        finally:
+            if taken is not False:
+                try:
+                    await asyncio.shield(self._holds.release(key, holder))
+                except Exception as exc:  # noqa: BLE001 — the row expires on its own
+                    log.warning("identity hold release failed (%s); it expires",
+                                type(exc).__name__)
 
 
 IDENTITY_LOCKS = web.AppKey("identity_locks", IdentityLocks)
@@ -418,7 +456,7 @@ def _make_submit_view(
             if len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
-                identity = (route.contract, caller.person_id, str(payload.id))
+                identity = (route.contract.value, caller.person_id, str(payload.id))
                 async with locks.hold(identity):
                     others = [o for o in owners if o is not owner]
                     answer = await _submit_to_owner(owner, others, op_request)
@@ -496,9 +534,11 @@ def register_operation_routes(
     record_read: RecordReadFn,
     record_operation: RecordOperation | None,
     trace_id: TraceIdFn,
+    identities: RoomHolds | None = None,
 ) -> None:
-    """Register `POST /v1/{contract}/operations` and `GET /v1/{contract}/operations/{id}`."""
-    app[IDENTITY_LOCKS] = locks = IdentityLocks()
+    """Register `POST /v1/{contract}/operations` and `GET /v1/{contract}/operations/{id}`;
+    `identities` holds a shared path's identities where every process serving it sees them."""
+    app[IDENTITY_LOCKS] = locks = IdentityLocks(identities)
     for owners in _owners_by_path(operations):
         app.router.add_post(
             owners[0].submit_path,

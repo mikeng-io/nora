@@ -14,12 +14,15 @@ from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.agent.ports import adapt
 from nora.doctrine.loader import Doctrine
+from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, PENDING_PASS_STIMULUS
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass, settle_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -245,28 +248,88 @@ async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
         assert not await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id))
 
 
-async def test_recovery_waits_for_the_last_called_item_even_if_settlement_never_runs(scenario):
-    from tests.infra.test_wake_claims import claim_store
-
+async def _held_called_pass(scenario, during):
+    """Process A runs a called pass under its room's hold, `during` before its last item."""
     services, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
     delivery = DeliveryActs(
         envelope, RegistrationScope(scenario.policy, scenario.persons), services.revisions,
     )
-    claims = claim_store(scenario, running_called=delivery.running_called)
+    slots = ConversationSlots(maxlen=1, spawn=asyncio.ensure_future, policy=scenario.policy,
+                              holds=SqlRoomHolds(scenario.engine))
     ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None)
-    with delivery.pass_scope(ctx, "called", "", ""):
-        await envelope.record_started(AUTHORITY, None)
-        await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {})
-        await send(store)
-        await claims.recover(AT, timedelta(minutes=1), unit=UNIT)
-        assert not await stimuli(scenario)
-        await envelope.record_tool(AUTHORITY, 1, tool_use("message_send"), "ok", {})
 
-    # A fresh poller has only the committed evidence and its pending key.
-    await claim_store(scenario).recover(AT, timedelta(minutes=1), unit=UNIT)
+    async def called_pass():
+        with delivery.pass_scope(ctx, "called", "", ""):
+            await envelope.record_started(AUTHORITY, None)
+            await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {})
+            await send(store)
+            await during()
+            await envelope.record_tool(AUTHORITY, 1, tool_use("message_send"), "ok", {})
+
+    hold = await slots.try_acquire(("signal", ROOM))
+    assert hold is not None
+    try:
+        await hold.run(called_pass())
+    finally:
+        await slots.release_and_dispatch(("signal", ROOM))
+
+
+@pytest.fixture
+async def process_b(scenario, clean_pg_url):
+    """Another process's claim store, over its own engine."""
+    from tests.infra.test_wake_claims import claim_store
+
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        yield claim_store(replace(scenario, engine=engine))
+    finally:
+        await engine.dispose()
+
+
+async def test_another_process_leaves_a_called_pass_until_its_room_is_free(scenario, process_b):
+    async def recover_in_b():
+        for _ in range(2):  # what its wake poll runs, twice
+            await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
+        assert not await stimuli(scenario)
+
+    await _held_called_pass(scenario, recover_in_b)  # settlement never ran: the row publishes
+    await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
+    await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
     [row] = await stimuli(scenario)
     assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 4
+
+
+async def test_a_dead_holders_called_pass_is_published_once_its_hold_expires(
+    scenario, process_b, clean_pg_url,
+):
+    async def die():
+        raise RuntimeError("process A is gone")
+
+    with pytest.raises(RuntimeError):
+        await _held_called_pass(scenario, die)
+    # A clean release ran on the way out; a dead process leaves its row until it expires.
+    await SqlRoomHolds(scenario.engine).take(CONTEXT.room, "dead-process")
+    await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
+    assert not await stimuli(scenario)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text("UPDATE room_hold SET held_until = now() - interval '1 s'"))
+    await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
+    [row] = await stimuli(scenario)
+    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 3
+
+
+async def test_a_hold_that_cannot_be_read_leaves_the_pending_pass(scenario, process_b):
+    from tests.infra.test_situation_staleness import refuse_count
+
+    async def recover_unreadable():
+        with refuse_count(process_b._engine, "room_hold"), pytest.raises(sa.exc.DBAPIError):
+            await process_b.recover(AT, timedelta(minutes=1), unit=UNIT)
+
+    await _held_called_pass(scenario, recover_unreadable)
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id)) == CONTEXT.pass_id
+    assert not await stimuli(scenario)
 
 
 async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
