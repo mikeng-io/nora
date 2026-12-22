@@ -5837,6 +5837,24 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "description": "One part: `bytes=first-last`, `first-` or `-count`.",
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The ETag the part belongs to; any other gets the whole.",
+      "in": "header",
+      "name": "If-Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
      }
     ],
     "responses": {
@@ -5971,8 +5989,171 @@
       },
       "description": "Blob bytes (outcome is ok).",
       "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "206": {
+      "content": {
+       "application/gzip": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "application/json": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "application/octet-stream": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "application/pdf": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "application/x-7z-compressed": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "application/zip": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/flac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/mpeg": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/ogg": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/wav": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/gif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/jpeg": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/png": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/svg+xml": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/webp": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "text/csv": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "text/markdown": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "text/plain": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "The part asked for, after the same access check.",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Range": {
+        "description": "`bytes first-last/size`.",
         "schema": {
          "type": "string"
         }
@@ -6047,6 +6228,17 @@
        }
       },
       "description": "Nothing found (outcome is nothing_found)."
+     },
+     "416": {
+      "description": "The part begins past the end of the bytes.",
+      "headers": {
+       "Content-Range": {
+        "description": "`bytes */size`.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
      },
      "503": {
       "content": {
