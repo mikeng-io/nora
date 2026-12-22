@@ -10,6 +10,8 @@ import dataclasses
 import json
 from typing import Any
 
+import pytest
+
 from nora.access import IdentityAccess
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.models import EditTarget, NormalizedMessage, PersonRef
@@ -133,14 +135,15 @@ async def test_adding_the_tag_to_a_version_stored_before_the_flag_does_not_wake_
     assert decision.reason == "edit_previous_unknown"
 
 
-async def test_her_own_tag_still_wakes_on_a_version_stored_before_the_flag():
-    """The unknown earlier tag matters only to an edit that tags everyone."""
+@pytest.mark.parametrize("everyone", [False, True])
+async def test_her_own_tag_still_wakes_on_a_version_stored_before_the_flag(everyone):
+    """An unknown earlier tag-everyone never hides her own tag, added alone or beside it."""
     store = FakeRecordStore()
     await store.append(message=_msg("dinner"), person_id="miles")
     store.rows[0]["raw_json"] = json.dumps({"v": "dinner"})
 
     decision = await _decision(
-        _pipeline(store), _edit("dinner", mentions=frozenset({NORA})))
+        _pipeline(store), _edit("dinner", mentions=frozenset({NORA}), everyone=everyone))
 
     assert decision is not None and decision.engage is True
     assert decision.reason == "mention"

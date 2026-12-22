@@ -522,6 +522,22 @@ test('a tag-all (contextInfo.nonJidMentions of 1) is tags_everyone and names nob
   assert.equal(tagged({ mentionedJid: ['85239145793@s.whatsapp.net'] }).tags_everyone, false);
 });
 
+test('a tag-all counts in an image caption and in an edited message', () => {
+  const contextInfo = { nonJidMentions: 1 };
+  const event = (message) => extractMessageEvent({
+    key: { id: 'M3', remoteJid: '152099000000000000@g.us', participant: '60000000000001@lid', fromMe: false },
+    messageTimestamp: 1756963200,
+    message,
+  }, { lidToPhone: LID_MAP });
+
+  const caption = event({ imageMessage: { mimetype: 'image/jpeg', caption: '@all look', contextInfo } });
+  const edit = event({ protocolMessage: {
+    type: 14, key: { id: 'M2' }, editedMessage: { extendedTextMessage: { text: '@all hi', contextInfo } },
+  } });
+  assert.equal(caption.tags_everyone, true);
+  assert.deepEqual([edit.edit_of, edit.tags_everyone], ['M2', true]);
+});
+
 test('1:1 sender is the chat JID; mentions resolve to phone and lid forms', () => {
   const event = extractMessageEvent({
     key: { id: 'M1', remoteJid: '86183254648@s.whatsapp.net', fromMe: false },
