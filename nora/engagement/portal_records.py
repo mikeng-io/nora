@@ -53,9 +53,12 @@ class PortalRoomRecords:
         """Raises when it cannot be read: a failed read, never an empty room."""
         if self._history is None:
             raise LookupError("portal lines unwired")
-        owners = await portal_owners(self._access, self._conversation_id)
         now_ms = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
-        hits, _, _ = await self._history.direct_rows(
-            owners, portal=True, end_ms=now_ms + 1 if before_ts is None else before_ts,
-            as_of_ms=now_ms, limit=limit, kind=kind)
+        try:
+            owners = await portal_owners(self._access, self._conversation_id)
+            hits, _, _ = await self._history.direct_rows(
+                owners, portal=True, end_ms=now_ms + 1 if before_ts is None else before_ts,
+                as_of_ms=now_ms, limit=limit, kind=kind)
+        except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
+            raise LookupError(f"portal lines unread ({type(error).__name__})") from None
         return [hit.row for hit in hits]

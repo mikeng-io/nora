@@ -136,14 +136,14 @@ async def test_it_shows_no_line_the_prompt_could_not(world):
     assert "Fixture unowned" not in model.shown[0]["prompt"]
 
 
-async def test_when_the_owner_ids_cannot_be_read_the_tool_says_unavailable(world):
+async def test_when_the_owner_ids_cannot_be_read_the_tool_says_unavailable(world, caplog):
     await _said(world, PORTAL, PERSON, "dm", PERSON, "Fixture asked", at_ms=MS - 20)
     access = world.access()
     down = False
 
     async def former_persons(person):
         if down:
-            raise ConnectionError("fixture: the identity read is down")
+            raise ConnectionError(f"fixture: the identity read of {person} is down")
         return await real(person)
 
     real, access.former_persons = access.former_persons, former_persons
@@ -157,6 +157,9 @@ async def test_when_the_owner_ids_cannot_be_read_the_tool_says_unavailable(world
 
     [answer] = model.answers
     assert answer["status"] == "unavailable" and answer["messages"] == []
+    failed = [r for r in caplog.records if r.getMessage() == "transcript_read failed"]
+    assert len(failed) == 1
+    assert PERSON not in caplog.handler.format(failed[0])
 
 
 async def test_a_group_turn_reads_through_the_store_it_read_through_before(world):
