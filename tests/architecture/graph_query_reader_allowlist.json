@@ -635,7 +635,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "c516fe303d59d925d727"
+      "owner": "8dc8b973c86b0f665818"
     },
     "excuse": "operational-metadata"
   },
@@ -712,7 +712,7 @@
       "to": "excused",
       "reason": "The edit timestamp array is used only to reject duplicate or stale incoming edits; a hidden parent is rejected before the stale check.",
       "proof_kind": "structural-columns",
-      "owner": "432c1c0899c7319f133b"
+      "owner": "7db71d13d12a8096d185"
     },
     "excuse": "operational-metadata"
   },
@@ -731,7 +731,7 @@
       "to": "excused",
       "reason": "A request-supplied edit timestamp and exact parent key resolve write-side edit or deletion identity.",
       "proof_kind": "structural-columns",
-      "owner": "432c1c0899c7319f133b"
+      "owner": "7db71d13d12a8096d185"
     },
     "excuse": "operational-metadata"
   },
@@ -748,12 +748,14 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.find_edited",
-    "fingerprint": "a8be420b5bfef213566a",
+    "fingerprint": "d7c0098b7157312798ca",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Edited transcripts by time and room",
     "approved_rewrite": "edit-target-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "a8be420b5bfef213566a",
+    "replacement_reason": "Read the raw record's tag-everyone flag under the same visible-parent guard as the text."
   },
   {
     "module": "nora.infra.sql.audit",
@@ -7140,11 +7142,13 @@
   {
     "module": "nora.subject.window_mark",
     "symbol": "_messages",
-    "fingerprint": "0f9b17fe91a565696d03",
+    "fingerprint": "e760c76638ee340e66ae",
     "count": 1,
     "tables": "messages",
     "purpose": "Visible window messages marked as new stimuli in the trial clone",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "0f9b17fe91a565696d03",
+    "replacement_reason": "Read the raw record's tag-everyone flag for the same visible window messages."
   },
   {
     "module": "nora.subject.window_mark",
@@ -7158,11 +7162,13 @@
   {
     "module": "nora.subject.window_mark",
     "symbol": "_edits",
-    "fingerprint": "91b4f0445e013ff95dd4",
+    "fingerprint": "331dc0f191101c4d636e",
     "count": 1,
     "tables": "message_edit, messages",
     "purpose": "Visible window edits marked as new stimuli in the trial clone",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "91b4f0445e013ff95dd4",
+    "replacement_reason": "Read the raw record's tag-everyone flag for the same visible window edits."
   },
   {
     "module": "nora.subject.window_mark",

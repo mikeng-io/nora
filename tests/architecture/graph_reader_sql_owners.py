@@ -285,4 +285,7 @@ UNCHANGED_SIBLING_SITES = frozenset({
     # The history scope no longer compares an image's excluded persons; its entity read is intact.
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),
+    # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
+    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
+    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
 })

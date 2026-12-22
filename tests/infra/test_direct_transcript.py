@@ -15,6 +15,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.egress import LOCATION_WITHHELD
+from nora.conversation import SqlOwedTurns
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.domain.api import ReadOutcome
 from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage
@@ -105,7 +106,7 @@ def world(tmp_path):
 def _reads(engine, access, clock: _Clock, screen=lambda _text: None) -> DirectTranscriptReads:
     return DirectTranscriptReads(
         access=access, primary_unit=lambda: "u1", rows=SqlTranscriptHistory(engine),
-        screen=screen, clock=clock,
+        screen=screen, turns=SqlOwedTurns(engine), clock=clock,
     )
 
 

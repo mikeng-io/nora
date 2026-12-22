@@ -6,7 +6,7 @@ import logging
 from dataclasses import asdict
 from types import MappingProxyType
 
-from nora.domain.api import Caller, CallerKind
+from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, Caller, CallerKind
 from nora.domain.authentication import (
     AccountAuthentication,
     AuthenticatedPrincipal,
@@ -77,12 +77,11 @@ async def identify_person_token(
     bindings: BindingStore,
     sessions: SessionAuthority,
 ) -> Caller | None:
-    """Identify an active canonical person from a raw session token (cookie or bearer).
-    Not signed in, suspended or not a person Nora holds returns `None`; anything that could
-    not be checked raises so the door answers unavailable rather than refused.
-    """
+    """Identify an active canonical person from a raw session token (cookie or bearer). Nobody
+    Nora holds, someone suspended or a service's credential, never passed on, is `None`; what
+    could not be checked raises so the door answers unavailable rather than refused."""
     valid = _valid_session_token(token)
-    if valid is None:
+    if valid is None or valid.startswith(SERVICE_CREDENTIAL_PREFIX):
         return None
     outcome, session = await sessions.whoami(valid)
     if outcome.status is OutcomeStatus.DENIED:

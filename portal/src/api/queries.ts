@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
-import { join } from "../conversation/lines";
-import { proposed, type Me, type PortalLines, type Read } from "./proposed";
+import { portalLines } from "./messages";
+import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -47,17 +47,12 @@ export const q = {
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
-  portalLines: queryOptions({
+  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
+  portalLines: infiniteQueryOptions({
     queryKey: ["portal-lines"],
-    queryFn: () => proposal(proposed.portalLines(null)),
-    structuralSharing: (old, fresh) => join(old as Read<PortalLines> | undefined, fresh as Read<PortalLines>),
-  }),
-  portalEarlier: (first: string) => infiniteQueryOptions({
-    queryKey: ["portal-earlier", first],
-    queryFn: ({ pageParam }) => proposal(proposed.portalLines(pageParam)),
-    initialPageParam: first,
-    getNextPageParam: (page) => (page.payload?.earlier ? page.payload.lines[0]!.id : null),
-    staleTime: Infinity,
+    queryFn: ({ pageParam }) => portalLines(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.payload?.before ?? null,
   }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),

@@ -23,6 +23,7 @@ from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
+from .app.service_credentials import service_directory
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
 from .obs.errors import setup_errors
@@ -34,6 +35,7 @@ from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
+from .web.v1.services import Services
 from .web.voice import register_voice
 
 PRUNE_INTERVAL_SECONDS = 300.0
@@ -41,6 +43,8 @@ DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 # Match the 30 s scrape interval. An absent scope exercises authentication without reading data.
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
+# How long a recorded code request waits for this process to make and send its code.
+OTP_SEND_INTERVAL_SECONDS = 1.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -63,6 +67,10 @@ async def build_app(config_path: Path) -> App:
     except OSError as exc:
         raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
+        raise StartupError(str(exc)) from exc
+    try:  # built once, before anything opens; `load` has already refused a bad recogniser
+        services = service_directory(cfg)
+    except ValueError as exc:
         raise StartupError(str(exc)) from exc
 
     setup_logging(
@@ -99,14 +107,16 @@ async def build_app(config_path: Path) -> App:
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
     deps = await build_dependencies(cfg, boot_config=(config_path, source))
-    return App(cfg=cfg, deps=deps, config_path=config_path)
+    return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
 
 
 class App:
     def __init__(self, *, cfg, deps: Dependencies, config_path: Path | None = None,
-                 driven: bool = False) -> None:
+                 driven: bool = False, services: Services | None = None) -> None:
         self.cfg = cfg
         self.deps = deps
+        # The private door's services; none unless `build_app` read them from the settings.
+        self.services = services if services is not None else Services()
         self.config_path = config_path
         # A window driver (eval window, backfill) is the only scheduler: no wake or observe
         # loop, and no maintenance worker that writes on its own clock.
@@ -318,7 +328,8 @@ class App:
         """Start the health listener and, when configured, the loopback private API door."""
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
         self._api_runner = await open_private_door(
-            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""))
+            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""),
+            services=self.services)
 
     def _start_clocks(self) -> None:
         deps = self.deps
@@ -328,6 +339,11 @@ class App:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        # Codes are made and sent here, where the accounts' platforms are held; any process
+        # sharing the database may record the request.
+        if deps.otp is not None and not self.driven:
+            deps.background.spawn(deps.otp.send_forever(
+                interval_seconds=OTP_SEND_INTERVAL_SECONDS))
 
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""
@@ -402,7 +418,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config.toml")
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
+    door = subparsers.add_parser(
+        "public-door", parents=[parent],
+        help="serve Nora's public API door on its own, as [api.public] says",
+    )
+    door.set_defaults(func=_public_door)
     return parser
+
+
+async def _public_door(args: argparse.Namespace) -> int:
+    """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
+    from .app.public_door_process import PublicDoorStartupError, public_door_process
+
+    try:
+        process = public_door_process(Path(args.config))
+        logging_cfg = process.cfg.obs.logging
+        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
+                      secrets=process.cfg.redaction_values())
+        await run_until_stopped(process)
+    except PublicDoorStartupError as exc:
+        print(f"public door not started: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 class _Serving(Protocol):

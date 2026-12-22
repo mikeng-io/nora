@@ -3,6 +3,7 @@ import shutil
 import tomllib
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -10,7 +11,7 @@ import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
 
-from nora.__main__ import StartupError, build_app
+from nora.__main__ import App, StartupError, build_app
 from nora.agent.room import Room
 from nora.domain.models import TagContext
 from nora.engagement.graph_context import EngagementGraph
@@ -19,6 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory import AnchorItem, CalledInput, ProactiveInput, wire
 from nora.memory.adapters import retrieval_store
 from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.obs.metrics import Metrics
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
@@ -702,3 +704,28 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
             await app.shutdown()
         finally:
             await engine.dispose()
+
+
+class _Spawns:
+    """The background set, recording each loop it is given instead of running it."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+
+    def spawn(self, coro) -> None:
+        self.names.append(coro.__qualname__)
+        coro.close()
+
+
+class _Codes:
+    async def send_forever(self, *, interval_seconds: float) -> None:
+        return None
+
+
+@pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
+def test_a_live_app_sends_one_time_codes_and_a_driven_one_does_not(driven):
+    deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
+                           otp=_Codes())
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False))
+    App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
+    assert ("_Codes.send_forever" in deps.background.names) is not driven
