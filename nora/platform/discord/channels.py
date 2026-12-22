@@ -37,10 +37,6 @@ class Placement:
     refused: ThreadRefusal | None = None
 
 
-ROOM_CHANNEL = Placement()
-UNKNOWN = Placement(refused="unknown")
-
-
 def placement_of(channel: Any) -> Placement | None:
     """Decide from the channel's own type; None when it carries none, as an uncached channel."""
     kind = _type_value(channel) if channel is not None else None
@@ -49,9 +45,9 @@ def placement_of(channel: Any) -> Placement | None:
     if kind == _PRIVATE_THREAD:
         return Placement(refused="private")
     if kind not in _THREAD_TYPES:
-        return ROOM_CHANNEL
+        return Placement()
     parent = getattr(channel, "parent_id", None)
-    return UNKNOWN if parent is None else Placement(parent=str(parent))
+    return Placement(refused="unknown") if parent is None else Placement(parent=str(parent))
 
 
 def event_channel(kind: str, payload: Any) -> tuple[Any, Any, Any] | None:
@@ -128,10 +124,11 @@ class ClientChannelDirectory:
         says its id is an admitted room (a room is never a thread), else by the resolved channel."""
         found = placement_of(channel)
         if found is None and room:
-            return ROOM_CHANNEL
-        if found is not None and found is not ROOM_CHANNEL:
+            return Placement()
+        if found is not None and found != Placement():
             self._remember(channel_id, channel)   # so a reply still finds it during a reconnect
-        return found or placement_of(await self.resolve(channel_id=channel_id)) or UNKNOWN
+        return (found or placement_of(await self.resolve(channel_id=channel_id))
+                or Placement(refused="unknown"))
 
     async def place_message(self, message: Any, *, room: bool = False) -> Placement:
         """Place a message; one from a thread the cache missed is given the resolved channel, so
