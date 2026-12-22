@@ -15,6 +15,7 @@ exception has no one to report to and would surface only as a lost background
 task. A fake that raised where production returns, or vice versa, would make
 the pipeline tests prove the wrong thing.
 """
+# ruff: noqa: F811 - pytest resolves the imported telegram_database fixture by name.
 
 import inspect
 
@@ -24,11 +25,17 @@ from aiohttp import web
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformAdapter, ReactionResult
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import FakeAdapter
+from tests.contract.telegram_rig import (  # noqa: F401 — telegram_database is a fixture
+    TELEGRAM_GROUP,
+    telegram_adapter,
+    telegram_database,
+)
 
 DISCORD_GROUP = ConversationTarget("discord", "111/222", "group")
 DISCORD_MESSAGE = "100000000000000208"
@@ -155,7 +162,8 @@ def _target_for(adapter):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
+             FakeAdapter],
 )
 def test_react_matches_the_port_signature(impl):
     """Keyword-only after self, per `tests/test_ports.py`'s convention, and
@@ -171,7 +179,8 @@ def test_react_matches_the_port_signature(impl):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
+             FakeAdapter],
 )
 def test_every_implementation_is_a_platform_adapter(impl):
     if impl is SignalAdapter:
@@ -180,6 +189,8 @@ def test_every_implementation_is_a_platform_adapter(impl):
         instance = impl("tok")
     elif impl in (WhatsAppAdapter, InstagramAdapter):
         instance = impl("http://x")
+    elif impl is BridgeAdapter:
+        instance = impl("telegram", BridgeEndpoint("http://x", "t"))
     else:
         instance = impl()
     assert isinstance(instance, PlatformAdapter)
@@ -223,3 +234,22 @@ async def test_a_reaction_never_raises(broken):
     except Exception as exc:  # noqa: BLE001 — catching broadly IS the assertion here
         pytest.fail(f"react() raised {type(exc).__name__}; it must always return")
     assert isinstance(result, ReactionResult)
+
+
+@pytest.fixture(params=["telegram"])
+async def without_reactions(request, aiohttp_server, telegram_database):
+    """An adapter whose platform offers no reactions at all."""
+    async with telegram_adapter(aiohttp_server, telegram_database,
+                                request.getfixturevalue("tmp_path")) as adapter:
+        yield adapter
+
+
+async def test_a_platform_without_reactions_says_unsupported_and_never_raises(
+        without_reactions):
+    """Unsupported is not a refusal: the platform cannot carry the effect at all, and no call
+    is made to find that out."""
+    result = await without_reactions.react(
+        target=TELEGRAM_GROUP, emoji="\N{EYES}", to_author=ACI,
+        to_timestamp=1754300000000, to_message_id="41",
+    )
+    assert result == ReactionResult(ok=False, supported=False)

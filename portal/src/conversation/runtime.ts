@@ -13,12 +13,12 @@ import { t, tn } from "../i18n";
 import { askAgain } from "../shell/session";
 import { dayLabel, hourMinute } from "../time";
 import { stir } from "../thread/mood";
-import { answered, partOf, shown } from "./lines";
+import { answered, answering, shown } from "./lines";
 import { talk } from "./state";
 import { drop, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean };
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean; /** No answer to it will come. */ ended?: boolean; /** Says it to her again, where it is the last thing said. */ again?: () => void };
 type Entry = { line: PortalLine | Waiting; beside: Beside; quote: { text: string; messageId: string } | null };
 
 const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
@@ -35,7 +35,7 @@ const take = async (message: AppendMessage, lines: PortalLine[]) => {
   const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
   if (!text) return;
   const quote = message.metadata.custom.quote as { text: string; messageId: string } | undefined;
-  say(text, talk.about.get(), quote ? { line: quote.messageId, part: partOf(lines.find((l) => l.id === quote.messageId)?.text ?? "", quote.text) } : null);
+  say(text, talk.about.get(), quote ? answering({ line: quote.messageId, part: quote.text }, lines) : null);
   talk.about.set(null);
 };
 
@@ -87,7 +87,11 @@ export function useConversation(waits: boolean) {
         const day = dayLabel(Date.parse(line.at));
         const opens = day !== last;
         last = day;
-        return { line, quote: quote(line), beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
+        const ended = line.answer === "ended";
+        // Asked again it must be the same, and picked words of hers can only be found where her line was read.
+        const same = !line.answers?.part || ids.has(line.answers.line);
+        const again = ended && line.text && same && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
+        return { line, quote: quote(line), beside: { ended, again, day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({
         line, quote: quote(line), beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },

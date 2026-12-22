@@ -330,6 +330,7 @@
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | target provenance | code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference |  | [design/social/actions.md](design/social/actions.md) |
+| telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |

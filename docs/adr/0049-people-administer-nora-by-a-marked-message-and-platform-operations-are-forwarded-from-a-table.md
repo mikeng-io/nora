@@ -6,7 +6,7 @@ owns: []
 
 # 0049 · People administer Nora by a marked message, and platform operations are forwarded from a table
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-22)
 - **Date:** 2026-12-22
 - **Index:** none until it is built
 

@@ -602,7 +602,8 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     async def build_sibling(section, ctx):
         return Built(sibling, bridge=False)
 
-    table = (*PLATFORMS, PlatformEntry("telegram", build),
+    # The test-only row stands in for the real telegram row, never beside it.
+    table = (*(e for e in PLATFORMS if e.name != "telegram"), PlatformEntry("telegram", build),
              PlatformEntry("sibling", build_sibling))
     cfg = SimpleNamespace(
         signal=_SignalCfg(base_url="", account="", enabled=False),

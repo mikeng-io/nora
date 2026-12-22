@@ -433,9 +433,10 @@ async def test_the_prompt_masks_the_line_as_the_person_sees_it(world, door):
 
 
 def _timeless(answer: Any) -> Any:
-    """An answer without the instants it was given at."""
+    """An answer without the instants it was given at and its request's trace."""
     if isinstance(answer, dict):
-        return {k: _timeless(v) for k, v in answer.items() if k not in ("observed_at", "when")}
+        own = ("observed_at", "when", "trace")
+        return {k: _timeless(v) for k, v in answer.items() if k not in own}
     return [_timeless(v) for v in answer] if isinstance(answer, list) else answer
 
 
