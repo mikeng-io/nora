@@ -45,6 +45,7 @@ from nora.memory import (
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
+    holdings_route,
     intake_operations_route,
     threads_route,
 )
@@ -361,9 +362,10 @@ def public_routes(
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
-                                    viewer_access=access, screen=screen,
-                                    room_label=room_label))
+        graph = thread_graph(access)
+        for route in (threads_route, holdings_route):
+            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
+                                screen=screen, room_label=room_label))
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
             rooms_route(
