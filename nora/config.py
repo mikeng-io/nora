@@ -31,6 +31,7 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_models import BEDROCK, ModelRoute, ProviderConfig, check_bedrock_purposes
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -171,19 +172,6 @@ class LimitsConfig(BaseModel):
     turns: int
     total_tokens: int
     output_tokens: int
-
-
-class ProviderConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    base_url: str
-    api_key_env: str
-    api: Literal["openai-chat-completions"] = "openai-chat-completions"
-
-
-class ModelRoute(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    provider: str = ""
-    model: str = ""
 
 
 class LLMConfig(BaseModel):
@@ -1829,7 +1817,8 @@ class Config(BaseModel):
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
-        return endpoint.base_url, self.credentials.get(endpoint.api_key_env, ""), selected
+        address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
+        return address, self.credentials.get(endpoint.api_key_env, ""), selected
 
     @model_validator(mode="after")
     def _validate_model_routes(self) -> Config:
@@ -1854,6 +1843,9 @@ class Config(BaseModel):
                     raise ValueError("unknown media model provider")
                 if describer.enabled and not describer.model:
                     raise ValueError("a media provider requires an explicit model")
+                if self.providers[describer.provider].api == BEDROCK:
+                    raise ValueError("a media provider must be openai-chat-completions")
+        check_bedrock_purposes(self)
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2167,7 +2159,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
     if cfg.llm.provider:
         provider = cfg.providers[cfg.llm.provider]
         cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
-            "base_url": provider.base_url, "api_key_env": provider.api_key_env,
+            "base_url": provider.address, "api_key_env": provider.api_key_env,
         })})
     cfg._secret_path = path.parent / "secret.toml"
     from nora.secret import read, require
@@ -2175,10 +2167,10 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
         cfg._credentials = read(path.parent / "secret.toml") if require_secrets else None
         if require_secrets:
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
-            require(cfg.credentials, default.api_key_env)
-            for route in cfg.model_routes.values():
-                if route.provider:
-                    require(cfg.credentials, cfg.providers[route.provider].api_key_env)
+            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
+            for endpoint in (default, *routed):
+                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                    require(cfg.credentials, endpoint.api_key_env)
             cfg.api.check_secrets(cfg.credentials)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None

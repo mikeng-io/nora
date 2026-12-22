@@ -11,12 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from openai import AsyncOpenAI
-
 from nora.access import IdentityAccess
 from nora.agent.dreamer import (
     DreamerRuntime,
 )
+from nora.agent.factory import ModelConnection
 from nora.agent.whereis import Circle
 from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_agent import (
@@ -204,8 +203,8 @@ class Dependencies:
     debounce: Debounce
     background: BackgroundTasks
     llm_state: LLMState
-    client: AsyncOpenAI
-    model_clients: list[AsyncOpenAI]
+    client: ModelConnection
+    model_clients: list[ModelConnection]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
     # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
     presence: PresenceStore | None
