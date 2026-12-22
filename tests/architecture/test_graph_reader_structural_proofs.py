@@ -307,6 +307,31 @@ def computed_registration_writes(
     return found
 
 
+# Reads moved to another symbol of their own module: the new site and the old one.
+_RELOCATED_READERS = {
+    # The dispute's locked claim read, now shared with the intake operation path, which
+    # narrows it to a row the shared claim rule still allows.
+    Site("nora.memory.adapters.memory_intake", "_lock_claim", "6002ba50f96c6cb64e51"):
+        Site("nora.memory.adapters.memory_intake", "SqlMemoryIntake.dispute",
+             "5d997496165324bc0dac"),
+}
+
+
+def relocated_readers(
+    current: Counter[Site], prior: Counter[Site], before: dict[Site, dict],
+    after: dict[Site, dict],
+) -> Counter[Site]:
+    """A relocated read keeps its module, count and classification; each pair is named."""
+    moved: Counter[Site] = Counter()
+    for new in current - prior:
+        if (old := _RELOCATED_READERS.get(new)) is None:
+            continue
+        assert old not in current and prior[old] == current[new], (old, new)
+        assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
+        moved[new] = current[new]
+    return moved
+
+
 # Keyed lookups that only steer one write: the exact projection and the write it feeds.
 _KEYED_WRITE_BASES = {
     # A stay copy already live for this build and unit is reused, not inserted again.

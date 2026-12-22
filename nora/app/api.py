@@ -32,7 +32,13 @@ from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
-from nora.memory import SubjectClaimsRead, claims_route
+from nora.memory import (
+    ClaimActing,
+    MemoryOperations,
+    SubjectClaimsRead,
+    claims_route,
+    intake_operations_route,
+)
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -41,6 +47,7 @@ from nora.people import (
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    FreshProof,
     SessionAuthority,
     accounts_route,
     identify_operator,
@@ -325,12 +332,15 @@ def public_operations(
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
+    memory_operations: MemoryOperations | None = None,
+    claims: ClaimActing | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
     fresh_proof_seconds: float | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's
-    routes take `fresh_proof_seconds` from `[identity.managed]`, never a silent default."""
+    routes and memory's forget take `fresh_proof_seconds` from `[identity.managed]`, never a
+    silent default."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -339,11 +349,34 @@ def public_operations(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
         ))
-    if any(dep is not None for dep in (documents, topology, authority)):
-        if documents is None or topology is None or authority is None:
+    intake = (memory_operations, claims)
+    if any(dep is not None for dep in (documents, topology, authority, *intake)):
+        owner = documents is not None or any(dep is not None for dep in intake)
+        if not owner or topology is None or authority is None:
             raise ValueError(
-                "documents, topology and authority must be provided together"
+                "documents or intake, with topology and authority, must be provided together"
             )
+        if any(dep is not None for dep in intake):
+            if memory_operations is None or claims is None:
+                raise ValueError("memory_operations and claims must be provided together")
+            if bindings is None or sessions is None or fresh_proof_seconds is None:
+                raise ValueError("intake needs bindings, sessions and fresh_proof_seconds")
+            # Memory does not import people: its forget is handed people's fresh-proof check.
+            fresh_proof = FreshProof(
+                bindings=bindings, sessions=sessions,
+                window=timedelta(seconds=fresh_proof_seconds),
+            )
+            routes.append(
+                intake_operations_route(
+                    store=memory_operations,
+                    claims=claims,
+                    viewer_access=functools.partial(
+                        viewer_scopes, topology=topology, authority=authority,
+                    ),
+                    fresh_proof=fresh_proof.missing_step,
+                )
+            )
+    if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(
                 store=documents,

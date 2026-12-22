@@ -77,7 +77,8 @@ A read ends in one of three outcomes:
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
 - One that changes stored state names the revision it observed, and is rejected with
-  the current one if that has moved.
+  the current one if that has moved. The current one is named only to a caller who could
+  read both; an owner that cannot tell says there is no such thing, as claims always do.
 - A caller whose answer was lost reads the record back. A record is read only by the
   actor it was recorded for.
 - The operation, what it changed and who asked are recorded together, by the area that
