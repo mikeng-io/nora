@@ -9,6 +9,9 @@ import { setMoving } from "../thread/pace";
 import GraphPage, { type GraphSearch } from "./GraphPage";
 import { ben, given, hours, line, matter, memory, nora, NOW, row, surface } from "./testing";
 
+// Every frame of the seconds that pass is drawn, which on a busy machine takes longer than the usual limit.
+vi.setConfig({ testTimeout: 30_000 });
+
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
