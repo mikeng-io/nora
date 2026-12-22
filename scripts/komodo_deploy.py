@@ -23,15 +23,12 @@ REGISTRY = 'ghcr.io/mikeng-io/nora-'
 COHORT = {
     'http-egress': 'http-egress',
     'nora': 'nora', 'presence': 'nora', 'analytics': 'nora',
-    'app': 'app', 'stt': 'stt', 'voice-wake': 'voice-wake', 'face-recogniser': 'face-recogniser',
+    'app': 'app', 'stt': 'stt', 'voice-wake': 'voice-wake',
     'voice-sidecar': 'voice-sidecar', 'signal-bridge': 'signal-bridge',
     'discord-bridge': 'discord-bridge',
     'whatsapp-bridge': 'whatsapp-bridge', 'instagram-bridge': 'instagram-bridge',
     'bridge-projection': 'bridge-projection',
 }
-# Opt-in by Compose profile: the release pins the image, the wrapper never pulls, starts or
-# requires it. An operator starts it with its profile, from the pinned image.
-OPT_IN = frozenset({'face-recogniser'})
 # Released before the site moved out: accepted for rollback, never applied.
 RETIRED = {'site': 'site'}
 ORY_EXTENSION = 'x-nora-ory'
@@ -94,8 +91,7 @@ def expected_images(manifest: dict) -> dict[str, str]:
         raise ValueError('snapshot stamp differs from master source')
     images = manifest['services']
     owned = set(images) - set(RETIRED)
-    # Releases before the gateway or the face recogniser lack them.
-    if not set(COHORT) - {'http-egress', 'face-recogniser'} <= owned <= set(COHORT):
+    if owned not in (set(COHORT), set(COHORT) - {'http-egress'}):
         raise ValueError('release service set differs from installed ownership')
     for service, image in images.items():
         pattern = re.escape(REGISTRY + {**COHORT, **RETIRED}[service]) + r'@sha256:[0-9a-f]{64}'
@@ -293,7 +289,7 @@ def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str
 
 def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str,
                    private: Path) -> None:
-    images = {s: i for s, i in expected_images(manifest).items() if s not in OPT_IN}
+    images = expected_images(manifest)
     selected = {key: manifest[key] for key in ('version', 'commit', 'services')}
     fingerprint = hashlib.sha256(json.dumps(selected, sort_keys=True).encode()).hexdigest()
     marker = Path(__file__).with_name('release-attempt.json')

@@ -763,6 +763,8 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "no_answer_due",
         "not_written_here",
         "already_graded",
+        "not_nameable",
+        "already_sighted",
         "not_deed_evidence",
         "deed_not_achieved",
         "tool_not_called",

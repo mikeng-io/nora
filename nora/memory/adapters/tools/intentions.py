@@ -130,6 +130,8 @@ _REFUSALS = {
     "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
         "Propose a new grade only for a due guess, lesson or skill.",
     "already_graded": "Read the existing grade before making another proposal.",
+    "not_nameable": "Leave this person unnamed in the picture.",
+    "already_sighted": "Keep the standing sighting of this person in the picture.",
     "skill_not_about_nora": "Link the skill to nora with an inferred about link.",
     "invalid_skill": "Give the skill a lowercase hyphenated name, a when_to_load of one line of "
         "at most 240 characters, a list of at least one tool, and content of at most 4000 "

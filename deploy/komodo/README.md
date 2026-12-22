@@ -50,8 +50,9 @@ The owned cohort is every repository-built service, plus `presence` and
 change independently.
 Third-party database, object storage, embedder and monitoring images are excluded
 from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
-behind an opt-in profile (`face-recogniser`, the wrapper's `OPT_IN`) is pinned in
-the release but never pulled, started or verified by it; start it with its profile. The separately
+behind an opt-in profile (`face-recogniser`, the release's `OPT_IN`) is pinned in
+its Compose file but absent from `services`, so the deploy never pulls, starts or
+verifies it; start it with its profile. The separately
 managed computer service is outside this root Compose project.
 
 ## Manual Deploy master

@@ -37,6 +37,9 @@ BUILDS = {
 }
 # Reviewed recipes: pinned external images, locked language dependencies, no
 # inputs outside their context. A changed recipe builds until reviewed here.
+# Built and pinned like the rest, but behind a Compose profile: `services` omits it, so the
+# deploy never pulls, starts or requires it. An operator starts it with its profile.
+OPT_IN = frozenset({'face-recogniser'})
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
     'app': '5aa537a6996d7bb0afe6be805f39b855d14f01a2df7f86bb3978a5316e02038b',
@@ -93,7 +96,8 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
     builds = set(BUILDS)
     if previous and 'http-egress' not in services:
         builds.remove('http-egress')
-    if previous and 'face-recogniser' not in services:
+    artifacts = manifest.get('artifacts', {})
+    if previous and 'face-recogniser' not in artifacts:
         builds.remove('face-recogniser')
     if previous and 'signal-cli' in services:
         builds = builds - {'signal-bridge', 'discord-bridge', 'bridge-projection'} | {'signal-cli'}
@@ -101,9 +105,10 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
         builds.add('alert-bridge')
     if previous and 'site' in services:  # releases before the site moved out
         builds.add('site')
-    if set(services) != builds | {'presence', 'analytics'}:
+    if set(services) != builds - OPT_IN | {'presence', 'analytics'}:
         raise ValueError('deployment service set differs from owned cohort')
-    for name, image in services.items():
+    images = {**{n: a['image'] for n, a in artifacts.items() if n in OPT_IN}, **services}
+    for name, image in images.items():
         owner = 'nora' if name in ('presence', 'analytics') else name
         prefix = f'{REGISTRY}{owner}@'
         if not image.startswith(prefix) or not DIGEST.fullmatch(image[len(prefix):]):
@@ -111,11 +116,11 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
     if len({services[s] for s in ('nora', 'presence', 'analytics')}) != 1:
         raise ValueError('shared Nora services must use one image')
     if 'artifacts' in manifest:
-        if set(manifest['artifacts']) != builds:
+        if set(artifacts) != builds:
             raise ValueError('incomplete artifact provenance')
-        for name, artifact in manifest['artifacts'].items():
-            validate_artifact(name, artifact, services[name])
-        if any(manifest['artifacts']['nora'][k] != manifest[k]
+        for name, artifact in artifacts.items():
+            validate_artifact(name, artifact, images[name])
+        if any(artifacts['nora'][k] != manifest[k]
                for k in ('version', 'commit', 'channel')):
             raise ValueError('Nora artifact stamp must match selected release')
 
@@ -169,7 +174,8 @@ def render(compose: dict, images: dict, tag: str, commit: str,
             mounts.append(mount)
         if 'volumes' in svc:
             svc['volumes'] = mounts
-    return result, {'version': tag, 'commit': commit, 'channel': channel, 'services': services}
+    deployed = {name: image for name, image in services.items() if name not in OPT_IN}
+    return result, {'version': tag, 'commit': commit, 'channel': channel, 'services': deployed}
 
 
 def api(repo: str, path: str, body: dict | None = None):
@@ -493,7 +499,8 @@ def reusable_artifact(name: str, inputs: dict, previous: dict) -> dict | None:
     artifact = previous.get('artifacts', {}).get(name)
     if not artifact or not inputs['reusable'] or artifact.get('inputs') != inputs:
         return None
-    validate_artifact(name, artifact, previous['services'][name])
+    validate_artifact(
+        name, artifact, artifact['image'] if name in OPT_IN else previous['services'][name])
     # Registry availability is checked before choosing reuse. Failure refuses the
     # job, never turns unknown evidence into a successful skip.
     run('docker', 'buildx', 'imagetools', 'inspect', artifact['image'])
