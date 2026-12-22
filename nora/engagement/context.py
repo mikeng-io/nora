@@ -49,6 +49,7 @@ from nora.domain.self_presence import Presence
 from nora.domain.subagents_context import SubagentsView
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.portal_records import portal_owners
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.obs.tracing import traced_read
@@ -310,9 +311,7 @@ class TranscriptInjection:
         try:
             if self._portal_lines is None:
                 raise LookupError("portal lines unwired")
-            person = await self._access.canonical_person(msg.conversation_id)
-            person = person or msg.conversation_id
-            owners = frozenset({person, *await self._access.former_persons(person)})
+            owners = await portal_owners(self._access, msg.conversation_id)
             now_ms = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
             hits, _, _ = await traced_read("record", "portal", self._portal_lines.direct_rows(
                 owners, portal=True, end_ms=now_ms + 1, as_of_ms=now_ms,

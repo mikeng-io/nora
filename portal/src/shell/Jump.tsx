@@ -5,6 +5,7 @@ import { startAdding } from "../circle/moment";
 import { askAbout, talk } from "../conversation/state";
 import { say } from "../conversation/unsent";
 import { t } from "../i18n";
+import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Spool } from "./icons";
 import { matching, useRecords } from "./records";
@@ -37,7 +38,7 @@ export function Jump() {
   }, [open]);
   return (
     <dialog ref={box} className="jump" aria-label={t("jump.label")} onClose={() => jump.set(false)} onClick={(e) => e.target === box.current && jump.set(false)}>
-      {open && <Box />}
+      {open && <><Glaze className="sheen" aria-hidden="true" /><Box /></>}
     </dialog>
   );
 }

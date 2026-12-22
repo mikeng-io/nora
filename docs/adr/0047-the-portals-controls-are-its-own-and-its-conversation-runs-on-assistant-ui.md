@@ -6,7 +6,8 @@ owns: []
 
 # 0047 · The portal's controls are its own, and its conversation runs on assistant-ui
 
-- **Status:** accepted (operator, 2026-12-22)
+- **Status:** accepted (operator, 2026-12-22); decision 1 is superseded in part by
+  [0048](0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)
 - **Date:** 2026-12-22
 - **Supersedes in part:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md):
   only the sentence of its decision 3 that has controls start from shadcn source. The rest of 0044

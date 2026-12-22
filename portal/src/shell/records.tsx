@@ -26,8 +26,8 @@ function useAll() {
   const names = useNames();
   const spoken = useQuery(q.rooms);
   const rooms = spoken.data?.payload?.items;
-  const people = useQuery(q.identities);
-  const identities = people.data?.payload?.items;
+  const people = useQuery(q.people);
+  const persons = people.data?.payload;
   const written = useQuery(q.documents);
   const documents = written.data?.payload?.items;
   const map = useQuery(q.week);
@@ -35,14 +35,14 @@ function useAll() {
   const week = useWeek();
   const known = useMemo((): Known[] => [
     ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } } })),
-    ...(identities ?? []).map((p): Known => ({
-      kind: "person", id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
+    ...(persons ?? []).map((p): Known => ({
+      kind: "person", id: p.id, name: names([p]), note: t("jump.person"), mark: <Avatar person={p} />,
       to: week?.tracks(0).some((tr) => tr.person.id === p.id) ? { to: "/circle", search: { who: p.id } } : { to: "/people/$id", params: { id: p.id } },
     })),
     ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } } })),
     ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } } })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } } })),
-  ], [threads, identities, week, rooms, documents, names]);
+  ], [threads, persons, week, rooms, documents, names]);
   const read = (r: { error: unknown; data?: unknown }) => ({ error: r.error, answered: !!r.data });
   return { known, reads: { thread: { error, answered: all }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
 }

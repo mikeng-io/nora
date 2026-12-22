@@ -1,7 +1,7 @@
 // What the screens need that Nora's API does not serve yet, typed as the screens use it.
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
-import { demo } from "./demo";
+import { demo, sampled } from "./demo";
 import { sampleProposed } from "./sample/proposed";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
@@ -54,7 +54,7 @@ export type MapEvent = {
   /** `room` is where the matter is, and so who sees each answer. */
   thread: string; title: string; room: string; use: "food" | "sport" | "repair" | "gathering";
   /** Each place by its id; one the viewer may not see by its name alone. */
-  from: string | null; part: "morning" | null; places: string[];
+  from: string | null; to: string | null; part: "morning" | null; places: string[];
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
 };
@@ -88,14 +88,15 @@ export type Offer = {
   options: { id: string; label: string; detail: string; place: MapPlace | null; picked_by: Person[] }[];
 };
 
-/** What a thread needs beyond the thread read: where it is said, an open offer, and whether the viewer may stop it. */
+/** What a thread needs beyond the thread read: an open offer, and whether the viewer may stop it. */
 export type ThreadExtra = {
-  thread: string; room: string | null; offer: string | null; stoppable: boolean; stopped: boolean;
-  /** The words and times of the next steps, which the list read does not carry. */
-  ahead: { text: string; at: string }[];
+  thread: string; offer: string | null; stoppable: boolean; stopped: boolean;
 };
 
-/** Who is signed in, and whether Manage is theirs to see. */
+/** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
+export type Look = { hue: number | null; shape: string | null; eyes: string | null; mouth: string | null };
+
+/** Who is signed in, which Nora says, and what they may open, which she does not say yet. */
 export type Me = { person: Person; may_manage: boolean; operator: boolean };
 
 export type NoraState = {
@@ -124,10 +125,10 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
-/** The proposed calls, answered from the sample; with no network none of them answers. */
+/** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {
     const away = async () => ({ outcome: "unavailable", when: new Date().toISOString(), payload: null });
-    return demo.offline.get() ? away : calls[name];
+    return demo.offline.get() || !sampled ? away : calls[name];
   },
 });
