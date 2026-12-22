@@ -118,10 +118,8 @@ async def test_stopping_ends_though_a_connection_never_closes(
     assert probing.ended == "interrupted"
 
 
-async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
-    """One question stops at once, the other is still closing its connection."""
-    probing = _Probing()
-
+def _asking(probing: _Probing) -> Readiness:
+    """A check of two questions: one stops at once, the other closes as `probing` does."""
     async def _closing() -> bool:
         await probing.run(0)
         return True
@@ -133,8 +131,12 @@ async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
     async def _never() -> None:
         return None
 
-    readiness = Readiness({"quick": _at_once, "database": _closing}, boot=_never, timeout=60.0)
-    checking = asyncio.ensure_future(readiness.check())
+    return Readiness({"quick": _at_once, "database": _closing}, boot=_never, timeout=60.0)
+
+
+async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
+    probing = _Probing()
+    checking = asyncio.ensure_future(_asking(probing).check())
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     checking.cancel()
@@ -147,3 +149,21 @@ async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
     with pytest.raises(asyncio.CancelledError):
         await checking
     assert probing.ended == "closed"
+
+
+async def test_a_cancelled_check_ends_though_a_question_never_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door may be stopped while it opens, where only the check itself bounds the wait."""
+    probing = _Probing()
+    monkeypatch.setattr(public_door_process, "LOOP_CLOSE_SECONDS", 0.01)
+    checking = asyncio.ensure_future(_asking(probing).check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    try:
+        done, _ = await asyncio.wait({checking}, timeout=5)
+        assert done and checking.cancelled()
+        assert probing.ended == "interrupted"
+    finally:
+        probing.answers.set()

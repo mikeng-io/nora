@@ -100,7 +100,7 @@ class Readiness:
         except asyncio.CancelledError:
             # The gather ends with the first question that stops; another may be closing its
             # connection still.
-            await asyncio.wait(asked)
+            await asyncio.wait(asked, timeout=LOOP_CLOSE_SECONDS)
             raise
         failing = tuple(name for name, ok in zip(names, answers, strict=True) if not ok)
         if not failing and not self._booted:
