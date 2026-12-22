@@ -23,10 +23,12 @@ keto_write_url = "http://127.0.0.1:9"
 """
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
+def _held_port() -> socket.socket:
+    """A port this test listens on, so a command that tried to listen there would fail."""
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    held.listen()
+    return held
 
 
 def _listening(port: int) -> bool:
@@ -45,14 +47,18 @@ def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], added: str, named: str,
 ) -> None:
-    port = _free_port()
+    held = _held_port()
+    port = int(held.getsockname()[1])
     with example_config_path.open("a", encoding="utf-8") as config:
         config.write("\n" + added.format(port=port))
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
     monkeypatch.setattr(sys, "argv", ["nora", "public-door", "--config", str(example_config_path)])
 
-    code = main()
+    with held:
+        code = main()
+    said = capsys.readouterr().err
 
+    # Had it tried to listen before refusing, the held port would have refused it instead.
     assert code == 1
-    assert named in capsys.readouterr().err
+    assert named in said and "cannot listen" not in said
     assert not _listening(port)

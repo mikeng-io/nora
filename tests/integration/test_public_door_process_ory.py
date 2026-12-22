@@ -18,6 +18,8 @@ import sqlalchemy as sa
 from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
+from nora.app.public_door_process import PublicDoorProcess
+from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
 from tests.integration.managed_ory import _docker
@@ -50,16 +52,56 @@ async def _ready_answer(process: Any) -> tuple[int, Any]:
         return resp.status, await resp.json()
 
 
+async def _head(process: Any, path: str) -> tuple[int, bytes]:
+    async with aiohttp.ClientSession() as http, http.head(
+            f"http://127.0.0.1:{process.port}{path}") as resp:
+        return resp.status, await resp.read()
+
+
+async def _until(condition: Any, *, seconds: float = 15.0) -> None:
+    """Ask `condition` until it holds, failing after `seconds`."""
+    deadline = time.monotonic() + seconds
+    while not await condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        await asyncio.sleep(0.1)
+
+
 async def test_a_database_down_at_start_leaves_the_door_listening_and_not_ready(
     example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
     async with started(door_config(example_config, tmp_path, ory)) as process:
         assert await _ready_answer(process) == (503, {"ready": False})
+        assert await _head(process, "/ready") == (503, b"")
+        assert await _head(process, "/live") == (200, b"")
         async with aiohttp.ClientSession() as http, http.get(
                 f"http://127.0.0.1:{process.port}/v1/files/documents",
                 headers={"Authorization": "Bearer generated"}) as resp:
             assert resp.status == 503
+
+
+async def test_a_discord_server_without_a_listing_is_said_once_naming_no_server(
+    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    guild = "100000000000000203"
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
+    cfg = door_config(example_config, tmp_path, ory)
+    cfg.policy_file.write_text(POLICY + f"""
+[[conversations]]
+platform = "discord"
+guild = "{guild}"
+unit = "family"
+label = "Zone"
+persons = []
+""", encoding="utf-8")
+    caplog.set_level(logging.INFO)
+    async with started(cfg):
+        pass
+    said = [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+
+    assert len(said) == 1
+    assert guild not in said[0]
 
 
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])
@@ -145,25 +187,86 @@ async def test_a_statement_over_the_limit_ends_unavailable(
     assert waited < 3.0
 
 
-async def test_fifty_requests_at_once_never_grow_the_pool_past_its_size(
+async def _connections(conn: Any) -> dict[str, int]:
+    """This database's connections by application name, and how many wait on a lock."""
+    rows = (await conn.execute(sa.text(
+        "SELECT application_name, count(*), count(*) FILTER (WHERE wait_event_type = 'Lock') "
+        "FROM pg_stat_activity WHERE datname = current_database() GROUP BY application_name",
+    ))).all()
+    counts = {name: total for name, total, _ in rows}
+    counts["waiting"] = sum(waiting for name, _, waiting in rows if name == "nora_public_door")
+    return counts
+
+
+async def test_requests_held_by_a_writer_never_grow_the_pool_and_readiness_still_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
     cfg = door_config(example_config, tmp_path, ory, pool_size=2,
                       statement_timeout_seconds=5.0)
     async with door_world(cfg, clean_pg_url) as world:
-        answers = await asyncio.gather(*(
-            world.get("/v1/files/documents", headers=world.headers) for _ in range(50)))
         engine = create_sql_engine(clean_pg_url)
+        seen: list[dict[str, int]] = []
         try:
-            async with engine.connect() as conn:
-                opened = (await conn.execute(sa.text(
-                    "SELECT count(*) FROM pg_stat_activity WHERE application_name = "
-                    "'nora_public_door' AND datname = current_database()"))).scalar()
+            async with engine.connect() as watch, engine.connect() as writer:
+                await writer.begin()
+                await writer.execute(sa.text("LOCK TABLE documents IN ACCESS EXCLUSIVE MODE"))
+                reads = asyncio.gather(*(
+                    world.get("/v1/files/documents", headers=world.headers)
+                    for _ in range(50)))
+
+                async def _held() -> bool:
+                    seen.append(await _connections(watch))
+                    return seen[-1]["waiting"] >= 2
+
+                await _until(_held)
+                for _ in range(5):
+                    await asyncio.sleep(0.1)
+                    seen.append(await _connections(watch))
+                ready = await world.process.readiness.check()
+                await writer.commit()
+            answers = await reads
         finally:
             await engine.dispose()
-    assert {status for status, _ in answers} == {200}
-    assert all([d["title"] for d in body["payload"]["items"]] == ["Plans"] for _, body in answers)
-    assert 1 <= opened <= 2
+
+    assert max(c.get("nora_public_door", 0) for c in seen) == 2
+    assert {c.get(LISTENER_NAME, 0) for c in seen} == {1}
+    assert max(c.get("nora_public_door_ready", 0) for c in seen) <= 1
+    assert ready
+    statuses = {status for status, _ in answers}
+    assert 200 in statuses and statuses <= {200, 503}
+
+
+async def test_run_brings_readiness_back_and_a_policy_change_in(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = door_config(example_config, tmp_path, ory)
+    process = PublicDoorProcess(cfg, readiness_seconds=0.2, reload_seconds=0.2)
+    running: asyncio.Task[None] | None = None
+    try:
+        with paused(ory.containers[0]):
+            running = asyncio.ensure_future(process.run())
+
+            async def _listening() -> bool:
+                return process.listening
+
+            await _until(_listening)
+            assert await _ready_answer(process) == (503, {"ready": False})
+
+        async def _ready() -> bool:
+            return (await _ready_answer(process))[0] == 200
+
+        await _until(_ready)
+        cfg.policy_file.write_text(POLICY.replace('"Family"', '"Family Home"'), encoding="utf-8")
+
+        async def _relabelled() -> bool:
+            return [room.label for room in process.parts.policy.rooms()] == ["Family Home"]
+
+        await _until(_relabelled)
+    finally:
+        if running is not None:
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+        await process.shutdown()
 
 
 async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(

@@ -8,10 +8,11 @@ channel or a model. The parts close only what they built: the engine and a hande
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import importlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
@@ -27,14 +28,15 @@ from nora.app.api import (
     public_operations,
     public_routes,
 )
+from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
+from nora.app.startup import StartupError
 from nora.conversation import SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
-from nora.infra.blobs.filesystem import FilesystemBlobStore
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -45,9 +47,10 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority, ManagedPresenceAccounts, managed_services
+from nora.people import KratosSessionAuthority, managed_services
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -55,7 +58,7 @@ if TYPE_CHECKING:
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
     from nora.domain.ports import BlobStore
-    from nora.people.app.managed import ManagedServices
+    from nora.people import ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
@@ -109,8 +112,20 @@ class DoorParts:
 
     async def aclose(self) -> None:
         """Close what `open_door_parts` built, newest first; never the engine or a shared part."""
-        for close in reversed(self.owned):
+        await close_each(reversed(self.owned))
+
+
+async def close_each(closes: Iterable[Close]) -> None:
+    """Run every close even when one fails, then raise the first failure."""
+    failures: list[BaseException] = []
+    for close in closes:
+        try:
             await close()
+        except Exception as exc:  # noqa: BLE001 — the rest still close; raised below
+            log.error("public door: a close failed (%s)", type(exc).__name__)
+            failures.append(exc)
+    if failures:
+        raise failures[0]
 
 
 async def open_door_parts(
@@ -125,8 +140,8 @@ async def open_door_parts(
             shared = await _own_shared(cfg, engine, policy, owned)
         return _parts(cfg, engine, policy, database_url, shared, tuple(owned))
     except BaseException:
-        for close in reversed(owned):
-            await close()
+        with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
+            await close_each(reversed(owned))
         raise
 
 
@@ -140,20 +155,25 @@ async def _own_shared(
         managed = managed_services(
             managed=cfg.identity.managed, session=session, policy=policy, engine=engine,
             credentials=cfg.credentials, circle_observations=circle_observations(cfg),
+            # The door serves positions through these circles, so it records them first.
+            record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
         )
     except ValueError:
         raise PublicDoorError(
             "an [identity.managed] key variable does not resolve") from None
-    doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
+    try:
+        doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
+    except StartupError:
+        raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
     return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
                        session=session)
 
 
 def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
-    """The configured media store, or None, so files' bytes are unavailable, never a new folder."""
+    """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
     media = cfg.media
     raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
     if not media.enabled or not raw:
@@ -166,11 +186,9 @@ def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
         return None
     rustfs = media.rustfs
     if not rustfs.enabled:
-        root = cfg.store.data_dir / "media"
-        if not root.is_dir():
-            log.warning("public door: files' bytes unavailable, the media folder is absent")
-            return None
-        return FilesystemBlobStore(root, cipher=cipher)
+        # A folder store's first read recovers files it finds set aside, which is a write.
+        log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
+        return None
     access_key = cfg.credentials.get(rustfs.access_key_env, "")
     secret_key = cfg.credentials.get(rustfs.secret_key_env, "")
     if not rustfs.endpoint or not access_key or not secret_key:
@@ -196,7 +214,7 @@ def _parts(
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "people")}
-    managed, access = shared.managed, shared.managed.access
+    access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
@@ -223,14 +241,15 @@ def _parts(
         thread_graph=lambda viewer: memory.graph_query_engine(
             engine, access, lineage, viewer_access=viewer),
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
-        presence_circles=ManagedPresenceAccounts(
-            managed.bindings, managed.registry, circle_observations(cfg)).current_circles,
+        presence_circles=access.current_circles,
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
         transcript=SqlTranscriptHistory(engine),
+        # Until a runner answers, a message is never recorded here: the read-back's two reads
+        # use the engine alone, so the store gets nothing the audit store's writes need.
         portal_lines=SqlPortalLines(
-            records=SqlRecordStore(engine, registration=registration),
+            records=SqlRecordStore(engine),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,

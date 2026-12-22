@@ -277,9 +277,9 @@ class _UnansweredError(Exception):
 
 
 class IdentityLocks:
-    """One identity at a time on a shared path, so two submissions of it are never both new.
-    In-process is enough: one process serves the door. An entry nobody holds or waits on is
-    dropped, so the table does not grow with use."""
+    """One identity at a time on a shared path, so two submissions of it are never both new, in
+    this process only: a second process serving operations may take the same identity at once.
+    An entry nobody holds or waits on is dropped, so the table does not grow with use."""
 
     def __init__(self) -> None:
         self.held: dict[Hashable, tuple[asyncio.Lock, int]] = {}

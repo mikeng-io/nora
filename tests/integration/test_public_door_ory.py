@@ -13,12 +13,16 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.public_door import SharedParts, open_door_parts, public_door
+from nora.config_identity import ProvisioningScopeConfig, ProvisioningServiceConfig
 from nora.documents.app.media import encode_blob_key
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.health import serve
+from nora.people import identify_operator, operator_token
 from nora.policy import load_policy
+from tests.builders import override_config
 from tests.integration.public_door_world import (
     PORTAL_ORIGIN,
+    ROOM,
     UNIT,
     door_config,
     door_world,
@@ -31,6 +35,7 @@ pytestmark = pytest.mark.integration
 __all__ = ["ory"]
 
 CONTRACT = Path(__file__).resolve().parents[2] / "portal" / "contract" / "v1.json"
+SERVICE_TOKEN_ENV = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # noqa: S105 — env var name, not a secret
 
 
 async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
@@ -69,10 +74,20 @@ async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    operator, service = "generated-operator-token-81", "generated-bridge-token-81"
+    operator, service = "generated-operator-token-81", "generated-provisioning-token-81"
     monkeypatch.setenv("NORA_OPERATOR_TOKEN", operator)
-    monkeypatch.setenv("NORA_BRIDGE_API_TOKEN", service)
-    cfg = door_config(example_config, tmp_path, ory)
+    monkeypatch.setenv(SERVICE_TOKEN_ENV, service)
+    cfg = override_config(door_config(example_config, tmp_path, ory), {"identity.provisioning": {
+        "community_bridge": ProvisioningServiceConfig(
+            token_env=SERVICE_TOKEN_ENV, sources=frozenset({"discord"}),
+            scopes=(ProvisioningScopeConfig(kind="room", id=f"{ROOM[0]}/{ROOM[1]}"),)),
+    }})
+    # Both are real: the private door's own check takes the operator's, and the installation
+    # registers the provisioning service with its token.
+    private = identify_operator(f"Bearer {operator}",
+                                token=operator_token(tmp_path / "secret.toml"))
+    assert private is not None and private.kind.value == "operator"
+    assert cfg.credentials[cfg.identity.provisioning["community_bridge"].token_env] == service
     async with door_world(cfg, clean_pg_url) as world:
         for token in (operator, service):
             status, _ = await world.get("/v1/files/documents",
@@ -115,6 +130,8 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
 
     policy = load_policy(cfg.policy_file)
     engine = create_sql_engine(clean_pg_url)
+    disposed: list[object] = []
+    sa.event.listen(engine.sync_engine, "engine_disposed", disposed.append)
     try:
         async with aiohttp.ClientSession() as session:
             from nora.people import managed_services
@@ -130,6 +147,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
             await parts.aclose()
 
             assert not session.closed
+            assert disposed == []
             async with engine.connect() as conn:
                 assert (await conn.execute(sa.text("SELECT 1"))).scalar() == 1
             assert await managed.grants_reachable()
@@ -137,28 +155,36 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
         await engine.dispose()
 
 
-@pytest.mark.parametrize("media", [
-    {"media.enabled": True},
-    {"media.rustfs.enabled": True, "media.rustfs.endpoint": "http://127.0.0.1:9"},
-], ids=["no media key", "rustfs without its keys"])
-async def test_files_bytes_without_their_key_are_unavailable_and_no_folder_is_made(
+@pytest.mark.parametrize(("rustfs", "key"), [
+    ({}, False),
+    ({"enabled": True, "endpoint": "http://127.0.0.1:9"}, True),
+    ({}, True),
+], ids=["no media key", "rustfs without its keys", "a media folder"])
+async def test_files_bytes_without_their_store_are_unavailable_and_no_folder_is_touched(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
-    monkeypatch: pytest.MonkeyPatch, media: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch, rustfs: dict[str, Any], key: bool,
 ) -> None:
-    from tests.builders import override_config
-
-    if "media.rustfs.enabled" in media:
+    if key:
         monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", "A" * 43 + "=")
     else:
         monkeypatch.delenv("MEDIA_ENCRYPTION_KEY", raising=False)
     monkeypatch.delenv("RUSTFS_ROOT_USER", raising=False)
     monkeypatch.delenv("RUSTFS_ROOT_PASSWORD", raising=False)
+    media = tmp_path / "data" / "media"
+    aside = media / "ab" / f".ab{'c' * 62}.deleting"
+    if key and not rustfs:
+        # A file Nora set aside while deleting it: a folder store's first read would put it back.
+        aside.parent.mkdir(parents=True)
+        aside.write_bytes(b"sealed")
     cfg = door_config(example_config, tmp_path, ory)
-    cfg = override_config(cfg, {"media.rustfs": cfg.media.rustfs.model_copy(update={
-        k.rsplit(".", 1)[1]: v for k, v in media.items() if k.startswith("media.rustfs.")})})
+    cfg = override_config(cfg, {"media.enabled": True,
+                                "media.rustfs": cfg.media.rustfs.model_copy(update=rustfs)})
     async with door_world(cfg, clean_pg_url) as world:
-        key = encode_blob_key(world.document, "a" * 64)
-        status, body = await world.get(f"/v1/files/blobs/{key}", headers=world.headers)
+        blob = encode_blob_key(world.document, "a" * 64)
+        status, body = await world.get(f"/v1/files/blobs/{blob}", headers=world.headers)
 
     assert (status, body["outcome"]) == (503, "unavailable")
-    assert not (tmp_path / "data" / "media").exists()
+    if key and not rustfs:
+        assert {p.name for p in media.rglob("*")} == {"ab", aside.name}
+    else:
+        assert not media.exists()

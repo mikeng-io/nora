@@ -423,9 +423,6 @@ async def _public_door(args: argparse.Namespace) -> int:
     except PublicDoorStartupError as exc:
         print(f"public door not started: {exc}", file=sys.stderr)
         return 1
-    except OSError as exc:
-        print(f"public door not started: port unavailable ({exc.strerror})", file=sys.stderr)
-        return 1
     return 0
 
 
