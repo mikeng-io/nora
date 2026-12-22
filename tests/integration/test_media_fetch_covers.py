@@ -10,14 +10,14 @@ from nora.agent.toolkit.files import _COVER_NOTE
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.testing import FakeMediaObjectStore
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     PNG_SHA,
     RED_PNG,
     _append_image,
     _call,
     _comprehended,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     wiring as wiring,
 )
 

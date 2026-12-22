@@ -567,8 +567,7 @@ class _NoStore:
 
 
 async def _one_window_clip(args, timeout_seconds, data):
-    """`_run_video`'s stand-in: ffprobe says 12.5 s, each window cut is some
-    bytes. No ffmpeg runs (the shape `tests/test_media_fetch.py` uses)."""
+    """Stand in for `_run_video`: a 12.5 s clip whose windows are a few bytes."""
     if args[0] == "ffprobe":
         return 0, b"12.5", b""
     return 0, b"window " + data[:24], b""

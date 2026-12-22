@@ -17,7 +17,7 @@ from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
-from tests.unit.test_instagram_read_links import (
+from tests.unit.instagram_read_links_helpers import (
     _G1,
     _HOSTILE,
     _POST,
@@ -35,13 +35,13 @@ from tests.unit.test_instagram_read_links import (
     _roster,
     _story_link,
 )
-from tests.unit.test_instagram_read_links import (
+from tests.unit.instagram_read_links_helpers import (
     bridge as bridge,
 )
-from tests.unit.test_instagram_read_links import (
+from tests.unit.instagram_read_links_helpers import (
     persons as persons,
 )
-from tests.unit.test_instagram_read_links import (
+from tests.unit.instagram_read_links_helpers import (
     world as world,
 )
 

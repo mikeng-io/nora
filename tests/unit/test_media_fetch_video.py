@@ -12,7 +12,7 @@ from nora.testing import (
     FakeMediaDescriptionStore,
     FakeMediaObjectStore,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     KEY_B,
     PNG_SHA,
     RED_PNG,
@@ -24,7 +24,7 @@ from tests.test_media_fetch import (
     _RecordingVisionClient,
     _WindowVision,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     wiring as wiring,
 )
 

@@ -795,6 +795,10 @@
  "tests/integration/test_version.py": {
   "internal_docstrings": 1
  },
+ "tests/media_fetch_helpers.py": {
+  "comment_blocks": 7,
+  "internal_docstrings": 3
+ },
  "tests/offline_eval_evaluators.py": {
   "comment_blocks": 2
  },
@@ -920,10 +924,6 @@
  "tests/test_media_describers.py": {
   "comment_blocks": 1
  },
- "tests/test_media_fetch.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 3
- },
  "tests/test_metrics_export.py": {
   "comment_blocks": 1
  },
@@ -1031,6 +1031,9 @@
  "tests/test_whereis.py": {
   "comment_blocks": 3,
   "file_lines": 1238
+ },
+ "tests/unit/instagram_read_links_helpers.py": {
+  "comment_blocks": 1
  },
  "tests/unit/nora_computer_harness.py": {
   "comment_blocks": 2
@@ -1162,11 +1165,8 @@
  "tests/unit/test_instagram_parser.py": {
   "comment_blocks": 3
  },
- "tests/unit/test_instagram_read_links.py": {
-  "comment_blocks": 1
- },
  "tests/unit/test_instagram_read_readings.py": {
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/unit/test_instagram_roster.py": {
   "comment_blocks": 1

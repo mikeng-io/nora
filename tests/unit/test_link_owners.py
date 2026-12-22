@@ -210,14 +210,8 @@ def test_redirect_composes_the_unreadable_note_from_owner_and_fetcher_slots():
 
 
 def test_the_composed_note_matches_every_live_string():
-    """The four strings `web_fetch` and
-    `media_fetch` return for an Instagram link (`_INSTAGRAM_PAGE_LINK`,
-    `_INSTAGRAM_MOBILE_PAGE_LINK`, `_WEB_FETCH_INSTAGRAM_PAGE`,
-    `_WEB_FETCH_INSTAGRAM_MOBILE_PAGE`, all imported by
-    `tests/test_media_fetch.py`/`tests/unit/test_social_tool_notes.py`
-    unchanged) are reproduced byte-for-byte by composing `owner.label`/
-    `.tool`/`.param` and each fetcher's OWN `link_inputs` entry off
-    `NATIVE_TOOLS` — never by a fetcher-held literal."""
+    """Composing a note from the owner and the fetcher's `link_inputs` gives the four Instagram
+    strings `web_fetch` and `media_fetch` return, byte for byte."""
     readable_owner, readable_claim = owner_of(_INSTAGRAM_PAGE_URL)
     unreadable_owner, unreadable_claim = owner_of(_INSTAGRAM_MOBILE_URL)
     media_link_input = NATIVE_TOOLS["media_fetch"].link_inputs[0]

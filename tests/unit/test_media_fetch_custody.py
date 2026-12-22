@@ -12,7 +12,7 @@ from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeMediaObjectStore,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     _DASHES,
     PNG_SHA,
     _append_image,
@@ -25,7 +25,7 @@ from tests.test_media_fetch import (
     _video_download,
     _WindowVision,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     wiring as wiring,
 )
 
