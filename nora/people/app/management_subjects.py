@@ -116,10 +116,17 @@ async def list_subjects(
     readable = {place: readable_actions(place, reach) for place in scope}
     opened = tuple(place for place, actions in readable.items() if actions)
     partial = any(not place.listed for place in scope)
-    # Nobody found where a space could not be listed is not nobody.
-    nobody = SubjectsPage(subjects=(), after=None, partial=True) if partial else None
+
+    async def nobody() -> tuple[Outcome, SubjectsPage | None]:
+        # Nobody found where a space could not be listed is not nobody.
+        if not partial:
+            return complete(), None
+        if not await still_held(reach, authority=authority):
+            return unavailable("reach-changed"), None
+        return complete(), SubjectsPage(subjects=(), after=None, partial=True)
+
     if not opened:
-        return complete(), nobody
+        return await nobody()
     pending = await pending_on(
         record, bindings, topology, frozenset(place.address for place in opened))
     if pending is None:
@@ -136,7 +143,7 @@ async def list_subjects(
         raise InvalidCursorError("invalid subjects cursor")
     page = _cut(found, limit, bound)
     if not page:
-        return complete(), nobody
+        return await nobody()
     rows = await reads.statements_of(question, tuple(item.holder for item in page))
     held = _gathered(opened, rows, reach, services, pending)
     subjects = tuple(
@@ -146,7 +153,7 @@ async def list_subjects(
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     if not subjects:
-        return complete(), nobody
+        return await nobody()
     more = len(page) < len(found)
     return complete(), SubjectsPage(
         subjects=subjects, after=page[-1].holder if more else None,

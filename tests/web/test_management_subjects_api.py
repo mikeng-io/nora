@@ -349,6 +349,10 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
         ("ok", [], False, family["from"])] * 2
     whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
     assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
+    # An action lost while it was asked releases not even that.
+    world.grants.lose = _allow("wsadmin", Action.MANAGE_GRANTS, HOME)
+    refused = await get(_subjects(rid[FAMILY], "&person=nobody-known"), "wsadmin")
+    assert (refused["outcome"], refused["payload"]) == ("unavailable", None)
 
 
 async def test_an_action_lost_before_release_releases_nothing(

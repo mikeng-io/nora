@@ -76,7 +76,7 @@ async def test_past_the_examined_bound_a_page_is_partial_and_names_no_hidden_row
     await claim(scenario, "claim:seen-oldest", at=ago(hours=5))
     page = await door.payload(limit=1, until=_iso(NOW))
     assert [item["id"] for item in page["items"]] == ["claim:seen-newest"]
-    assert page["complete"] is True and page["next_cursor"]  # The cursor brings the rest.
+    assert page["complete"] is True and page["next_cursor"]  # The walk goes on from here.
     following = await door.payload(limit=1, until=_iso(NOW), cursor=page["next_cursor"])
     assert following["items"] == [] and following["complete"] is False
     assert following["next_cursor"] is None
