@@ -84,7 +84,8 @@ _ENV = {
 
 
 def test_the_entry_reads_its_environment_and_keeps_the_token_out_of_its_repr():
-    cfg = _entry().config_from_env(dict(_ENV))
+    cfg = _entry().config_from_env({**_ENV, "TELEGRAM_API_BASE": "http://elsewhere.invalid"})
+    assert cfg.api_base == "https://api.telegram.org", "no setting can send the token elsewhere"
     assert (cfg.account_key, cfg.port, cfg.stream) == ("tg-acct-1", 18094,
                                                        "nq:in:telegram:tg-acct-1")
     assert "GENERATEDfake" not in repr(cfg)

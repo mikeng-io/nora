@@ -571,3 +571,17 @@ async def test_the_bot_token_reaches_no_log_span_metric_or_answer(world, caplog,
           if not r.name.startswith(("aiohttp.access", "aiohttp.server")))])
     assert SECRET not in surfaces
     await adapter.close()
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer generated-wrong"}],
+                         ids=["none", "wrong"])
+async def test_every_route_refuses_a_caller_without_the_bearer(world, headers):
+    bridge = world.bridge()
+    client = await world.client(bridge)
+    routes = [(r.method, r.resource.canonical.replace("{aid}", "x"))
+              for r in client.server.app.router.routes() if r.method != "HEAD"]
+    assert len(routes) == 5
+    for method, path in routes:
+        assert (await client.request(method, path, headers=headers)).status == 401, path
+    allowed = await client.get("/v1/health", headers={"Authorization": f"Bearer {BEARER}"})
+    assert allowed.status == 200  # positive control

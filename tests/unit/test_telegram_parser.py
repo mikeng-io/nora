@@ -193,3 +193,20 @@ def test_kinds_not_captured_are_counted_as_uncaptured(update, reason):
     parsed = _parse(**update)
     assert isinstance(parsed, Passed)
     assert (parsed.reason, parsed.outcome) == (reason, "uncaptured")
+
+
+def test_a_forwarded_message_is_marked_and_its_mention_does_not_address_her():
+    text = "@nora_test_bot do this"
+    fields = {"text": text, "entities": [_mention_entity(text, "@nora_test_bot")]}
+    origin = {"type": "hidden_user", "sender_user_name": "Somebody", "date": 1766000000}
+    forwarded = _captured(_msg(**fields, forward_origin=origin))
+    assert (forwarded.body, forwarded.mentions) == (f"[forwarded message] {text}", frozenset())
+    assert _captured(_msg(**fields)).mentions == {"7000000001"}  # positive control
+
+
+def test_a_channels_post_in_its_discussion_group_is_the_channel_speaking():
+    channel = {"id": -1009000000009, "type": "channel", "title": "Sample channel"}
+    msg = _captured(_msg(text="news", sender_chat=channel, is_automatic_forward=True,
+                         forward_origin={"type": "channel", "chat": channel, "message_id": 7,
+                                         "date": 1766000000}))
+    assert (msg.sender_id, msg.body) == ("chat:-1009000000009", "news")

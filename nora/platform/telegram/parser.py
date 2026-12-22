@@ -204,10 +204,15 @@ def parse_update(update: Any, me: BotSelf) -> Captured | Passed:
     text: str = raw_text if isinstance(raw_text, str) else ""
     entities = message.get("entities" if has_text else "caption_entities")
     media = _media(message)
+    # A member passing on somebody's words did not write them, or call her by them. A
+    # channel's own post copied into its discussion group is the channel speaking.
+    forwarded = "forward_origin" in message and not message.get("is_automatic_forward")
     parts = [text.strip()] if text.strip() else []
     parts += [render_placeholder(label_for(ref)) for ref in media]
     if not parts:
         return Passed(uid, "no_content")
+    if forwarded:
+        parts.insert(0, "[forwarded message]")
     date = message.get("date")
     return Captured(uid, NormalizedMessage(
         platform=PLATFORM,
@@ -218,7 +223,7 @@ def parse_update(update: Any, me: BotSelf) -> Captured | Passed:
         timestamp=date * 1000 if isinstance(date, int) else 0,
         body=" ".join(parts),
         raw=message,
-        mentions=_mentions(text, entities, me),
+        mentions=frozenset() if forwarded else _mentions(text, entities, me),
         quote=_quote(message),
         media=media,
         message_id=str(message["message_id"]),

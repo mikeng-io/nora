@@ -39,7 +39,7 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
         raise SystemExit("TELEGRAM_BOT_TOKEN is required")
     return TelegramBridgeConfig(
         account_key=account_key, api_token=api_token, bot_token=bot_token,
-        api_base=env.get("TELEGRAM_API_BASE", DEFAULT_BASE_URL),
+        api_base=DEFAULT_BASE_URL,  # not a setting: the token goes wherever this points
         port=int(env.get("NORA_BRIDGE_PORT", "18094")),
         redis_url=env["NORA_REDIS_URL"],
         database_url=env["DATABASE_URL"],
