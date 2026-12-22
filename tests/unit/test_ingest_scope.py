@@ -77,4 +77,5 @@ async def test_a_private_message_is_never_recorded_even_in_a_listed_room(
     dm = _msg(room, platform=platform, conversation_type="dm", sender="+85200000001")
     assert await scope.run(message=dm, policy=policy, metrics=metrics) is False
     assert metrics.get("nora_denied_conversations_total", platform=platform) == 1
+    assert "private message" in caplog.text
     assert room not in caplog.text and "+85200000001" not in caplog.text

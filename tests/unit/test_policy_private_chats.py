@@ -20,7 +20,10 @@ def _file(tmp_path, body):
 def test_a_private_chat_is_refused_as_a_room_without_repeating_its_id(
     tmp_path, platform, private, listed,
 ):
-    body = f'default = "deny"\n[[conversations]]\nplatform = "{platform}"\npersons = ["miles"]\n'
+    body = (
+        f'default = "deny"\n[[conversations]]\nplatform = "{platform}"\nlabel = "Room"\n'
+        'persons = ["miles"]\n'
+    )
     with pytest.raises(PolicyError, match="names a private chat") as refused:
         load_policy(_file(tmp_path, body + listed.format(private) + "\n"))
     assert private not in str(refused.value)
