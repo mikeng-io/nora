@@ -21,6 +21,7 @@ the body. What belongs HERE is what both must agree on: that the arguments are
 accepted at all, that they are keyword-safe, and that neither implementation
 turns a decorated send into a failure.
 """
+# ruff: noqa: F811 - pytest resolves the imported telegram_database fixture by name.
 
 import inspect
 
@@ -37,11 +38,17 @@ from nora.domain.ports import (
     TextStyle,
 )
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import FakeAdapter
+from tests.contract.telegram_rig import (  # noqa: F401 — telegram_database is a fixture
+    TELEGRAM_GROUP,
+    telegram_adapter,
+    telegram_database,
+)
 
 GROUP = ConversationTarget("signal", "Z3JvdXA=", "group")
 DISCORD_GROUP = ConversationTarget("discord", "111/222", "group")
@@ -61,6 +68,8 @@ def _target_for(adapter):
         return WHATSAPP_GROUP
     if platform == "instagram":
         return INSTAGRAM_GROUP
+    if platform == "telegram":
+        return TELEGRAM_GROUP
     return GROUP
 ACI = "b9f1c2de-4a55-4c1e-9a77-0c1d2e3f4a5b"
 MENTION = Mention(start=0, length=8, recipient=ACI)
@@ -128,35 +137,48 @@ async def _instagram_adapter(aiohttp_server, *, status: int = 200):
     return InstagramAdapter(str(server.make_url("")).rstrip("/"))
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "fake"])
-async def working(request, aiohttp_server):
-    if request.param == "signal":
-        return await _signal_adapter(aiohttp_server)
-    if request.param == "discord":
-        return await _discord_adapter(aiohttp_server)
-    if request.param == "whatsapp":
-        return await _whatsapp_adapter(aiohttp_server)
-    if request.param == "instagram":
-        return await _instagram_adapter(aiohttp_server)
-    return FakeAdapter(account="+15550000000")
+async def _built(name: str, aiohttp_server, *, broken: bool):
+    status = 500 if broken else 200
+    if name == "signal":
+        return await _signal_adapter(aiohttp_server, status=status)
+    if name == "discord":
+        return await _discord_adapter(aiohttp_server, status=status)
+    if name == "whatsapp":
+        return await _whatsapp_adapter(aiohttp_server, status=status)
+    if name == "instagram":
+        return await _instagram_adapter(aiohttp_server, status=status)
+    return FakeAdapter(account="+15550000000", succeed=not broken)
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "fake"])
-async def broken(request, aiohttp_server):
+async def _adapter(request, aiohttp_server, telegram_database, *, broken: bool):
+    """Telegram's is the shared bridge client over the real bridge; the rest stand alone."""
+    if request.param == "telegram":
+        async with telegram_adapter(
+                aiohttp_server, telegram_database,
+                request.getfixturevalue("tmp_path"),
+                refusal=(400, "Bad Request: chat not found", None) if broken else None,
+        ) as adapter:
+            yield adapter
+        return
+    yield await _built(request.param, aiohttp_server, broken=broken)
+
+
+@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "telegram", "fake"])
+async def working(request, aiohttp_server, telegram_database):
+    async for adapter in _adapter(request, aiohttp_server, telegram_database, broken=False):
+        yield adapter
+
+
+@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "telegram", "fake"])
+async def broken(request, aiohttp_server, telegram_database):
     """An adapter whose transport refuses the send."""
-    if request.param == "signal":
-        return await _signal_adapter(aiohttp_server, status=500)
-    if request.param == "discord":
-        return await _discord_adapter(aiohttp_server, status=500)
-    if request.param == "whatsapp":
-        return await _whatsapp_adapter(aiohttp_server, status=500)
-    if request.param == "instagram":
-        return await _instagram_adapter(aiohttp_server, status=500)
-    return FakeAdapter(account="+15550000000", succeed=False)
+    async for adapter in _adapter(request, aiohttp_server, telegram_database, broken=True):
+        yield adapter
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
+             FakeAdapter],
 )
 def test_send_accepts_the_ports_decoration_parameters(impl):
     """`isinstance` against a runtime_checkable Protocol only checks NAMES, so
@@ -172,7 +194,8 @@ def test_send_accepts_the_ports_decoration_parameters(impl):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
+             FakeAdapter],
 )
 def test_both_implementations_are_platform_adapters(impl):
     if impl is SignalAdapter:
@@ -181,6 +204,8 @@ def test_both_implementations_are_platform_adapters(impl):
         instance = impl("tok")
     elif impl in (WhatsAppAdapter, InstagramAdapter):
         instance = impl("http://x")
+    elif impl is BridgeAdapter:
+        instance = impl("telegram", BridgeEndpoint("http://x", "t"))
     else:
         instance = impl()
     assert isinstance(instance, PlatformAdapter)
