@@ -47,6 +47,7 @@ class Change:
 
 FilesCollection = Literal["documents", "revisions"]
 GraphCollection = Literal["messages"]
+MusicCollection = Literal["lists", "songs"]
 
 
 @dataclass(frozen=True)
@@ -63,10 +64,11 @@ class ChangeShape:
 
 # Every contract that publishes changes. Any role that can log in may NOTIFY, so a payload naming
 # anything outside these shapes is unreadable; a files scope is (platform, conversation id),
-# a graph scope is the one person whose direct line changed.
+# a graph scope is the one person whose direct line changed, a music scope the unit.
 CHANGE_SHAPES: Mapping[ContractName, ChangeShape] = MappingProxyType({
     ContractName.FILES: ChangeShape(frozenset(get_args(FilesCollection)), 2),
     ContractName.GRAPH: ChangeShape(frozenset(get_args(GraphCollection)), 1),
+    ContractName.MUSIC: ChangeShape(frozenset(get_args(MusicCollection)), 1),
 })
 
 
