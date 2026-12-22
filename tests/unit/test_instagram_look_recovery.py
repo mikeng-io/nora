@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter
 
 import pytest
@@ -65,10 +66,7 @@ async def test_the_router_forwards_media_fetch_for_a_post_and_never_for_a_search
 
 
 async def test_two_batched_calls_share_one_turns_four_slots(world):
-    """Two `instagram_read` calls in ONE turn (the model batches them) share
-    the turn's four slots: six looks, never more than four at once. (A
-    look that waits for a slot may then be a cache hit, so fewer than six
-    reach the vision client; four at once is the positive control.)"""
+    """Test two batched calls share one turns four slots."""
     world.vision.delay = 0.3
     read = world.make()
     await asyncio.gather(
@@ -78,24 +76,96 @@ async def test_two_batched_calls_share_one_turns_four_slots(world):
     assert world.vision.peak == 4
 
 
-async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(world):
-    """The story result points her at `media_fetch(url=...)` on a frame. That
-    call is the MODEL's own (`caller=model`), and it must not persist the
-    frame either: this turn's story links are remembered and read without
-    writing. The positive control is the same turn's `media_fetch` on a link
-    that is not a story frame, which does write."""
+# Ten generated frames: one read, one whose download fails, four videos (the fourth over the
+# video cap) and two past the item cap.
+def _story_frames() -> list[dict]:
+    kinds = ["image", "image", "video", "video", "video", "video", "image", "image", "image",
+             "image"]
+    return [
+        {"kind": kind, "taken_at": 1700000000 + n,
+         "url": f"https://scontent.cdninstagram.com/v/t51/synth-frame-{n}."
+                f"{'mp4' if kind == 'video' else 'jpg'}?oh=00_A&oe=0"}
+        for n, kind in enumerate(kinds)
+    ]
+
+
+async def test_a_story_names_every_frame_by_a_turn_code_and_never_by_its_link(world):
+    """No frame link reaches the model; every frame, read or not, opens by its code, writes
+    nothing durable, and answers as a story; a code the turn did not mint fails closed with no
+    download; an ordinary link in the same turn still keeps and caches (the positive control)."""
+    frames = _story_frames()
+    world.bridge.story["body"]["items"] = frames
+    world.downloads.fail.add(frames[1]["url"])
+    kept = FakeMediaObjectStore()
+    world.reconfigure(media_store=kept)
     tools = world.tools()
-    story = await tools["instagram_read"](person="Quinn", what="story")
-    frame = story["items"][0]["url"]
-    assert world.descriptions.remembered == []
 
-    out = await tools["media_fetch"](url=frame)
-    assert out["status"] == "ok"
-    assert world.descriptions.remembered == []
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
+    story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
 
-    await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    assert story["status"] == "ok" and story["source_kind"] == "instagram_story"
+    dumped = json.dumps(story)
+    assert "cdninstagram" not in dumped and "synth-frame" not in dumped
+    assert all("url" not in item for item in story["items"])
+    codes = [item["code"] for item in story["items"]]
+    assert len(codes) == len(frames) == len(set(codes))
+    assert all(code.startswith("igstory-") for code in codes)
+    body = _inside_the_wrap(story["text"])
+    assert "not seen: it could not be looked at just now" in body
+    assert "media_fetch(code=...) with its code reads it" in body   # over the video cap
+    assert "past the first" in body
+    assert "media_fetch(url=" not in dumped
+    assert world.descriptions.remembered == [] and world.videos.puts == [] and kept.saved == []
+
+    world.downloads.fail.clear()
+    for code in codes:
+        out = await tools["media_fetch"](code=code, question="what is in it?")
+        assert out["status"] == "ok", (code, out)
+        assert out["source_kind"] == "instagram_story" and out["code"] == code
+    plain = await tools["media_fetch"](code=codes[0])
+    as_url = await tools["media_fetch"](url=codes[2])
+    for out, code in ((plain, codes[0]), (as_url, codes[2])):
+        assert out["status"] == "ok" and out["source_kind"] == "instagram_story"
+        assert out["code"] == code
+    assert world.descriptions.remembered == [] and world.videos.puts == [] and kept.saved == []
+
+    downloads = len(world.downloads.urls)
+    for bad in (codes[0][:-1] + ("0" if codes[0][-1] != "0" else "1"), "igstory-unknown"):
+        for out in (await tools["media_fetch"](code=bad, question="what is it?"),
+                    await tools["media_fetch"](url=bad)):
+            assert out["status"] == "nothing_found" and out["source_kind"] == "instagram_story"
+            assert "no longer valid in this turn" in out["note"]
+            assert "code" not in out
+    stale = await world.tools()["media_fetch"](code=codes[0])
+    assert stale["status"] == "nothing_found" and stale["source_kind"] == "instagram_story"
+    assert len(world.downloads.urls) == downloads
+    assert world.descriptions.remembered == [] and world.videos.puts == [] and kept.saved == []
+
+    other = await tools["media_fetch"](
+        url="https://scontent.cdninstagram.com/v/t51/igstory-elsewhere.jpg")
+    assert other["status"] == "ok" and "source_kind" not in other
     assert len(world.descriptions.remembered) == 1
+    assert len(kept.saved) == 1
+
+
+async def test_a_story_frame_is_never_answered_from_a_cached_reading_of_the_same_bytes(world):
+    """The same media read outside a story fills both caches. The frames are still looked at
+    afresh, by the automatic read and by a follow-up on the frame's code."""
+    tools = world.tools()
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert world.descriptions.remembered and world.videos.puts
+    seeded = len(world.vision.prompts)
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert len(world.vision.prompts) == seeded   # the caches do serve these bytes
+
+    story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
+    assert story["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + len(story["items"])
+
+    for item in story["items"]:
+        assert (await tools["media_fetch"](code=item["code"]))["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + 2 * len(story["items"])
 
 
 async def test_shorter_windows_do_not_shrink_the_automatic_read_limit(world):
@@ -171,13 +241,7 @@ def _video_ref(out: dict) -> dict:
 async def test_a_timed_out_opening_window_gets_its_recovery_on_the_real_path(
     world, monkeypatch,
 ):
-    """The reel incident, through the REAL `instagram_read` → item envelope →
-    `media_fetch` → render path: the opening window times out once, is owed
-    its ONE recovery attempt inside the item's own allowance, and answers;
-    the tail — which answered — is never re-asked. The item's shows line
-    covers both windows and its reference carries the kept media's `code`,
-    which a follow-up `media_fetch(code=...)` resolves from the HELD bytes:
-    no second download, no expiring url to re-type."""
+    """Test a timed out opening window gets its recovery on the real path."""
     monkeypatch.setattr(_preprocess, "_run_video", _two_window_clip)
     index = FakeMediaObjectStore()
     vision = ScriptedVision(first_timeout={b"window@0"})
