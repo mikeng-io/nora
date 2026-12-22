@@ -90,8 +90,9 @@ one's exact name and shape.
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,
   by holders of manage grants or delegate there. *Subjects* are their holders within
-  one resource and below it, each with every statement of theirs there that the same
-  rule shows: a page counts holders and never cuts one.
+  one resource and what *resources* shows beneath it, parent by parent, each with every
+  statement of theirs there that the same rule shows: a page counts holders and never
+  cuts one.
 
 ## Telling Nora something
 
