@@ -63,8 +63,9 @@ executable before the journal records it is outside the guarantee.
 
 ## Outbound effects and receipts
 
-Text, quoted replies, reactions and attachments go out through the platform
-contract. A quote names the author and sent time of its target. A confirmed
+Text, quoted replies, reactions, attachments, polls and poll votes go out
+through the platform contract. A vote replaces her earlier selection, so each
+vote on one poll carries a higher count than the last. A quote names the author and sent time of its target. A confirmed
 send returns the sent time that identifies the message later; an unconfirmed one
 returns none and is never resent. A reaction is also an act with its own
 identity.
@@ -72,8 +73,8 @@ identity.
 ## Media and native observations
 
 Attachments are held in bridge custody until the app has copied them
-([platform](README.md)). Reactions, edits and deletions enter as typed events
-([observations](observations.md)); Signal reports no poll or pin objects.
+([platform](README.md)). Reactions, edits, deletions, polls, votes and pins
+enter as typed events ([observations](observations.md)).
 
 ## Liveness and recovery
 

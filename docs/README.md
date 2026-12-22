@@ -70,6 +70,7 @@
 | design | [design/platform/liveness.md](design/platform/liveness.md) | how one platform's failure stays on that platform and a degraded platform recovers without a restart |
 | design | [design/platform/observations.md](design/platform/observations.md) | native platform events beyond speech, captured as typed observation items with explicit coverage |
 | design | [design/platform/signal.md](design/platform/signal.md) | how Signal joins Nora through a wrapped signal-cli account |
+| design | [design/platform/telegram.md](design/platform/telegram.md) | how Telegram joins Nora through a bot account and the telegram bridge |
 | design | [design/platform/whatsapp.md](design/platform/whatsapp.md) | how WhatsApp joins Nora through a companion-device bridge |
 | design | [design/presence/README.md](design/presence/README.md) | presence sources, the spatial collector, its episodes and the shared presence head |
 | design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |

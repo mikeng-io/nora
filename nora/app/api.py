@@ -73,6 +73,7 @@ from nora.people import (
     rooms_route,
     sessions_route,
     sign_in_steps,
+    unavailable_sign_in_steps,
     viewer_scopes,
 )
 from nora.policy import Policy
@@ -87,6 +88,7 @@ from nora.web.v1 import (
     build_door,
 )
 from nora.web.v1.changes import Clock
+from nora.web.v1.services import Services, service_reach
 
 log = logging.getLogger("nora.app.api")
 
@@ -132,19 +134,26 @@ def build_private_door(
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
     token: str,
+    operations: Sequence[OperationRoute] = (),
+    services: Services | None = None,
 ) -> web.Application:
-    """Build the instrumented private door over the routes it is given. It takes no sign-in
-    step and ignores browser cookies."""
+    """Build the instrumented private door over the routes it is given: the operator, and each
+    registered service within its registration. It takes no sign-in step and ignores cookies."""
+    known = services if services is not None else Services()
+    known.check_served(operations)
 
     def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token)
+        return identify_operator(authorization, token=token) or known.identify(authorization)
 
     app = build_door(
         routes=routes,
         identify=_identify,
         record=_make_recorder(metrics),
         trace_id=current_trace_id,
+        operations=operations,
+        record_operation=_make_operation_recorder(metrics),
     )
+    app.middlewares.append(service_reach)
     instrument_aiohttp_app(app)
     return app
 
@@ -156,6 +165,7 @@ def build_public_door(
     bindings: BindingStore,
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
+    sign_in_unavailable: bool = False,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -167,8 +177,10 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
-    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    if sign_in is not None and sign_in_unavailable:
+        raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
     if issuer is not None and not (issuer_url and resource_url):
@@ -201,7 +213,8 @@ def build_public_door(
             sessions=sessions,
         )
 
-    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    steps = (sign_in_steps(sign_in) if sign_in is not None
+             else unavailable_sign_in_steps() if sign_in_unavailable else ())
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
@@ -530,16 +543,18 @@ async def open_private_door(
     *,
     token: str,
     port: int = PRIVATE_API_PORT,
+    services: Services | None = None,
 ) -> web.AppRunner | None:
-    """Open the private door when there is an operator token. A port it cannot have leaves the
-    door closed and Nora running: nobody's conversation depends on it."""
-    if not token:
+    """Open the private door when there is an operator token or a registered service. A port it
+    cannot have leaves the door closed and Nora running: nobody's conversation depends on it."""
+    if not token and not services:
         log.info("private api door not opened: %s is unset", OPERATOR_TOKEN_ENV)
         return None
     app = build_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        services=services,
     )
     try:
         runner = await serve(app, port, host=PRIVATE_API_HOST)

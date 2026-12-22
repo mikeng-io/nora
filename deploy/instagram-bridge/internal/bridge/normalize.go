@@ -108,6 +108,12 @@ func isPersonMention(rangeType string) bool {
 	return rangeType == "" || rangeType == "PROFILE"
 }
 
+// isEveryoneMention is ids.is_everyone_mention: the THREAD range, Instagram's
+// tag-everyone, whose fbid is the chat's id.
+func isEveryoneMention(rangeType string) bool {
+	return rangeType == "THREAD"
+}
+
 // mediaLabel reduces a ref to one of the closed LABELS set.
 func mediaLabel(mediaType string, sticker, onDemand bool) string {
 	if sticker {
@@ -231,6 +237,17 @@ func sharedLine(shared map[string]any) (line string, kind LinkKind, link string)
 		line += " — " + caption
 	}
 	return "[" + line + "]", kind, link
+}
+
+// tagsEveryone is _tags_everyone: whether any mention is the THREAD range.
+func tagsEveryone(entries any) bool {
+	list, _ := entries.([]any)
+	for _, e := range list {
+		if m, ok := e.(map[string]any); ok && isEveryoneMention(str(m, "range_type")) {
+			return true
+		}
+	}
+	return false
 }
 
 // mentionedIDs is _mentioned_ids: person mentions only, fbids.
@@ -384,6 +401,7 @@ func normalizeMessage(m map[string]any, accountKey string, key []byte, keyVersio
 		"body":              strings.Join(parts, " "),
 		"raw":               m,
 		"mentions":          mentionedIDs(m["mentions"]),
+		"tags_everyone":     tagsEveryone(m["mentions"]),
 		"quote":             quoteOf(m["reply_to"]),
 		"media":             refsList(refs),
 		"message_id":        messageID,

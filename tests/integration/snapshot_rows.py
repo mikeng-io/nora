@@ -649,6 +649,8 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "otp_attempt": lambda n: {
         "challenge_id": _uuid("otp", n), "ok": False, "attempted_at": T0,
     },
+    # 0184_otp_claim: the sender's claim of a request, holding its code's hash.
+    "otp_claim": lambda n: {"challenge_id": _uuid("otp", n), "code_hash": f"{n:064x}"},
     # 0100_lessons: a lesson, and one revision of it.
     "lesson": lambda n: {"id": _uuid("ls", n), "unit": "friends", "created_at": MS0 + n},
     "lesson_revision": lambda n: {

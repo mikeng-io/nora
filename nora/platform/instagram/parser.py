@@ -13,7 +13,7 @@ from dataclasses import replace
 from ...domain.instagram_links import is_handle, link_shape, parse_link
 from ...domain.media import MediaRef, label_for, render_placeholder
 from ...domain.models import EditTarget, NormalizedMessage, Quote, Touch
-from .ids import conversation_id_for, fbid_form, is_person_mention
+from .ids import conversation_id_for, fbid_form, is_everyone_mention, is_person_mention
 
 log = logging.getLogger("nora.instagram.parser")
 
@@ -209,6 +209,12 @@ def _mentioned_ids(entries: object) -> frozenset[str]:
     return frozenset(out)
 
 
+def _tags_everyone(entries: object) -> bool:
+    """Whether any structured mention is the THREAD range, which names the whole chat."""
+    return isinstance(entries, list) and any(
+        isinstance(m, dict) and is_everyone_mention(m.get("range_type")) for m in entries)
+
+
 def _quoted(reply_to: object) -> Quote | None:
     """Normalize the author for admission. Zero means the quote carried only a parent ID."""
     if not isinstance(reply_to, dict):
@@ -352,6 +358,7 @@ def parse_event(event: dict) -> NormalizedMessage | None:
             body=" ".join(parts),
             raw=event,
             mentions=_mentioned_ids(event.get("mentions")),
+            tags_everyone=_tags_everyone(event.get("mentions")),
             quote=_quoted(event.get("reply_to")),
             media=refs,
             # Preserve the platform message ID for reaction and withdrawal targets.

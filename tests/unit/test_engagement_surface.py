@@ -28,6 +28,7 @@ FIRE = frozenset(
         "media_fetch",
         "media_search",
         "message_send",
+        "poll_create",
         "graph_read",
         "graph_search",
         "clock_read",

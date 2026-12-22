@@ -134,6 +134,47 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+## The public API door
+
+`[api.public]` configures `nora public-door`, a process that serves Nora's public
+API door on its own from the same image. It is off unless `enabled = true`. The
+command refuses to start, and opens no port, unless `[identity] backend =
+"managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
+variable `[store] database_url_env` names resolves and the doctrine loads. The
+refusal names the setting.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether the command serves the door |
+| `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
+| `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
+| `pool_size` | `4` | the most connections its requests use, with no overflow |
+| `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
+
+It holds at most `pool_size + 2` database connections: the requests' pool, the
+change stream's listener, and one connection of readiness's own, with its own
+limits. It runs no migration: it is ready only while its database is at the
+schema head of its image, and Kratos (admin and public) and Keto answer.
+`GET` or `HEAD` on `/live` and `/ready` answer anyone at its root and name
+nothing; while it is not ready, every other request is unavailable. Policy and
+identity reload as they do in Nora. It records the circle audiences it serves,
+as Nora does. It keeps metrics but does not serve them.
+
+What it does not do:
+
+- It cannot send a sign-in code, so both sign-in steps answer unavailable.
+- A new portal message is never recorded here: sending one answers unavailable.
+- Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
+  key they are unavailable; the door never reads or makes a media folder.
+- A Discord server in the policy has its channels listed only by a running Nora.
+  Reads that need rooms then answer unavailable, and the door says so once at start.
+- It has no client sign-in.
+
+Run exactly one of these processes. Locks on an operation's identity and the
+count of grant writes are kept in one process, so with a second door, or a Nora
+writing beside it, the same operation id can be taken twice across the two, and a
+change of access made in Nora can show here up to a minute late.
+
 ## Model endpoints
 
 ```toml
@@ -202,8 +243,10 @@ picker; neither setting enables or chooses the agent's reaction.
 | RUSTFS_ROOT_USER/PASSWORD | credentials | RustFS native env; Nora custody refs | generated synthetic blob write/read/remove under operator scope |
 | DISCORD_CLIENT_ID/SECRET, AUTH_SECRET | credentials | portal AUTH_DISCORD_ID/SECRET, AUTH_SECRET | portal authentication using authorized operator session |
 | NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | transport, alert, social and voice bridges; the platform bridges' /v1 bearer (API_TOKEN is the canonical name, TOKEN is the fallback) | authenticated non-send bridge read |
-| NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110; unset or empty leaves the door closed) | `nora get health` inside the container |
+| NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
+| each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
+| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge only: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
@@ -238,6 +281,9 @@ through `[bridges]` (`redis_url_env`, `token_env`, `lease_seconds`). Any
 platform with `mode = "bridge"` needs the Redis env resolved at boot.
 `mode = "direct"` keeps the in-process adapter. Never run a direct adapter
 and a bridge on the same account — that is two sessions on one registration.
+`[platforms.telegram]` has only the bridge mode and is off by default; its
+bridge holds the bot token (`TELEGRAM_BOT_TOKEN`), so the app never does
+([runbook](runbook.md#4b-2-telegram-telegram-bridge)).
 
 `account_key` is the explicit opaque stream leg. It is configured per
 platform AND delivered by env — `<PLATFORM>_BRIDGE_ACCOUNT_KEY` on the

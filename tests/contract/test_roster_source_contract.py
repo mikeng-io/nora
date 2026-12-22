@@ -25,6 +25,7 @@ from aiohttp import web
 from nora.platform.discord.roster import DiscordRoster
 from nora.platform.instagram.roster import InstagramRoster
 from nora.platform.signal.roster import SignalRoster
+from nora.platform.telegram.roster import TelegramRoster
 from nora.testing import FakeRosterSource
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -92,6 +93,9 @@ async def _discord(aiohttp_server, *, members: list[dict], status: int = 200):
     return DiscordRoster("tok", base_url=str(server.make_url("")).rstrip("/"))
 
 
+TELEGRAM_PRIVATE = "5000000101"
+TELEGRAM_GROUP = "-1009000000001"
+
 INSTAGRAM_ROOM = "1183780976338188"
 INSTAGRAM_OTHER = "9999999999999999"
 # A three-person room: TWO rows, because `Users[]` excludes the
@@ -132,7 +136,7 @@ async def _instagram(aiohttp_server, *, members: list[dict], status: int = 200):
     return InstagramRoster(str(server.make_url("")).rstrip("/"))
 
 
-@pytest.fixture(params=["signal", "discord", "instagram", "fake"])
+@pytest.fixture(params=["signal", "discord", "instagram", "telegram", "fake"])
 async def sources(request, aiohttp_server):
     """One (healthy, unreadable, wrong_group) set per implementation, plus the
     facts that legitimately DIFFER between platforms.
@@ -196,6 +200,19 @@ async def sources(request, aiohttp_server):
             ),
             "wrong_group": await _instagram(aiohttp_server, members=INSTAGRAM_MEMBERS),
         }
+    if request.param == "telegram":
+        # A bot cannot list a group's members: only a private chat is readable, and it is
+        # its one person. Every group is unavailable, never the administrators alone.
+        return {
+            "platform": "telegram",
+            "conversation": TELEGRAM_PRIVATE,
+            "unreadable_conversation": TELEGRAM_GROUP,
+            "members": (frozenset({TELEGRAM_PRIVATE}),),
+            "ids_per_account": 1,
+            "healthy": TelegramRoster(),
+            "unreadable": TelegramRoster(),
+            "wrong_group": TelegramRoster(),
+        }
     return {
         "platform": "signal",
         "conversation": GROUP,
@@ -211,7 +228,8 @@ async def sources(request, aiohttp_server):
 #: Signal group id is not a thing Discord or Instagram could even be asked
 #: about — handing one over would make `wrong_group` pass on a malformed-id
 #: branch instead of on the one it is written for.
-_UNRESOLVABLE = {"discord": DISCORD_OTHER, "instagram": INSTAGRAM_OTHER}
+_UNRESOLVABLE = {"discord": DISCORD_OTHER, "instagram": INSTAGRAM_OTHER,
+                 "telegram": "-1009000000002"}
 
 
 def _other(sources) -> str:
@@ -237,7 +255,8 @@ async def test_members_keep_the_id_forms_paired_per_account(sources):
 
 
 async def test_an_unreadable_daemon_is_unavailable_and_never_raises(sources):
-    roster = await sources["unreadable"].roster(conversation_id=sources["conversation"])
+    roster = await sources["unreadable"].roster(
+        conversation_id=sources.get("unreadable_conversation", sources["conversation"]))
     assert roster.available is False
     assert roster.members == ()
 

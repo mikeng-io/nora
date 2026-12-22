@@ -28,7 +28,7 @@ from nora.subject.eval_evidence import EvidenceError
 
 #: A transport state -> the `/v1/health` body (`ok`, `degraded`) the client reads.
 _HEALTH = {"up": (True, False), "reconnecting": (False, False), "needs_a_person": (False, True)}
-_PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram"})
+_PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram", "telegram"})
 ACTION_OPS = frozenset({"send", "react"})
 ACTION_OUTCOME_PLATFORMS = frozenset({"signal", "whatsapp", "instagram"})
 DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"

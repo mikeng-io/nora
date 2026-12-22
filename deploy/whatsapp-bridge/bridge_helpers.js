@@ -259,6 +259,8 @@ export function cacheEntryMatchesKey(entry, key, { lidToPhone = {}, phoneToLid =
   const room = normalizeJid(key?.remoteJid || '');
   if (!room || normalizeJid(entry?.chat_jid || '') !== room) return false;
   if (key?.fromMe !== undefined && Boolean(key.fromMe) !== entry.from_me) return false;
+  // Both are her own: the cached stanza of a send carries no participant to compare.
+  if (key?.fromMe === true) return true;
   const named = [key?.participant, key?.participantAlt]
     .map((j) => normalizeJid(j || '')).filter(Boolean);
   if (named.length) {
@@ -271,7 +273,7 @@ export function cacheEntryMatchesKey(entry, key, { lidToPhone = {}, phoneToLid =
         || (id.lid && have.has(`${id.lid}@lid`));
     });
   }
-  return key?.fromMe === true || !isGroupJid(room);
+  return !isGroupJid(room);
 }
 
 // -- Secret-encrypted edits (`secretEncryptedMessage`, MESSAGE_EDIT) -------
@@ -806,6 +808,9 @@ export function extractMessageEvent(msg, { lidToPhone = {}, phoneToLid = {}, rec
     // in one second would otherwise tie, and the later could be discarded.
     timestamp_ms: (editOf && toNumber(proto?.timestampMs)) || timestampMs(msg.messageTimestamp),
     mentioned,
+    // WhatsApp's tag-everyone: a count of mentions that are not JIDs, 1 for a tag-all. It names
+    // nobody, so it is not in `mentioned`.
+    tags_everyone: toNumber(contextInfo?.nonJidMentions) === 1,
     quoted,
     media,
     edit_of: editOf,

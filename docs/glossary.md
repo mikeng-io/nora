@@ -21,6 +21,7 @@
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| answer | where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read |  | [design/web/chat.md](design/web/chat.md) |
 | API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
 | API collection | one named set of resources in a contract, with one owner, which alone decides what a resource in it says |  | [design/api/contracts.md](design/api/contracts.md) |
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
@@ -325,6 +326,7 @@
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | target provenance | code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference |  | [design/social/actions.md](design/social/actions.md) |
+| telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | telling | one matter shown row by row in the order it came about, from the words somebody said to what Nora will do next |  | [design/web/graph.md](design/web/graph.md) |
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |

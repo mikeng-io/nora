@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 const generatedChallenge0 = randomUUID();
 const generatedChallenge1 = randomUUID();
 const generatedChallenge2 = randomUUID();
+const generatedChallenge3 = randomUUID();
 /**
  * /v1 surface tests: media custody, bridge_action reservation semantics
  * (fake pg that behaves like Postgres, including conflict rows), the
@@ -19,7 +20,7 @@ import { createServer } from 'node:http';
 import { sendJson } from './http_util.js';
 
 import { AttachmentStore, validAttachmentKey } from './media.js';
-import { ActionStore, actionResponse } from './store.js';
+import { ActionStore, actionResponse, requestHash } from './store.js';
 import { ActionRejected, createV1, executors, recipientToJid, runAction } from './actions.js';
 import { createPipeline } from './pipeline.js';
 import { invertLidMap } from './bridge_helpers.js';
@@ -122,7 +123,7 @@ function fakePg() {
   const actions = new Map();
   const works = new Map();   // id (string) → work row
   const events = new Map();  // id/digest/alias → {state, platform, account_key}
-  const otps = new Map();    // challenge_id → {platform, expired}
+  const otps = new Map();    // challenge_id → {platform, expired, coded}
   const messages = new Map(); // id → pending-outbound row
   function handle(sql, params = []) {
     if (/^INSERT INTO bridge_action/.test(sql)) {
@@ -158,7 +159,8 @@ function fakePg() {
     }
     if (/^SELECT platform FROM otp_challenge/.test(sql)) {
       const ch = otps.get(params[0]);
-      return { rows: ch && !ch.expired ? [{ platform: ch.platform }] : [] };
+      // A challenge whose code no sender has made yet is not an owner (`coded: false`).
+      return { rows: ch && !ch.expired && ch.coded !== false ? [{ platform: ch.platform }] : [] };
     }
     if (/^SELECT id FROM messages/.test(sql)) {
       const tagId = /tag_id' = \$\d/.test(sql) ? params[2] : null;
@@ -353,7 +355,7 @@ test('otp_challenge binds the real challenge row and the pending outbound row', 
   assert.equal(pg.actions.get('otp-1').message_id, 41);
 });
 
-test('otp_challenge deny matrix: malformed, expired, foreign, missing pending row', async () => {
+test('otp_challenge deny matrix: malformed, expired, foreign, missing pending row, no code', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const cases = [
@@ -361,7 +363,11 @@ test('otp_challenge deny matrix: malformed, expired, foreign, missing pending ro
     ['expired', { kind: 'otp_challenge', id: CID, generation: null }],
     ['foreign platform', { kind: 'otp_challenge', id: CID, generation: null }],
     ['no pending outbound', { kind: 'otp_challenge', id: CID, generation: null }],
+    ['no code yet', { kind: 'otp_challenge', id: generatedChallenge3, generation: null }],
   ];
+  pg.otps.set(generatedChallenge3, { platform: 'whatsapp', expired: false, coded: false });
+  pg.messages.set(43, { id: 43, is_nora: 1, delivery_status: 'pending',
+    platform: 'whatsapp', conversation_id: REQ.target.id, tag_id: `otp-${generatedChallenge3}` });
   pg.otps.set(CID, { platform: 'whatsapp', expired: true });
   cases[1][1].id = CID;
   pg.otps.set(generatedChallenge1, { platform: 'discord', expired: false });
@@ -375,7 +381,7 @@ test('otp_challenge deny matrix: malformed, expired, foreign, missing pending ro
   }
 });
 
-test('an otp_challenge send rests REDACTED while the hash still fences codes', async () => {
+test('an otp_challenge send rests REDACTED, and its hash gives no code back', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   pg.otps.set(CID, { platform: 'whatsapp', expired: false });
@@ -387,10 +393,16 @@ test('an otp_challenge send rests REDACTED while the hash still fences codes', a
   // What rests is the redacted form — the live code never lands in JSONB.
   const row = pg.actions.get('otp-red');
   assert.equal(JSON.parse(row.request).text, '[redacted]');
-  // The hash still binds the full request: a different code is a conflict.
-  const c = await store.reserve({ actionId: 'otp-red', owner, op: 'send',
+  // The hash is over the redacted form, so trying every code finds none.
+  assert.equal(row.request_hash, requestHash({ ...REQ, text: '[redacted]' }));
+  for (let n = 0; n < 1_000_000; n += 1) {
+    const guess = requestHash({ ...REQ, text: `code ${String(n).padStart(6, '0')}` });
+    assert.notEqual(guess, row.request_hash);
+  }
+  // One challenge has one code: a second text on the id replays and is never sent.
+  const again = await store.reserve({ actionId: 'otp-red', owner, op: 'send',
     request: { ...REQ, text: 'code 999999' } });
-  assert.equal(c.verdict, 'conflict');
+  assert.equal(again.verdict, 'replay');
 });
 
 test('live_invocation binds the named pending row, scoped platform+conversation', async () => {
@@ -760,6 +772,10 @@ test('addressed: group receipts need sender grant AND deterministic addressed-ne
     assert.equal(p.addressed(g({ mentions: ['+999'] })), true);
     assert.equal(p.addressed(g({ quote: { author_id: '+999' } })), true);
     assert.equal(p.addressed(g({ body: 'hey nora whats up' })), true);
+    // Tagging everyone is addressed-ness too, for a granted sender only.
+    assert.equal(p.addressed(g({ tags_everyone: true })), true);
+    assert.equal(p.addressed(g({ tags_everyone: false })), false);
+    assert.equal(p.addressed(g({ sender_id: '+85290000106', tags_everyone: true })), false);
     // Granted sender, NOT addressed → no receipt.
     assert.equal(p.addressed(g({ body: 'unrelated' })), false);
     // DENIED sender mentioning Nora in an allowed room → captured, no receipt.
@@ -1426,4 +1442,51 @@ test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read
   }), res, new URL('http://b/v1/reads'));
   assert.equal(res.status, 200);
   assert.deepEqual(res.json, fixture.response);
+});
+
+test('a poll goes out as Baileys poll content, caches its secret and records her definition', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  const ctx = fakeCtx();
+  const captured = [];
+  ctx.captureOwn = async (msg) => { captured.push(msg); };
+  pg.works.set('1', workRow(4, { conversationId: '120363000000000001@g.us' }));
+  const request = { target: { kind: 'group', id: '120363000000000001@g.us' },
+    question: 'Dinner?', options: ['Ramen', 'Sushi'], multiple: true };
+
+  const res = await runAction({ store, ctx, actionId: 'p1',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(res.state, 'confirmed');
+  assert.equal(res.platform_ref, 'S1');
+  assert.deepEqual(ctx.calls[0][2], { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 2 } });
+  assert.equal(ctx.recentMessages.get('S1')?.key?.id, 'S1');
+  assert.deepEqual(captured.map((m) => m.key.id), ['S1']);
+
+  const replay = await runAction({ store, ctx, actionId: 'p1',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(replay.state, 'confirmed');
+  assert.equal(ctx.calls.length, 1);          // replayed, never posted twice
+  assert.equal(captured.length, 1);
+});
+
+test('a poll past WhatsApp limits is rejected before any bytes, and a vote is unsupported', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  const ctx = fakeCtx();
+  pg.works.set('1', workRow(4, { conversationId: '120363000000000001@g.us' }));
+  const request = { target: { kind: 'group', id: '120363000000000001@g.us' },
+    question: 'Pick', options: Array.from({ length: 13 }, (_, i) => `o${i}`) };
+  const res = await runAction({ store, ctx, actionId: 'p2',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(res.state, 'rejected');
+  assert.equal(ctx.calls.length, 0);
+
+  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}), metrics: null });
+  const hit = fakeRes();
+  await v1(fakeReq('POST', '/v1/actions', { action_id: 'v1', op: 'vote',
+    owner: { kind: 'work', id: 'w-1', generation: 4 },
+    request: { target: { kind: 'group', id: '120363000000000001@g.us' }, poll: 'poll:S1', options: ['x'] } }),
+  hit, new URL('http://b/v1/actions'));
+  assert.equal(hit.json.outcome, 'unsupported');
+  assert.equal(ctx.calls.length, 0);
 });

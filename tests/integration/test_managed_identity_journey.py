@@ -33,7 +33,6 @@ import sqlalchemy as sa
 from aiohttp import web
 
 from nora.app.documents_service import rooms_named
-from nora.app.otp import OtpService
 from nora.config_identity import ManagedOryConfig
 from nora.domain.access_contract import (
     MANAGEMENT_ACTIONS,
@@ -71,6 +70,7 @@ from nora.web.management_auth import (
 from nora.web.management_sessions import register_session_routes
 from nora.web.otp import register_otp_routes
 from tests.doctrine_helpers import build_test_doctrine_store
+from tests.fakes import RequestThenSend
 from tests.integration.managed_ory import ory as ory
 from tests.web.test_api import NO_SKILLS_DIR
 
@@ -332,7 +332,7 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
                 delivery=delivery)
             adapter = FakeAdapter()
             doctrine = build_test_doctrine_store()
-            otp = OtpService(
+            otp = RequestThenSend(
                 store=SqlOtpStore(engine), persons=Persons(by_person={}, index={}),
                 bindings=services.bindings, registry=services.registry,
                 adapters={"signal": adapter}, records=FakeRecordStore(),

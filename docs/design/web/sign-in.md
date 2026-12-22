@@ -42,8 +42,9 @@ the same answer whoever it belongs to.
 
 ## A sign-in code
 
-Nora takes the request, sends the code to the account and checks it. Only then does she
-have Kratos open a session for that person.
+The door records that a code was asked for. The Nora that holds the account makes the code
+and sends it, so the code exists nowhere but in that send; a request nobody sends in time
+lapses. Nora checks the code, and only then has Kratos open a session for that person.
 
 - A request answers the same, at the same pace, whether or not the account is known, so
   the roster cannot be probed. The answer never waits for the sending.
