@@ -64,6 +64,7 @@ p { text-wrap: pretty; }
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
   --lg-segment-label: var(--ink);
 }
+.lg-button.lg-button[data-variant=filled] { color: var(--on-copper); }
 /* Solid on a device that cannot keep up with it (src/thread/pace.ts); glisse does the same for reduced transparency. */
 [data-solid] { --lg-glass: var(--surface); --lg-field-glass: var(--raised); }
 [data-solid] .lg-glass { backdrop-filter: none; }
@@ -198,8 +199,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .me { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; font-weight: 500; }
 .me:hover { background: var(--p4); }
 /* on a short window the rail gives up its picture first, then what another page also has */
-@media (max-height: 860px) { .mini { display: none; } }
-@media (max-height: 740px) { .rail .lg-segmented, .me { display: none; } }
+@media (max-height: 910px) { .mini { display: none; } }
+@media (max-height: 782px) { .rail .lg-segmented, .me { display: none; } }
 .main { min-width: 0; view-transition-name: main; }
 .in { max-width: 720px; margin: 0 auto; padding: calc(32px + var(--off)) 32px 64px; }
 .top { margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
@@ -295,7 +296,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .leaf:hover::before { opacity: 1; transform: translateY(-4px) rotate(2.4deg); }
 }
 /* the rail carries these two; on a phone there is no rail */
-.more { display: none; }
+.more, .over { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
 .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max(152px, 22%), 1fr); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 12px -10px 0; padding: 2px 26px 2px 2px; scroll-padding-inline: 2px; }
@@ -958,6 +959,160 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .scrolls { overflow: visible; }
 }
 
+/* the graph: what Nora holds as cloth and thread (src/graph) */
+.graph > canvas, .gstage { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gstage { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.gstage:active { cursor: grabbing; }
+.gstage:focus-visible { outline-offset: -6px; border-radius: 24px; }
+.gm { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--indigo); }
+.gm .full { fill: var(--indigo); stroke: none; }
+.gm .hole { fill: var(--canvas); stroke: none; }
+.gm.item, .gm.aggregate { stroke: var(--p8); }
+.gm.open { stroke: var(--copper); }
+.gm.open .full { fill: var(--copper); }
+
+.glabels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity .24s var(--in); }
+.glabels > * { position: absolute; left: 0; top: 0; will-change: transform; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; text-shadow: 0 0 2px var(--canvas), 0 0 4px var(--canvas), 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 12px var(--canvas); }
+.glabels > [data-on] { opacity: 1; visibility: visible; transition: opacity .32s var(--in); }
+.graph:not([data-state=whole]) .glabels { opacity: 0; visibility: hidden; }
+.glane { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 24px; color: var(--soft); white-space: nowrap; }
+.glane[data-bare] > span:last-child { opacity: 0; }
+.glane :is(.av, .nv) { width: 22px; height: 22px; padding: 0; }
+.glane .nv { padding: 3px; }
+.gtick { padding: 6px 0 0 6px; border-left: 1px solid var(--p8); font: 450 12px/1.2 var(--mono); color: var(--soft); white-space: nowrap; }
+.gtag { max-width: 200px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gtag[data-kind=item] { color: var(--soft); }
+.gflag { min-height: 44px; width: max-content; max-width: min(390px, 80cqw); padding: 0 10px 0 0; text-align: right; line-height: 1.25; }
+.gflag b { display: block; font: 600 15px/1.25 var(--display); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gflag .will-t { font-size: 12px; }
+.gflag i { position: absolute; right: 0; top: 4px; width: 1px; height: var(--down, 0); background: linear-gradient(var(--lead, var(--p8)), color-mix(in oklab, var(--lead, var(--p8)) 25%, transparent)); }
+.gflag.will { --lead: var(--copper); }
+.gflag[data-on] { pointer-events: auto; }
+.gflag:hover b { color: var(--copper-t); }
+
+.ghead { position: absolute; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 146px; pointer-events: none; opacity: 0; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in); }
+.graph:is([data-far], [data-bare])[data-state=whole] :is(.ghead, .legend) { opacity: 1; translate: 0; transition-duration: .6s; }
+.ghead h1 { max-width: 8ch; font-size: clamp(38px, 4.1cqw, 68px); line-height: .94; letter-spacing: -.04em; }
+.ghead p { margin-top: 14px; max-width: 34ch; }
+.gkinds { display: flex; flex-wrap: wrap; gap: 0 2px; margin: 12px 0 0 -8px; font-size: 13px; }
+.gkinds > :is(button, span) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border-radius: 99px; }
+.legend { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 74px; pointer-events: none; opacity: 0; transition: opacity .24s var(--in); }
+.graph[data-far][data-state=whole] .legend > button { pointer-events: auto; }
+.gkinds > button:hover, .gkinds > button[aria-pressed=true] { background: var(--p4); }
+
+.gtop { position: absolute; z-index: 4; left: calc(var(--west) + 26px); right: calc(var(--east) + 16px); top: calc(16px + var(--off)); display: flex; gap: 8px; pointer-events: none; transition: opacity .16s var(--in); }
+.gtop > * { pointer-events: auto; }
+.gtop .sp { flex: 1; pointer-events: none; }
+.frame.solo .gtop { right: 124px; }
+.graph:not([data-state=whole]) .gtop { opacity: 0; visibility: hidden; }
+.gtime { position: absolute; z-index: 3; left: calc(var(--west) + 10px); right: calc(var(--east) + 10px); bottom: 10px; height: 56px; padding: 0 20px 0 6px; border-radius: 99px; display: flex; align-items: center; gap: 8px; transition: opacity .16s var(--in); }
+.gtime > div { position: relative; flex: 1; min-width: 0; }
+.gtime svg:not(.i) { position: absolute; left: 10px; right: 10px; top: -6px; width: calc(100% - 20px); height: 22px; fill: none; stroke: var(--p8); overflow: visible; }
+.gtime path { vector-effect: non-scaling-stroke; }
+.gtime .mono { min-width: 64px; text-align: right; }
+.graph:not([data-state=whole]) .gtime { opacity: 0; visibility: hidden; }
+.gnote { position: absolute; z-index: 4; left: calc(var(--west) + 26px); top: 76px; max-width: min(360px, calc(100cqw - 32px)); }
+.gnote > p:not(.note) { padding: 10px 16px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); }
+
+.ghover { position: absolute; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
+.ghover[data-flip] { translate: -100% -50%; padding: 0 22px 0 0; text-align: right; }
+.ghover p { font: 550 19px/1.25 var(--display); letter-spacing: -.015em; }
+@keyframes near { from { opacity: 0; } }
+
+/* one row, with its threads led to the words of what it rests on and what came of it; all of them run in one gutter, so none crosses a word */
+.gread { position: absolute; z-index: 3; inset: 0 var(--east) 0 var(--west); --free: calc(100cqw - var(--west) - var(--east)); padding: max(76px, 12vh) clamp(20px, calc(var(--free) * .035), 72px) 32px; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 0 clamp(64px, calc(var(--free) * .12), 190px); align-items: start; overflow-y: auto; scrollbar-width: none; pointer-events: none; }
+.gread > * { pointer-events: auto; }
+.gread h3 { font: 500 13px/1.3 var(--body); letter-spacing: 0; color: var(--soft); margin-bottom: 6px; }
+.gside li { animation: come .32s var(--in) both; animation-delay: calc(140ms + var(--n) * 40ms); }
+@keyframes come { from { opacity: 0; } }
+.gto { position: relative; display: block; width: 100%; padding: 9px 12px; border-radius: 10px; line-height: 1.4; text-wrap: balance; transition: background-color .1s var(--in); }
+.gto:hover { background: var(--p4); }
+.gto > span { display: block; }
+.gto > .small { margin-top: 1px; }
+.gpin { position: absolute; width: 1px; height: 1px; }
+.gread > .gside :is(h3, .gto, p) { text-align: right; padding-right: 20px; }
+.gread > .gside .gpin { right: 0; top: 20px; }
+.gmid { max-width: 640px; }
+.gmid .gside { margin: 32px 0 0 28px; }
+.gmid .gside :is(h3, .gto, p) { padding-left: 24px; }
+.gmid .gside .gpin { left: 2px; top: 20px; }
+.gmore { margin: 8px 12px; }
+.gread > .gside { text-align: right; }
+.gself { position: relative; padding-left: 52px; }
+.gself > .gpin { left: 8px; top: 46px; }
+.gkind { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); }
+.gself h2 { margin: 6px 0 12px; font-size: clamp(28px, calc(var(--free) * .045), 52px); font-weight: 650; line-height: 1.04; letter-spacing: -.03em; overflow-wrap: break-word; outline: 0; }
+.gself > .small + .small { margin-top: 4px; }
+.gabout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 16px; }
+.gabout .chip { min-height: 32px; padding: 2px 12px; font-size: 13px; }
+.gacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.gclose { position: absolute; right: 16px; top: 16px; background: var(--raised); }
+.frame.solo .gclose { right: 124px; }
+
+.glist { position: absolute; z-index: 5; left: calc(var(--west) + 10px); top: 10px; bottom: 10px; width: 340px; border-radius: 24px; padding: 12px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
+.glisth { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.glist .gkinds { margin: 10px 0 6px; gap: 6px; }
+.glist .chip { min-height: 32px; padding: 2px 12px 2px 8px; font-size: 13px; }
+.glist .search { margin-top: 12px; }
+.glist .li { text-align: left; align-items: flex-start; padding-block: 10px; }
+.glist .gm { margin-top: 2px; }
+.graph:not([data-state=whole]) .glist { visibility: hidden; }
+.graph[data-listed] :is(.gtop, .gtime, .legend) { left: calc(var(--west) + 366px); }
+.graph[data-listed] :is(.ghead, .gtop .word) { display: none; }
+.graph[data-gone] .legend, .graph[data-gone]:not([data-bare]) .ghead { display: none; }
+.graph[data-gone] .glist { width: auto; right: calc(var(--east) + 10px); padding-inline: clamp(16px, 4cqw, 48px); }
+
+/* on a phone the words come first, then the picture under them, and what moves it is above the bar */
+@container (max-width: 759px) {
+  .ghead { left: 16px; right: 16px; top: calc(68px + var(--off)); bottom: auto; }
+  .ghead h1 { max-width: none; font-size: 34px; }
+  .ghead p { margin-top: 8px; max-width: 42ch; font-size: 14px; line-height: 1.5; }
+  .legend { left: 0; right: 0; bottom: calc(138px + env(safe-area-inset-bottom)); flex-wrap: nowrap; overflow-x: auto; margin: 0; padding: 0 12px; scrollbar-width: none; white-space: nowrap; }
+  .gtop, .frame.solo .gtop { left: 12px; right: 12px; top: calc(12px + var(--off)); }
+  .gtop .word { display: none; }
+  .gtime { left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 52px; }
+  .gflag b { font-size: 14px; }
+  .legend { pointer-events: auto; }
+  .gnote { left: 16px; top: 68px; }
+  .gread { grid-template-columns: minmax(0, 1fr); padding: 68px 16px 110px; gap: 26px; }
+  .gread > .gside :is(h3, .gto, p) { text-align: left; padding: 9px 8px 9px 46px; }
+  .gread > .gside .gpin, .gmid .gside .gpin { left: 14px; right: auto; }
+  .gmid .gside { margin-left: 0; }
+  .gread > .gside { text-align: left; }
+  .gmore { margin-left: 46px; }
+  .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
+  .gself { padding-left: 46px; }
+  .gself > .gpin { left: 14px; }
+  .gclose, .frame.solo .gclose { position: fixed; right: 12px; top: 12px; }
+  .glist, .graph[data-gone] .glist { left: 0; right: 0; top: 0; bottom: 0; width: auto; border-radius: 0; padding: 12px 16px 100px; --lg-glass: var(--surface); }
+  .graph[data-listed] :is(.gtop, .gtime, .legend) { display: none; }
+  /* Too close together to be hit one by one: the arrows beside them do. */
+  .greel li button { pointer-events: none; }
+}
+
+/* told as a film: the page gives way, and the words stand still in one place */
+:root[data-telling] :is(.rail, .convo, .talk, .scrim) { visibility: hidden; }
+:root[data-telling] .world { position: fixed; z-index: 30; inset: 0; height: 100dvh; margin: 0; --west: 0px; --east: 0px; background: var(--canvas); }
+.gtell { position: absolute; z-index: 5; inset: 0; outline: 0; background: linear-gradient(transparent 48%, color-mix(in oklab, var(--canvas) 86%, transparent) 72%, var(--canvas)); }
+.gsay { position: absolute; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); bottom: clamp(104px, 15vh, 150px); }
+.gwho { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; animation: told2 .5s var(--in) .55s both; }
+.gwords { margin-top: 10px; max-width: 24ch; font: 650 clamp(30px, 4.6vw, 72px)/1.04 var(--display); letter-spacing: -.035em; text-wrap: balance; animation: told2 .7s var(--in) .7s both; }
+@keyframes told2 { from { opacity: 0; translate: 0 14px; } }
+.greel { position: absolute; left: clamp(12px, 6vw, 108px); right: clamp(12px, 6vw, 108px); bottom: 28px; display: flex; align-items: center; gap: 4px; }
+.greel ol { flex: 1; display: flex; align-items: center; min-width: 0; padding: 0 8px; }
+.greel li { flex: 1; position: relative; display: grid; justify-items: end; }
+.greel li:first-child { flex: none; }
+.greel li:not(:first-child)::before { content: ""; position: absolute; left: -10px; right: 22px; top: 21px; height: 2px; background: var(--p7); transform-origin: left; }
+.greel li:not(:first-child)::after { content: ""; position: absolute; left: -10px; right: 22px; top: 21px; height: 2px; background: var(--indigo); transform: scaleX(0); transform-origin: left; transition: transform 1.4s var(--in); }
+.greel li[data-done]::after { transform: none; }
+.greel li.will::after { background: var(--copper); }
+.greel li button { position: relative; z-index: 1; width: 44px; height: 44px; margin: 0 -12px; display: grid; place-items: center; }
+.greel li button::after { content: ""; width: 12px; height: 12px; border-radius: 99px; border: 2px solid var(--p8); background: var(--canvas); transition: background-color .3s var(--in) .5s, border-color .3s var(--in) .5s, scale .24s var(--in); }
+.greel li[data-done] button::after { background: var(--indigo); border-color: var(--indigo); }
+.greel li.will[data-done] button::after { background: var(--copper); border-color: var(--copper); }
+.greel button[aria-current]::after { scale: 1.4; }
+.greel .ib:disabled { opacity: .35; }
+
 /* a still of the city, wherever a place is spoken of */
 .picture { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: var(--sea); }
 .picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -995,6 +1150,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .rail .lg-tab-bar { --lg-blur: 10px; --lg-field-glass: color-mix(in oklab, var(--raised) 74%, transparent); --lg-tab-width: min(76px, calc((100vw - 28px) / 5)); --lg-tab-height: 52px; font-size: 11px; }
   .rail .lg-tab-bar :is(svg, img) { width: 22px; height: 22px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
+  .over { display: inline-flex; }
   .more img { width: 18px; height: 18px; }
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .in { padding: calc(24px + var(--off)) 16px calc(96px + env(safe-area-inset-bottom)); }
@@ -1007,7 +1163,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .row1 > .lg-segmented, .row1 > .sel { margin-left: 52px; }
 }
 @media (pointer: coarse) {
-  .b, .b.sm, .chip, .list .ans .chip, .sug button, .kinds button { min-height: 44px; }
+  .b, .b.sm, .chip, .list .ans .chip, .sug button, .kinds button, .gkinds > button, .gabout .chip, .glist .chip { min-height: 44px; }
   .say .b, .say .ib { width: 44px; height: 44px; min-height: 44px; }
   .say textarea { height: 44px; padding: 10px 0; }
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }

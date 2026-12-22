@@ -9,3 +9,13 @@ export function Spool() {
     </svg>
   );
 }
+
+/** Threads that rise and come down again: the graph's own mark. */
+export function Arches() {
+  return (
+    <svg className="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 19C3 3 14 3 14 19M9 19c0-11 12-11 12 0" />
+      <path d="M2 21.5h20" strokeDasharray="1.5 3" />
+    </svg>
+  );
+}
