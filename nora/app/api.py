@@ -82,6 +82,7 @@ from nora.people import (
     sessions_route,
     sign_in_steps,
     statements_route,
+    subjects_route,
     unavailable_sign_in_steps,
     viewer_scopes,
 )
@@ -421,7 +422,7 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
 ) -> list[CollectionRoute[Any]]:
-    """The rooms a person may view, what they manage, and the statements standing there."""
+    """Rooms a person may view, what they manage, its statements and who holds them."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
@@ -433,6 +434,10 @@ def _management_routes(
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")
         routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+        routes.append(subjects_route(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
             bindings=bindings, services=roster_services,
         ))
