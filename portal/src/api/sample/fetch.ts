@@ -12,7 +12,8 @@ function json(body: unknown, status = 200): Response {
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
-const routes: [string, RegExp, Handler][] = [
+/** What the sample answers, by the paths of the contract. */
+export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/rooms$/, () => json(merged.roomList())],
   ["GET", /^\/v1\/management\/rooms\/([^/]+)$/, (m) => json(merged.roomItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
@@ -20,10 +21,10 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
-  ["GET", /^\/v1\/documents\/documents$/, () => json(merged.documents())],
-  ["GET", /^\/v1\/documents\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
-  ["GET", /^\/v1\/documents\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
-  ["POST", /^\/v1\/documents\/queries$/, async (_m, r) => {
+  ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],
+  ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
+  ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
+  ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as { query: string };
     return json(merged.documentSearch(body.query));
   }],
