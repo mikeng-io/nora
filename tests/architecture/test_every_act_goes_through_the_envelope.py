@@ -239,6 +239,7 @@ ORY_OWN_RECORDS = {
 # This inventory includes transport reads, custody and other non-act uses.
 KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
                                'HistoricalRead.stream self._inner.stream': 1},
+ 'agent/bedrock.py': {'ConverseModel.stream super().stream': 1},
  'agent/punctuation.py': {'DashFreeOpenAIModel.stream super().stream': 1},
  'agent/run_budget_transport.py': {'_dispatch stream': 1},
  'agent/span_parity.py': {'_ValidationObserver.stream self._tool.stream': 1},

@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from aiohttp.web import AppRunner
 
 from . import config
+from .agent.bedrock_models import ModelChoiceError
 from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
@@ -106,7 +107,10 @@ async def build_app(config_path: Path) -> App:
             # guard lives here because nora.obs may not import nora.agent.
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
-    deps = await build_dependencies(cfg, boot_config=(config_path, source))
+    try:
+        deps = await build_dependencies(cfg, boot_config=(config_path, source))
+    except ModelChoiceError as exc:
+        raise StartupError(str(exc)) from exc
     return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
 
 
