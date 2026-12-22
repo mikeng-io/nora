@@ -41,6 +41,9 @@ FORGED = {
                           "scope": [ROOM_A[0]]},
     "an unknown key": {"contract": "files", "collections": ["documents"],
                        "scope": list(ROOM_A), PLANTED: 1},
+    "a loss on a feed that sends only content": {
+        "contract": "files", "collections": ["documents"], "scope": list(ROOM_A),
+        "kind": "access_changed"},
 }
 
 

@@ -35,8 +35,8 @@ from nora.documents import (
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
-from nora.domain.changes import ChangeAudience
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
@@ -46,6 +46,7 @@ from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
+    HoldingChangeAudience,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
@@ -538,6 +539,7 @@ def live_changes(
     authority: AuthorityService,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
     health_interval: float = 15.0,
@@ -545,14 +547,18 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, and its one listening connection, which opens and closes with the door."""
+    is given, its holdings audience when the member graph is, and its one listening connection,
+    which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
-    audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.FILES: DocumentChangeAudience(named_rooms)}
+    audiences: dict[ChangeFeed, ChangeAudience] = {
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
-        audiences[ContractName.GRAPH] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+    if thread_graph is not None:
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

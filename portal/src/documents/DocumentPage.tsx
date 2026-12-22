@@ -1,42 +1,84 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ChevronLeft, MessageCircle, Paperclip } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { ChevronLeft, History, MessageCircle, Paperclip, Presentation, Printer } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
-import { DocumentView } from "./render";
+import type { Reading } from "./address";
+import { Contents, contentsOf } from "./Contents";
+import { print, usePaper } from "./paper";
+import { DocumentView, readDocument } from "./render";
 import { sheetName } from "./sheet";
+import { slidesOf } from "./slides";
 
-export default function DocumentPage({ id }: { id: string }) {
+const Deck = lazy(() => import("./Deck"));
+
+export default function DocumentPage({ id, version, slide }: { id: string } & Reading) {
   const doc = useQuery(q.document(id));
   const revisions = useQuery(q.revisions(id));
   const files = useQuery(q.files);
   const d = doc.data?.payload;
+  const old = version !== undefined && version !== d?.revision;
+  const past = useQuery({ ...q.revision(id, version ?? 0), enabled: old });
+  const read = old ? past : doc;
+  const shown = read.data?.payload;
   const own = files.data?.payload?.filter((f) => f.document === id) ?? [];
+
+  const root = useMemo(() => (shown ? readDocument(shown.spec) : null), [shown]);
+  const slides = useMemo(() => (root ? slidesOf(root) : []), [root]);
+  const long = root !== null && contentsOf(root).length > 0;
+  const sheet = useRef<HTMLDivElement>(null);
+  const paper = usePaper();
+  // The name of the tab is also what a saved print is called.
+  const title = shown?.title;
+  useEffect(() => {
+    if (!title) return;
+    const was = document.title;
+    document.title = `${title} · Nora`;
+    return () => { document.title = was; };
+  }, [title]);
+
+  const router = useRouter();
+  const navigate = useNavigate();
+  const opened = useRef(false);
+  const at = (to: number | undefined, replace: boolean) => void navigate({ to: "/documents/$id", params: { id }, search: { ...(version && { version }), ...(to && { slide: to }) }, replace, viewTransition: false });
+  const present = () => { opened.current = true; at(1, false); };
+  // Opened from here, the slides leave no second copy of the page behind them.
+  const leave = () => { if (opened.current) router.history.back(); else at(undefined, true); opened.current = false; };
+
+  const since = old && past.data?.payload ? t("document.old", { version: version, time: clock(past.data.payload.recorded_at) }) : undefined;
   return (
-    <div className="in wide">
+    <div className="in wide read">
       <Link to="/documents" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
         {t("documents.title")}
       </Link>
-      <ReadNotice error={doc.error} what={t("read.document")} />
-      {doc.data?.outcome === "nothing_found" && <p className="soft">{t("document.notThere")}</p>}
-      {d && (
+      <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
+      {read.data?.outcome === "nothing_found" && <p className="soft">{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</p>}
+      {read.isPending && <div className="docsheet waiting" role="status"><span className="sr">{t("document.opening")}</span></div>}
+      {shown && (
         <>
-          <div className="meta" style={{ marginTop: 0, marginBottom: 16 }}>
-            {d.room && <span className="tag">{d.room}</span>}
-            <span>{t("documents.updated", { time: clock(d.updated_at) })}</span>
-            {refers && <button className="b sm" style={{ marginLeft: "auto" }} onClick={() => askAbout({ kind: "document", id, label: d.title })}>
-              <MessageCircle className="i" aria-hidden="true" />
-              {t("document.ask")}
-            </button>}
+          <div className="meta tools">
+            {d?.room && <span className="tag">{d.room}</span>}
+            {!old && d && <span>{t("documents.updated", { time: clock(d.updated_at) })}</span>}
+            <span className="does">
+              {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
+              {root && <button type="button" className="b sm" onClick={() => void print()}><Printer className="i" aria-hidden="true" />{t("document.print")}</button>}
+              {refers && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
+            </span>
           </div>
-          <div className="reading">
-            <div className="docsheet" style={{ viewTransitionName: sheetName(id) }}><DocumentView of={d} /></div>
+          <div className={long ? "reading long" : "reading"}>
+            {root && <Contents root={root} sheet={sheet} />}
+            <div>
+              {since && (
+                <p className="note old" role="status"><History className="i" aria-hidden="true" /><span>{since}</span><Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></p>
+              )}
+              <div ref={sheet} className={old ? "docsheet past" : "docsheet"} data-paper={paper || undefined} style={{ viewTransitionName: sheetName(id) }}><DocumentView id={id} root={root} blobs={shown.blobs} /></div>
+            </div>
             <div className="side">
               {own.length > 0 && (
                 <section className="blk">
@@ -55,22 +97,29 @@ export default function DocumentPage({ id }: { id: string }) {
               )}
               <section className="blk">
                 <h2>{t("document.versions")}</h2>
+                <ReadNotice error={revisions.error} what={t("document.versions")} />
                 <ol className="line">
-                  {revisions.data?.payload?.items.map((r) => (
-                    <li key={r.revision} style={{ "--k": "14px" } as CSSProperties}>
-                      <div className="ev">
-                        <div>
-                          <div>{t(r.written_by === "nora" ? "document.byNora" : "document.byPerson")}</div>
-                          <div className="small soft">{clock(r.recorded_at)}</div>
-                        </div>
-                        {r.revision === d.revision && <span className="tag">{t("document.current")}</span>}
-                      </div>
-                    </li>
-                  ))}
+                  {revisions.data?.payload?.items.map((r) => {
+                    const today = r.revision === d?.revision;
+                    return (
+                      <li key={r.revision} style={{ "--k": "18px" } as CSSProperties}>
+                        <Link className="ev" to="/documents/$id" params={{ id }} search={today ? {} : { version: r.revision }} aria-current={(old ? r.revision === version : today) || undefined}>
+                          <div>
+                            <div>{t(r.written_by === "nora" ? "document.byNora" : "document.byPerson")}</div>
+                            <div className="small soft">{clock(r.recorded_at)}</div>
+                          </div>
+                          {today && <span className="tag">{t("document.current")}</span>}
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ol>
               </section>
             </div>
           </div>
+          {slide !== undefined && slides.length > 0 && (
+            <Suspense><Deck id={id} blobs={shown.blobs} name={shown.title} note={since} slides={slides} at={Math.min(slide, slides.length) - 1} go={(to) => at(to + 1, true)} leave={leave} /></Suspense>
+          )}
         </>
       )}
     </div>

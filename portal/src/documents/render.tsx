@@ -1,22 +1,21 @@
-import { nestedToFlat } from "@json-render/core";
-import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
-import type { Schemas } from "../api/client";
+import { useMemo } from "react";
+import { parseBlocks, type Root } from "../blocks/blocks";
+import { Drawn } from "../blocks/registry";
+import { Reading, type Blob } from "../blocks/shared";
 import { t } from "../i18n";
-import { catalog } from "../../../app/src/lib/documents/catalog";
 import { parseDocument } from "./catalog";
-import { parts, Reading } from "./parts";
+import { translate } from "./translate";
 
-const { registry } = defineRegistry(catalog, { components: parts as never });
+/** The blocks of a document, whichever vocabulary it was written in, or null for one that its checker refuses, whoever stored it. */
+export function readDocument(spec: unknown): Root | null {
+  const stored = parseDocument(spec);
+  return parseBlocks(stored.ok ? { blocks: 1, root: translate(stored.doc) } : spec, "document");
+}
 
-/** Draws a document from its spec. What the catalogue refuses is never drawn, whoever stored it. */
-export function DocumentView({ of: d }: { of: Schemas["DocumentDetail"] }) {
-  const read = parseDocument(d.spec);
-  if (!read.ok) return <p className="note bad" role="alert">{t("document.cannotShow")}</p>;
-  return (
-    <Reading value={{ id: d.id, blobs: d.blobs }}>
-      <JSONUIProvider registry={registry}>
-        <Renderer spec={nestedToFlat(read.doc.root as unknown as Record<string, unknown>)} registry={registry} />
-      </JSONUIProvider>
-    </Reading>
-  );
+/** A document's sheet. `brief` is only its beginning, for a list of them. */
+export function DocumentView({ id, root, blobs, brief = false }: { id: string; root: Root | null; blobs: Blob[]; brief?: boolean }) {
+  const read = useMemo(() => ({ id, blobs }), [id, blobs]);
+  const shown = useMemo(() => root && (brief ? { ...root, children: root.children.slice(0, 2) } : root), [root, brief]);
+  if (!shown) return <p className="note bad" role="alert">{t("document.cannotShow")}</p>;
+  return <Reading value={read}><Drawn of={shown} /></Reading>;
 }

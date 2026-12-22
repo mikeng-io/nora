@@ -53,3 +53,15 @@ export function dayLabel(ms: number, now = clockNow()): string {
   const days = Math.round((startOfDay(new Date(ms)) - startOfDay(now)) / DAY);
   return Math.abs(days) < 7 ? dayName().format(ms) : dayMonth().format(ms);
 }
+
+const BRITISH = (l: string) => (l === "en" ? "en-GB" : l);
+const wholeDay = (more: Intl.DateTimeFormatOptions) => inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "long", timeZone: "UTC", ...more }));
+const written = { near: wholeDay({}), far: wholeDay({ year: "numeric" }), nearLong: wholeDay({ weekday: "long" }), farLong: wholeDay({ weekday: "long", year: "numeric" }) };
+
+/** A date written as YYYY-MM-DD, in the reader's words and with its year unless it is this one. One no calendar has stays as it was written. */
+export function writtenDay(date: string, long = false, now = clockNow()): string {
+  const ms = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== date) return date;
+  const near = date.startsWith(`${now.getFullYear()}-`);
+  return written[`${near ? "near" : "far"}${long ? "Long" : ""}`]().format(ms);
+}
