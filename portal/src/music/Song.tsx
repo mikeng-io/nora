@@ -30,5 +30,5 @@ export function Cover({ song, free = false, children }: { song: Any; free?: bool
 /** Who added a song. */
 export function By({ song }: { song: Any }) {
   const names = useNames();
-  return <span className="mus-by">{song.added_by ? names([song.added_by]) : t("music.pick")}</span>;
+  return <span>{song.added_by ? names([song.added_by]) : t("music.pick")}</span>;
 }

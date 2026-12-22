@@ -15,6 +15,9 @@ function json(body: unknown, status = 200): Response {
 /** One page of a list, or that the place to go on from is gone. */
 const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "invalid_cursor" }, 400));
 
+/** What Nora holds is much, so it is told only when somebody asks for it. */
+const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
 /** What the sample answers, by the paths of the contract. */
@@ -32,10 +35,21 @@ export const routes: [string, RegExp, Handler][] = [
     return paged(holderList(within, { named: q, cursor, limit }));
   }],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
+  ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
+    const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");
+    const [since, until] = [asked.get("since"), asked.get("until")];
+    const found = ids ? holdingWords(unit, ids.split(",")) : holdings({ unit, cursor: asked.get("cursor"), limit: Number(asked.get("limit") ?? 25), ...(since ? { since, ...(until && { until }) } : { open: true }) });
+    return json(found.items.length ? ok(found) : nothing());
+  }],
+  ["GET", /^\/v1\/graph\/holdings\/([^/]+)$/, async (m) => {
+    const found = (await told()).holding(decodeURIComponent(m[1]!));
+    return json(found ? ok(found) : nothing());
+  }],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
   ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
+  ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as { query: string };
     return json(merged.documentSearch(body.query));

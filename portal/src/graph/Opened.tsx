@@ -6,10 +6,10 @@ import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
 import { clock } from "../time";
-import type { Held } from "./holdings";
+import { cutOf, type Held } from "./holdings";
 import type { Knot, Link as Edge } from "./model";
 import { storyOf } from "./story";
-import { quoted, useRowWords, Words } from "./words";
+import { quoted, useRowWords, Words, wordsOf } from "./words";
 
 const FEW = 9;
 /** How many of the rows one further on have their words read before somebody goes there. */
@@ -34,7 +34,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
   const facts = [words.how(r), words.ended(r)].filter(Boolean);
   return (
     <section className="gread" aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
-      <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} />
+      <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} {...(cutOf(r) && { note: "graph.cut" as const })} />
       <div className="gmid">
         <div className="gself swap" key={r.id}>
           <i className="gpin" data-pin={r.id} />
@@ -46,13 +46,13 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
             <div className="gabout">
               {r.kind !== "item" && <span className="small soft">{t("graph.about")}</span>}
               {r.people.map((p) => <Link key={p.id} className="chip" to="/people/$id" params={{ id: p.id }} viewTransition>{names([p])}</Link>)}
-              {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name}</Link>}
+              {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name ?? t("graph.room")}</Link>}
             </div>
           )}
           <div className="gacts">
             {knot.thread && <Link className="b pri sm" to="/threads/$id" params={{ id: knot.thread }} viewTransition>{t("graph.openThread")}<ArrowRight className="i" aria-hidden="true" /></Link>}
             {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
-            {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: r.text ?? "" })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
+            {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
         <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && { none: "graph.notYet" as const })} rows={after} open={open} />
@@ -64,17 +64,17 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
 
 const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
 
-function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey; rows: { l: Edge; k: Knot }[]; open: (k: Knot) => void }) {
+function Side({ name, none, note, rows, open }: { name: MessageKey; none?: MessageKey; /** What is said below the rows. */ note?: MessageKey; rows: { l: Edge; k: Knot }[]; open: (k: Knot) => void }) {
   const words = useRowWords();
   const [most, setMost] = useState(FEW);
   // That nothing is there to show is not said: it could be there for somebody else.
-  if (!rows.length && !none) return <div className="gside none" />;
+  if (!rows.length && !none && !note) return <div className="gside none" />;
   const row = ({ l, k }: { l: Edge; k: Knot }, i: number): ReactNode => (
     <li key={k.row.id + l.as} style={{ "--n": Math.min(i, 9) } as React.CSSProperties}>
       <button className="gto" onClick={() => open(k)}>
         <i className="gpin" data-pin={k.row.id} />
         <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
-        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? clock(k.row.at)].join(" · ")}</span>
+        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? (k.row.at && clock(k.row.at))].filter(Boolean).join(" · ")}</span>
       </button>
     </li>
   );
@@ -84,6 +84,7 @@ function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey;
       {rows.length === 0 && none && <p className="small soft">{t(none)}</p>}
       <ol>{rows.slice(0, most).map(row)}</ol>
       {rows.length > most && <button className="b sm gmore" onClick={() => setMost(most + 30)}>{tn("graph.more", rows.length - most)}</button>}
+      {note && rows.length <= most && <p className="small soft">{t(note)}</p>}
     </div>
   );
 }

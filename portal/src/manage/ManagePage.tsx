@@ -75,7 +75,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
-  const { people, statements, stands, whole, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
+  const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
   const { rooms, closed, marks } = useMemo(() => {
     const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), all = there.flatMap((p) => [...some].map((who) => stands(who, p.id)));
     return {
@@ -117,6 +117,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {ready && (rooms.length > 0 || people.length > 0) && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
         </Board>}
+        {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}
         {(nobody || searching) && <p className="soft" role="status">{t(nobody ? "manage.noneFound" : "manage.searching")}</p>}
         <ReadNotice error={stuck} what={t("read.managed")} />
         {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}

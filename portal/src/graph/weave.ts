@@ -1,6 +1,6 @@
 // Turns the rows that were read into the graph that is drawn, and adds to it as more are read. It
 // works in pieces, so the picture goes on moving meanwhile, and shows what it did all at once.
-import type { Holding } from "../api/proposed";
+import type { Holding } from "../api/holdings";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
 import { airOf, sewing } from "./cloth";
@@ -64,7 +64,7 @@ export function weaver(zero: number, me: string) {
       const was = k.row;
       const has = (of: Holding, type: string, to: string) => of.lines.some((l) => l.type === type && l.to === to);
       if (part) row = { ...row, lines: [...row.lines, ...was.lines.filter((l) => !has(row, l.type, l.to))] };
-      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, text: was.text }, endOf(row, zero), unit];
+      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, words: was.words, text: was.text }, endOf(row, zero), unit];
       if (read) stale.delete(k);
       if ((changed = saysOf(was) !== saysOf(row))) {
         if (k.read && !read) stale.add(k);

@@ -4,7 +4,7 @@ import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
 /** What a line carries that Nora does not serve yet, so only the sample has it. */
-export type Extras = { about: AskedAbout | null; card: unknown };
+export type Extras = { about: AskedAbout | null; card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
 /** Whether a message may name what it is about, apart from its words. */
 export const refers = sampled;
 /** The longest message Nora takes, in characters. */
@@ -18,7 +18,7 @@ export type Answering = { line: string; part: [from: number, to: number] | null 
 /** Where the answer that a line of theirs is owed stands. It never says why one ended. */
 export type AnswerState = Schemas["MessageAnswer"]["state"];
 
-/** One line of the room. A card is read by its own checker (cards/card.ts), so it is carried unread. */
+/** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
 export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };

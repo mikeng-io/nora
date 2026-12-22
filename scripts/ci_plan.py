@@ -47,20 +47,42 @@ JOBS = (
 
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
+# What each real-service job runs, beyond its own tests. A pull request starts the job
+# only for these; every master push runs all of them.
+_ORY_PATHS = (
+    "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
+    "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",
+    "nora/policy.py", "scripts/check_ory_", "tests/integration/test_managed_",
+)
+_BROWSER_PATHS = (
+    "app/", "deploy/ory/", "nora/people/", "nora/web/", "nora/infra/computer/",
+    "nora/agent/web_browse", "nora/app/computer_", "nora/domain/computer.py",
+    "nora/infra/ory/", "nora/infra/sql/documents.py", "nora/infra/sql/otp.py",
+    "nora/persons.py", "nora/platform/signal/consent.py", "nora/policy.py",
+    "tests/integration/browser_driver.py",
+    "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
+    "tests/integration/test_managed_portal_browser.py",
+    "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",
+)
+_GRAPH_READER_PATHS = (
+    "nora/", "evals/", "scripts/", "tests/architecture/graph_", "tests/architecture/test_graph_",
+)
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
 def classify(
-    paths: list[str], repo: Path = affected_tests.ROOT, *, pull_request: bool = False
+    paths: list[str], repo: Path = affected_tests.ROOT,
 ) -> dict[str, bool]:
     plan = dict.fromkeys(JOBS, False)
     plan["contracts"] = True
     for path in paths:
-        if (Path(path).suffix != ".md" and path.startswith((
-            "deploy/ory/", "nora/infra/ory/", "nora/people/",
-            "nora/domain/", "scripts/check_ory_", "tests/integration/test_managed_",
-        ))) or path in _PYTHON_DEPS or ci_ory.needs_ory(path):
+        source, locked = Path(path).suffix != ".md", path in _PYTHON_DEPS
+        if locked or (source and path.startswith(_ORY_PATHS)) or ci_ory.needs_ory(path):
             plan["ory"] = True
+        if locked or (source and path.startswith(_BROWSER_PATHS)):
+            plan["portal-browser"] = True
+        if source and path.startswith(_GRAPH_READER_PATHS):
+            plan["graph-reader-pins"] = True
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
@@ -115,13 +137,6 @@ def classify(
         else:
             plan = dict.fromkeys(JOBS, True)
             break
-    plan["graph-reader-pins"] = pull_request
-    if pull_request:
-        # NOR-1 acceptance: the managed-identity Ory gate runs on every PR
-        # head, so the join never sees the named item-1 job skipped. Item 5
-        # adds the same guarantee for the managed portal browser journey.
-        plan["ory"] = True
-        plan["portal-browser"] = True
     # The Ory gate is split in two for wall-clock headroom; both halves share
     # one selection so the join holds each on exactly the same diffs.
     plan["ory-journey"] = plan["ory"]
@@ -459,12 +474,7 @@ def changed_paths(event: dict, repo: Path) -> list[str]:
     # SHAs are argv values, never shell or git options.
     if any(len(ref) != 40 or any(c not in "0123456789abcdef" for c in ref) for ref in (base, head)):
         raise ValueError("Expected immutable commit SHAs")
-    merge = subprocess.check_output(["git", "merge-base", base, head], cwd=repo, text=True).strip()  # noqa: S603,S607
-    data = subprocess.check_output(  # noqa: S603 -- fixed argv, validated refs
-        ["git", "diff", "--name-only", "--no-renames", "-z", merge, head],  # noqa: S607
-        cwd=repo,
-    )
-    return [p.decode("utf-8") for p in data.split(b"\0") if p]
+    return affected_tests.git_changed_paths(repo, base, head=head)
 
 
 def codeql_findings(event: dict, repo: Path, directory: Path) -> int:
@@ -562,8 +572,7 @@ def _change_reached(repo: Path):
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
-        diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
-        paths = list(filter(None, diff.split("\0")))
+        paths = affected_tests.git_changed_paths(repo, base)
     testmon_record.fetch(repo)
     if any(affected_tests.needs_record(path) for path in paths):
         testmon_record.fetch_fixtures(repo)
@@ -745,7 +754,7 @@ def main() -> int:
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
-        plan = classify(paths, repo, pull_request=True) if is_pr else dict.fromkeys(JOBS, True)
+        plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
         # Retain selector metadata for explicit consumers. Automatic backend
         # CI uses the fixed fast baseline rather than this dependency record.

@@ -6,6 +6,7 @@ import { attempt, store } from "../shell/store";
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
   "graph/holdings": [["graph"]],
+  "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],

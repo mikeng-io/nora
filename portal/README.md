@@ -68,12 +68,19 @@ the pane itself is the glass. `pace.ts` turns all of it solid on a device that f
 
 ## Documents, cards and the conversation
 
-A document and the card on a message are specifications Nora writes, drawn by json-render. What a
-document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
-reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
-`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
-catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
-imports at this folder's packages until then.
+A document and the card on a message are drawn from one set of blocks
+([design](../docs/design/documents/catalog.md)). `src/blocks/blocks.ts` defines them all, what each takes and
+which a card alone may hold; `parseBlocks` refuses whatever is not in it, and `registry.tsx` gives each block what
+draws it, in the portal's look and with json-render.
+
+Nora writes documents in an older form, which `../app/src/lib/documents/catalog.ts` checks. `src/documents/translate.ts`
+turns it into blocks, and nothing else knows it. Its checker moves here when the old portal goes; `tsconfig.json`
+and `vite.config.ts` point its imports at this folder's packages until then. The tests of the translator write
+documents from the definition itself (`testing.ts`), so a component added there without a translation fails them.
+
+`DocumentPage.tsx` is a document's page, in any of its versions; `Deck.tsx` its slides, `paper.ts` its print and
+`Contents.tsx` the list of a long one. What is far away is not laid out, and a map, a chart or a diagram is not
+drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/records.tsx` draws what names a record.
 
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
@@ -116,8 +123,8 @@ its place, `cloth.ts` turns rows into numbers, one layer for each stretch, and `
 `eye.ts` is where it is looked at from, both ways: a row to its point on the page and a point to its day.
 `scene.ts` holds the camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does
 not move is drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never
-in the drawing. The rows are read from a proposal until a route serves them; `src/api/sample/graph.ts` tells a
-year of them from a fixed seed.
+in the drawing. `src/api/holdings.ts` asks Nora's route for the rows, 125 to a page, so that no page runs out
+of room for their lines; `src/api/sample/graph.ts` tells a year of them from a fixed seed.
 
 ## The map
 

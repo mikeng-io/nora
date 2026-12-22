@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import type { Holding } from "../api/proposed";
+import type { Holding } from "../api/holdings";
 import { dueOf, mattersOf } from "./model";
 import { linesAmong, storyOf, tellable, wayTo } from "./story";
 import { graphOf, hours, line, matter, row } from "./testing";
@@ -20,9 +20,9 @@ test("every line runs from what came first to what came of it, and one to a row 
 });
 
 test("whoever looks has the nearest strip and Nora the farthest, and what a row rests on stands lower than it", async () => {
-  const all = await graphOf([...matter(), row("rain", "item", "notice", 3), row("wrote", "item", "message", 2, { by: "nora" })]);
+  const all = await graphOf([...matter(), row("rain", "item", "change", 3), row("gone", "item", "message", 3, { by: "unnamed" }), row("wrote", "item", "message", 2, { by: "nora" })]);
   expect(all.lanes.map((l) => l.by)).toEqual(["ben", "ann", null, "nora"]);
-  expect(["agreed", "asked", "rain", "wrote"].map((id) => Math.floor(all.of(id)!.z))).toEqual([0, 1, 2, 3]);
+  expect(["agreed", "asked", "rain", "gone", "wrote"].map((id) => Math.floor(all.of(id)!.z))).toEqual([0, 1, 2, 2, 3]);
   const heights = ["asked", "talk", "belief", "aim"].map((id) => g.of(id)!.y);
   expect(heights).toEqual(heights.toSorted((a, b) => a - b));
 });
@@ -63,7 +63,7 @@ test("a story begins with what somebody said and ends with what comes next, whic
 });
 
 test("a story keeps to three of many messages, the first, the last and the nearest, and leaves out what was said in private", async () => {
-  const more = [7.9, 7.8, 7.7, 7.6].map((ago, i) => row(`more-${i}`, "item", "message", ago, { by: "ann", ...(i === 3 && { room: null, text: null }) }));
+  const more = [7.9, 7.8, 7.7, 7.6].map((ago, i) => row(`more-${i}`, "item", "message", ago, { by: "ann", ...(i === 3 && { room: null, text: null, words: "direct_room" as const }) }));
   const rows = change("talk", { lines: line("cites", ...more.map((m) => m.id), "asked", "agreed") });
   const said = (await told([...rows, ...more], "aim")).filter(([, says]) => says === "said").map(([id]) => id);
   expect(said).toEqual(["asked", "more-0", "more-2"]);
@@ -80,11 +80,17 @@ test("a matter that ended can be told once a step of it was done, and its story 
 
 test("a belief somebody questions is not told as something she knew, nor a photo as something seen", async () => {
   expect(await told(change("belief", { state: "disputed" }), "aim")).toContainEqual(["belief", "questioned"]);
-  expect(await told([row("sky", "item", "photo", 1, { by: "ann" })], "sky")).toEqual([["sky", "graph.what.shared"]]);
+  expect(await told([row("sky", "item", "media", 1, { by: "ann" })], "sky")).toEqual([["sky", "graph.what.shared"]]);
 });
 
 test("between rows that are told, one that stands between two of them holds them together", () => {
   const { links, between } = linesAmong(new Set(["asked", "belief"].map((id) => g.of(id)!)));
   expect(ids(between)).toEqual(["talk"]);
   expect(links.map((l) => [l.from.row.id, l.to.row.id])).toEqual([["talk", "belief"], ["asked", "talk"]]);
+});
+
+test("what has no words is not told, whether or not that was read yet", async () => {
+  const more = [row("counted", "aggregate", "count", 6.5, { lines: line("cites", "talk") }), row("looked", "item", "page", 6.4, { by: "nora" }), row("sticker", "item", "message", 6.3, { by: "ann", text: null, words: "none" })];
+  const rows = [...change("belief", { lines: line("cites", "talk", ...more.map((r) => r.id)) }), ...more];
+  expect((await told(rows, "aim")).map(([id]) => id)).toEqual(["asked", "agreed", "belief", "aim", "step"]);
 });
