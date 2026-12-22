@@ -18,13 +18,10 @@ from nora.infra.sql.schema import ROOM_HOLD, WORK_HOLD
 _HOLD = ROOM_HOLD.c
 
 
-def _live(table: sa.Table = ROOM_HOLD) -> Any:
-    return table.c.held_until >= sa.func.now()
-
-
 async def room_held(conn: AsyncConnection, room: str) -> bool:
     """Whether any acquisition holds `room` now, read on the caller's connection."""
-    found = await conn.scalar(sa.select(sa.literal(1)).where(_HOLD.room == room, _live()))
+    found = await conn.scalar(sa.select(sa.literal(1)).where(
+        _HOLD.room == room, _HOLD.held_until >= sa.func.now()))
     return found is not None
 
 
@@ -65,7 +62,8 @@ class SqlRoomHolds:
         table = self._table
         stmt = (
             sa.update(table)
-            .where(self._key == room, table.c.holder == holder, _live(table))
+            .where(self._key == room, table.c.holder == holder,
+                   table.c.held_until >= sa.func.now())
             .values(held_until=self._until()).returning(self._key)
         )
         async with self._engine.begin() as conn:
