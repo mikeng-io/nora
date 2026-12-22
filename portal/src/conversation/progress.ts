@@ -1,27 +1,19 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import type { PortalLine } from "../api/messages";
 import type { Progress } from "../api/proposed";
 import { q } from "../api/queries";
 
-export type Step = NonNullable<Progress>["step"] | "taken";
-/** How long a message may stand without an answer before the page stops saying that she has it. */
-const PATIENCE = 3 * 60_000;
+export type Step = NonNullable<Progress>["step"] | "taken" | "working";
 
-/** How long the last thing said has still to wait for an answer, by Nora's own clock and not the device's. */
-export function owed(last: { from: string; at: string } | undefined, when: string, since: number): number {
-  return last?.from === "person" ? Math.max(0, PATIENCE - (Date.parse(when) + since - Date.parse(last.at))) : 0;
+/** Where the answers still owed stand, all together: she is on one, or has them and is not on any yet. */
+export function owed(lines: Pick<PortalLine, "answer">[]): "working" | "taken" | null {
+  const stands = (state: PortalLine["answer"]) => lines.some((l) => l.answer === state);
+  return stands("working") ? "working" : stands("waiting") ? "taken" : null;
 }
 
-/** Which step she is at. Where she does not say, a message of theirs that she has not answered is one she has. */
+/** Which step she is at, or, where that is not said, whether she is on what was said to her. */
 export function useProgress(): Step | null {
   const step = useQuery(q.progress).data?.payload?.step ?? null;
-  const { data, dataUpdatedAt } = useInfiniteQuery(q.portalLines);
-  const left = data ? owed(data.pages[0]?.payload?.lines.at(-1), data.pages.at(-1)!.when, Date.now() - dataUpdatedAt) : 0;
-  const [, look] = useState(0);
-  useEffect(() => {
-    if (!left) return;
-    const timer = setTimeout(() => look((n) => n + 1), left + 50);
-    return () => clearTimeout(timer);
-  }, [left]);
-  return step ?? (left ? "taken" : null);
+  const { data } = useInfiniteQuery(q.portalLines);
+  return step ?? owed(data?.pages.flatMap((page) => page.payload?.lines ?? []) ?? []);
 }
