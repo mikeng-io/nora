@@ -50,6 +50,7 @@ from nora.domain.self_presence import Presence
 from nora.domain.subagents_context import SubagentsView
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.portal_records import portal_owners
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.obs.tracing import traced_read
@@ -329,9 +330,7 @@ class TranscriptInjection:
         """The portal room's person under every id of theirs, and the instant of its reads."""
         if self._portal_lines is None:
             raise LookupError("portal lines unwired")
-        person = await self._access.canonical_person(msg.conversation_id)
-        person = person or msg.conversation_id
-        owners = frozenset({person, *await self._access.former_persons(person)})
+        owners = await portal_owners(self._access, msg.conversation_id)
         return owners, as_of_ms if as_of_ms is not None else int(time.time() * 1000)
 
     async def _portal_quoted(self, msg: NormalizedMessage) -> TranscriptRow | None:
