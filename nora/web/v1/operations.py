@@ -299,9 +299,14 @@ IDENTITY_LOCKS = web.AppKey("identity_locks", IdentityLocks)
 
 
 async def _ask(owners: Sequence[OperationRoute], request: ReadRequest) -> list[Any]:
-    return list(
-        await asyncio.gather(*(o.get_handler(request) for o in owners), return_exceptions=True),
-    )
+    reads = await asyncio.gather(*(o.get_handler(request) for o in owners), return_exceptions=True)
+    for owner, read in zip(owners, reads, strict=True):
+        answer = read.outcome if isinstance(read, Read) else type(read).__name__
+        if answer not in (ReadOutcome.OK, ReadOutcome.NOTHING_FOUND):
+            # An error by its name only: its text may hold the identity.
+            log.error("operation owner did not answer: owner=%s answer=%s",
+                      owner.stable_name, answer)
+    return list(reads)
 
 
 def _holds(read: Any) -> bool:

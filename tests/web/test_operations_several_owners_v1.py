@@ -212,12 +212,13 @@ async def test_an_identity_one_owner_holds_is_rejected_as_another_owners_kind(
 
 @pytest.mark.parametrize("fault", ["raises", "unavailable"])
 async def test_an_owner_that_cannot_answer_leaves_a_submission_unavailable(
-    aiohttp_client: Any, fault: str,
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture, fault: str,
 ) -> None:
     notes, _, routes = owners(seals=fault)
     client = await door(aiohttp_client, routes)
     status, body = await submit(client, "note", str(uuid4()))
     assert status == 503 and body["outcome"] == "unavailable" and notes.applied == []
+    assert "owner did not answer: owner=seals_operations" in caplog.text
 
 
 @pytest.mark.parametrize("fault", ["raises", "unavailable"])
