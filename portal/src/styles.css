@@ -1083,8 +1083,12 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .gcoming .mono { color: var(--soft); }
 .gnote { position: absolute; z-index: 4; left: calc(var(--west) + 26px); top: 76px; max-width: min(360px, calc(100cqw - 32px)); }
 .gnote > p:not(.note) { padding: 10px 16px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); }
+.gnote > p + p { margin-top: 6px; }
 /* Over a row that is read it stands under the last of its words, not over the first. */
 .graph[data-state=read] .gnote { top: auto; bottom: 24px; }
+/* The list would hide it: it stands beside that, or on it where there is nothing else. */
+.graph[data-listed][data-state=whole] .gnote { left: calc(var(--west) + 376px); }
+.graph[data-gone][data-state=whole] .gnote { z-index: 6; left: calc(var(--west) + 26px); top: auto; bottom: 24px; }
 
 .ghover { position: absolute; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
 .ghover[data-flip] { translate: -100% -50%; padding: 0 22px 0 0; text-align: right; }
@@ -1146,10 +1150,12 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .gflag b { font-size: 14px; }
   .legend { pointer-events: auto; }
   .gnote { left: 16px; top: 68px; }
+  .graph[data-state=whole]:not([data-bare]) .gnote { top: auto; bottom: calc(190px + env(safe-area-inset-bottom)); }
   .graph[data-bare] .gnote { top: calc(124px + var(--off)); }
-  .graph[data-state=read] .gnote { right: 88px; bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .graph:is([data-state=read], [data-state=whole]:is([data-listed], [data-gone])):not([data-bare]) .gnote { z-index: 6; left: 16px; right: 88px; bottom: calc(20px + env(safe-area-inset-bottom)); }
   /* What is read ends above the note, which would lie over its words. */
   .graph[data-state=read]:has(.gnote > p) .gread { bottom: calc(96px + env(safe-area-inset-bottom)); padding-bottom: 24px; }
+  .graph[data-state=read]:has(.gnote > p + p) .gread { bottom: calc(170px + env(safe-area-inset-bottom)); }
   .gread { grid-template-columns: minmax(0, 1fr); padding: 68px 16px 110px; gap: 26px; }
   .gread > .gside :is(h3, .gto, p) { text-align: left; padding: 9px 8px 9px 46px; }
   .gread > .gside .gpin, .gmid .gside .gpin { left: 14px; right: auto; }
