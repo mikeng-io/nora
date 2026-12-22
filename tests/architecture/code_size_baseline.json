@@ -264,12 +264,12 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1504
+  "file_lines": 1510
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1765,
+  "file_lines": 1759,
   "functions": {
-   "DiscordBridge._observation_events": 206
+   "DiscordBridge._observation_events": 200
   }
  },
  "nora/platform/discord/listener.py": {
@@ -705,7 +705,7 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_discord_bridge_control.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "file_lines": 1019,
   "functions": {
    "test_the_bridge_owns_the_whole_graph_while_the_app_proxies": 160
