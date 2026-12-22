@@ -108,6 +108,8 @@ async def test_every_step_from_a_position_to_its_address_says_to_leave_the_coord
     for address, status, rule in (
         ("Tsuen Wan Road", "ok", "The coordinate never goes in it."),
         (None, "not_found", "Never write the coordinate"),
+        # A failed lookup reads the same as a real miss, so the note never claims absence.
+        (None, "not_found", "I couldn't find an address"),
     ):
         location_read, place_read, *_ = _tools(
             location_trusted=True, address=address, content_checks=False,
