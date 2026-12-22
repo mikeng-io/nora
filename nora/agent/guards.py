@@ -27,22 +27,21 @@ from nora.agent.pass_tools import PassToolRecorder, _unwrap_tool_status
 from nora.agent.toolkit.clock import utc_now
 
 from ..doctrine.loader import Doctrine
-from ..domain.actions import ActionOwner
 from ..domain.audience import ONE_TIME_CODE
+from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
     ConversationTarget,
-    DeliveryStatus,
     EditTarget,
     NormalizedMessage,
     Touch,
     TranscriptRow,
 )
-from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
-from ..memory import ActRefused
+from ..domain.ports import OutboundAttachment, OutboundQuote, Styled
 from ..obs.metrics import Metrics
 from . import tool_choice
 from .call_ledger import CallLedger
+from .delivery_record import record_portal_line, send_recorded
 from .egress import LeakGuard, internal_span, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
@@ -437,65 +436,12 @@ class Deliverer:
                  **({} if record_metadata is None else dict(record_metadata))},
             media_blobs=media_blobs,
         )
-        try:                                                   # record-first
-            row_id = await self._store.append(
-                message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
-            )
-        except Exception as error:  # noqa: BLE001 — logged by _log_failure
-            self._log_failure("audit_write_failed; staying silent", error)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="audit_write_failed",
-                platform=self._target.platform, audience=self._audience,
-            )
-            self._last_outcome = "audit_write_failed"
+        record = record_portal_line if self._target.platform == PORTAL else send_recorded
+        recorded = await record(
+            self, row, outbound, attachments=attachments, quote=quote, fulfils=fulfils)
+        if recorded is None:
             return False
-
-        # Bind bridge sends only after the pending audit row exists because it authorizes live
-        # invocation. Never replace an existing work or challenge owner.
-        adapter = self._adapter
-        bind_owner = getattr(adapter, "bind_owner", None)
-        if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
-            adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
-        self.send_unresolved += 1
-        act_refusal = None
-        try:
-            async def send() -> SendResult:
-                return await adapter.send(
-                    target=self._target, text=outbound.text,
-                    mentions=outbound.mentions, styles=outbound.styles,
-                    preview=outbound.preview, attachments=attachments, quote=quote,
-                )
-
-            if self._delivery_acts is None:
-                result = await send()
-            else:
-                otp = self._audience == ONE_TIME_CODE
-                result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
-                )) or SendResult(ok=False)
-        except ActRefused as refusal:
-            act_refusal = str(refusal)
-            result = SendResult(ok=False)
-        except Exception as error:  # noqa: BLE001 — logged by _log_failure
-            self._log_failure("send raised", error)
-            result = SendResult(ok=False)
-
-        try:
-            await self._store.set_delivery_outcome(
-                row_id=row_id,
-                status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                        if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
-                ts=result.timestamp,          # the platform's stamp, not ours
-                # Save a handle for edits, reactions and quotes only on confirmed sends because
-                # failures and uncertain sends cannot establish an ID.
-                platform_message_id=result.platform_message_id if result.ok else None,
-                platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
-            )
-        except Exception as error:  # noqa: BLE001 — logged by _log_failure
-            self._log_failure("delivery_status update failed", error)
+        row_id, result, act_refusal = recorded
 
         if result.ok:
             self._sent_message_ids.append(row_id)
@@ -533,7 +479,6 @@ class Deliverer:
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )
-        self.send_unresolved -= 1
         return result.ok
 
 

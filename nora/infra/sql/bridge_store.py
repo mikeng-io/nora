@@ -17,6 +17,7 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.lineage import PORTAL
 from nora.infra.sql.engine import sql_clock
 
 from .schema import (
@@ -24,6 +25,7 @@ from .schema import (
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
+    MESSAGES,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
@@ -214,10 +216,11 @@ class SqlBridgeStore:
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
                 # Arrivals of one conversation are taken in order: a later one waits, unclaimed
-                # and with no attempt spent, until every earlier one has ended.
+                # and with no attempt spent, until every earlier one has ended. A portal room's
+                # turns are its arrivals: no ingest row stands before them.
                 ~sa.exists(sa.select(sa.literal(1)).where(
-                    BRIDGE_WORK.c.kind == "ingest",
-                    earlier.c.kind == "ingest",
+                    sa.or_(BRIDGE_WORK.c.kind == "ingest", BRIDGE_WORK.c.platform == PORTAL),
+                    earlier.c.kind == BRIDGE_WORK.c.kind,
                     earlier.c.platform == BRIDGE_WORK.c.platform,
                     earlier.c.account_key == BRIDGE_WORK.c.account_key,
                     earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
@@ -253,9 +256,10 @@ class SqlBridgeStore:
 
     async def repark_work(self, work_id: int, *, generation: int,
                           seconds: float | None, waiting_for: str | None = None) -> None:
-        """Advance the generation when requeuing so stale attempts cannot finish. `seconds=None`
-        hands the claim's attempt back and waits half the row's age, 1 to 60 seconds; the row keeps
-        `waiting_for` for its next claim."""
+        """Advance the generation when requeuing so stale attempts cannot finish. Waiting is not
+        failing: `seconds=None` or a `waiting_for` hands the claim's attempt back, and the row keeps
+        `waiting_for` for its next claim. `seconds=None` waits half the row's age, 1 to 60
+        seconds."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
@@ -271,7 +275,8 @@ class SqlBridgeStore:
                 " WHERE id = :id AND generation = :g"
                 " AND state = 'running'"),
                 {"s": seconds, "id": work_id, "g": generation,
-                 "waiting": int(seconds is None), "waiting_for": waiting_for,
+                 "waiting": int(seconds is None or waiting_for is not None),
+                 "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
@@ -309,6 +314,17 @@ class SqlBridgeStore:
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
+
+    async def turn_lines(self, work: BridgeWork) -> tuple[str, ...]:
+        """The handles of Nora's lines this turn already wrote in its portal room, in order."""
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(MESSAGES.c.platform_message_id).where(
+                MESSAGES.c.platform == PORTAL,
+                MESSAGES.c.conversation_id == work.conversation_id,
+                MESSAGES.c.is_nora == 1,
+                MESSAGES.c.platform_message_id.startswith(f"turn:{work.id}:", autoescape=True),
+            ).order_by(MESSAGES.c.id))
+            return tuple(rows.scalars())
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
         """Boot-scan + sweep source: work a dead owner left non-terminal.

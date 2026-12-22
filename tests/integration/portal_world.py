@@ -1,0 +1,254 @@
+"""One Nora process on real Postgres for portal turns: the real runner, pipeline and deliverer with
+a scripted model, over a record store that writes the graph and every reply's act. A test owes a
+turn as the portal's intake does (the person's line and its `turn` row in one write) and lets a
+process run it. Generated placeholders throughout."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import sqlalchemy as sa
+
+from nora.access import IdentityAccess
+from nora.agent.delivery_acts import DeliveryActs
+from nora.agent.mcp import McpToolGroup
+from nora.agent.registry import ToolRegistry
+from nora.app.bridge_payloads import _decision_dict
+from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
+from nora.app.portal_turns import PortalTurns
+from nora.config import Config
+from nora.doctrine.loader import DoctrineStore
+from nora.domain.lineage import PORTAL
+from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.domain.ports import EngageDecision
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.cognitive_graph_schema import NORA_ACT, NORA_ACT_OUTCOME
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
+from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.app.acts import ActEnvelope
+from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.platform.bridge.rehydrate import message_to_dict
+from nora.platform.portal import PortalSurface
+from nora.policy import Conversation, Policy
+from nora.testing import FakeAgentRunner
+from tests.builders import load_example_config, override_config
+from tests.fakes import SinkSender
+from tests.offline_pipeline import build_offline_pipeline
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+UNIT = "fixture-unit"
+PERSON, FORMER, OTHER = "fixture-person", "fixture-person-before", "fixture-other"
+GROUP = "fixture-group"
+#: The primary unit's `direct_tools`: one tool server, and the one tool it offers.
+DIRECT_TOOLS, DIRECT_TOOL = "fixture-direct", "fixture_direct_lookup"
+
+
+class Echo(FakeAgentRunner):
+    """Answers `reply-to-<body>` through the real `message_send`, once per call. Records what
+    each call was shown; a call waits on `hold` when one is set."""
+
+    def __init__(self, *, hold: asyncio.Event | None = None, text: str | None = None) -> None:
+        super().__init__([])
+        self.shown: list[dict[str, Any]] = []
+        self.hold, self.text = hold, text
+        self.entered = asyncio.Event()  # set once a call has begun
+
+    async def invoke(self, *, tools, guard, ctx, **kwargs):
+        self.invocations += 1
+        self.shown.append({"tools": {t.tool_name for t in tools}, "prompt": "".join(
+            part["text"] for m in kwargs["pre_fill"] for part in m["content"]
+        ) + kwargs["tag_message"]})
+        self.entered.set()
+        if self.hold is not None:
+            await self.hold.wait()
+        send = {t.tool_name: t for t in tools}["message_send"]
+        args = {"text": self.text if self.text is not None else f"reply-to-{ctx.message.body}"}
+        if guard.evaluate("message_send", args) is None:
+            result = send(**args)
+            if hasattr(result, "__await__"):
+                await result
+            guard.record("message_send")
+        return "end_turn", "", TagTrace(
+            tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
+            messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=0)
+
+
+class _McpTool:
+    def __init__(self, tool_name: str) -> None:
+        self.tool_name = tool_name
+
+
+def policy(*, direct: frozenset[str] = frozenset({PERSON, OTHER})) -> Policy:
+    """A group room of both people in the primary unit, whose `direct` is given to `direct`."""
+    group = Conversation("signal", frozenset({GROUP}), frozenset({PERSON, OTHER}),
+                         primary_id=GROUP, unit=UNIT)
+    return Policy((group,), dm_persons=direct, _primary=UNIT,
+                  _by_id={("signal", GROUP): group}, _direct_tools=frozenset({DIRECT_TOOLS}))
+
+
+@dataclass
+class World:
+    engine: Any
+    cfg: Config
+    persons: Persons
+    policy: Policy
+    doctrine: DoctrineStore
+    bridge: SqlBridgeStore
+    stores: list[SqlRecordStore] = field(default_factory=list)
+
+    def access(self) -> IdentityAccess:
+        return IdentityAccess.for_files(self.persons, self.policy)
+
+    def record_store(self, acts: Any = None) -> SqlRecordStore:
+        """The record store as composition builds it: graph planes, owners and reply acts. `acts`
+        makes the act store from the engine and registration."""
+        registration = SqlItemRegistration(
+            RegistrationScope(self.policy, self.persons),
+            RuntimeRevisions({}, self.policy, self.persons))
+        envelope = ActEnvelope((acts or SqlActStore)(self.engine, registration))
+        return SqlRecordStore(
+            self.engine, registration=registration, direct_owner=self.access().direct_owner,
+            delivery_acts=DeliveryActs(envelope, registration.scope, registration.revisions))
+
+
+async def build_world(clean_pg_url: str, tmp_path: Path) -> World:
+    cfg = override_config(load_example_config(tmp_path), {
+        "store.data_dir": tmp_path, "doctrine.dir": REPO_ROOT / "nora" / "doctrine",
+        # Messages arrive back to back: the debounce a bridged room keeps must not matter here.
+        "engagement.trigger.min_interval_seconds": 30,
+    })
+    people = {pid: PersonRef(pid, f"Fixture {pid}") for pid in (PERSON, OTHER)}
+    persons = Persons(people, {}, _subject_aliases={FORMER: PERSON})
+    engine = create_sql_engine(clean_pg_url)
+    doctrine = DoctrineStore(
+        cfg.doctrine.dir, strict=cfg.doctrine.strict, reload=cfg.doctrine.reload,
+        canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
+        trigger=cfg.engagement.trigger.text, metrics=Metrics())
+    return World(engine, cfg, persons, policy(), doctrine, SqlBridgeStore(engine))
+
+
+@dataclass
+class Process:
+    runner: WorkRunner
+    model: Echo
+    sink: SinkSender
+    metrics: Metrics
+    store: SqlRecordStore
+    background: Any
+
+    async def run_next(self) -> Any:
+        """Claim the next portal turn this process may run, and run it. None when none is due."""
+        await self.runner._store.expire_leases()
+        work = await self.runner._claim_next(frozenset({"turn"}))
+        if work is not None:
+            await self.runner._execute(work)
+        return work
+
+    async def close(self) -> None:
+        await self.background.cancel_all()
+
+
+def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
+            access: Any = None) -> Process:
+    """One Nora process: its own slots and pipeline over the world's database."""
+    metrics = Metrics()
+    store = world.record_store(acts)
+    sink = SinkSender()
+    access = access or world.access()
+    bridge = bridge or world.bridge
+    registry = ToolRegistry(
+        display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
+        mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))})
+    _, engagement, background = build_offline_pipeline(
+        world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
+        runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
+        portal_lines=SqlTranscriptHistory(world.engine))
+    runner = WorkRunner(
+        store=bridge, redis=None, ingest=None, engagement=engagement,
+        slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
+        adapters={sink.platform: sink, PORTAL: PortalSurface()}, metrics=metrics,
+        allowlist=world.policy, access=access,
+        live_platforms=lambda: frozenset({PORTAL}),
+        portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts))
+    return Process(runner, model, sink, metrics, store, background)
+
+
+async def owe(world: World, text: str, *, person: str = PERSON, at_ms: int) -> int:
+    """The person's line and the turn it is owed, in one write, as the portal's intake records
+    them; the id of the turn row."""
+    line = NormalizedMessage(
+        PORTAL, person, "dm", person, None, at_ms, text, {}, message_id=str(uuid.uuid4()),
+        admitted_unit=UNIT)
+    tag_id = uuid.uuid4().hex[:12]
+
+    async def turn(conn: Any, row_id: int) -> None:
+        await world.bridge.enqueue_work(
+            conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
+            conversation_id=person, payload={
+                "tag_id": tag_id, "message": message_to_dict(line), "message_row_id": row_id,
+                "decision": _decision_dict(EngageDecision(engage=True, reason="portal")),
+                "occasion": "tag", "admission": None,
+            })
+
+    await world.record_store().append(
+        message=line, person_id=person, delivery_status=DeliveryStatus.SENT, tx_hook=turn)
+    async with world.engine.connect() as conn:
+        return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
+
+
+async def died(world: World, dead: Process, work_id: int, *, person: str = PERSON) -> None:
+    """`dead` stopped where it stood: its session is gone, and with it the room's speaking lock,
+    and its lease has run out."""
+    held = dead.runner._db_locks._in_flight.get((PORTAL, person))
+    if held is not None:
+        pid = (await held.execute(sa.text("SELECT pg_backend_pid()"))).scalar_one()
+        async with world.engine.connect() as conn:
+            await conn.execute(sa.text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid})
+    await due(world, work_id, lease=True)
+
+
+async def due(world: World, work_id: int, *, lease: bool = False) -> None:
+    """Time is a value: the row's wait, or its lease, is over now."""
+    column = BRIDGE_WORK.c.leased_until if lease else BRIDGE_WORK.c.due_at
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == work_id).values({
+            column: sa.func.now() - sa.text("interval '1 second'")}))
+
+
+async def portal_lines(world: World, person: str = PERSON) -> list[dict[str, Any]]:
+    async with world.engine.connect() as conn:
+        rows = await conn.execute(sa.select(MESSAGES).where(
+            MESSAGES.c.platform == PORTAL, MESSAGES.c.conversation_id == person,
+        ).order_by(MESSAGES.c.id))
+        return [dict(row) for row in rows.mappings()]
+
+
+async def turn_row(world: World, work_id: int) -> dict[str, Any]:
+    async with world.engine.connect() as conn:
+        return dict((await conn.execute(sa.select(BRIDGE_WORK).where(
+            BRIDGE_WORK.c.id == work_id))).mappings().one())
+
+
+async def reply_acts(world: World, tag_id: str) -> list[str | None]:
+    """The latest outcome of each reply act the turn `tag_id` declared."""
+    act, outcome = NORA_ACT.c, NORA_ACT_OUTCOME.c
+    latest = (sa.select(outcome.verdict).where(outcome.act_id == act.id)
+              .order_by(outcome.id.desc()).limit(1).scalar_subquery())
+    async with world.engine.connect() as conn:
+        rows = await conn.execute(sa.select(latest).where(
+            act.executor == "platform.reply", act.trigger_id == tag_id).order_by(act.id))
+        return list(rows.scalars())

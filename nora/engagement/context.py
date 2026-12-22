@@ -19,6 +19,7 @@ from nora.agent.lineage import (
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
 from nora.domain.identity import sender_handle
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
@@ -113,8 +114,9 @@ class TranscriptInjection:
         as_of: Callable[[], datetime] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
         self_ids: Set[str] = frozenset(),
-        observations: Any = None, access: Any = None,
+        observations: Any = None, access: Any = None, portal_lines: Any = None,
     ) -> None:
+        self._portal_lines = portal_lines
         self._rosters = rosters or {}
         self._self_ids = self_ids
         # The typed platform-observation Record (`ObservationStore`): the
@@ -278,6 +280,8 @@ class TranscriptInjection:
         """Fall back to an empty window so a history outage cannot silence the reply."""
         as_of_ms = (None if self._as_of is None
                     else int(self._as_of().timestamp() * 1000))
+        if msg.platform == PORTAL:
+            return await self._portal_recent(msg, as_of_ms)
         if self._quote_window is not None:
             return await traced_read(
                 "record", "recent", self._quote_window.recent_for_quote(
@@ -299,6 +303,28 @@ class TranscriptInjection:
             self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
             return ()
 
+    async def _portal_recent(
+        self, msg: NormalizedMessage, as_of_ms: int | None,
+    ) -> tuple[TranscriptRow, ...]:
+        """A portal room's own lines: its person's under their id or a former one, and never a
+        line of an account, a group or another person's room, whatever its id."""
+        try:
+            if self._portal_lines is None:
+                raise LookupError("portal lines unwired")
+            person = await self._access.canonical_person(msg.conversation_id)
+            person = person or msg.conversation_id
+            owners = frozenset({person, *await self._access.former_persons(person)})
+            now_ms = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
+            hits, _, _ = await traced_read("record", "portal", self._portal_lines.direct_rows(
+                owners, portal=True, end_ms=now_ms + 1, as_of_ms=now_ms,
+                limit=self._context_window,
+            ))
+        except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
+            log.warning("portal room read failed (%s); continuing with an empty transcript",
+                        type(error).__name__)
+            self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+            return ()
+        return tuple(hit.row for hit in hits)
 
     async def _observation_reads(
         self, msg: NormalizedMessage,

@@ -58,6 +58,7 @@ def build_offline_pipeline(
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
     extra_adapters: Mapping[str, Any] | None = None, room_commands: Any = None,
+    portal_lines: Any = None,
 ) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
@@ -114,6 +115,8 @@ def build_offline_pipeline(
         observations=observations,
         # The wall clock, as the rest of this harness reads it, so the history read is unbounded.
         clock=None, as_of=None,
+        # A portal room's own lines (`SqlTranscriptHistory`); `None` where no portal turn runs.
+        portal_lines=portal_lines,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:
