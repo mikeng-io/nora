@@ -395,8 +395,7 @@ def public_operations(
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered` says a runner answers portal turns, and a reply to
-    one of her lines without `transcript` and the messages read's `screen`."""
+    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:

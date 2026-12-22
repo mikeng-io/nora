@@ -97,8 +97,7 @@ class PortalMessages:
 
     def _repeat(self, line: PortalLine, operation_id: UUID, text: str, asked: str,
                 observed_at: datetime, replying: bool = False) -> Answer:
-        """The same digest is the same record; a line before digests compares its text and takes
-        no reference. Anything else on the id changes nothing."""
+        """Same digest, same record; a line before digests compares its text, takes no reference."""
         same = line.digest == asked if line.digest is not None else (
             not replying and line.body == text)
         if not same:

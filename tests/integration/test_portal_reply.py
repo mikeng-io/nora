@@ -302,7 +302,7 @@ async def test_a_part_her_line_says_is_shown_apart_from_the_whole(world, door):
     prompt = await turn(world)
 
     quoted = _quoted(prompt)
-    assert f"<picked>{PART}</picked>" in quoted and f"<whole>{SAID}</whole>" in quoted
+    assert f"<picked>\n{PART}\n</picked>\n<whole>\n{SAID}\n</whole>" in quoted
     raw = json.loads((await asked_line(world, body["payload"]["message_id"]))["raw_json"])
     assert raw["reply_to"] == {"row_id": hers, "part": PART}
     mine, = [m for m in await door.lines() if m["said_by"] == "person"]

@@ -235,15 +235,15 @@ def _spoken_turn_block(ctx: TagContext) -> ContextBlock | None:
 
 
 def _portal_quote_block(ctx: TagContext, now: datetime) -> ContextBlock:
-    """Her line as read by its row id when the turn ran, with the picked part apart from the
-    whole while the line still says it; unavailable, naming nothing, when it is gone."""
+    """Her line read by row id, a still-said part apart from the whole; unavailable when gone."""
     line, part = ctx.quoted, ctx.message.quote.part if ctx.message.quote else None
     if line is None:
         return ContextBlock(name="quoted_message", attrs=(("status", "unavailable"),),
                             body=compose_body(""), when_empty="self_close")
     whole = escape(render_file_links(line.body or ""))
     if part is not None and contains_source_span(part, mask_coordinates(line.body or "")):
-        whole = f"<picked>{escape(part)}</picked>\n<whole>{whole}</whole>"
+        whole = "\n".join((render_group("picked", (), escape(part)),
+                           render_group("whole", (), whole)))
     return ContextBlock(
         name="quoted_message", attrs=(("author", "nora"), ("at", event_time(line.ts, now))),
         body=compose_body(whole),

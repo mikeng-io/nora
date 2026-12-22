@@ -47,14 +47,13 @@ class ReplyTo(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     message_id: str = Field(max_length=20)
-    part: str | None = None
+    part: str | None = Field(default=None, min_length=1, max_length=MESSAGE_MAX_CHARS)
 
     @field_validator("part")
     @classmethod
     def _valid_part(cls, value: str | None) -> str | None:
-        if value is not None and (not value.strip() or len(value) > MESSAGE_MAX_CHARS
-                                  or "\x00" in value):
-            raise ValueError(f"part must be 1 to {MESSAGE_MAX_CHARS} characters, not blank")
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueError("part must not be blank or hold a NUL")
         return value
 
 

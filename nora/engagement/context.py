@@ -335,8 +335,7 @@ class TranscriptInjection:
         return owners, as_of_ms if as_of_ms is not None else int(time.time() * 1000)
 
     async def _portal_quoted(self, msg: NormalizedMessage) -> TranscriptRow | None:
-        """The line of hers a portal message answers, read again by its row id; None when it is
-        no longer hers to show or cannot be read."""
+        """Her line a portal message answers, read again by row id; None when gone or unread."""
         if msg.platform != PORTAL or msg.quote is None or msg.quote.row_id is None:
             return None
         as_of_ms = None if self._as_of is None else int(self._as_of().timestamp() * 1000)
