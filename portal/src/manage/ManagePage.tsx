@@ -58,7 +58,7 @@ export function ManagePage({ view }: { view: View }) {
       {view === "health"
         ? <Held read={health} what={t("read.health")}>{(all) => <Health parts={all} />}</Held>
         : (
-          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => top && (view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : (
+          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : (
             <>
               <ReadNotice error={people.error} what={t("read.people")} />
               <People key={top.id} people={everyone} unit={top} places={mine} stands={stands} />

@@ -161,7 +161,7 @@ test("shutting somebody out of all of a place is asked first", async () => {
   expect(knots("Jonas", "data-over")).toEqual(NONE);
   await press(button(at("All of Friends"), "Shut them out"));
   await sees(() => expect(knots("Jonas", "data-over")).toEqual(Array(6).fill("shut")));
-  expect(at("lifts").textContent).toContain("Shut out, for all of Friends");
+  expect(at("lifts").textContent).toContain("Shut out in all of Friends");
   expect(at("All of Friends").textContent).toContain("Shut out here");
 });
 
@@ -238,7 +238,7 @@ test("the more that was given around a room is what its line shows, and a deny o
   // Drawn over the line that is left, and the knot given beneath it has no full effect.
   expect(line("Lin")).toEqual(["talk", "talk", "look+shut", "look+shut", "look+shut", "talk"]);
   expect(knots("Lin", "data-beneath")).toEqual([null, null, null, null, "true", null]);
-  expect(row("Lin").querySelectorAll("td")[4]!.textContent).toBe("Talk, Shut out of talking only, for all of Crag club, Talk, for all of Friends");
+  expect(row("Lin").querySelectorAll("td")[4]!.textContent).toBe("Talk, Shut out of talking only in all of Crag club, Talk in all of Friends");
 });
 
 test("a deny of one of the two is said as that, is not drawn as a shut-out, and the other can still be denied", async () => {
@@ -272,8 +272,8 @@ test("what stands on the workspace counts for the unit, and is not changed from 
   expect(row("Theo").querySelector("b .i")).not.toBeNull();
   await press(row("Theo").querySelector("button"));
   const kept = [...box.querySelectorAll(".kept")].map((k) => k.textContent!);
-  expect(kept[0]).toMatch(/^Private messages with Nora.*No, for all of HomeNo$/);
-  expect(kept[2]).toMatch(/^Decide who may do what.*Yes, for all of HomeYes$/);
+  expect(kept[0]).toMatch(/^Private messages with Nora.*No in all of HomeNo$/);
+  expect(kept[2]).toMatch(/^Decide who may do what.*Yes in all of HomeYes$/);
 });
 
 test("who looks after a server alone is said in the unit it is in, and can be taken back there", async () => {
@@ -322,7 +322,7 @@ test("arrows move along the choices and change nothing, and the place is not los
 test("what is not in force yet is marked wherever it reaches, and said", async () => {
   await open("people", { statements: only({ "place-friends": [...both("Jonas", { effect: "deny", in_force: false }), says("Jonas", "direct", { in_force: false })], "room-flat": both("Lin", { in_force: false }) }) });
   expect([...row("Jonas").querySelectorAll(".run path")].every((path) => path.hasAttribute("data-pending"))).toBe(true);
-  expect(row("Jonas").querySelector("td")!.textContent).toBe("Shut out, for all of Friends, Not in force yet");
+  expect(row("Jonas").querySelector("td")!.textContent).toBe("Shut out in all of Friends, Not in force yet");
   expect(knots("Lin", "data-pending")).toEqual([null, "true", null, null, null, null]);
   expect(box.querySelector(".legend")!.textContent).toContain("Not in force yet");
   await press(row("Jonas").querySelector("button"));
@@ -357,6 +357,15 @@ test("whoever looks after a server alone is not told to register a room to it", 
   expect(box.querySelector("h1")!.textContent).toBe("Crag club");
   expect(box.textContent).toContain("Named in the settings file");
   expect(box.textContent).not.toContain("register this room");
+});
+
+test("whoever manages a workspace that has no unit in it is told that there is nothing here", async () => {
+  await open("health", { places: () => [WORK] });
+  await act(async () => root!.unmount());
+  const { ManagePage } = await import("./ManagePage");
+  root = createRoot(box);
+  await act(async () => root!.render(<QueryClientProvider client={new QueryClient()}><ManagePage view="people" /></QueryClientProvider>));
+  await sees(() => expect(box.textContent).toContain("You look after nothing here"));
 });
 
 test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {

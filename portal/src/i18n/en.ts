@@ -532,7 +532,7 @@ export const en = {
   "manage.choice.look": "Look",
   "manage.choice.talk": "Talk",
   "manage.givenAt": "What {name} was given on {place}",
-  "manage.over": "{what}, for all of {place}",
+  "manage.over": "{what} in all of {place}",
   "manage.allOf": "All of {place}",
   "manage.shutFrom": "Shut out of {place}",
   "manage.nowhere": "Nothing yet",

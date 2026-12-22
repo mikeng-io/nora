@@ -1086,7 +1086,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .run path:is([data-over=talk], [data-over=speak]) { stroke: var(--thread); stroke-width: 4; }
 .run path[data-over=look] { stroke: var(--thread); stroke-width: 1.5; }
 .run path:is([data-over=shut], [data-over=mute], [data-over=blind]) { stroke: var(--bad); stroke-dasharray: 1 6; stroke-width: 2.5; }
-.run path[data-pending] { stroke-opacity: .5; }
+.run path[data-pending] { stroke-opacity: .7; }
 .run path[data-pending]:is([data-over=talk], [data-over=speak], [data-over=look]) { stroke-dasharray: 7 8; }
 .any { --thread: var(--p11); }
 .soul td > i, .legend i { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: var(--thread, var(--copper)); box-shadow: 0 0 0 4px var(--hole); vertical-align: middle; transition: translate .36s cubic-bezier(.3, 1.5, .5, 1), background-color .24s var(--in), scale .24s cubic-bezier(.3, 1.5, .5, 1); }
@@ -1098,7 +1098,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .soul td:is([data-given=shut], [data-given=mute], [data-given=blind]) > i { background: none; box-shadow: 0 0 0 1px var(--hole), inset 0 0 0 9px var(--hole); color: var(--bad); }
 .soul td > i .i { width: 17px; height: 17px; stroke-width: 2.75; }
 /* Given here and denied for all of a place around it, it stands and has no effect. */
-.soul td[data-beneath] > i { opacity: .45; }
+.soul td[data-beneath] > i { opacity: .55; }
 .soul td[data-partly] > i { box-shadow: 0 0 0 2px var(--hole), 0 0 0 4px var(--bad); }
 .soul td[data-pending] > i, .legend i[data-pending] { outline: 1.5px dashed var(--soft); outline-offset: 3px; }
 .soul td[data-pending] > i { animation: fades 1.4s ease-in-out infinite; }
