@@ -30,6 +30,9 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.unstubAllGlobals(); });
 async function show(parts: HealthPart[], when = ago(0)) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // A page that stands already keeps what it read before.
+  await act(async () => root.unmount());
+  root = createRoot(box);
   await act(async () => root.render(<QueryClientProvider client={client}><Status read={{ outcome: "ok", when, payload: parts }} /></QueryClientProvider>));
   // What was read is told to the page a moment after it came.
   await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r)); }); expect(client.isFetching()).toBe(0); });
