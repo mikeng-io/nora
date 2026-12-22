@@ -541,6 +541,7 @@ export const hant: Catalogue = {
   "manage.keeps.grantsNote": "對話、查看和私訊。",
   "manage.keeps.delegate": "選擇由誰打理",
   "manage.keeps.delegateNote": "給予和收回這三項權限。",
+  "manage.keeps.notReady": "{name}要先設定通行密鑰或第二重驗證。對方可以在「你」那一頁自行加入。",
   "manage.keeps.give": "給予",
   "manage.keeps.take": "放棄",
   "manage.sure.manage_members": "{name}將可以把成員加入{unit}。",

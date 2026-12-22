@@ -548,6 +548,7 @@ export const en = {
   "manage.keeps.grantsNote": "Talking, looking and private messages.",
   "manage.keeps.delegate": "Choose who looks after it",
   "manage.keeps.delegateNote": "Gives and takes back these three.",
+  "manage.keeps.notReady": "{name} needs a passkey or a second factor first. They add it themselves, under You.",
   "manage.keeps.give": "Give it",
   "manage.keeps.take": "Give it up",
   "manage.sure.manage_members": "{name} will be able to add people to {unit}.",

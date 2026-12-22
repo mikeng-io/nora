@@ -541,6 +541,7 @@ export const hans: Catalogue = {
   "manage.keeps.grantsNote": "对话、查看和私信。",
   "manage.keeps.delegate": "选择由谁打理",
   "manage.keeps.delegateNote": "给予和收回这三项权限。",
+  "manage.keeps.notReady": "{name}要先设置通行密钥或第二重验证。对方可以在“你”那一页自行添加。",
   "manage.keeps.give": "给予",
   "manage.keeps.take": "放弃",
   "manage.sure.manage_members": "{name}将可以把成员加入{unit}。",

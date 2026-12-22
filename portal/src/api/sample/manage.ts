@@ -43,7 +43,7 @@ let statements: Statement[] = [
 const known: Managed[] = ([
   [you, ["signal", "discord"]], [theo, ["signal", "whatsapp", "discord"]], [mei, ["signal", "discord", "telegram"]], [ravi, ["signal", "discord"]],
   [ada, ["discord"]], [jonas, ["discord"]], [lin, ["whatsapp"]], [tobias, ["discord"]], [bo, ["whatsapp"]],
-] as [Person, string[]][]).map(([person, on]) => ({ person, suspended: false, accounts: on.map((platform) => ({ platform, label: person.name })) }));
+] as [Person, string[]][]).map(([person, on]) => ({ person, suspended: false, ready: [you, theo, mei].includes(person), accounts: on.map((platform) => ({ platform, label: person.name })) }));
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: clockNow().toISOString(), payload });

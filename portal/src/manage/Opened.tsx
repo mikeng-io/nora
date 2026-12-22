@@ -92,13 +92,17 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
           {keeps && (
             <section>
               <h3>{t("manage.keeps", { unit: unit.name ?? "" })}</h3>
-              {LOOKS_AFTER.map((action) => (
-                <Kept key={action} id={`k-${action}`} name={t(KEEPS[action].name)} note={t(KEEPS[action].note)} on={!!states(whole, action) && !states(whole, action, "deny")} busy={busy || !!member?.suspended || !may(unit, "delegate")} onChange={(to) => {
-                  const ops: ManageOp[] = [{ kind: to ? "allow" : "retract_allow", subject: who, actions: [action], place: unit.id }];
-                  if (!to && !me) return does("keeps", ops);
-                  setAsked({ at: "keeps", ops, go: t(to ? "manage.keeps.give" : "manage.keeps.take"), text: to ? t(`manage.sure.${action}`, { name, unit: unit.name ?? "" }) : t("manage.sure.own") });
-                }} />
-              ))}
+              {member?.ready === false && <p className="small">{t("manage.keeps.notReady", { name })}</p>}
+              {LOOKS_AFTER.map((action) => {
+                const held = !!states(whole, action) && !states(whole, action, "deny");
+                return (
+                  <Kept key={action} id={`k-${action}`} name={t(KEEPS[action].name)} note={t(KEEPS[action].note)} on={held} busy={busy || !!member?.suspended || !may(unit, "delegate") || (!held && member?.ready === false)} onChange={(to) => {
+                    const ops: ManageOp[] = [{ kind: to ? "allow" : "retract_allow", subject: who, actions: [action], place: unit.id }];
+                    if (!to && !me) return does("keeps", ops);
+                    setAsked({ at: "keeps", ops, go: t(to ? "manage.keeps.give" : "manage.keeps.take"), text: to ? t(`manage.sure.${action}`, { name, unit: unit.name ?? "" }) : t("manage.sure.own") });
+                  }} />
+                );
+              })}
               {sure("keeps")}
             </section>
           )}

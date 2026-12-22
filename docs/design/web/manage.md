@@ -69,6 +69,9 @@ the single statements.
 
 - A control stands only where Nora says that the viewer holds the action it needs. Everyone
   else who may open the page reads the same in words.
+- Where somebody cannot be given a management action yet, because they have no
+  [proof](sign-in.md#fresh-proof) strong enough for one, the page says what they lack. What they
+  already hold can still be taken back.
 - *Anyone* can be given talking and looking and is never shut out.
 - Letting somebody back in brings back what was given before, for that was never removed.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing

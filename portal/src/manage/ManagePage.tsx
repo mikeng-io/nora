@@ -70,7 +70,7 @@ export function ManagePage({ view }: { view: View }) {
 /** Everybody in reach: those Nora names, and those a statement names while she cannot be asked who is there. */
 function known(people: Managed[], statements: Statement[]): Managed[] {
   const all = new Map(people.map((m) => [m.person.id, m]));
-  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { person: subject, suspended: false, accounts: [] });
+  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { person: subject, suspended: false, ready: null, accounts: [] });
   return [...all.values()];
 }
 

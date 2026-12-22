@@ -134,6 +134,16 @@ test("whoever may not decide it reads the same in words, with nothing to press",
   expect(box.querySelectorAll(".person1 [role=radio], .person1 .b, .person1 [role=switch]")).toHaveLength(0);
 });
 
+test("whoever cannot prove themselves yet is not given to look after it, and that is said", async () => {
+  await open();
+  await press(row("Jonas").querySelector("button"));
+  const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby=k-delegate]")];
+  expect(given().map((s) => s.disabled)).toEqual([true, true, true]);
+  expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or a second factor first");
+  await press(row("Mei").querySelector("button"));
+  expect(given().map((s) => s.disabled)).toEqual([false, false, false]);
+});
+
 test("anyone at all can be let in and is never shut out", async () => {
   await open();
   await press(row("Anyone else").querySelector("button"));

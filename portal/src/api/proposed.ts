@@ -130,8 +130,8 @@ export type Statement = {
   subject: Person | "anyone"; place: string; action: Action; effect: "allow" | "deny";
   sources: ("authored" | "member_list")[]; since: string; in_force: boolean;
 };
-/** Somebody in reach, with their accounts there by label, never by a full number or handle. */
-export type Managed = { person: Person; suspended: boolean; accounts: { platform: string; label: string | null }[] };
+/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must, and null where that is not known. */
+export type Managed = { person: Person; suspended: boolean; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
 /** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. */
 export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string };
