@@ -3,6 +3,7 @@ import type { Catalogue } from ".";
 
 export const hans: Catalogue = {
   "nav.label": "页面",
+  "nav.here": "（当前页面）",
   "nav.group": "你的群组",
   "nav.threads": "事情",
   "nav.circle": "圈子",

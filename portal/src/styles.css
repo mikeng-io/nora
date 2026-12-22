@@ -181,7 +181,8 @@ p.danger { color: var(--bad); }
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
 @media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
-  .mus { grid-template: "top add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
+  /* What a search finds runs down beside the player; the title's row has a height of its own, so it takes none of it. */
+  .mus { grid-template: "top add" minmax(48px, max-content) "now add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
   .mus-top { grid-area: top; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }
   .mus-now { grid-area: now; position: sticky; top: 32px; align-self: start; }
 }
@@ -327,6 +328,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 
 /* what Nora does next: the thread itself, with a knot for every step she holds */
 .in.wide { max-width: 960px; container-type: inline-size; }
+/* A page must not scroll by itself: nothing in it could then stay in view. What is wider than it scrolls in its own box. */
+.in.wide { overflow-x: clip; }
 /* a page about one thing: what matters beside what surrounds it, or under it on a narrow page */
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) var(--side, 272px); gap: 32px 40px; align-items: start; }
 .cols .scene { margin-top: 0; height: 180px; }
@@ -351,7 +354,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .leaf:hover::before { opacity: 1; transform: translateY(-4px) rotate(2.4deg); }
 }
 /* the rail carries these two; on a phone there is no rail */
-.more, .over { display: none; }
+.more { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
 .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max(152px, 22%), 1fr); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 12px -10px 0; padding: 2px 26px 2px 2px; scroll-padding-inline: 2px; }
@@ -1387,12 +1390,16 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (min-width: 640px) and (max-width: 1099px) and (min-height: 520px) { .rail { overflow: visible; } }
 @media (max-width: 639px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
-  .rail { position: fixed; inset: auto 0 calc(10px + env(safe-area-inset-bottom)); z-index: 15; height: auto; margin: 0; padding: 0; justify-content: center; flex-direction: row; pointer-events: none; view-transition-name: none; }
+  .rail { position: fixed; inset: auto 16px calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
   .rail > * { pointer-events: auto; }
-  .rail .lg-tab-bar { --lg-blur: 10px; --lg-field-glass: color-mix(in oklab, var(--raised) 74%, transparent); --lg-tab-width: min(76px, calc((100vw - 28px) / 6)); --lg-tab-height: 52px; font-size: 11px; }
-  .rail .lg-tab-bar :is(svg, img) { width: 22px; height: 22px; }
+  /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
+  .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
+  .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--raised) 94%, transparent); }
+  .rail .lg-menu-item { min-height: 34px; }
+  .rail .lg-menu-item:has([aria-current]) { color: var(--copper); }
+  @media (max-height: 520px) { .rail .lg-menu { zoom: 1; } .rail .lg-menu-item { min-height: 28px; padding-block: 3px; } }
+  .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
-  .over { display: inline-flex; }
   .more img { width: 18px; height: 18px; }
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .in { padding: calc(24px + var(--off)) 16px calc(96px + env(safe-area-inset-bottom)); }

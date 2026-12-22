@@ -846,3 +846,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # [api.services.example-bridge]   # optional: kinds = ["contract.kind"], sources, platform_account
 # contracts = ["intake"]           # what it may reach, reads included
 # recogniser_env = "NORA_SERVICE_EXAMPLE_BRIDGE"
+
+# A bridge handing its events over through intake: kinds = ["intake.event"],
+# sources = ["<platform>"], platform_account = "<platform>:<its account_key>".
+# Empty sources accept no event.

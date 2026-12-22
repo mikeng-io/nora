@@ -1,8 +1,7 @@
-"""Keys that order a unit's claims and intentions by when they happened.
-
-A row's time is `coalesce(occurred_at, asserted_at)`: live passes write no `occurred_at` on a
-claim or an intention, a history pass does. The holdings keys hold only what a member could
-ever be sent, so a walk newest first never steps over a superseded, hidden or internal row.
+"""Keys that order a unit's holdings by room and by `coalesce(occurred_at, asserted_at)`: live
+passes write no `occurred_at` on a claim or an intention; items and aggregates are written with
+one, and messages keep their own key on it. The keys hold only what a member could ever be
+sent, so a walk newest first never steps over a superseded, hidden or internal row.
 """
 
 from __future__ import annotations
@@ -14,6 +13,13 @@ SHOWN_EXPOSURES = ("external", "location")
 HOLDING_CLAIM_STATES = ("live", "awaiting_weighing", "retired")
 HOLDING_CLAIM_PARTS = ("fact", "trait", "guess", "situation")
 HOLDING_INTENTION_STATES = ("open", "ended")
+#: The item and aggregate tables the range walks, each on its own holdings key; messages
+#: come first, on the room and time key they already have.
+HOLDING_ITEM_TABLES = (
+    "messages", "media_item", "message_reaction", "message_edit", "message_delete",
+    "fetched_pages", "social_item", "platform_observation",
+    "graph_exchange", "rollup_response", "platform_object_state",
+)
 
 
 def _listed(column: sa.ColumnElement[str], values: tuple[str, ...]) -> sa.ColumnElement[bool]:
@@ -27,18 +33,29 @@ def holding_rows(table: sa.Table) -> sa.ColumnElement[bool]:
         return sa.and_(_listed(table.c.state, HOLDING_CLAIM_STATES),
                        _listed(table.c.exposure, SHOWN_EXPOSURES),
                        _listed(table.c.part, HOLDING_CLAIM_PARTS))
-    return sa.and_(_listed(table.c.state, HOLDING_INTENTION_STATES),
+    if table.name == "intention":
+        return sa.and_(_listed(table.c.state, HOLDING_INTENTION_STATES),
+                       _listed(table.c.exposure, SHOWN_EXPOSURES))
+    return sa.and_(table.c.state == sa.literal("live", literal_execute=True),
                    _listed(table.c.exposure, SHOWN_EXPOSURES))
 
 
 def row_time(table: sa.Table) -> sa.ColumnElement[object]:
     """When a row happened, as its keys order it."""
+    if table.name == "messages":
+        return table.c.occurred_at
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at)
 
 
-def attach_time_keys(claim: sa.Table, intention: sa.Table) -> None:
-    for table, name in ((claim, "idx_q_claim_holdings"), (intention, "idx_q_intention_holdings")):
-        sa.Index(name, table.c.unit, table.c.origin_room, row_time(table).desc(), table.c.id,
-                 postgresql_where=holding_rows(table))
+def row_key(table: sa.Table) -> sa.ColumnElement[str]:
+    """A row's graph id."""
+    return table.c.graph_id if "graph_id" in table.c else table.c.id
+
+
+def attach_time_keys(claim: sa.Table, intention: sa.Table, metadata: sa.MetaData) -> None:
+    items = (metadata.tables[name] for name in HOLDING_ITEM_TABLES if name != "messages")
+    for table in (claim, intention, *items):
+        sa.Index(f"idx_q_{table.name}_holdings", table.c.unit, table.c.origin_room,
+                 row_time(table).desc(), row_key(table), postgresql_where=holding_rows(table))
     sa.Index("idx_intention_settled", intention.c.unit, intention.c.ended_at.desc(),
              intention.c.id, postgresql_where=intention.c.state == "ended")

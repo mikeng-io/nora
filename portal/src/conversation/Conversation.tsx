@@ -44,7 +44,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
         </SelectionToolbarPrimitive.Root>
-        {over > 0 && <p className="small danger over" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
+        {over > 0 && <p className="small danger" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
         <Composer />
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
