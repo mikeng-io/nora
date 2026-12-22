@@ -50,7 +50,9 @@ the **direct** action on the primary unit ([access](access.md)).
 
 - The sender and the direct peer each resolve to the same identity
   ([identity](identity.md)). An unknown peer, or an identity not allowed **direct**,
-  is refused before anything is recorded or run.
+  is refused before anything is recorded or run. The messages that
+  [carry a link](linking.md#carrying-a-code) are the one thing still read from either, and
+  they open no conversation.
 - A platform is admitted by being supported for DMs, not by having a parser or a
   send route. Unsupported media is refused before custody.
 - A platform can be opted out per identity, which applies to inbound work and to
