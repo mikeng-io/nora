@@ -690,3 +690,20 @@ func TestV1ActionInvalidTraceparentIsNoLinkNotAFailure(t *testing.T) {
 		}
 	}
 }
+
+// An otp_challenge send is reserved under the hash of its redacted request,
+// the form the row keeps, so the stored hash cannot give its code back.
+func TestV1OTPSendIsReservedUnderItsRedactedHash(t *testing.T) {
+	store := newFakeActionStore()
+	ts := v1Server(t, store, &fakeMessaging{}, nil)
+	target := map[string]any{"kind": "dm", "id": "100000000000042"}
+	postAction(t, ts, map[string]any{
+		"action_id": "otp-generated:send:0", "op": "send",
+		"owner":   map[string]any{"kind": "otp_challenge", "id": "00000001-0002-0003-0004-000000000005"},
+		"request": map[string]any{"target": target, "text": "314159 is your Nora sign-in code."},
+	})
+	want, _, _ := bridge.RequestHash(map[string]any{"target": target, "text": "[redacted]"})
+	if got := store.rows["otp-generated:send:0"].RequestHash; got != want {
+		t.Fatalf("otp reservation hash = %s, want the redacted request's %s", got, want)
+	}
+}

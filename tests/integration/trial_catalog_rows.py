@@ -47,6 +47,7 @@ OMITTED = {
     "note_revision": "requires an anchored note parent",
     "notebook_entry_revision": "requires a typed initial revision",
     "otp_challenge": "requires a valid code hash",
+    "otp_claim": "requires a valid code hash",
     "profile_line": "requires typed citations",
     "legacy_relation_evidence": "requires an admissible legacy evidence target",
     # These graph families require multiple typed registry identities per cohort.
