@@ -2,6 +2,9 @@
 
 from .blobs import BlobPayload as BlobPayload
 from .blobs import BlobRoute as BlobRoute
+from .changes import ChangeHub as ChangeHub
+from .changes import ChangeTimings as ChangeTimings
+from .changes_route import ChangesRoute as ChangesRoute
 from .contract import build_contract_document as build_contract_document
 from .door import Identify as Identify
 from .door import build_door as build_door
