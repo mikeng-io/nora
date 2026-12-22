@@ -156,22 +156,22 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "audit keys; returns (unit, ref_id) pairs only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "0ace22877352b7b91792"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Reads source row_history id and superseded_by only for staged row keys via "
         "idx_row_history_key; returns history keys only, no image payloads.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "22eba2ef0d831e075226"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Inserts collected source history ids into the transaction-local temp table on "
         "target; offline cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "508a1e73ae12d0c4a1cc"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Updates target sequence ids in the transaction-local history id temp table; offline "
         "cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "6a9a9c0b3af612485a0a"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Streams staged history keys from the transaction-local temp table in bounded "
         "batches; returns table_name and orig_key only.",
     ),
