@@ -610,13 +610,13 @@ async def touch_planes(
 ) -> dict[str, Any]:
     if registration is None:
         return {}
-    parent = (await conn.execute(sa.select(
-        MESSAGES.c.platform, MESSAGES.c.conversation_id,
-    ).where(MESSAGES.c.id == message_id))).one()
+    origin_room = (await conn.execute(sa.select(
+        MESSAGES.c.conversation_id,
+    ).where(MESSAGES.c.id == message_id))).scalar_one()
+    # A touch arrives on its message's platform, so the write seam names the full room.
     return await registration.planes(
         conn, table, unit=registration.scope.message_unit(message), platform=message.platform,
-        room=room_key(parent.platform, parent.conversation_id),
-        occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
+        room=origin_room, occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
         cues=graph_item_cues(None, addressed=message.conversation_type == "dm"), own=own,
     )
 

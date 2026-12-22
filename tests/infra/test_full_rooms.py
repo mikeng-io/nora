@@ -20,7 +20,6 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
-    MEDIA_ITEM,
     NORA_ACT,
     NORA_ACT_OUTCOME,
     REGISTRY,
@@ -51,7 +50,6 @@ from tests.infra.test_item_registration import (
     _Writer,
 )
 from tests.infra.test_item_registration import engine as engine
-from tests.infra.test_retrieval_scope import scenario as scenario
 
 _FULL = room_key("signal", _ROOM)
 _MIGRATION = (Path(__file__).resolve().parents[2]
@@ -59,8 +57,8 @@ _MIGRATION = (Path(__file__).resolve().parents[2]
 
 
 async def _bare_rooms(engine) -> dict[str, list[str]]:
-    """Every stored room reference without its platform, by table. A room hub and its search
-    row keep the bare id: they are Nora's own anchor of the room."""
+    # Every stored room without its platform, by table. A room hub and its search row keep
+    # the bare id: they are Nora's own anchor of the room.
     async with engine.connect() as conn:
         columns = (await conn.execute(sa.text("""
             SELECT table_name, column_name FROM information_schema.columns
@@ -197,8 +195,8 @@ async def test_an_old_bare_act_still_loads_and_records_its_outcome(engine):
 
 
 async def _write_old_message(engine, registration) -> str:
-    """A message as the writer recorded it before rooms carried their platform: a bare origin
-    and an `about` edge to the hub keyed by the bare id."""
+    # A message as the writer recorded it before rooms carried their platform: a bare origin
+    # and an `about` edge to the hub keyed by the bare id.
     graph_id = "item:old-message"
     async with engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=_UNIT, kind="item"))
@@ -251,51 +249,141 @@ async def test_a_new_message_and_a_migrated_one_share_one_room_hub(engine, clean
     assert any(source.startswith("aggregate:") for source in about)
 
 
-async def _origins(engine) -> dict[str, list]:
-    tables = ("messages", "message_edit", "message_reaction", "message_delete", "media_item",
-              "graph_exchange")
-    async with engine.connect() as conn:
-        found = {table: sorted((await conn.execute(sa.text(
-            f"SELECT origin_room FROM {table}",  # noqa: S608 — fixed tuple
-        ))).scalars().all()) for table in tables}
-        found["graph_search"] = sorted((await conn.execute(sa.text(
-            "SELECT origin_room FROM graph_search WHERE table_name IN "
-            "('graph_exchange', 'media_item')",
-        ))).scalars().all())
+_SEED_0168 = """
+INSERT INTO registry (id, unit, kind, table_name) VALUES
+    ('item:m1', 'u', 'item', 'messages'), ('item:m2', 'u', 'item', 'messages'),
+    ('item:m3', 'u', 'item', 'messages'), ('item:d1', 'u', 'item', 'messages'),
+    ('item:media', 'u', 'item', 'media_item'),
+    ('aggregate:x1', 'u', 'aggregate', 'graph_exchange'),
+    ('aggregate:xd', 'u', 'aggregate', 'graph_exchange'),
+    ('{hub}', 'u', 'entity', NULL), ('claim:c1', 'u', 'claim', NULL),
+    ('intention:i1', 'u', 'intention', NULL), ('edge:m1', 'u', 'edge', NULL),
+    ('edge:x1', 'u', 'edge', NULL), ('edge:c1', 'u', 'edge', NULL);
+INSERT INTO messages (id, platform, conversation_id, conversation_type, sender_id, ts, unit,
+                      graph_id, origin_room, body) VALUES
+    (1, 'signal', 'r1', 'group', 'a', 1000, 'u', 'item:m1', 'r1', 'one'),
+    (2, 'signal', 'r1', 'group', 'a', 2000, 'u', 'item:m2', 'r1', 'two'),
+    (3, 'signal', 'r1', 'group', 'a', 3000, 'u', 'item:m3', 'signal:r1', 'three'),
+    (4, 'discord', 'r1', 'group', 'b', 4000, 'u', 'item:d1', 'r1', 'four'),
+    (5, 'signal', 'outside', 'group', 'c', 5000, NULL, NULL, 'outside', 'five');
+INSERT INTO message_edit (id, message_id, ts, origin_room) VALUES (1, 1, 1100, 'r1');
+INSERT INTO message_reaction (id, message_id, sender_id, emoji, ts, origin_room)
+    VALUES (1, 4, 'a', '+', 4100, 'r1');
+INSERT INTO message_delete (id, message_id, sender_id, ts, origin_room)
+    VALUES (1, 2, 'a', 2100, 'r1');
+INSERT INTO media_item (message_id, sha256, unit, graph_id, origin_room, media_type)
+    VALUES (1, repeat('0', 64), 'u', 'item:media', 'r1', 'image/png');
+INSERT INTO graph_exchange (unit, graph_id, platform, conversation_id, text, first_ts, first_id,
+                            last_ts, last_id, members, origin_room, kind, basis, writer,
+                            exposure, state) VALUES
+    ('u', 'aggregate:x1', 'signal', 'r1', 'a: one',
+     1000, 1, 2000, 2,
+     ARRAY['item:m1', 'item:m2'], 'r1', 'aggregate', 'computed', 'fixture', 'external', 'live'),
+    ('u', 'aggregate:xd', 'discord', 'r1', 'b: four',
+     4000, 4, 4000, 4,
+     ARRAY['item:d1'], 'r1', 'aggregate', 'computed', 'fixture', 'external', 'live');
+INSERT INTO entity (id, kind, basis, unit, exposure, writer, state, name, pointer_kind,
+                    pointer_ref, origin_room) VALUES
+    ('{hub}', 'entity', 'computed', 'u', 'internal', 'fixture', 'admitted', 'room', 'room',
+     'r1', 'r1');
+INSERT INTO claim (id, kind, basis, unit, exposure, writer, state, part, reasoning, confidence,
+                   origin_room, lineage, content) VALUES
+    ('claim:c1', 'claim', 'inferred', 'u', 'internal', 'fixture', 'live', 'fact', 'deduced',
+     'high', 'signal:r1', '[["message", null, "r1"]]', '{{"text": "fixture"}}');
+INSERT INTO intention (id, kind, basis, unit, exposure, writer, state, owner, owed_to, form,
+                       delivery_mode, origin_room, holds_while_form, holds_while) VALUES
+    ('intention:i1', 'intention', 'committed', 'u', 'internal', 'fixture', 'open', 'nora',
+     'nora', 'maintain', 'when_it_comes_up', 'r1', 'predicate',
+     '{{"graph_id": "claim:c1", "path": ["state"], "equals": "live"}}');
+INSERT INTO edge (id, kind, basis, unit, exposure, writer, state, type, src_id, dst_id,
+                  origin_room) VALUES
+    ('edge:m1', 'edge', 'computed', 'u', 'internal', 'fixture', 'live', 'about', 'item:m1',
+     '{hub}', 'r1'),
+    ('edge:x1', 'edge', 'computed', 'u', 'internal', 'fixture', 'live', 'about', 'aggregate:x1',
+     '{hub}', 'r1'),
+    ('edge:c1', 'edge', 'computed', 'u', 'internal', 'fixture', 'live', 'cites', 'claim:c1',
+     'aggregate:x1', 'signal:r1');
+"""
+_ROOM_TABLES = ("messages", "message_edit", "message_reaction", "message_delete", "media_item",
+                "graph_exchange", "graph_search")
+_KEPT_TABLES = ("registry", "entity", "claim", "intention", "edge")
+
+
+def _rows_at(conn: sa.Connection) -> dict[str, list[dict]]:
+    found = {}
+    for table in (*_ROOM_TABLES, *_KEPT_TABLES):
+        columns = {"origin_room", "lineage"} if table not in ("registry",) else {"id"}
+        if table == "graph_search":
+            columns = {"graph_id", "origin_room", "table_name"}
+        elif table == "registry":
+            columns = {"id", "unit", "kind", "state"}
+        names = ", ".join(sorted(columns | ({"id"} if table not in (
+            "media_item", "graph_exchange", "graph_search") else {"graph_id"})))
+        found[table] = [dict(row) for row in conn.execute(sa.text(
+            f"SELECT {names} FROM {table} ORDER BY 1, 2",  # noqa: S608 — fixed tables
+        )).mappings()]
     return found
 
 
-async def test_the_migration_places_old_message_rows_once_and_writes_no_history(
-    scenario, clean_pg_url,
-):
-    registration = _registration()
-    for table in ("media_item", "message_edit", "message_reaction", "message_delete"):
-        await _Writer(scenario.engine, registration).write(table)
-    async with scenario.engine.begin() as conn:
-        await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
-        await conn.execute(sa.update(MESSAGES).values(origin_room=MESSAGES.c.conversation_id))
-        for table in ("message_edit", "message_reaction", "message_delete"):
-            await conn.exec_driver_sql(f"UPDATE {table} SET origin_room = '{_ROOM}'")  # noqa: S608
-        await conn.execute(sa.update(MEDIA_ITEM).values(origin_room=_ROOM))
-        await conn.exec_driver_sql(
-            f"UPDATE graph_search SET origin_room = '{_ROOM}' "  # noqa: S608
-            "WHERE table_name = 'media_item'",
-        )
-    await scenario.exchange("old-exchange")
-    await _Writer(scenario.engine, registration).write("messages")
-    before = await _origins(scenario.engine)
-    assert _ROOM in before["media_item"] and "retrieval-room" in before["graph_exchange"]
-    async with scenario.engine.connect() as conn:
-        history = await conn.scalar(sa.text("SELECT count(*) FROM row_history"))
+def test_a_0168_database_upgrades_to_full_rooms_once_and_loses_no_row(pg_admin):
+    from alembic import command
 
-    _migrate(clean_pg_url)
-    placed = await _origins(scenario.engine)
-    _migrate(clean_pg_url)
+    from nora.infra.sql.migrations_runner import alembic_config
+    from tests.conftest import _pg_database
 
-    assert await _origins(scenario.engine) == placed
-    assert all(values for values in placed.values())
-    assert {room.partition(":")[0] for values in placed.values() for room in values} == {"signal"}
-    assert "signal:retrieval-room" in placed["graph_exchange"]
-    assert "signal:retrieval-room" in placed["graph_search"]
-    async with scenario.engine.connect() as conn:
-        assert await conn.scalar(sa.text("SELECT count(*) FROM row_history")) == history
+    hub = pointer_id("u", "room", "r1")
+    with _pg_database(pg_admin, None) as url:
+        config = alembic_config(url)
+        command.upgrade(config, "0168_document_search")
+        sync = sa.create_engine(sync_url_for(url))
+        try:
+            with sync.begin() as conn:
+                conn.exec_driver_sql(_SEED_0168.format(hub=hub))
+                written = _rows_at(conn)
+            command.upgrade(config, "0177_learned_skills")
+            with sync.connect() as conn:
+                before = _rows_at(conn)
+                history = conn.scalar(sa.text("SELECT count(*) FROM row_history"))
+            command.upgrade(config, "head")
+            with sync.connect() as conn:
+                placed = _rows_at(conn)
+            _migrate(url)
+            with sync.connect() as conn:
+                again = _rows_at(conn)
+                assert conn.scalar(sa.text("SELECT count(*) FROM row_history")) == history
+        finally:
+            sync.dispose()
+
+    # 0168 wrote the search rows of exchanges and media with the bare room.
+    assert {row["graph_id"]: row["origin_room"] for row in written["graph_search"]
+            if row["table_name"] in ("graph_exchange", "media_item")} == {
+        "aggregate:x1": "r1", "aggregate:xd": "r1", "item:media": "r1"}
+    # The 0168 graph rows reach this revision as they were written.
+    assert {t: len(rows) for t, rows in before.items()} == {
+        t: len(rows) for t, rows in written.items()}
+    assert again == placed
+    for table in _KEPT_TABLES:
+        assert placed[table] == before[table], table
+    def placed_rows(rows: list[dict]) -> list[dict]:
+        return [row for row in rows if row.get("table_name") in (None, "graph_exchange",
+                                                                  "media_item")]
+
+    for table in _ROOM_TABLES:
+        assert len(placed[table]) == len(before[table]), table
+        assert {row["origin_room"] for row in placed_rows(placed[table])} <= {
+            "signal:r1", "discord:r1", "signal:outside"}, table
+    # Old claims, intentions and room hubs keep what they recorded, search rows included.
+    assert [row for row in placed["graph_search"] if row not in placed_rows(placed[
+        "graph_search"])] == [row for row in before["graph_search"]
+                              if row not in placed_rows(before["graph_search"])]
+    by_id = {row["id"]: row["origin_room"] for row in placed["messages"]}
+    assert by_id == {1: "signal:r1", 2: "signal:r1", 3: "signal:r1", 4: "discord:r1",
+                     5: "signal:outside"}
+    assert placed["message_reaction"][0]["origin_room"] == "discord:r1"
+    exchanges = {row["graph_id"]: row["origin_room"] for row in placed["graph_exchange"]}
+    assert exchanges == {"aggregate:x1": "signal:r1", "aggregate:xd": "discord:r1"}
+    assert {row["graph_id"]: row["origin_room"] for row in placed["graph_search"]
+            if row["table_name"] in ("graph_exchange", "media_item")} == {
+        **exchanges, "item:media": "signal:r1"}
+    # The hub keeps its id, so a full room still finds it.
+    assert hub == pointer_id("u", "room", "signal:r1")
