@@ -29,17 +29,17 @@ __all__ = ["live"]
 
 PLANTED = "planted-forgery-6d1c"
 FORGED = {
-    "a collection outside the contract": {"contract": "documents", "collections": [PLANTED],
+    "a collection outside the contract": {"contract": "files", "collections": [PLANTED],
                                           "scope": list(ROOM_A)},
-    "an extra collection": {"contract": "documents", "collections": ["documents", PLANTED],
+    "an extra collection": {"contract": "files", "collections": ["documents", PLANTED],
                             "scope": list(ROOM_A)},
     "a contract that publishes nothing": {"contract": "graph", "collections": ["documents"],
                                           "scope": list(ROOM_A)},
-    "a scope too long": {"contract": "documents", "collections": ["documents"],
+    "a scope too long": {"contract": "files", "collections": ["documents"],
                          "scope": [*ROOM_A, PLANTED]},
-    "a scope too short": {"contract": "documents", "collections": ["documents"],
+    "a scope too short": {"contract": "files", "collections": ["documents"],
                           "scope": [ROOM_A[0]]},
-    "an unknown key": {"contract": "documents", "collections": ["documents"],
+    "an unknown key": {"contract": "files", "collections": ["documents"],
                        "scope": list(ROOM_A), PLANTED: 1},
 }
 
@@ -84,11 +84,11 @@ async def test_a_well_formed_forgery_for_a_real_room_only_makes_its_people_read_
     try:
         sent: asyncio.Queue[bytes] = asyncio.Queue()
         _, task, _ = await _stream(live, "alice", sent=sent)
-        payload = {"contract": "documents", "collections": list(WRITTEN_COLLECTIONS),
+        payload = {"contract": "files", "collections": list(WRITTEN_COLLECTIONS),
                    "scope": list(ROOM_A)}
         await forger.execute("SELECT pg_notify($1, $2)", CHANGES_CHANNEL, json.dumps(payload))
         both = b"".join(
-            notice_frame(ContractName.DOCUMENTS, c, CONTENT) for c in WRITTEN_COLLECTIONS)
+            notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
         assert await asyncio.wait_for(sent.get(), 15) == both  # the accepted case: a read
         assert not task.done()
     finally:

@@ -7,7 +7,7 @@ from nora.documents.domain.changes import NamedRoomsView
 
 
 class DocumentChangeAudience:
-    """Satisfies `nora.domain.changes.ChangeAudience` for the documents contract."""
+    """Satisfies `nora.domain.changes.ChangeAudience` for the files contract."""
 
     def __init__(self, named_rooms: NamedRooms) -> None:
         self._named_rooms = named_rooms

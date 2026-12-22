@@ -51,8 +51,8 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
-    "citation_not_shown": "Cite only rows shown in this pass. "
-        "Read a read-only handle before citing it.",
+    "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
+        "words. Read a read-only handle before citing it.",
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
@@ -82,7 +82,8 @@ _REFUSALS = {
     "no_answer_due": "This deed needs no answer from you. Leave it and go on.",
     "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
         "already recorded, leave out written and give a dismissal_reason that says so.",
-    "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
+    "untyped_condition": "Code cannot check this condition, so it cannot be closed. If what it "
+        "waited for has happened, drop it and cite what shows that. Otherwise leave it open.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",
     "doctrine": "Use only information safe to record here.",
@@ -452,8 +453,8 @@ def _invalid_field(field: str, raw: dict) -> str:
         return "Use act_event, predicate, deadline or untyped here."
     if field == "condition":
         if isinstance(raw.get("condition"), dict):
-            return ("For recurring achieve use act_event with own_delivery true "
-                    "or untyped with a deadline.")
+            return ("For recurring achieve use act_event with own_delivery true, or untyped with a "
+                    "deadline and no stop_after_delivery.")
         return "Give the condition a form and a value."
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."

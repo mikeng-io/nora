@@ -11,6 +11,9 @@ npm run check    # types from the contract, type check, tests
 npm run build    # static files in dist/
 ```
 
+It runs in Chrome 116, Safari 17.4, Firefox 124 and newer, over https or on this machine:
+one page at a time sends what a person wrote, which needs the browser's locks.
+
 ## Types from the contract
 
 `contract/v1.json` is the public door's contract document. After a change to a

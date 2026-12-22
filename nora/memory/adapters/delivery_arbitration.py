@@ -137,7 +137,10 @@ class SqlDeliveryHistory:
                 separate = _other_occurrence(unit, intention, occurrence)
             else:
                 separate = sa.false()
-            acts = await _acts(conn, unit, {destination}, firing=False, separate=separate)
+            acts = await _acts(
+                conn, unit, {destination}, firing=False, separate=separate,
+                told_once=schedule is not None and schedule.stop_after_delivery,
+            )
             rows = await _include_authorities(conn, unit, {intention: raw}, acts)
             identities = await _identities(conn, unit, rows)
             delivery = identities[intention]
@@ -175,7 +178,7 @@ async def _predecessors(conn: AsyncConnection, unit: str, base: str | None) -> s
 
 async def _acts(
     conn: AsyncConnection, unit: str, destinations: Collection[str | None], *, firing: bool,
-    separate: sa.ColumnElement[bool] | None = None,
+    separate: sa.ColumnElement[bool] | None = None, told_once: bool = False,
 ) -> list[_Prior]:
     act, outcome = NORA_ACT.c, NORA_ACT_OUTCOME.c
     latest = sa.select(outcome.verdict, outcome.asserted_at).where(
@@ -201,7 +204,9 @@ async def _acts(
         act.fulfils.is_not(False), relevant,
     ).order_by(act.id)
     if separate is not None:
-        query = query.where(~separate)
+        # A repeating look that told its person at one occurrence has nothing left to send.
+        kept = latest.c.verdict == "done" if told_once else sa.false()
+        query = query.where(sa.or_(~separate, kept))
     return [_Prior(*row) for row in (await conn.execute(query))]
 
 
