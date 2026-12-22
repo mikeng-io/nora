@@ -21,6 +21,7 @@ from nora.domain.access_contract import (
     Question,
     RegisteredResource,
     ResourceAddress,
+    ResourceKind,
     Statement,
     derived_from,
     evaluate,
@@ -407,6 +408,67 @@ async def test_an_answer_overtaken_by_every_write_is_unavailable(
             await store.rebuild(TREE, (allow(ID_A, Action.SPEAK, R),))
         ).status is OutcomeStatus.COMPLETE
         answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
+        assert answer[0].verdict is Verdict.UNAVAILABLE
+
+
+# Two versions of the grants for each kind of write; the question is always id-a's on R.
+_BOTH = (allow(ID_A, Action.SPEAK, R), allow(ID_B, Action.SPEAK, R))
+_EXTRA_ROOM = ResourceAddress(ResourceKind.GROUP_ROOM, "r-extra")
+_WIDER = RegistryDescription((*TREE.resources, RegisteredResource(_EXTRA_ROOM, U)), TREE.primary)
+_WRITES: dict[str, tuple[tuple[RegistryDescription, tuple[Statement, ...]], ...]] = {
+    "another identity": ((TREE, _BOTH), (TREE, _BOTH[:1])),
+    "this identity": ((TREE, _BOTH), (TREE, (*_BOTH, deny(ID_A, Action.SPEAK, R)))),
+    "anyone": ((TREE, _BOTH), (TREE, (*_BOTH, allow(ANYONE, Action.SPEAK, R)))),
+    "containment": ((TREE, _BOTH), (_WIDER, _BOTH)),
+}
+
+
+@pytest.mark.parametrize("when", ["held in flight", "begun and ended while asked"])
+@pytest.mark.parametrize("write", list(_WRITES))
+async def test_a_write_makes_unavailable_only_the_answers_it_reaches(
+    keto_module: tuple[str, str], write: str, when: str,
+) -> None:
+    """Another identity's statement never reaches this identity's answer; this identity's own,
+    anyone's, or a containment change reaches it, and it still fails closed."""
+    read_url, write_url = keto_module
+    versions = _WRITES[write]
+
+    class _Client(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            if holding:
+                patching.set()
+                await released.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+        async def batch_check(self, tuples):
+            answers = await super().batch_check(tuples)
+            if overtaking:  # every try is overtaken by a whole write of the other version
+                flips.append(not flips[-1])
+                registry, statements = versions[1 if flips[-1] else 0]
+                assert (await store.rebuild(registry, statements)).status is (
+                    OutcomeStatus.COMPLETE)
+            return answers
+
+    holding, overtaking, flips = False, False, [False]
+    patching, released = asyncio.Event(), asyncio.Event()
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(_Client(session=session, read_url=read_url, write_url=write_url))
+        assert (await store.rebuild(*versions[0])).status is OutcomeStatus.COMPLETE
+        question = [ask(ID_A, Action.SPEAK, R)]
+        if when == "held in flight":
+            holding = True
+            writing = asyncio.create_task(store.rebuild(*versions[1]))
+            await patching.wait()
+            answer = await asyncio.wait_for(store.ask(question, TREE), 5)
+            released.set()
+            assert (await writing).status is OutcomeStatus.COMPLETE
+        else:
+            overtaking = True
+            answer = await asyncio.wait_for(store.ask(question, TREE), 5)
+            overtaking = False
+    if write == "another identity":
+        assert answer[0].verdict is Verdict.ALLOWED  # available, and right in both versions
+    else:
         assert answer[0].verdict is Verdict.UNAVAILABLE
 
 

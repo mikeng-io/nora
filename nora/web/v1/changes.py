@@ -281,19 +281,20 @@ class ChangeStream:
                 notice_frame(contract, name, kind) for (contract, name), kind in frames))
 
     async def _within(self, deadline: float, work: Awaitable[T]) -> T | None:
-        """`work`'s answer, or None when it fails or is not answered by `deadline`."""
+        """`work`'s answer, or None if it fails, misses `deadline` or the stream closes first."""
         # What is cancelled here is awaited when the stream ends, so it cannot move a deadline.
         job = self._keep(asyncio.ensure_future(work))
         timer = self._keep(asyncio.ensure_future(self.hub.clock.sleep_until(deadline)))
-        racing: set[asyncio.Future[Any]] = {job, timer}
+        closed = self._keep(asyncio.ensure_future(self._done.wait()))
+        racing: set[asyncio.Future[Any]] = {job, timer, closed}
         try:
             await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
             if not job.done() or job.cancelled() or job.exception() is not None:
                 return None
             return job.result()
         finally:
-            job.cancel()
-            timer.cancel()
+            for future in racing:
+                future.cancel()
 
     async def _session_holds(self) -> bool:
         answer = self.reidentify()

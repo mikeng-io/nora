@@ -308,3 +308,15 @@ async def test_past_the_slow_client_bound_with_an_access_change_waiting_the_stre
     assert not task.done()
     await world.clock.advance_to(CHECK)
     assert task.done() and world.closed_at == [CHECK]
+
+
+async def test_closing_a_stream_still_opening_ends_its_wait_for_a_baseline() -> None:
+    world = await _world()
+    caller = await _caller(world)
+    world.grants.delay = 10 * TIMINGS.check_timeout  # never answered unless the clock moves
+    opening = asyncio.get_running_loop().create_task(world.hub.open(caller, _reidentify(world)))
+    await settle()
+    assert not opening.done() and world.hub._total == 1
+    await asyncio.wait_for(world.hub.shutdown(), 1)  # the clock never moves
+    assert await opening is None
+    assert world.clock.time() == 0.0 and world.hub._total == 0

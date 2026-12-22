@@ -44,6 +44,9 @@ _IDENTITY_PREFIX = "identity:"
 #: and the pause between tries that lets a short write land.
 _ASK_TRIES = 3
 _ASK_RETRY_PAUSE_SECONDS = 0.02
+#: The write counter every question reads: a write moves it when its change reaches everyone.
+_EVERYONE: str | None = None
+_Plan = list[tuple[int] | tuple[int, int, int] | None]
 
 _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
     ResourceKind.WORKSPACE: "Workspace",
@@ -107,6 +110,17 @@ def _desired_tuples(
     return frozenset(desired)
 
 
+def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
+    """The counters a write moves: an identity's own statements, or everyone for any other."""
+    # Every permit reads only tuples naming its asker, plus containment; anyone reaches all.
+    reached: set[str | None] = set()
+    for row in rows:
+        sid = row.subject_id
+        own = row.subject_set is None and sid is not None and sid.startswith(_IDENTITY_PREFIX)
+        reached.add(sid if own else _EVERYONE)
+    return frozenset(reached)
+
+
 def _combine_anyone(
     own: CheckResult, everyone: CheckResult, blocked: CheckResult
 ) -> CheckResult:
@@ -125,33 +139,37 @@ class KetoGrantStore(GrantStore):
     def __init__(self, client: KetoClient) -> None:
         self._client = client
         self._writing = asyncio.Lock()
-        #: Odd while a write is in flight; moves on twice per write.
-        self._writes = 0
+        #: Per subject id, and `_EVERYONE` for all: odd while a write that reaches it is in
+        #: flight, moved on twice per such write. Keys are never dropped, so none reads back.
+        self._writes: dict[str | None, int] = {_EVERYONE: 0}
 
     async def ask(
         self,
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # A verdict takes several checks, so an answer is kept only if no write was in flight or
-        # began meanwhile; a reader takes no lock, and writes that keep overtaking it fail closed.
+        # An answer is kept only if no write reaching it (for an identity it asks about, or for
+        # everyone) was in flight or began meanwhile; overtaken again and again, it fails closed.
         # ponytail: sees this process's writes only; share a revision if a second process writes.
         if not questions:
             return ()
+        pending, plan, asked = self._plan(questions, registry)
+        keys = (_EVERYONE, *sorted(asked))
         for attempt in range(_ASK_TRIES):
             if attempt:
                 await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
-            before = self._writes
-            if before % 2:
+            before = tuple(self._writes.get(key, 0) for key in keys)
+            if any(count % 2 for count in before):
                 continue
-            answers = await self._ask(questions, registry)
-            if self._writes == before:
+            answers = await self._answer(pending, plan)
+            if tuple(self._writes.get(key, 0) for key in keys) == before:
                 return answers
         return tuple(check_unavailable("grants-changing") for _ in questions)
 
-    async def _ask(
+    def _plan(
         self, questions: Sequence[Question], registry: ResourceRegistry
-    ) -> tuple[CheckResult, ...]:
+    ) -> tuple[list[RelationTuple], _Plan, set[str]]:
+        """The tuples to check once each, each question's slots, and the identities asked."""
         tuple_index: dict[RelationTuple, int] = {}
         pending: list[RelationTuple] = []
 
@@ -163,7 +181,8 @@ class KetoGrantStore(GrantStore):
                 pending.append(row)
             return idx
 
-        plan: list[tuple[int] | tuple[int, int, int] | None] = []
+        plan: _Plan = []
+        asked: set[str] = set()
         for question in questions:
             effective = resolve_question(question, registry)
             if effective is None:
@@ -178,6 +197,7 @@ class KetoGrantStore(GrantStore):
                 )
             elif effective.action in ANYONE_ACTIONS:
                 sid = _subject_id(effective.sender)
+                asked.add(sid)
                 plan.append(
                     (
                         _slot(RelationTuple(namespace, obj, permit, subject_id=sid)),
@@ -187,8 +207,13 @@ class KetoGrantStore(GrantStore):
                 )
             else:
                 sid = _subject_id(effective.sender)
+                asked.add(sid)
                 plan.append((_slot(RelationTuple(namespace, obj, permit, subject_id=sid)),))
+        return pending, plan, asked
 
+    async def _answer(
+        self, pending: list[RelationTuple], plan: _Plan
+    ) -> tuple[CheckResult, ...]:
         checked = await self._client.batch_check(pending) if pending else ()
         if len(checked) != len(pending):
             return tuple(
@@ -226,15 +251,16 @@ class KetoGrantStore(GrantStore):
         to_insert = desired - current
         if not to_delete and not to_insert:
             return complete()
+        reached = _reach(to_insert | to_delete)
         async with self._writing:
-            self._writes += 1
+            self._moved(reached)
             try:
                 applied = await self._client.patch_tuples(
                     inserts=sorted(to_insert, key=_tuple_sort_key),
                     deletes=sorted(to_delete, key=_tuple_sort_key),
                 )
             finally:
-                self._writes += 1
+                self._moved(reached)
         # From here the store may have changed, so a failure is owed a retry, never «nothing done».
         if applied.status is not OutcomeStatus.COMPLETE:
             return incomplete(applied.detail)
@@ -244,3 +270,7 @@ class KetoGrantStore(GrantStore):
         if after != desired:
             return incomplete("readback-mismatch")
         return complete()
+
+    def _moved(self, reached: frozenset[str | None]) -> None:
+        for key in reached:
+            self._writes[key] = self._writes.get(key, 0) + 1
