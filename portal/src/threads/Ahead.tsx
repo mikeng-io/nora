@@ -1,6 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ThreadItem } from "../api/pending";
+import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 import { startOf } from "../circle/moment";
 import { t } from "../i18n";

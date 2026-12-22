@@ -1,10 +1,9 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
   Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
-import { SignedOut } from "../client";
 import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
@@ -226,9 +225,8 @@ export const sampleProposed = {
     });
     return complete;
   },
-  async me(): Promise<Read<Me>> {
-    if (!demo.signedIn.get()) throw new SignedOut();
-    return read({ person: you, may_manage: true, operator: true });
+  async people(): Promise<Read<Person[]>> {
+    return read([you, theo, mei, ravi]);
   },
   async roomPeople(room: string): Promise<Read<Person[]>> {
     if (room === rooms.hikers.id) return read([you, theo, mei, ravi]);

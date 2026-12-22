@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ThreadItem } from "../api/pending";
+import type { ThreadItem } from "../api/client";
 import { t } from "../i18n";
 import { Avatars } from "../shell/people";
 import { clock } from "../time";
