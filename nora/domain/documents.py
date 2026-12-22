@@ -23,7 +23,7 @@ WRITTEN_COLLECTIONS = ("documents", "revisions")
 
 def document_change(room: RoomKey, collections: tuple[str, ...]) -> Change:
     """The change a document write in `room` publishes; the room is the contract's scope."""
-    return Change(ContractName.DOCUMENTS, collections, room)
+    return Change(ContractName.FILES, collections, room)
 
 
 def state_change_collections(before: str, after: str) -> tuple[str, ...]:
@@ -38,7 +38,7 @@ DOCUMENT_STATES: tuple[str, ...] = get_args(DocumentState)
 #: What a person's list can be filtered to. `deleted` is never listed.
 ListedState = Literal["active", "archived"]
 
-#: Closed set of operation kinds for the `documents` contract.
+#: Closed set of operation kinds for the `files` contract.
 DocumentOperationKind = Literal["publish", "revise", "restore", "archive", "delete"]
 DOCUMENT_OPERATION_KINDS: tuple[str, ...] = get_args(DocumentOperationKind)
 

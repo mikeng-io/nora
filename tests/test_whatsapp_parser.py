@@ -295,6 +295,19 @@ def test_an_ordinary_message_is_not_an_edit():
     assert msg is not None and msg.edit_of is None
 
 
+def test_the_bridges_tag_all_flag_is_tags_everyone_and_names_nobody():
+    msg = parse_event(event(text="@all lunch?", tags_everyone=True))
+    assert msg.tags_everyone is True
+    assert msg.mentions == frozenset()
+
+
+def test_the_word_all_without_the_bridges_flag_tags_nobody():
+    """An event from before the flag, or one that never tagged all, reads as not tagging."""
+    assert parse_event(event(text="@all lunch?")).tags_everyone is False
+    assert parse_event(event(text="@all lunch?", tags_everyone=False)).tags_everyone is False
+    assert parse_event(event(tags_everyone="yes")).tags_everyone is False
+
+
 def test_a_malformed_event_is_none_not_an_exception():
     """Never raises: one bad event is logged and skipped, and the stream
     behind it lives on."""

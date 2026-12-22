@@ -190,7 +190,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     alice, bob = await open_stream("alice"), await open_stream("bob")
     a_doc = await create(ROOM_A, "alice", "Alice's plan")
     assert await alice.next_data() == {"documents", "revisions"}
-    async with http.get(f"{base}/v1/documents/documents", headers=auth("alice")) as resp:
+    async with http.get(f"{base}/v1/files/documents", headers=auth("alice")) as resp:
         ids = [item["id"] for item in (await resp.json())["payload"]["items"]]
     assert str(a_doc) in ids  # the read after the notice has the change
     b_doc = await create(ROOM_B, "bob", "Bob's plan")

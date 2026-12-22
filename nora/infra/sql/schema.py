@@ -86,6 +86,24 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_memory_operation import (
     MEMORY_OPERATION as MEMORY_OPERATION,
 )
+from nora.infra.sql.schema_otp import (
+    IDX_OTP_CHALLENGE_PERSON as IDX_OTP_CHALLENGE_PERSON,
+)
+from nora.infra.sql.schema_otp import (
+    IDX_OTP_CHALLENGE_WAITING as IDX_OTP_CHALLENGE_WAITING,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_ATTEMPT as OTP_ATTEMPT,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_CHALLENGE as OTP_CHALLENGE,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_CLAIM as OTP_CLAIM,
+)
+from nora.infra.sql.schema_otp import (
+    UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
+)
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -990,17 +1008,24 @@ COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state
 # A table of its own because a renewal on `compute_jobs` would add a history version each time.
 # No foreign key: a lease outliving its job expires and is deleted by recovery.
 COMPUTE_JOB_LEASE = sa.Table(
-    "compute_job_lease", METADATA, sa.Column("job_id", pg.UUID(as_uuid=True), primary_key=True),
+    "compute_job_lease",
+    METADATA,
+    sa.Column("job_id", pg.UUID(as_uuid=True), primary_key=True),
     sa.Column("owner", sa.Text, nullable=False),
-    sa.Column("leased_until", sa.DateTime(timezone=True), nullable=False))
+    sa.Column("leased_until", sa.DateTime(timezone=True), nullable=False),
+)
 
-# Which acquisition holds a policy room's slot, or a unit's reflection or an operation identity's
-# digest, and until when; not history-tracked.
-ROOM_HOLD, WORK_HOLD = (sa.Table(
-    name, METADATA, sa.Column(key, sa.Text, primary_key=True),
+# `room_hold`: the acquisition holding a policy room's slot, until when; not history-tracked.
+ROOM_HOLD = sa.Table(
+    "room_hold", METADATA, sa.Column("room", sa.Text, primary_key=True),
     sa.Column("holder", sa.Text, nullable=False),
     sa.Column("held_until", sa.DateTime(timezone=True), nullable=False))
-    for name, key in (("room_hold", "room"), ("work_hold", "work")))
+
+# `work_hold`: the same for a unit's reflection, or the digest of an operation's identity.
+WORK_HOLD = sa.Table(
+    "work_hold", METADATA, sa.Column("work", sa.Text, primary_key=True),
+    sa.Column("holder", sa.Text, nullable=False),
+    sa.Column("held_until", sa.DateTime(timezone=True), nullable=False))
 
 
 # `tool_call_log` — one row per successful call to a `cacheable=True` tool, scoped to one
@@ -3263,51 +3288,6 @@ IDX_BROWSER_TASKS_OPEN = sa.Index(
 IDX_COMPUTER_EXPORTS_ROOM = sa.Index(
     "idx_computer_exports_room",
     COMPUTER_EXPORTS.c.conversation_id, COMPUTER_EXPORTS.c.created_at,
-)
-
-# Keep code challenges separate from verification attempts so unsuccessful attempts
-# remain countable. The code is never stored: code_hash is an HMAC-SHA256 under a server
-# secret, so these rows cannot be turned back into a code.
-OTP_CHALLENGE = sa.Table(
-    "otp_challenge",
-    METADATA,
-    sa.Column("challenge_id", pg.UUID(as_uuid=True), primary_key=True),
-    sa.Column("person_id", sa.Text, nullable=False),
-    sa.Column("purpose", sa.Text, nullable=False),
-    sa.Column("platform", sa.Text, nullable=False),
-    sa.Column("account_proof", pg.JSONB(none_as_null=True)),
-    sa.Column("code_hash", sa.Text, nullable=False),
-    sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-    _recorded_at(),
-    sa.CheckConstraint("purpose IN ('sign_in', 'adopt')", name="ck_otp_challenge_purpose"),
-    sa.CheckConstraint(
-        "platform IN ('signal', 'whatsapp')", name="ck_otp_challenge_platform",
-    ),
-    sa.CheckConstraint("code_hash ~ '^[0-9a-f]{64}$'", name="ck_otp_challenge_code_hash"),
-    sa.CheckConstraint("expires_at > issued_at", name="ck_otp_challenge_expiry"),
-)
-IDX_OTP_CHALLENGE_PERSON = sa.Index(
-    "idx_otp_challenge_person",
-    OTP_CHALLENGE.c.person_id, OTP_CHALLENGE.c.purpose, OTP_CHALLENGE.c.issued_at,
-)
-
-OTP_ATTEMPT = sa.Table(
-    "otp_attempt",
-    METADATA,
-    sa.Column("id", sa.Integer, sa.Identity(always=False), primary_key=True),
-    # No foreign key, for the reason `documents` gives: a restore copies the
-    # append-only tables in no particular order.
-    sa.Column("challenge_id", pg.UUID(as_uuid=True), nullable=False),
-    sa.Column("ok", sa.Boolean, nullable=False),
-    sa.Column("attempted_at", sa.DateTime(timezone=True), nullable=False),
-    _recorded_at(),
-)
-# One successful attempt per challenge, decided by Postgres: two requests carrying
-# the right code at the same moment cannot both sign in.
-UQ_OTP_ATTEMPT_OK = sa.Index(
-    "uq_otp_attempt_ok", OTP_ATTEMPT.c.challenge_id,
-    unique=True, postgresql_where=OTP_ATTEMPT.c.ok,
 )
 
 # Preserve the outcomes behind each revision of a learned practice.

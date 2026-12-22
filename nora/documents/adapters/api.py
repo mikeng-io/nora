@@ -1,4 +1,4 @@
-"""Route declaration for the `documents` contract on Nora's v1 API."""
+"""Route declaration for the `files` contract on Nora's v1 API."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _now_utc() -> datetime:
 
 
 class DocumentListParams(BaseModel):
-    """Typed query parameters for `GET /v1/documents/documents`."""
+    """Typed query parameters for `GET /v1/files/documents`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,7 +76,7 @@ class DocumentListParams(BaseModel):
 
 
 class DocumentQueryParams(BaseModel):
-    """Typed search filter for `POST /v1/documents/queries` (`collection='documents'`)."""
+    """Typed search filter for `POST /v1/files/queries` (`collection='documents'`)."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -235,7 +235,7 @@ def documents_route(
     room_label: RoomLabel | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[DocumentItem]:
-    """Declare the `documents` `documents` collection, query endpoint and `revisions` sub-routes."""
+    """Declare the `files` contract's `documents` collection, its query endpoint and `revisions`."""
     reads = DocumentReads(
         store=store,
         bindings=bindings,
@@ -306,7 +306,7 @@ def documents_route(
     )
 
     return CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="documents",
         stable_name="documents",
         item_type=DocumentItem,
@@ -426,7 +426,7 @@ def documents_operations_route(
     named_rooms: NamedRooms,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
-    """Declare `POST /v1/documents/operations` and `GET /v1/documents/operations/{id}`."""
+    """Declare `POST /v1/files/operations` and `GET /v1/files/operations/{id}`."""
     ops = DocumentOperations(store=store, named_rooms=named_rooms, clock=clock)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[DocumentOperationItem]:
@@ -460,7 +460,7 @@ def documents_operations_route(
         return _map_item_read(result, _to_operation_item)
 
     return OperationRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="document_operations",
         callers=frozenset({CallerKind.PERSON}),
         kinds=(
@@ -484,7 +484,7 @@ def documents_blob_route(
     blobs: BlobStore | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> BlobRoute:
-    """Declare the `documents` picture blob read route (`GET /v1/documents/blobs/{key}`)."""
+    """Declare the `files` picture blob read route (`GET /v1/files/blobs/{key}`)."""
     reads = DocumentReads(
         store=store,
         bindings=bindings,
@@ -504,7 +504,7 @@ def documents_blob_route(
         )
 
     return BlobRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         stable_name="document_blobs",
         callers=frozenset({CallerKind.PERSON}),
         media_types=RASTER_MEDIA_TYPES,

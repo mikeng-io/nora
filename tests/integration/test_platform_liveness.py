@@ -294,7 +294,9 @@ async def test_platform_state_gauge_is_one_hot_and_follows_promotion():
                           telegram=SimpleNamespace(enabled=True))
     metrics = Metrics()
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=metrics, table=(*PLATFORMS, PlatformEntry("telegram", build)))
+        cfg, metrics=metrics,
+        # The test-only row stands in for the real telegram row, never beside it.
+        table=(*(e for e in PLATFORMS if e.name != "telegram"), PlatformEntry("telegram", build)))
 
     def states() -> dict[str, dict[str, float]]:
         out: dict[str, dict[str, float]] = {}

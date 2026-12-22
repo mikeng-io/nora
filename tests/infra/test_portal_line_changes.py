@@ -1,5 +1,6 @@
-"""A new line of a portal room tells its owner's open streams, and nobody else's, that `graph`
-`messages` changed, from the append's own transaction through Postgres and the real stream.
+"""A new line of a portal room, or the end of a turn it is owed, tells its owner's open streams, and
+nobody else's, that `graph` `messages` changed, from the writer's own transaction through Postgres
+and the real stream.
 
 Nothing waits on a notice that must not come: a test that expects silence publishes a marker after
 the write, reads up to it, then lets the stream's grid run before it looks. Placeholders.
@@ -32,6 +33,7 @@ from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_chan
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.infra.sql.bridge_store import BridgeWork, SqlBridgeStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -211,7 +213,7 @@ async def _owner_of_everything(_platform: str, _address: str) -> str:
 # --- done when 3 -------------------------------------------------------------
 
 
-async def test_a_person_merged_since_is_told_of_lines_under_both_ids(live: Live) -> None:
+async def test_a_person_merged_since_is_told_of_lines_and_turns_under_both_ids(live: Live) -> None:
     before = Persons({**live.scenario.persons.by_person,
                       FORMER: PersonRef(FORMER, "Fixture before")}, {})
     _, ada = await live.stream(OTHER)  # the merge is already known to the person's access
@@ -222,6 +224,8 @@ async def test_a_person_merged_since_is_told_of_lines_under_both_ids(live: Live)
     assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
     assert await _texts(live.scenario, OTHER) == [
         "Generated words after the merge", "Generated words before the merge"]
+    await _claimed_turn(live.scenario, FORMER)  # a turn owed since before the merge
+    assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
 
 
 # --- done when 4 -------------------------------------------------------------
@@ -300,6 +304,94 @@ async def test_the_notice_logs_metrics_and_spans_name_no_person_room_line_or_tex
     provider.shutdown()
 
 
+# --- a turn taken up, put back and ended ---------------------------------------
+
+
+async def _claim(scenario: Scenario, holder: str, platform: str = PORTAL) -> BridgeWork | None:
+    return await SqlBridgeStore(scenario.engine).claim_next(
+        owner="fixture-runner", platform=platform, conversation_id=holder)
+
+
+async def _claimed_turn(
+    scenario: Scenario, holder: str, platform: str = PORTAL, kind: str = "turn",
+) -> BridgeWork:
+    """A turn owed in `holder`'s room on `platform`, claimed as a runner claims it."""
+    async with scenario.engine.begin() as conn:
+        await SqlBridgeStore(scenario.engine).enqueue_work(
+            conn, event_id=None, kind=kind, ordinal=0, platform=platform, account_key=platform,
+            conversation_id=holder, payload={})
+    work = await _claim(scenario, holder, platform)
+    assert work is not None
+    return work
+
+
+async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool = False) -> bool:
+    async with scenario.engine.begin() as conn:
+        return await SqlBridgeStore(scenario.engine).finish_work(
+            conn, work.id, generation=work.generation - stale, state=state)
+
+
+async def _put_back(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> None:
+    await SqlBridgeStore(scenario.engine).repark_work(
+        work.id, generation=work.generation - stale, seconds=0)
+
+
+async def _lease_passes(scenario: Scenario, work: BridgeWork) -> int:
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE bridge_work SET leased_until = now() - interval '1 second' WHERE id = :id"),
+            {"id": work.id})
+    return await SqlBridgeStore(scenario.engine).expire_leases()
+
+
+async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -> None:
+    scenario = live.scenario
+    ada_task, ada = await live.stream(OTHER)
+    _, ben = await live.stream(PERSON)
+
+    async def told() -> None:
+        assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
+        assert await live.quiet(ada, ben) == [line_change(OTHER)]  # published once, for Ada
+
+    work = await _claimed_turn(scenario, OTHER)
+    await told()
+    await _put_back(scenario, work)
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _lease_passes(scenario, work) == 1
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _end(scenario, work, "retryable_failure")
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _end(scenario, work, "done")
+    await told()
+    assert not ada_task.done()
+
+
+async def test_other_work_a_refused_fence_and_an_empty_claim_tell_nobody(live: Live) -> None:
+    scenario = live.scenario
+    portal = await _claimed_turn(scenario, OTHER)
+    assert len(await live.until_marker()) == 1  # the claim itself, told before Ada listens
+    ada_task, ada = await live.stream(OTHER)
+
+    for platform, kind in (("signal", "turn"), (PORTAL, "ingest")):
+        await _put_back(scenario, await _claimed_turn(scenario, OTHER, platform, kind))
+        again = await _claim(scenario, OTHER, platform)
+        assert again is not None and await _lease_passes(scenario, again) == 1
+        last = await _claim(scenario, OTHER, platform)
+        assert last is not None and await _end(scenario, last, "done")
+    assert not await _end(scenario, portal, "done", stale=True)
+    await _put_back(scenario, portal, stale=True)
+    assert await _claim(scenario, OTHER) is None
+
+    assert await live.quiet(ada) == []
+    assert not ada_task.done()
+
+
 # --- done when 6 -------------------------------------------------------------
 
 
@@ -330,11 +422,11 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     both = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                         authority=None, direct_access=direct, primary_unit=unit)  # type: ignore[arg-type]
     audiences = both.hub.audiences
-    assert isinstance(audiences[ContractName.DOCUMENTS], DocumentChangeAudience)
+    assert isinstance(audiences[ContractName.FILES], DocumentChangeAudience)
     assert isinstance(audiences[ContractName.GRAPH], DirectChangeAudience)
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
-    assert set(alone.hub.audiences) == {ContractName.DOCUMENTS}
+    assert set(alone.hub.audiences) == {ContractName.FILES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]
@@ -346,22 +438,22 @@ async def test_one_stream_hears_of_documents_and_lines_each_on_its_own(live: Liv
     async def rooms(_person: str) -> frozenset[tuple[str, str]]:
         return frozenset({room})
 
-    live.hub.audiences[ContractName.DOCUMENTS] = DocumentChangeAudience(rooms)
+    live.hub.audiences[ContractName.FILES] = DocumentChangeAudience(rooms)
     task, ada = await live.stream(OTHER)
     live.access.denied.add(OTHER)
 
     # Losing `direct` is told for the messages alone.
     assert await asyncio.wait_for(ada.get(), 15) == ACCESS_FRAME
     async with live.scenario.engine.begin() as conn:
-        await publish(conn, Change(ContractName.DOCUMENTS, ("documents",), room))
+        await publish(conn, Change(ContractName.FILES, ("documents",), room))
     await _line(live.scenario, OTHER, "Generated words she is not told of")
     assert await asyncio.wait_for(ada.get(), 15) == notice_frame(
-        ContractName.DOCUMENTS, "documents", ChangeKind.CONTENT_CHANGED)
+        ContractName.FILES, "documents", ChangeKind.CONTENT_CHANGED)
     await live.quiet(ada)
     assert not task.done()
 
 
-async def test_the_contract_document_lists_the_graph_notice_beside_the_documents_one(
+async def test_the_contract_document_lists_the_graph_notice_beside_the_files_one(
     live: Live,
 ) -> None:
     paths: dict[str, Any] = {}
@@ -375,7 +467,7 @@ async def test_the_contract_document_lists_the_graph_notice_beside_the_documents
     listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
     assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
         "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice"]
-    for name, contract in (("notice", "documents"), ("line_notice", "graph")):
+    for name, contract in (("notice", "files"), ("line_notice", "graph")):
         assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
     assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
     assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [

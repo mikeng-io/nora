@@ -118,6 +118,26 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
 
+### Reading access
+
+A holder of a management action reads access within their **reach**: the resources
+where they are allowed any management action, which reaches down the tree like any
+allow.
+
+- **Statements, never verdicts.** A read of access shows the statements that stand on
+  resources within reach. It never shows a computed verdict, because a verdict also
+  tells of statements above the reach, such as an *anyone* allow on an ancestor.
+- **Who reads which.** Statements of speak and view are read by holders of manage
+  grants or delegate there; of the management actions, by holders of delegate there;
+  of `direct`, by holders of manage grants on the primary unit or its workspace.
+- **A source, not its roster.** A derived statement says that it came from a member
+  list; it names the list's resource only when that is within reach.
+- **Nothing outside the reach shows**, nor that there is any: it reads as nothing
+  found, exactly as what does not exist. A merged identity appears as the one it
+  became, and suspension belongs to the read of people, not of access.
+- A retired resource under a live parent within reach is read with its statements,
+  inert.
+
 ## Two records, one meaning
 
 Nora's record holds every statement with its sources. The **grant store**, Ory Keto,

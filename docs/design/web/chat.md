@@ -3,6 +3,7 @@ class: design
 subject: "the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications"
 owns:
   - asked about: "the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text"
+  - answer: "where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read"
   - progress: "which step a running pass is at, named in plain words and never with its content"
 area: web
 links:
@@ -76,6 +77,15 @@ shown there but cannot be asked about, because a direct room
 [reads no affiliate unit](../cognition/boundaries.md#scope).
 
 ## While she works
+
+Each of the person's own portal messages says where its **answer** stands: *waiting*
+for her, *working* on it, *answered* once a line of hers answers it, or *ended* when
+no answer will come. A heads-up leaves it owed. *Ended* never says why: her silence,
+a guard's refusal and a failure read alike. Asking again is a new message. The state
+is read with the message, where her answer lands, never from the operation; when it
+cannot be read, the message is still shown and its state is *unknown*. Her taking
+it up, putting it back and ending it are each announced like a line, without the
+state, so an open portal does not wait for its next read to learn of it.
 
 The portal shows **progress**: that she is reading, looking something up or
 writing, each step in plain words. It carries no query, result or draft. A message

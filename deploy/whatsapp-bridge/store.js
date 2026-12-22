@@ -1,45 +1,12 @@
-/**
- * `bridge_action` / `bridge_work` access — the JS mirror of
- * `nora/infra/sql/bridge_store.py`'s bridge-owned write surface (schema is
- * migration 0141's, owned by the app; the bridge writes reservations and
- * results, the app reads them).
- *
- * Reservation semantics, identical to `reserve_action`:
- *   fresh id, or same request_hash still 'prepared'   → 'execute'
- *   same request_hash in a later state                → 'replay' (recorded result)
- *   same id, different request OR different immutable  → 'conflict'
- *   context (platform/account/op/owner/generation)       (never executed)
- *
- * The classify-and-mark-'started' step runs under `SELECT … FOR UPDATE` in one
- * transaction, so two concurrent POSTs of one action_id cannot both execute —
- * the second sees `started` and replays the recorded state. `started` is the
- * "the upstream call may have happened" state: it is never retried, matching
- * the wire's no-blind-retry rule.
- *
- * Owner authorization is part of the same transaction for EVERY owner kind —
- * the JS port of `nora/platform/bridge/actions.py::validate_owner`:
- *   - `work`: `w-N` binds to bridge_work row N under its own row lock and
- *     must agree on state ('running'), a LIVE lease on the DB clock,
- *     generation, platform, account and target conversation — a stale,
- *     re-parked or lease-dead owner is rejected durably ('fenced').
- *   - `event_receipt`: the owner names an event THIS bridge's journal holds
- *     with a frozen receipt intent (canonical alias or digest), and no
- *     terminal `bridge_event` row later revoked it.
- *   - `otp_challenge`: a real, unexpired `otp_challenge` row for this
- *     platform plus the committed pending outbound `messages` row tagged
- *     `otp-{id}` — its id becomes `bridge_action.message_id`.
- *   - `live_invocation`: the owner names the pending outbound `messages`
- *     row itself, scoped to platform + conversation.
- * The stored request redacts an OTP send's `text` (a live credential that
- * never rests); `request_hash` is still over the FULL request so two codes
- * fence each other.
- */
+/** `bridge_action` / `bridge_work` access, the JS mirror of `nora/infra/sql/bridge_store.py` and
+ * `nora/platform/bridge/actions.py::validate_owner`: a reservation and its owner check run in one
+ * transaction, and an OTP send's text is redacted from the stored request and its hash. */
 import { createHash } from 'node:crypto';
 import { canonicalJson } from './canon.js';
 import { eventId } from './envelope.js';
 
 export const OWNER_KINDS = new Set(['work', 'event_receipt', 'otp_challenge', 'live_invocation']);
-export const ACTION_OPS = new Set(['send', 'react', 'edit', 'typing']);
+export const ACTION_OPS = new Set(['send', 'react', 'edit', 'typing', 'poll']);
 const TERMINAL = new Set(['confirmed', 'rejected', 'uncertain']);
 const OTP_REDACTED = '[redacted]';
 const UUID_SHAPE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -48,8 +15,8 @@ export function requestHash(request) {
   return createHash('sha256').update(canonicalJson(request), 'utf8').digest('hex');
 }
 
-/** What `bridge_action.request` persists — the FULL request still rides the
- * wire and the hash; only an `otp_challenge` send's `text` is a credential
+/** What `bridge_action.request` persists and `request_hash` covers — the FULL
+ * request rides the wire only; an `otp_challenge` send's `text` is a credential
  * that must not rest (Python's `stored_request`). */
 function storedRequest(owner, request) {
   if (owner?.kind === 'otp_challenge' && request && 'text' in request) {
@@ -127,7 +94,8 @@ export class ActionStore {
    * `execute` leaves the row 'started' so a later replay never double-fires.
    */
   async reserve({ actionId, owner, op, request }) {
-    const hash = requestHash(request);
+    // Over the stored form: a hash of an OTP send's full text gives its code back.
+    const hash = requestHash(storedRequest(owner, request));
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -250,12 +218,16 @@ export class ActionStore {
       if (!UUID_SHAPE.test(String(owner.id))) {
         return { ok: false, reason: 'malformed_otp_id' };
       }
+      // The code must exist: a sender's `otp_claim` hash, or one recorded with the challenge.
       const ch = (await client.query(
-        `SELECT platform FROM otp_challenge
-          WHERE challenge_id = $1::uuid AND expires_at > now()`,
+        `SELECT platform FROM otp_challenge c
+          WHERE c.challenge_id = $1::uuid AND c.expires_at > now()
+            AND (c.code_hash IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM otp_claim k
+                  WHERE k.challenge_id = c.challenge_id AND k.code_hash IS NOT NULL))`,
         [owner.id])).rows[0];
       if (!ch || ch.platform !== this.platform) {
-        return { ok: false, reason: 'otp_unknown_or_expired' };
+        return { ok: false, reason: 'otp_unknown_expired_or_uncoded' };
       }
       const messageId = await this.pendingOutbound(client, {
         conversationId: target, tagId: `otp-${owner.id}` });

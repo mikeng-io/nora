@@ -25,6 +25,7 @@ from nora.app.composition_fire import _tell_about_lost_jobs
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.proactive_poller import ProactivePoller
 from nora.domain.models import ConversationTarget
+from nora.domain.ports import SendResult
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.engine import create_sql_engine
@@ -366,6 +367,66 @@ async def test_a_message_leaves_only_under_a_confirmed_hold(
     assert outcomes == [(False, "hold_unconfirmed")]
     rows = await store.recent(conversation_id="g1", limit=5)
     assert [row.body for row in rows] == ["under the hold"]  # no row, no act for the other
+    await a.release_and_dispatch(ROOM)
+
+
+class _Polls(SinkSender):
+    """The sink, on a platform with polls: it records each poll and vote that leaves."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.left: list[str] = []
+
+    async def poll(self, *, question, **_kw):
+        self.left.append(question)
+        return SendResult(ok=True, timestamp=1, platform_message_id="1")
+
+    async def vote(self, *, poll, **_kw):
+        self.left.append(poll)
+        return SendResult(ok=True)
+
+
+async def _ask(deliverer, words: str) -> str:
+    return await deliverer.poll(question=words, options=("yes", "no"), multiple=False)
+
+
+async def _vote(deliverer, words: str) -> str:
+    return await deliverer.vote(poll=words, options=("0",))
+
+
+@pytest.mark.parametrize("act", [_ask, _vote])
+async def test_a_poll_or_vote_leaves_only_under_a_confirmed_hold(
+    clean_pg_url, processes, store, doctrine, act,
+):
+    a, b = processes(), processes()
+    hold = await a.try_acquire(ROOM)
+    sink = _Polls()
+    outcomes: list = []
+
+    async def speak():
+        assert await act(_deliverer(store, doctrine, sink), "under the hold") == "sent"
+        await _age(clean_pg_url)
+        assert await b.try_acquire(ROOM) is not None  # a peer holds the room now
+        outcomes.append(await act(_deliverer(store, doctrine, sink), "over the peer"))
+
+    with pytest.raises(HoldLost):
+        await hold.run(speak())
+    assert sink.left == ["under the hold"] and outcomes == ["hold_unconfirmed"]
+    await a.release_and_dispatch(ROOM)
+
+
+async def test_a_poll_whose_hold_ran_out_while_it_was_recorded_does_not_leave(
+    clean_pg_url, processes, store, doctrine,
+):
+    a = processes(seconds=0.3, kind=_Freezable)
+    hold = await a.try_acquire(ROOM)
+    sink = _Polls()
+
+    async def speak():
+        return await _ask(_deliverer(_Stalls(store, a._holds, 0.4), doctrine, sink), "too late")
+
+    assert await hold.run(speak()) == "hold_unconfirmed"
+    assert hold.lost and not hold.spoke and sink.left == []
     await a.release_and_dispatch(ROOM)
 
 

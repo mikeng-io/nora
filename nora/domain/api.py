@@ -7,7 +7,7 @@ import binascii
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -22,7 +22,7 @@ class ContractName(StrEnum):
     GRAPH = "graph"
     INTAKE = "intake"
     PRESENCE = "presence"
-    DOCUMENTS = "documents"
+    FILES = "files"
     MANAGEMENT = "management"
     SYSTEM = "system"
     PLATFORM = "platform"
@@ -37,6 +37,8 @@ SESSION_COOKIE_NAME = "__Host-nora_session"
 
 DEFAULT_PAGE_LIMIT = 25
 MAX_PAGE_LIMIT = 50
+#: The largest page any route may declare as its own maximum (`CollectionRoute.max_limit`).
+LARGEST_PAGE_LIMIT = 1000
 MAX_CURSOR_LENGTH = 512
 
 _CURSOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -44,6 +46,10 @@ _CURSOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 class InvalidCursorError(ValueError):
     """Raised when an opaque paging cursor is malformed or does not match the order."""
+
+
+class InvalidQueryError(ValueError):
+    """Raised when a read's parameters, each well formed, refuse it together: a bad request."""
 
 
 def encode_cursor(payload: Mapping[str, Any]) -> str:
@@ -135,19 +141,94 @@ class CallerKind(StrEnum):
 
     OPERATOR = "operator"
     PERSON = "person"
+    SERVICE = "service"
+
+
+SERVICE_CREDENTIAL_PREFIX = "nora_service_"
+_SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+_OPERATION_KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_RECOGNISER_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class ServiceRegistration:
+    """One of Nora's own services as the installation registers it: the contracts it may reach,
+    the `contract.kind` operations it may submit, and the sources and platform account it speaks
+    for. It is never an identity, and nothing it sends widens it."""
+
+    name: str
+    contracts: frozenset[ContractName]
+    kinds: frozenset[str] = frozenset()
+    sources: frozenset[str] = frozenset()
+    platform_account: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not _SERVICE_NAME_RE.fullmatch(self.name):
+            raise ValueError(f"service name {self.name!r} must be lowercase letters, digits "
+                             "and hyphens, starting with a letter")
+        if not self.contracts:
+            raise ValueError(f"service {self.name!r} is registered for no contract")
+        if any(not isinstance(c, ContractName) for c in self.contracts):
+            raise ValueError(f"service {self.name!r} names an unknown contract")
+        for qualified in self.kinds:
+            contract, _, kind = qualified.partition(".")
+            if contract not in CONTRACT_NAMES or not _OPERATION_KIND_RE.fullmatch(kind):
+                raise ValueError(f"service {self.name!r}: kind {qualified!r} is not "
+                                 "`contract.kind` with a known contract")
+            if ContractName(contract) not in self.contracts:
+                raise ValueError(f"service {self.name!r}: kind {qualified!r} needs "
+                                 f"{contract!r} among its contracts")
+        if any(not s.strip() for s in self.sources):
+            raise ValueError(f"service {self.name!r} names an empty source")
+        if self.platform_account is not None and not self.platform_account.strip():
+            raise ValueError(f"service {self.name!r} names an empty platform account")
+
+    def reaches(self, contract: ContractName) -> bool:
+        """Whether this service may call `contract` at all, reads included."""
+        return contract in self.contracts
+
+    def submits(self, contract: ContractName, kind: str) -> bool:
+        """Whether this service may submit operations of `kind` in `contract`."""
+        return f"{contract.value}.{kind}" in self.kinds
+
+
+def recognise_services(
+    registered: Iterable[tuple[ServiceRegistration, str]],
+) -> tuple[tuple[bytes, ServiceRegistration], ...]:
+    """Each service with the digest its `sha256:` recogniser names. Refuses a duplicate name, a
+    missing or malformed recogniser and one credential shared by two; no message names a value."""
+    entries: list[tuple[bytes, ServiceRegistration]] = []
+    names: dict[bytes, str] = {}
+    for registration, recogniser in registered:
+        name = registration.name
+        if any(known.name == name for _, known in entries):
+            raise ValueError(f"service {name!r} is registered twice")
+        if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
+            raise ValueError(f"service {name!r}: its recogniser is missing or is not "
+                             "`sha256:` and 64 lowercase hex digits")
+        digest = bytes.fromhex(recogniser.removeprefix("sha256:"))
+        if digest in names:
+            raise ValueError(f"services {names[digest]!r} and {name!r} share one credential")
+        names[digest] = name
+        entries.append((digest, registration))
+    return tuple(entries)
 
 
 @dataclass(frozen=True)
 class Caller:
-    """Authenticated party established once per request."""
+    """Authenticated party established once per request. A service caller carries its
+    registration and nothing that recognises its credential."""
 
     kind: CallerKind
     person_id: str | None = None
     session_id: str | None = None
+    service: ServiceRegistration | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CallerKind):
             raise ValueError(f"unknown caller kind: {self.kind!r}")
+        if (self.kind is CallerKind.SERVICE) != isinstance(self.service, ServiceRegistration):
+            raise ValueError("a service Caller, and only one, carries its ServiceRegistration")
         if self.kind is CallerKind.PERSON:
             if not isinstance(self.person_id, str) or not self.person_id.strip():
                 raise ValueError("person Caller must carry a non-empty person_id")
@@ -160,6 +241,13 @@ class Caller:
                 raise ValueError(f"{self.kind.value} Caller must not carry a person_id")
             if self.session_id is not None:
                 raise ValueError(f"{self.kind.value} Caller must not carry a session_id")
+
+    @property
+    def actor(self) -> tuple[str, str]:
+        """Whose operation identities these are: two actors never share one, whatever kind."""
+        if self.service is not None:
+            return (self.kind.value, self.service.name)
+        return (self.kind.value, self.person_id or "")
 
 
 class ScopeKind(StrEnum):
@@ -267,9 +355,9 @@ class ReadRequest:
         if self.limit is not None and (
             isinstance(self.limit, bool)
             or not isinstance(self.limit, int)
-            or not 1 <= self.limit <= MAX_PAGE_LIMIT
+            or not 1 <= self.limit <= LARGEST_PAGE_LIMIT
         ):
-            raise ValueError(f"ReadRequest.limit must be between 1 and {MAX_PAGE_LIMIT}")
+            raise ValueError(f"ReadRequest.limit must be between 1 and {LARGEST_PAGE_LIMIT}")
 
 
 @dataclass(frozen=True)

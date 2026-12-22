@@ -2223,3 +2223,34 @@ func TestMultiMediaPartialCustodyFailure(t *testing.T) {
 		t.Fatalf("attachments = %d, want 1 (only the spooled object)", n)
 	}
 }
+
+// An otp_challenge send's reservation hash is over the redacted request:
+// trying every six-digit code against it finds none. Other owners hash the
+// full request.
+func TestStoredRequestHashGivesNoCodeBack(t *testing.T) {
+	request := func(text string) map[string]any {
+		return map[string]any{"target": map[string]any{"id": "room-1"}, "text": text}
+	}
+	_, canon, err := RequestHash(request("314159 is your Nora sign-in code."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := StoredRequestHash(OwnerOTPChallenge, canon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	redacted, _, _ := RequestHash(request("[redacted]"))
+	if stored != redacted {
+		t.Fatalf("otp hash must cover the redacted request: %s != %s", stored, redacted)
+	}
+	for n := 0; n < 1_000_000; n++ {
+		guess, _, _ := RequestHash(request(fmt.Sprintf("%06d is your Nora sign-in code.", n)))
+		if guess == stored {
+			t.Fatalf("code %06d recovered from the stored hash", n)
+		}
+	}
+	full, _, _ := RequestHash(request("314159 is your Nora sign-in code."))
+	if live, _ := StoredRequestHash(OwnerLiveInvocation, canon); live != full {
+		t.Fatalf("a live send must hash its full request: %s != %s", live, full)
+	}
+}

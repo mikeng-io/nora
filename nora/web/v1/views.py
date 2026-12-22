@@ -16,6 +16,7 @@ from nora.domain.api import (
     Caller,
     ContractName,
     InvalidCursorError,
+    InvalidQueryError,
     ReadOutcome,
     ReadRequest,
     decode_cursor,
@@ -56,7 +57,7 @@ async def _run_list_handler(
             read, item_type=item_type, trace_id=trace_id(),
         )
         outcome = read.outcome
-    except InvalidCursorError:
+    except (InvalidCursorError, InvalidQueryError):
         return _bad_request()
     except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
         log.error(
@@ -124,7 +125,7 @@ def _make_list_view(
         if caller.kind not in route.callers:
             return _not_found()
         parsed = _parse_query_params(
-            request, query_type=route.query_type, paged=route.paged,
+            request, query_type=route.query_type, paged=route.paged, max_limit=route.max_limit,
         )
         if parsed is None:
             return _bad_request()
@@ -302,7 +303,7 @@ def _make_query_view(
             if "limit" not in parsed:  # absent is the default; an explicit null is refused
                 limit = DEFAULT_PAGE_LIMIT
             else:
-                limit = _parse_limit_json(parsed.pop("limit"))
+                limit = _parse_limit_json(parsed.pop("limit"), target.max_limit)
                 if limit is None:
                     return _bad_request()
             raw_cursor = parsed.pop("cursor", None)

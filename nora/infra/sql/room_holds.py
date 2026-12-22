@@ -78,6 +78,7 @@ class SqlRoomHolds:
 
     async def held(self, room: str) -> bool:
         async with self._engine.connect() as conn:
-            found = await conn.scalar(sa.select(sa.literal(1)).where(
-                self._key == room, _live(self._table)))
-            return found is not None
+            if self._table is ROOM_HOLD:
+                return await room_held(conn, room)
+            return await conn.scalar(sa.select(sa.literal(1)).where(
+                WORK_HOLD.c.work == room, WORK_HOLD.c.held_until >= sa.func.now())) is not None

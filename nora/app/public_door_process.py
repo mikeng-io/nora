@@ -1,0 +1,320 @@
+"""The public API door as a process of its own: `nora public-door`.
+
+It loads configuration, policy and doctrine, opens one engine with a small pool and a statement
+limit, builds the door's parts and serves them. It runs no migration. It answers liveness and
+readiness at its root without a caller; while it is not ready every other request is unavailable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import sqlalchemy as sa
+from aiohttp import web
+from aiohttp.typedefs import Middleware
+
+from nora.app.public_door import (
+    DoorParts,
+    PublicDoorError,
+    close_each,
+    open_door_parts,
+    public_door,
+)
+from nora.config import ConfigError, load
+from nora.config_reload import POLL_SECONDS, ReloadFiles
+from nora.domain.managed import OutcomeStatus, Verdict
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import head_revision
+from nora.obs.health import serve
+from nora.obs.metrics import Metrics
+from nora.persons import PersonsError
+from nora.policy import PolicyError
+from nora.web.v1.responses import unavailable_auth
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+    from nora.config import Config
+    from nora.config_api import PublicDoorConfig
+
+log = logging.getLogger("nora.app.public_door_process")
+
+LIVE_PATH = "/live"
+READY_PATH = "/ready"
+#: How often readiness is asked again, so a dependency that returns is served within 5 s.
+READINESS_SECONDS = 5.0
+_MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
+
+Probe = Callable[[], Awaitable[bool]]
+
+
+class PublicDoorStartupError(Exception):
+    """The door will not start with this configuration; the message names the setting."""
+
+
+def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
+    """The `[api.public]` settings and the database URL, or a refusal naming what is missing."""
+    door = cfg.api.public
+    if not door.enabled:
+        raise PublicDoorStartupError("[api.public] enabled is false")
+    if cfg.identity.backend != "managed":
+        raise PublicDoorStartupError('[identity] backend must be "managed"')
+    if not door.portal_origin:
+        raise PublicDoorStartupError("[api.public] portal_origin is unset")
+    for name in _MANAGED_URLS:
+        if not getattr(cfg.identity.managed, name):
+            raise PublicDoorStartupError(f"[identity.managed] {name} is unset")
+    database_url = cfg.credentials.get(cfg.store.database_url_env, "")
+    if not database_url:
+        raise PublicDoorStartupError("the variable [store] database_url_env names is unset")
+    return door, database_url
+
+
+class Readiness:
+    """Whether the door may answer: every probe passes and the boot reads are done. Asked again
+    on an interval; a dependency that fails makes it not ready until it answers again."""
+
+    def __init__(
+        self, probes: dict[str, Probe], *, boot: Callable[[], Awaitable[object]],
+        timeout: float,
+    ) -> None:
+        self._probes, self._boot, self._timeout = probes, boot, timeout
+        self._booted = False
+        self.ready = False
+        self._failing: tuple[str, ...] = ()
+
+    async def check(self) -> bool:
+        """Ask every probe at once, then the boot reads once they pass; publish the answer."""
+        names = tuple(self._probes)
+        answers = await asyncio.gather(*(self._ask(self._probes[name]) for name in names))
+        failing = tuple(name for name, ok in zip(names, answers, strict=True) if not ok)
+        if not failing and not self._booted:
+            self._booted = await self._ask(self._booted_now)
+            failing = () if self._booted else ("boot reads",)
+        if failing != self._failing:
+            if failing:
+                log.warning("public door not ready: %s unavailable", ", ".join(failing))
+            else:
+                log.info("public door ready")
+        self._failing, self.ready = failing, not failing
+        return self.ready
+
+    async def _booted_now(self) -> bool:
+        await self._boot()
+        return True
+
+    async def _ask(self, probe: Probe) -> bool:
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await probe()
+        except Exception:  # noqa: BLE001 — any failure is not ready; its detail may name a host
+            return False
+
+    async def run(self, interval: float = READINESS_SECONDS) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            await self.check()
+
+
+def with_health(app: web.Application, readiness: Readiness) -> web.Application:
+    """Put the health gate before `app`'s own middlewares; a route of `app` on either health
+    path is refused, since the gate would answer it."""
+    taken = {resource.canonical for resource in app.router.resources()}
+    if taken & {LIVE_PATH, READY_PATH}:
+        raise ValueError("a route may not be served on a health path")
+    app.middlewares.insert(0, health_gate(readiness))
+    return app
+
+
+def health_gate(readiness: Readiness) -> Middleware:
+    """A middleware, placed before the door's, that answers liveness and readiness to anyone,
+    naming nothing, and answers every other request unavailable while the door is not ready."""
+
+    @web.middleware
+    async def _gate(
+        request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+    ) -> web.StreamResponse:
+        asked = request.method in ("GET", "HEAD")
+        if asked and request.path == LIVE_PATH:
+            return web.json_response({"live": True})
+        if asked and request.path == READY_PATH:
+            return web.json_response({"ready": readiness.ready},
+                                     status=200 if readiness.ready else 503)
+        if not readiness.ready:
+            return unavailable_auth(no_store=True)
+        return await handler(request)
+
+    return _gate
+
+
+def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str, Probe]:
+    """Readiness's questions; the database is asked on `probe_engine`, never the requests' pool."""
+    managed = parts.shared.managed
+
+    async def _schema() -> bool:
+        async with probe_engine.connect() as conn:
+            found = (await conn.execute(sa.text("SELECT version_num FROM alembic_version"))).all()
+        return [row[0] for row in found] == [head]
+
+    async def _kratos_admin() -> bool:
+        state = await managed.registry.identity_state(external_id="readiness-probe")
+        return state.verdict is not Verdict.UNAVAILABLE
+
+    async def _kratos_public() -> bool:
+        outcome, _session = await parts.kratos_public.whoami("readiness-probe")
+        return outcome.status is not OutcomeStatus.UNAVAILABLE
+
+    return {"database": _schema, "kratos admin": _kratos_admin,
+            "kratos public": _kratos_public, "keto": managed.grants_reachable}
+
+
+@dataclass
+class _Running:
+    engine: AsyncEngine
+    probe_engine: AsyncEngine
+    parts: DoorParts
+    runner: web.AppRunner
+
+    def closes(self) -> tuple[Callable[[], Awaitable[None]], ...]:
+        """Streams with the listener, then what the parts built, then the pool, then readiness's."""
+        return (self.runner.cleanup, self.parts.aclose, self.engine.dispose,
+                self.probe_engine.dispose)
+
+
+class PublicDoorProcess:
+    """One public door: `start` opens it, `run` keeps it and its reloads going, `shutdown` closes
+    its streams first, then its parts, then its pool."""
+
+    def __init__(
+        self, cfg: Config, *, readiness_seconds: float = READINESS_SECONDS,
+        reload_seconds: float = POLL_SECONDS,
+    ) -> None:
+        self.settings, self._database_url = door_settings(cfg)
+        self.cfg = cfg
+        self._readiness_seconds, self._reload_seconds = readiness_seconds, reload_seconds
+        self.readiness: Readiness | None = None
+        self.reload: ReloadFiles | None = None
+        self._running: _Running | None = None
+        self._tasks: tuple[asyncio.Task[None], ...] = ()
+
+    @property
+    def parts(self) -> DoorParts:
+        if self._running is None:
+            raise RuntimeError("the public door is not started")
+        return self._running.parts
+
+    @property
+    def listening(self) -> bool:
+        return self._running is not None
+
+    @property
+    def port(self) -> int:
+        if self._running is None or not self._running.runner.addresses:
+            raise RuntimeError("the public door is not listening")
+        return int(self._running.runner.addresses[0][1])
+
+    async def start(self) -> None:
+        """Open the door; a dependency that is down leaves it listening and not ready."""
+        cfg, door = self.cfg, self.settings
+        try:
+            self.reload = ReloadFiles(policy_path=cfg.policy_file, identity_path=cfg.identity_file,
+                                      ai_peer=cfg.agent.name, metrics=Metrics(), strict_boot=True)
+        except (PolicyError, PersonsError, ValueError) as exc:
+            raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
+                                         ) from None
+        if any(room.guild for room in self.reload.policy.conversations):
+            log.warning("public door: the policy names a Discord server, whose channels only a "
+                        "running Nora lists; reads that need rooms answer unavailable")
+        timeout = cfg.identity.managed.timeout_seconds
+        engine = create_sql_engine(
+            self._database_url, pool_size=door.pool_size,
+            pool_timeout=door.statement_timeout_seconds,
+            session_settings={
+                "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
+                "application_name": "nora_public_door",
+            },
+        )
+        probe_engine = create_sql_engine(
+            self._database_url, pool_size=1, pool_timeout=timeout,
+            session_settings={"statement_timeout": str(int(timeout * 1000)),
+                              "application_name": "nora_public_door_ready"},
+        )
+        engines = (engine.dispose, probe_engine.dispose)
+        try:
+            parts = await open_door_parts(cfg, engine, policy=self.reload.policy,
+                                          database_url=self._database_url)
+        except BaseException as exc:
+            with contextlib.suppress(Exception):
+                await close_each(engines)
+            if isinstance(exc, PublicDoorError):
+                raise PublicDoorStartupError(str(exc)) from None
+            raise
+        try:
+            self.readiness = Readiness(
+                _probes(parts, probe_engine, head_revision()),
+                boot=lambda: parts.shared.managed.access.refresh_aliases(ttl_seconds=0),
+                timeout=timeout,
+            )
+            try:
+                door_app = public_door(parts)
+            except ValueError as exc:
+                raise PublicDoorStartupError(f"[api.public] portal_origin: {exc}") from None
+            app = with_health(door_app, self.readiness)
+            await self.readiness.check()
+            try:
+                runner = await serve(app, door.port, host=door.host)
+            except OSError as exc:
+                raise PublicDoorStartupError(
+                    f"[api.public] host and port: cannot listen ({exc.strerror})") from None
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await close_each((parts.aclose, *engines))
+            raise
+        self._running = _Running(engine=engine, probe_engine=probe_engine, parts=parts,
+                                 runner=runner)
+        log.info("public door listening on port %s", self.port)
+
+    async def run(self) -> None:
+        """Start, then reload policy and identity and ask readiness again until cancelled."""
+        await self.start()
+        if self.reload is None or self.readiness is None:
+            raise RuntimeError("the public door did not start")
+        loop = asyncio.get_running_loop()
+        self._tasks = (loop.create_task(self._reloading(self.reload)),
+                       loop.create_task(self.readiness.run(self._readiness_seconds)))
+        await asyncio.gather(*self._tasks)
+
+    async def _reloading(self, reload: ReloadFiles) -> None:
+        while True:
+            await asyncio.sleep(self._reload_seconds)
+            await reload.apoll()
+
+    async def shutdown(self) -> None:
+        """Close the streams with the listener, then what the parts built, then the pool."""
+        tasks, self._tasks = self._tasks, ()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        running, self._running = self._running, None
+        if running is None:
+            return
+        try:
+            await close_each(running.closes())
+        finally:
+            log.info("public door stopped")
+
+
+def public_door_process(config_path: Path) -> PublicDoorProcess:
+    """The process for `config_path`, refused before anything opens when the door is off or
+    its settings are incomplete."""
+    try:
+        cfg = load(config_path, require_secrets=False)
+    except ConfigError as exc:
+        raise PublicDoorStartupError(str(exc)) from None
+    return PublicDoorProcess(cfg)

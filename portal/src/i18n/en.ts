@@ -1,5 +1,5 @@
-// The English catalogue. Every word the portal shows is here; another language is a second
-// file with the same keys.
+// The English catalogue. Every word the portal shows is here; the other languages are files
+// beside it with the same keys.
 export const en = {
   "nav.label": "Places",
   "nav.group": "Your group",
@@ -27,6 +27,10 @@ export const en = {
   "frame.offline": "Offline. What you see may be old, and what you write waits and is sent once.",
   "frame.away": "Nora can't be reached. What you see may be old, and what you write waits and is sent once.",
 
+  "join.list": ", ",
+  "join.parts": ", ",
+  "join.sentences": " ",
+  "time.justNow": "just now",
   "people.you": "you",
   "platform.signal": "Signal",
   "platform.whatsapp": "WhatsApp",
@@ -138,8 +142,14 @@ export const en = {
   "talk.unavailable": "The conversation can't be read right now.",
   "talk.waiting": "Waiting to send",
   "talk.sending": "Sending",
+  "talk.files.one": "Sent a file. The portal can't show it yet.",
+  "talk.files.other": "Sent {count} files. The portal can't show them yet.",
+  "talk.tooLong": "{over} characters over. A message holds {most}.",
   "talk.refused": "Nora would not take this.",
   "talk.again": "Send again",
+  "talk.ended": "No answer to this",
+  "talk.askAgain": "Ask again",
+  "talk.againAlone": "Send it without the reply",
   "talk.drop": "Remove it",
   "talk.aboutKept": "What you had open",
   "talk.placeholder": "Message Nora",
@@ -159,9 +169,13 @@ export const en = {
   "talk.quote": "Reply to this",
   "talk.quoteClear": "Stop replying to this",
   "talk.quoteKept": "Something she said",
+  "talk.toLine": "Show what this answers: {text}",
+  "talk.inReply": "In reply to",
   "talk.point": "What it is about",
   "talk.pointNone": "Nothing by that name",
   "talk.pointHint": "Type @ to point at a thread, a person, a place or a document",
+  "talk.step.taken": "Nora has your message",
+  "talk.step.working": "Nora is on it",
   "talk.step.reading": "Reading",
   "talk.step.looking": "Looking it up",
   "talk.step.drafting": "Writing the words for the room",
@@ -226,6 +240,7 @@ export const en = {
   "move.with": "with {names}",
   "move.guess": "{place}, about {time}",
 
+  "event.when": "{day}, {time}",
   "event.tonight": "Tonight",
   "event.morning": "in the morning",
   "event.areYou": "Are you coming?",
@@ -460,7 +475,7 @@ export const en = {
   "settings.theme.light": "Light",
   "settings.theme.dark": "Dark",
   "settings.language": "Language",
-  "settings.languageNote": "More languages come later.",
+  "settings.languageNote": "The portal's own words. What people and Nora wrote stays as it was written.",
   "settings.notify": "Notify this device",
   "settings.notifyNote": "It says that Nora wrote, never what.",
   "settings.motion": "Moving thread",
@@ -539,7 +554,7 @@ export const en = {
   "privacy.h1": "What Nora keeps",
   "privacy.p1": "What is said in the rooms Nora is part of, and what she works out from it, held by the operator of this Nora on their own machines.",
   "privacy.h2": "What this device keeps",
-  "privacy.p2": "The app itself, your light or dark choice, what you typed but have not sent, what you ticked on a list, and who was signed in last. Signing out removes what is yours. Nothing Nora holds is stored on the device.",
+  "privacy.p2": "The app itself, your light or dark choice, your language, what you typed but have not sent, what you ticked on a list, and who was signed in last. Signing out removes what is yours. Nothing Nora holds is stored on the device.",
   "privacy.h3": "Who sees what",
   "privacy.p3": "What you say to Nora privately stays with you. In a group, people see what that group may see. Nobody sees what Nora believes about your character except you.",
   "privacy.h4": "Forgetting",

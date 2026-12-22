@@ -144,13 +144,13 @@ async def _assert_isolation_and_open_room(
     doc_open: UUID,
     planted: str,
 ) -> None:
-    async with http.get(f"{base}/v1/documents/documents", headers=HEADERS_A) as r:
+    async with http.get(f"{base}/v1/files/documents", headers=HEADERS_A) as r:
         assert r.status == 200
         a_ids = {item["id"] for item in (await r.json())["payload"]["items"]}
         assert a_ids == {str(doc_a), str(doc_a_decoy), str(doc_open)}
         assert str(doc_b) not in a_ids
 
-    async with http.get(f"{base}/v1/documents/documents", headers=HEADERS_B) as r:
+    async with http.get(f"{base}/v1/files/documents", headers=HEADERS_B) as r:
         assert r.status == 200
         b_ids = {item["id"] for item in (await r.json())["payload"]["items"]}
         assert b_ids == {str(doc_b)}
@@ -159,7 +159,7 @@ async def _assert_isolation_and_open_room(
 
     # Query isolation: Bob searching Alice's phrase sees only his own matching doc.
     async with http.post(
-        f"{base}/v1/documents/queries",
+        f"{base}/v1/files/queries",
         json={"collection": "documents", "query": f"% {planted}"},
         headers=HEADERS_B,
     ) as rqb:
@@ -169,18 +169,18 @@ async def _assert_isolation_and_open_room(
     unknown = uuid4()
     for hdrs, foreign in ((HEADERS_A, doc_b), (HEADERS_B, doc_a)):
         for p_foreign, p_unknown in (
-            (f"/v1/documents/documents/{foreign}", f"/v1/documents/documents/{unknown}"),
+            (f"/v1/files/documents/{foreign}", f"/v1/files/documents/{unknown}"),
             (
-                f"/v1/documents/documents/{handle_of(foreign)}",
-                f"/v1/documents/documents/{handle_of(unknown)}",
+                f"/v1/files/documents/{handle_of(foreign)}",
+                f"/v1/files/documents/{handle_of(unknown)}",
             ),
             (
-                f"/v1/documents/documents/{foreign}/revisions",
-                f"/v1/documents/documents/{unknown}/revisions",
+                f"/v1/files/documents/{foreign}/revisions",
+                f"/v1/files/documents/{unknown}/revisions",
             ),
             (
-                f"/v1/documents/documents/{foreign}/revisions/1",
-                f"/v1/documents/documents/{unknown}/revisions/1",
+                f"/v1/files/documents/{foreign}/revisions/1",
+                f"/v1/files/documents/{unknown}/revisions/1",
             ),
         ):
             async with http.get(f"{base}{p_foreign}", headers=hdrs) as rf:
@@ -196,9 +196,9 @@ async def _assert_isolation_and_open_room(
             )
 
     # Open room gives nobody its documents; creator (Alice) still reads hers.
-    async with http.get(f"{base}/v1/documents/documents/{doc_open}", headers=HEADERS_B) as r_open_b:
+    async with http.get(f"{base}/v1/files/documents/{doc_open}", headers=HEADERS_B) as r_open_b:
         assert (await r_open_b.json())["outcome"] == "nothing_found"
-    async with http.get(f"{base}/v1/documents/documents/{doc_open}", headers=HEADERS_A) as r_open_a:
+    async with http.get(f"{base}/v1/files/documents/{doc_open}", headers=HEADERS_A) as r_open_a:
         open_body = await r_open_a.json()
         assert open_body["outcome"] == "ok"
         assert open_body["payload"]["id"] == str(doc_open)
@@ -218,7 +218,7 @@ async def _assert_literal_query_and_keto_outage(
 ) -> None:
     with caplog.at_level(logging.DEBUG):
         async with http.post(
-            f"{base}/v1/documents/queries",
+            f"{base}/v1/files/queries",
             json={"collection": "documents", "query": f"% {planted}"},
             headers=HEADERS_A,
         ) as rq:
@@ -236,13 +236,13 @@ async def _assert_literal_query_and_keto_outage(
     # Keto stopped: 503 for every documents route, never an empty list.
     _docker("stop", keto_container)
     for method, path, payload in (
-        ("GET", "/v1/documents/documents", None),
-        ("GET", "/v1/documents/documents?state=archived", None),
-        ("POST", "/v1/documents/queries", {"collection": "documents", "query": "Room"}),
-        ("GET", f"/v1/documents/documents/{doc_a}", None),
-        ("GET", f"/v1/documents/documents/{handle_of(doc_a)}", None),
-        ("GET", f"/v1/documents/documents/{doc_a}/revisions", None),
-        ("GET", f"/v1/documents/documents/{doc_a}/revisions/1", None),
+        ("GET", "/v1/files/documents", None),
+        ("GET", "/v1/files/documents?state=archived", None),
+        ("POST", "/v1/files/queries", {"collection": "documents", "query": "Room"}),
+        ("GET", f"/v1/files/documents/{doc_a}", None),
+        ("GET", f"/v1/files/documents/{handle_of(doc_a)}", None),
+        ("GET", f"/v1/files/documents/{doc_a}/revisions", None),
+        ("GET", f"/v1/files/documents/{doc_a}/revisions/1", None),
     ):
         async with http.request(method, f"{base}{path}", json=payload, headers=HEADERS_A) as r503:
             assert r503.status == 503, f"{method} {path}"
@@ -378,11 +378,11 @@ async def _assert_blob_reads_and_keto_outage(
     keto_container: str,
 ) -> None:
     # Minted keys come from 4a detail payloads (current and earlier revision).
-    async with http.get(f"{base}/v1/documents/documents/{doc_a}", headers=HEADERS_A) as r_doc:
+    async with http.get(f"{base}/v1/files/documents/{doc_a}", headers=HEADERS_A) as r_doc:
         assert r_doc.status == 200
         key_v2 = (await r_doc.json())["payload"]["blobs"][0]["key"]
     async with http.get(
-        f"{base}/v1/documents/documents/{doc_a}/revisions/1", headers=HEADERS_A,
+        f"{base}/v1/files/documents/{doc_a}/revisions/1", headers=HEADERS_A,
     ) as r_rev1:
         assert r_rev1.status == 200
         key_v1 = (await r_rev1.json())["payload"]["blobs"][0]["key"]
@@ -392,7 +392,7 @@ async def _assert_blob_reads_and_keto_outage(
         (key_v2, jpeg, "image/jpeg", sha_v2),
         (key_v1, png, "image/png", sha_v1),
     ):
-        async with http.get(f"{base}/v1/documents/blobs/{key}", headers=HEADERS_A) as r_ok:
+        async with http.get(f"{base}/v1/files/blobs/{key}", headers=HEADERS_A) as r_ok:
             assert r_ok.status == 200
             assert r_ok.content_type == media_type
             assert r_ok.headers["ETag"] == f'"{sha}"'
@@ -402,12 +402,12 @@ async def _assert_blob_reads_and_keto_outage(
 
     # Matching If-None-Match -> 304 for Alice; 404 (never 304) for Bob.
     async with http.get(
-        f"{base}/v1/documents/blobs/{key_v1}",
+        f"{base}/v1/files/blobs/{key_v1}",
         headers={**HEADERS_A, "If-None-Match": f'"{sha_v1}"'},
     ) as r304:
         assert r304.status == 304 and await r304.read() == b""
     async with http.get(
-        f"{base}/v1/documents/blobs/{key_v1}",
+        f"{base}/v1/files/blobs/{key_v1}",
         headers={**HEADERS_B, "If-None-Match": f'"{sha_v1}"'},
     ) as r_bob_inm:
         assert r_bob_inm.status == 404
@@ -421,7 +421,7 @@ async def _assert_blob_reads_and_keto_outage(
         encode_blob_key(uuid4(), sha_v1),
         "bad-key",
     ):
-        async with http.get(f"{base}/v1/documents/blobs/{key}", headers=HEADERS_A) as r404:
+        async with http.get(f"{base}/v1/files/blobs/{key}", headers=HEADERS_A) as r404:
             assert r404.status == 404
             assert r404.headers["Cache-Control"] == "no-store"
             body = await r404.json()
@@ -431,7 +431,7 @@ async def _assert_blob_reads_and_keto_outage(
 
     # Live Keto revocation hides a room-shared picture on the next read.
     key_shared = encode_blob_key(doc_shared, sha_v1)
-    async with http.get(f"{base}/v1/documents/blobs/{key_shared}", headers=HEADERS_A) as r_pre:
+    async with http.get(f"{base}/v1/files/blobs/{key_shared}", headers=HEADERS_A) as r_pre:
         assert r_pre.status == 200 and await r_pre.read() == png
     out = await statements.change(
         add=(Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.DENY, authored()),),
@@ -439,12 +439,12 @@ async def _assert_blob_reads_and_keto_outage(
     )
     assert out.status is OutcomeStatus.COMPLETE
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-    async with http.get(f"{base}/v1/documents/blobs/{key_shared}", headers=HEADERS_A) as r_post:
+    async with http.get(f"{base}/v1/files/blobs/{key_shared}", headers=HEADERS_A) as r_post:
         assert r_post.status == 404 and (await r_post.json())["outcome"] == "nothing_found"
 
     # Keto stopped: 503 unavailable, never 404.
     _docker("stop", keto_container)
-    async with http.get(f"{base}/v1/documents/blobs/{key_v1}", headers=HEADERS_A) as r503:
+    async with http.get(f"{base}/v1/files/blobs/{key_v1}", headers=HEADERS_A) as r503:
         assert r503.status == 503
         assert r503.headers["Cache-Control"] == "no-store"
         body_503 = await r503.json()

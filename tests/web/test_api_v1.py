@@ -145,7 +145,7 @@ def _widget_route() -> CollectionRoute[_Widget]:
         )
 
     return CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="widgets",
         stable_name="gadgets",
         item_type=_Widget,
@@ -346,7 +346,7 @@ async def test_client_discovers_custom_collection_and_maps_exit_codes(tmp_path: 
         assert (
             metrics.get(
                 "nora_api_reads_total",
-                contract="documents",
+                contract="files",
                 collection="widgets",
                 outcome="nothing_found",
             )
@@ -435,7 +435,7 @@ async def test_auth_middleware_enforces_401_and_503_on_every_path(
         trace_id=lambda: None,
     )
     broken_client = await aiohttp_client(broken_app)
-    for asked in (path, "/v1/documents/widgets", "/v1/documents/widgets/w-1"):
+    for asked in (path, "/v1/files/widgets", "/v1/files/widgets/w-1"):
         resp_503 = await broken_client.get(asked, headers=OP_HEADERS)
         assert resp_503.status == 503
         assert await resp_503.json() == {"error": "unavailable"}
@@ -551,7 +551,7 @@ async def test_raising_handler_answers_unavailable_503_without_logging_request_v
 def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
     route_a = _widget_route()
     dup_name = CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="other_widgets",
         stable_name="gadgets",
         item_type=_Widget,
@@ -559,7 +559,7 @@ def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
         list_handler=route_a.list_handler,
     )
     dup_path = CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="widgets",
         stable_name="other_name",
         item_type=_Widget,
@@ -772,10 +772,10 @@ def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
     (tmp_path / "config.toml").write_text(example_config_path.read_text("utf-8"), "utf-8")
     (tmp_path / "secret.toml").write_text(
         f'[credentials]\n{OPERATOR_TOKEN_ENV} = "{OP_TOKEN}"\n', "utf-8")
-    opened: list[str] = []
+    opened: list[tuple[str, str]] = []
 
-    async def _open(_deps: Any, *, token: str) -> None:
-        opened.append(token)
+    async def _open(_deps: Any, *, token: str, services: Any) -> None:
+        opened.append((token, repr(services)))
 
     async def _serve(_app: Any, _port: int) -> None:
         return None
@@ -784,7 +784,7 @@ def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
     monkeypatch.setattr(main_module, "serve", _serve)
     cfg = load(tmp_path / "config.toml", require_secrets=False)
     asyncio.run(main_module.App(cfg=cfg, deps=SimpleNamespace())._serve_http(object()))  # type: ignore[arg-type]
-    assert opened == [OP_TOKEN]
+    assert opened == [(OP_TOKEN, "Services()")]
 
 
 def test_the_command_finds_the_credential_when_the_config_path_names_the_home(
