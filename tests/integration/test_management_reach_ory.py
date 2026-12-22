@@ -65,7 +65,13 @@ from tests.web.test_management_reach_api import (
     ids_of,
     policy_text,
 )
-from tests.web.test_management_subjects_api import _flat, _subjects, _union_of_statements, _walk
+from tests.web.test_management_subjects_api import (
+    _cursor_after,
+    _flat,
+    _subjects,
+    _union_of_statements,
+    _walk,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -208,6 +214,9 @@ class _Answer:
     async def json(self) -> Any:
         return await self._response.json()
 
+    async def read(self) -> bytes:
+        return await self._response.read()
+
 
 @asynccontextmanager
 async def _served(
@@ -305,3 +314,35 @@ def _getter(client: Any) -> Callable[[str, str], Awaitable[dict[str, Any]]]:
         body: dict[str, Any] = await response.json()
         return body
     return get
+
+
+async def test_a_cursor_naming_whom_the_question_does_not_find_is_refused_alike_over_postgres(
+    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+) -> None:
+    async with _served(tmp_path, clean_pg_url, keto_module) as door:
+        for person in ("wsadmin", "roomadmin", "ann", "bob", "carol"):
+            await door.person(person, person.title())
+        await door.person("quiet", "")
+        held = _allow("bob", Action.VIEW, HALL)
+        await door.add(
+            *(_allow(p, a, ADMINS[p][0]) for p in ("wsadmin", "roomadmin") for a in ADMINS[p][1]),
+            _allow("ann", Action.VIEW, HALL), held, _allow("carol", Action.SPEAK, SOUTH))
+        get = _getter(door.client)
+        rid = await ids_of(get)
+        cursor = (await get(_subjects(rid[HALL], "&limit=1"), "roomadmin"))["payload"][
+            "next_cursor"]
+
+        async def after(holder: str) -> tuple[int, bytes]:
+            path = _subjects(rid[HALL], f"&limit=1&cursor={_cursor_after(cursor, holder)}")
+            answer = await door.client.get(
+                path, headers={"Authorization": "Bearer token-roomadmin"})
+            return answer.status, await answer.read()
+
+        assert (await after("bob"))[0] == 200
+        out = await door.statements.change(release=(held,), operation_id="op-bob-leaves")
+        assert out.status is OutcomeStatus.COMPLETE
+        assert (await door.authority.publish()).status is OutcomeStatus.COMPLETE
+        refused = {holder: await after(holder)
+                   for holder in ("carol", "nobody-known", "quiet", "bob", "ann" + chr(0))}
+        assert refused["carol"][0] == 400
+        assert len(set(refused.values())) == 1, refused

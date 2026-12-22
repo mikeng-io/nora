@@ -490,9 +490,10 @@ class StatementReads(Protocol):
 
     async def subjects_within(
         self, asked: SubjectsAsked, *, after: Subject | None, limit: int,
-    ) -> tuple[HeldSubject, ...]:
+    ) -> tuple[HeldSubject, ...] | None:
         """At most `limit` holders of a statement `asked` names, in `subject_place` order and
-        past `after`'s place as their name now gives it."""
+        past `after`'s place among them. None when `after` is not among them: a holder's
+        place is read only from what this same question finds."""
         ...
 
     async def statements_of(

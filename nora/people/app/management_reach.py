@@ -105,8 +105,6 @@ class Reach:
     lists: Mapping[tuple[str, str], tuple[ResourceAddress, ...]]
     questions: tuple[AccessQuestion, ...]
     verdicts: tuple[Verdict, ...]
-    #: Each resource of the tree with its parent, in reach or not: what lies below what.
-    above: Mapping[ResourceAddress, ResourceAddress | None] = MappingProxyType({})
 
     def find(self, resource_id: str) -> ReachedResource | None:
         return next((item for item in self.resources if item.id == resource_id), None)
@@ -273,7 +271,6 @@ async def read_reach(
         lists=MappingProxyType({key: tuple(value) for key, value in lists.items()}),
         questions=questions,
         verdicts=verdicts,
-        above=MappingProxyType({held.address: held.parent for held, _ in described}),
     )
 
 
@@ -301,13 +298,15 @@ def readable_actions(asked: ReachedResource, reach: Reach) -> frozenset[Action]:
 
 
 def below(top: ReachedResource, reach: Reach) -> tuple[ReachedResource, ...]:
-    """`top` and every resource in reach beneath it in the tree, in or out of reach between."""
+    """`top` and what `resources` shows beneath it, parent by parent: a resource whose parent
+    is out of reach starts a tree of its own, so nothing tells of what lies between."""
+    parents = {item.id: item.parent for item in reach.resources}
     found = []
     for item in reach.resources:
-        address: ResourceAddress | None = item.address
-        while address is not None and address != top.address:
-            address = reach.above.get(address)
-        if address is not None:
+        rid: str | None = item.id
+        while rid is not None and rid != top.id:
+            rid = parents.get(rid)
+        if rid is not None:
             found.append(item)
     return tuple(found)
 

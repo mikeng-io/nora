@@ -18,7 +18,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.managed_ports import HeldStatement, HeldSubject, SubjectsAsked
 from nora.infra.sql import statement_reads
-from nora.infra.sql.statement_reads import Place, StatementRow, SubjectsFilter
+from nora.infra.sql.statement_reads import Place, StatementRow, SubjectsWhere
 
 
 def _held(row: StatementRow, resource: ResourceAddress) -> HeldStatement:
@@ -40,8 +40,8 @@ def _id(subject: Subject) -> str:
     return subject.id if isinstance(subject, Identity) else ""
 
 
-def _filter(asked: SubjectsAsked) -> SubjectsFilter:
-    return SubjectsFilter(
+def _filter(asked: SubjectsAsked) -> SubjectsWhere:
+    return SubjectsWhere(
         places=tuple(
             Place(place.kind.value, place.key, tuple(sorted(a.value for a in actions)))
             for place, actions in asked.places.items() if actions
@@ -65,11 +65,13 @@ class SqlStatementReads:
 
     async def subjects_within(
         self, asked: SubjectsAsked, *, after: Subject | None, limit: int,
-    ) -> tuple[HeldSubject, ...]:
+    ) -> tuple[HeldSubject, ...] | None:
         rows = await statement_reads.subjects_within(
             self._engine, _filter(asked), after=None if after is None else _id(after),
             limit=limit,
         )
+        if rows is None:
+            return None
         return tuple(
             HeldSubject(
                 ANYONE if row.holder is None else Identity(row.holder), row.name, row.statements)

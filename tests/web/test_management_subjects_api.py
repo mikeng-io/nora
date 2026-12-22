@@ -15,7 +15,17 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.app.api import build_public_door
-from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Effect,
+    Identity,
+    Statement,
+    authored,
+    derived_from,
+)
+from nora.domain.api import decode_cursor, encode_cursor
+from nora.domain.managed import OutcomeStatus
 from nora.people import subjects_route
 from tests.web.test_management_reach_api import (
     ADMINS,
@@ -26,6 +36,7 @@ from tests.web.test_management_reach_api import (
     HOME,
     NORTH,
     PHONE,
+    ROSTER,
     SIBLING,
     SOUTH,
     SPACE,
@@ -250,6 +261,8 @@ async def test_a_bad_filter_or_a_cursor_minted_for_another_filter_is_refused(
         _subjects(rid[HALL], f"&limit=1&person=bob&cursor={cursor}"),
         _subjects(rid[HALL], "&q=bob"), _subjects(rid[HALL], "&person=a&person=b"),
         _subjects(rid[HALL], "&action=fly"), "/v1/management/subjects",
+        _subjects(rid[HALL], "&person=%00"),
+        _subjects(rid[HALL], f"&limit=1&cursor={_cursor_after(cursor, 'bob' + chr(0))}"),
     ):
         response = await client.get(path, headers=_h("spaceadmin"))
         assert response.status == 400, path
@@ -259,6 +272,72 @@ async def test_a_bad_filter_or_a_cursor_minted_for_another_filter_is_refused(
         assert status == 400, body
     following = _subjects(rid[HALL], f"&limit=1&cursor={cursor}")
     assert (await client.get(following, headers=_h("spaceadmin"))).status == 200
+
+
+def _cursor_after(cursor: str, holder: str) -> str:
+    """`cursor` made by hand to name another holder: its filter digest stays valid."""
+    return encode_cursor({**decode_cursor(cursor), "after": holder})
+
+
+async def test_a_cursor_naming_whom_this_question_does_not_find_is_refused_alike(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _seeded(tmp_path)
+    await world.person("quiet", "")
+    client = await aiohttp_client(world.door())
+    rid = await ids_of(_getter(client))
+    first = (await _getter(client)(_subjects(rid[HALL], "&limit=1"), "roomadmin"))["payload"]
+    cursor = first["next_cursor"]
+
+    def after(holder: str) -> str:
+        return _subjects(rid[HALL], f"&limit=1&cursor={_cursor_after(cursor, holder)}")
+
+    assert (await client.get(after("bob"), headers=_h("roomadmin"))).status == 200
+    out = await world.statements.change(release=(
+        _allow("bob", Action.VIEW, HALL),
+        Statement(Identity("bob"), Action.VIEW, HALL, Effect.ALLOW, derived_from(ROSTER)),
+    ), operation_id="op-bob-leaves")
+    assert out.status is OutcomeStatus.COMPLETE
+    assert (await world.authority.publish()).status is OutcomeStatus.COMPLETE
+    refused = {holder: await _raw(client, after(holder), "roomadmin")
+               for holder in ("carol", "nobody-known", "quiet", "bob")}
+    assert refused["carol"][0] == 400
+    assert len(set(refused.values())) == 1, refused
+
+
+async def test_a_scope_follows_the_tree_the_caller_sees(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _seeded(tmp_path)
+    await world.person("gappy", "Gappy")
+    await world.add(
+        _allow("gappy", Action.MANAGE_GRANTS, FAMILY), _allow("gappy", Action.DELEGATE, HALL),
+        Statement(Identity("gappy"), Action.MANAGE_GRANTS, SPACE, Effect.DENY, authored()))
+    get = _getter(await aiohttp_client(world.door()))
+    rid = await ids_of(get)
+    reached = {i["id"]: i for i in (await get("/v1/management/resources", "gappy"))[
+        "payload"]["items"]}
+    assert rid[SPACE] not in reached and reached[rid[HALL]]["parent"] is None
+    unit = await _walk(await aiohttp_client(world.door()), "gappy", _subjects(rid[FAMILY]))
+    assert rid[HALL] not in {s["resource"] for item in unit for s in item["statements"]}
+    room = (await get(_subjects(rid[HALL]), "gappy"))["payload"]["items"]
+    assert {(_subject(i), s["resource"]) for i in room for s in i["statements"]} >= {
+        ("anyone", rid[HALL]), ("bob", rid[HALL])}
+
+
+async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partial(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _seeded(tmp_path)
+    get = _getter(await aiohttp_client(world.door()))
+    rid = await ids_of(get)
+    world.directory.failing.add(GUILD)
+    family = await get(_subjects(rid[FAMILY]), "wsadmin")
+    assert family["outcome"] == "ok"
+    assert family["from"] == {"source": "people.subjects", "complete": False,
+                              "failed": ["people.discovery"]}
+    north = await get(_subjects(rid[NORTH]), "wsadmin")
+    assert north["outcome"] == "ok" and north["from"]["complete"] is True
 
 
 async def test_an_action_lost_before_release_releases_nothing(

@@ -71,18 +71,21 @@ class FakeStatementReads:
 
     async def subjects_within(
         self, asked: SubjectsAsked, *, after: Subject | None, limit: int,
-    ) -> tuple[HeldSubject, ...]:
+    ) -> tuple[HeldSubject, ...] | None:
         held: dict[Subject, tuple[str, set[tuple[object, ...]]]] = {}
         for row in await self._named(asked):
             s = row.statement
             held.setdefault(row.holder, (row.name, set()))[1].add((s.resource, s.action, s.effect))
         found = sorted(
             (HeldSubject(holder, name, len(kinds)) for holder, (name, kinds) in held.items()),
+            # Unlike Postgres' lower(): `İ` folds to two code points, and a final `Σ` to `ς`.
             key=lambda item: subject_place(item.holder, item.name),
         )
         if after is not None:
-            person = await self._bindings.person(after.id) if isinstance(after, Identity) else None
-            place = subject_place(after, person.display_name if person is not None else "")
+            mark = next((item for item in found if item.holder == after), None)
+            if mark is None:
+                return None
+            place = subject_place(mark.holder, mark.name)
             found = [item for item in found if subject_place(item.holder, item.name) > place]
         return tuple(found[:limit])
 

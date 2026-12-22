@@ -15,11 +15,11 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
-    field_validator,
     model_serializer,
 )
 
@@ -69,7 +69,13 @@ _DISCOVERY_SOURCE = "people.discovery"
 _SUBJECTS_SOURCE = "people.subjects"
 _ActionName = Literal["speak", "view", "direct", "manage_members", "manage_grants", "delegate"]
 _EffectName = Literal["allow", "deny"]
-_Id = Annotated[str, Field(min_length=1, max_length=128)]
+def _storable(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("holds a character no stored id or name can hold")
+    return value
+
+
+_Id = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_storable)]
 
 
 def _without_none(data: dict[str, Any], *keep: str) -> dict[str, Any]:
@@ -159,7 +165,9 @@ class PlacedStatementItem(BaseModel):
 
 
 class HoldingsItem(BaseModel):
-    """One holder and every statement they hold within the scope that the caller may read."""
+    """One holder and every statement they hold within the scope that the caller may read.
+    Pages count holders. A cursor whose last holder no longer holds anything this same
+    question finds is refused (400), as any invalid cursor is: start again from the first page."""
 
     subject: SubjectItem | Literal["anyone"]
     statements: list[PlacedStatementItem]
@@ -185,14 +193,7 @@ class SubjectsSearch(SubjectsQuery):
     """The same filters and `q`, a part of a display name: case ignored, each character meant
     as itself."""
 
-    q: str = Field(min_length=1, max_length=64)
-
-    @field_validator("q")
-    @classmethod
-    def _storable(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("q holds a character no stored name can hold")
-        return value
+    q: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
 
 
 def _now_utc() -> datetime:
@@ -291,7 +292,7 @@ def _subjects_after(cursor: str | None, digest: str) -> Subject | None:
     if set(data) != {"v", "f", "after"} or data["v"] != 1 or data["f"] != digest:
         raise InvalidCursorError("invalid subjects cursor")
     after = data["after"]
-    if not isinstance(after, str) or after != after.strip():
+    if not isinstance(after, str) or after != after.strip() or "\x00" in after:
         raise InvalidCursorError("invalid subjects cursor")
     return Identity(after) if after else ANYONE
 
@@ -412,7 +413,8 @@ def subjects_route(
     clock: Callable[[], datetime] = _now_utc, bound: int = STATEMENT_BOUND,
 ) -> CollectionRoute[HoldingsItem]:
     """Declare the `management` `subjects` collection; its paging counts subjects, and a page
-    ends early before `bound` statements unless its one subject holds more."""
+    ends early before `bound` statements unless its one subject holds more. A cursor is
+    refused (400) once its last holder holds nothing the same question finds: start again."""
     platforms: Mapping[str, frozenset[str]] = services or {}
 
     async def _list(request: ReadRequest) -> Read[Page[HoldingsItem]]:
@@ -425,6 +427,8 @@ def subjects_route(
                 topology=topology, authority=authority, reads=reads, record=record,
                 bindings=bindings, services=platforms, bound=bound,
             )
+        except InvalidCursorError:
+            raise
         except Exception as exc:  # noqa: BLE001 — fail closed without logging subjects or keys
             log.error("subjects read unavailable: %s", type(exc).__name__)
             return _unavailable(_SUBJECTS_SOURCE, observed_at)
@@ -439,7 +443,7 @@ def subjects_route(
         payload: Page[HoldingsItem] = Page(
             items=tuple(_project_holdings(item) for item in page.subjects),
             order="anyone,name,id", next_cursor=cursor, complete=cursor is None)
-        return _ok(_SUBJECTS_SOURCE, observed_at, payload, partial=False)
+        return _ok(_SUBJECTS_SOURCE, observed_at, payload, partial=page.partial)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="subjects", stable_name="subjects",

@@ -132,6 +132,7 @@ async def _subjects(stores: Stores, asked: SubjectsAsked, limit: int = 50) -> li
     after = None
     while True:
         page = await stores.reads.subjects_within(asked, after=after, limit=limit)
+        assert page is not None
         found += [(item.holder, item.name, item.statements) for item in page]
         if len(page) < limit:
             return found
@@ -142,9 +143,12 @@ async def test_subjects_come_in_one_total_order_case_ignored_nameless_last(
     stores: Stores,
 ) -> None:
     for person, name in (("p-b", "bea"), ("p-a2", "Ann"), ("p-a1", "ann"), ("p-z", "Zed"),
-                         ("p-same2", "Mo"), ("p-same1", "Mo"), ("p-blank", "")):
+                         ("p-same2", "Mo"), ("p-same1", "Mo"), ("p-blank", ""),
+                         ("p-wang", "王小明"), ("p-li", "李四"), ("p-emile", "Émile"),
+                         ("p-anna", "ánna")):
         await _person(stores.bindings, person, name)
-    people = ("p-b", "p-a2", "p-a1", "p-z", "p-same2", "p-same1", "p-blank", "p-unknown")
+    people = ("p-b", "p-a2", "p-a1", "p-z", "p-same2", "p-same1", "p-blank", "p-unknown",
+              "p-wang", "p-li", "p-emile", "p-anna")
     out = await stores.record.change(add=(
         *(_allow(p, ROOM) for p in people),
         _allow("p-z", UNIT), _allow("p-z", ROOM, ROSTER),
@@ -156,6 +160,8 @@ async def test_subjects_come_in_one_total_order_case_ignored_nameless_last(
         (ANYONE, "", 1), (Identity("p-a1"), "ann", 1), (Identity("p-a2"), "Ann", 1),
         (Identity("p-b"), "bea", 1), (Identity("p-same1"), "Mo", 1),
         (Identity("p-same2"), "Mo", 1), (Identity("p-z"), "Zed", 2),
+        (Identity("p-anna"), "ánna", 1), (Identity("p-emile"), "Émile", 1),
+        (Identity("p-li"), "李四", 1), (Identity("p-wang"), "王小明", 1),
         (Identity("p-blank"), "", 1), (Identity("p-unknown"), "", 1),
     ]
 
@@ -210,3 +216,29 @@ async def test_subjects_filter_by_person_and_by_part_of_a_name_taken_literally(
     rows = await stores.reads.statements_of(
         SubjectsAsked(places={ROOM: EVERY}, text="moon"), (Identity("p3"), Identity("p1")))
     assert {row.holder for row in rows} == {Identity("p3")}
+
+
+async def test_a_place_is_read_only_from_the_holders_the_same_question_finds(
+    stores: Stores,
+) -> None:
+    for person, name in (("ada", "Ada"), ("bo", "Bo"), ("cy", "Cy"), ("elsewhere", "Eve"),
+                         ("nameless", "")):
+        await _person(stores.bindings, person, name)
+    lost = _allow("cy", ROOM)
+    out = await stores.record.change(
+        add=(_allow("ada", ROOM), _allow("bo", ROOM), lost, _allow("elsewhere", OTHER)),
+        operation_id="op-seed")
+    assert out.status is OutcomeStatus.COMPLETE
+    asked = SubjectsAsked(places={ROOM: EVERY})
+    after_ada = await stores.reads.subjects_within(asked, after=Identity("ada"), limit=5)
+    assert after_ada is not None and [i.holder for i in after_ada] == [
+        Identity("bo"), Identity("cy")]
+    out = await stores.record.change(release=(lost,), operation_id="op-lose")
+    assert out.status is OutcomeStatus.COMPLETE
+
+    for gone in ("cy", "elsewhere", "nameless", "nobody-known"):
+        assert await stores.reads.subjects_within(
+            asked, after=Identity(gone), limit=5) is None, gone
+    assert await stores.reads.subjects_within(asked, after=ANYONE, limit=5) is None
+    only_bo = SubjectsAsked(places={ROOM: EVERY}, person=Identity("bo"))
+    assert await stores.reads.subjects_within(only_bo, after=Identity("ada"), limit=5) is None

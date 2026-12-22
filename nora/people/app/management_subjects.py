@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from nora.domain.access_contract import Action, ResourceAddress, Subject
-from nora.domain.api import Caller
+from nora.domain.api import Caller, InvalidCursorError
 from nora.domain.managed import Outcome, complete, unavailable
 from nora.domain.managed_ports import (
     BindingStore,
@@ -61,6 +61,8 @@ class SubjectsPage:
     subjects: tuple[ShownSubject, ...]
     #: The last holder this page read when another page follows, else None.
     after: Subject | None
+    #: Whether a space within the scope could not be listed, so a room of it may be missing.
+    partial: bool = False
 
 
 def _cut(found: tuple[HeldSubject, ...], limit: int, bound: int) -> tuple[HeldSubject, ...]:
@@ -102,14 +104,16 @@ async def list_subjects(
     bound: int = STATEMENT_BOUND,
 ) -> tuple[Outcome, SubjectsPage | None]:
     """One page of subjects holding a statement the caller may read within `asked.within`.
-    Complete with None is nothing found: an id outside reach, or nobody to show."""
+    Complete with None is nothing found: an id outside reach, or nobody to show. A cursor
+    whose holder this same question no longer finds raises `InvalidCursorError`."""
     outcome, reach = await read_reach(caller, topology=topology, authority=authority)
     if reach is None:
         return outcome, None
     top = reach.find(asked.within)
     if top is None:
         return complete(), None
-    readable = {place: readable_actions(place, reach) for place in below(top, reach)}
+    scope = below(top, reach)
+    readable = {place: readable_actions(place, reach) for place in scope}
     opened = tuple(place for place, actions in readable.items() if actions)
     if not opened:
         return complete(), None
@@ -125,6 +129,8 @@ async def list_subjects(
         person=asked.person, text=asked.text,
     )
     found = await reads.subjects_within(question, after=after, limit=limit + 1)
+    if found is None:
+        raise InvalidCursorError("invalid subjects cursor")
     page = _cut(found, limit, bound)
     if not page:
         return complete(), None
@@ -139,4 +145,6 @@ async def list_subjects(
     if not subjects:
         return complete(), None
     more = len(page) < len(found)
-    return complete(), SubjectsPage(subjects=subjects, after=page[-1].holder if more else None)
+    return complete(), SubjectsPage(
+        subjects=subjects, after=page[-1].holder if more else None,
+        partial=any(not place.listed for place in scope))

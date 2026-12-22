@@ -824,7 +824,7 @@
     "type": "object"
    },
    "HoldingsItem": {
-    "description": "One holder and every statement they hold within the scope that the caller may read.",
+    "description": "One holder and every statement they hold within the scope that the caller may read.\nPages count holders. A cursor whose last holder no longer holds anything this same\nquestion finds is refused (400), as any invalid cursor is: start again from the first page.",
     "properties": {
      "statements": {
       "items": {

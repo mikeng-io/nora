@@ -36,7 +36,7 @@ class Place:
 
 
 @dataclass(frozen=True)
-class SubjectsFilter:
+class SubjectsWhere:
     """`person` is a holder id, `""` for *anyone*, None for all; `text` is matched literally."""
 
     places: tuple[Place, ...]
@@ -101,7 +101,7 @@ async def statements_on(engine: AsyncEngine, kind: str, key: str) -> tuple[State
     )
 
 
-def _named(asked: SubjectsFilter) -> list[sa.ColumnElement[bool]]:
+def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
     """The rows `asked` names: its places with their actions, then its person and its text."""
     triples = [(p.kind, p.key, action) for p in asked.places for action in p.actions]
     scope = sa.select(
@@ -126,10 +126,11 @@ def _named(asked: SubjectsFilter) -> list[sa.ColumnElement[bool]]:
 
 
 async def subjects_within(
-    engine: AsyncEngine, asked: SubjectsFilter, *, after: str | None, limit: int,
-) -> tuple[SubjectRow, ...]:
+    engine: AsyncEngine, asked: SubjectsWhere, *, after: str | None, limit: int,
+) -> tuple[SubjectRow, ...] | None:
     """One query: the holders in order past `after` (a holder id, `""` for *anyone*), each
-    with the number of statements they hold; the filter, the order and the limit in SQL."""
+    with the number of statements they hold; the filter, the order and the limit in SQL.
+    None when `after` holds nothing `asked` names: a place is only ever one of its own."""
     # One row per statement: its several sources and a merged subject's rows fold here.
     held = (
         sa.select(
@@ -138,37 +139,36 @@ async def subjects_within(
         )
         .select_from(_FROM).where(*_named(asked)).distinct().subquery("held")
     )
-    place = _place(held.c.holder, held.c.name)
-    query = (
-        sa.select(held.c.holder, held.c.name, sa.func.count().label("statements"))
-        .group_by(held.c.holder, held.c.name)
-        .order_by(*place.clauses)
-        .limit(limit)
+    rank, lname, hid = _place(held.c.holder, held.c.name).clauses
+    grouped = (
+        sa.select(
+            held.c.holder, held.c.name, sa.func.count().label("statements"),
+            rank.label("rank"), lname.label("lname"), hid.label("hid"),
+        )
+        .group_by(held.c.holder, held.c.name).cte("grouped")
     )
+    place = sa.tuple_(grouped.c.rank, grouped.c.lname, grouped.c.hid)
+    query = sa.select(grouped.c.holder, grouped.c.name, grouped.c.statements)
     if after is not None:
-        query = query.having(place > _after_place(after))
+        # The holder itself comes first, at its own place: a cursor naming anyone else
+        # finds no row to stand on, and nothing of where that one would sort.
+        mark = sa.select(grouped.c.rank, grouped.c.lname, grouped.c.hid).where(
+            grouped.c.hid == sa.collate(sa.literal(after), "C")).cte("mark")
+        query = query.join(mark, place >= sa.tuple_(mark.c.rank, mark.c.lname, mark.c.hid))
+        limit += 1
+    query = query.order_by(grouped.c.rank, grouped.c.lname, grouped.c.hid).limit(limit)
     async with engine.connect() as conn:
         rows = (await conn.execute(query)).all()
-    return tuple(SubjectRow(r.holder, r.name, r.statements) for r in rows)
-
-
-def _after_place(after: str) -> sa.Tuple:
-    """A cursor's place as the holder's name gives it now; none on record reads nameless."""
-    if after == "":
-        return sa.tuple_(sa.literal(0), sa.literal(""), sa.literal(""))
-    person = MANAGED_PERSON.alias("after")
-    name = sa.func.coalesce(
-        sa.select(person.c.display_name).where(person.c.person_id == after).scalar_subquery(),
-        "",
-    )
-    return sa.tuple_(
-        sa.case((name == "", 2), else_=1), sa.collate(sa.func.lower(name), "C"),
-        sa.collate(sa.literal(after), "C"),
-    )
+    found = [SubjectRow(r.holder, r.name, r.statements) for r in rows]
+    if after is not None:
+        if not found or (found[0].holder or "") != after:
+            return None
+        found = found[1:]
+    return tuple(found)
 
 
 async def statements_of(
-    engine: AsyncEngine, asked: SubjectsFilter, holders: tuple[str | None, ...],
+    engine: AsyncEngine, asked: SubjectsWhere, holders: tuple[str | None, ...],
 ) -> tuple[PlacedRow, ...]:
     """One query: every row `asked` names held by one of `holders` (None for *anyone*)."""
     ids = [holder for holder in holders if holder is not None]
