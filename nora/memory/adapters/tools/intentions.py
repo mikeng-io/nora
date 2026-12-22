@@ -76,7 +76,12 @@ _REFUSALS = {
     "date_move_bound": "Its dates moved three times with no news from a person, a source "
         "or a finished job. Drop it, or ask the person it is owed to and cite their answer.",
     "scope_widening": "Use evidence and links that share the intended scope.",
-    "closing_evidence_not_met": "Use the record that meets the closing condition.",
+    "closing_evidence_not_met": "An intention done when sent closes by itself after the send, so "
+        "leave it open. For any other, cite the record that meets its closing condition, "
+        "such as the person's answer.",
+    "no_answer_due": "This deed needs no answer from you. Leave it and go on.",
+    "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
+        "already recorded, leave out written and give a dismissal_reason that says so.",
     "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",

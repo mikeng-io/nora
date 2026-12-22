@@ -522,7 +522,7 @@ class AdmissionService:
             # An answer names what this wake wrote or revised, never a row it was only shown.
             for ref in proposal.written:
                 if ref == proposal.deed_id or not await self._store.confirmed(context, ref, None):
-                    return Refusal("invalid_field", "written")
+                    return Refusal("not_written_here", "written")
             rows = await self._store.read(context.unit, frozenset({proposal.deed_id}))
             deed = rows.get(proposal.deed_id)
             if deed is None or deed.table != "graph_deed" or deed.state != "live":
