@@ -403,15 +403,32 @@ test("whoever cannot prove themselves yet is not given to look after it, and tha
   expect(given().map((s) => s.disabled)).toEqual([false, false, false]);
 });
 
-test("anyone at all can be let in and is never shut out", async () => {
-  await open();
+test("anyone at all can be let in to talk, is never shut out, and is shown a room only by a choice that says so", async () => {
+  const { manage } = await open();
   await press(row("Anyone else").querySelector("button"));
-  expect(button(at("topos"), "Look")).toBeDefined();
-  expect(button(at("topos"), "Shut out")).toBeUndefined();
-  expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(0);
+  expect([...at("topos").querySelectorAll("[role=radio]")].map((b) => b.textContent)).toEqual(["Not set", "Talk"]);
+  expect(chosen("general")).toBe("Talk");
   // A large server is opened in one go, for whoever is in it.
   await press(button(at("All of Crag club"), "Talk"));
+  await sees(() => expect(knots("Anyone else", "data-over")).toEqual(["none", "none", "speak", "speak", "speak", "none"]));
+  await sees(() => expect(box.querySelector("[aria-busy=true]")).toBeNull());
+  await press(box.querySelector("[role=switch][aria-labelledby='k-view-place-crag']"));
+  expect(box.querySelector(".person1 [role=alert]")!.textContent).toContain("Everybody Nora knows will see the pictures, documents and threads of Crag club");
+  expect(manage.mock.calls.map(([, op]) => op)).toEqual([{ kind: "allow", subject: "anyone", actions: ["speak"], place: "place-crag" }]);
+  await press(button(box, "Show it"));
   await sees(() => expect(knots("Anyone else", "data-over")).toEqual(["none", "none", "talk", "talk", "talk", "none"]));
+  // No longer let in to talk, they still look until that is ended too.
+  await press(button(at("All of Crag club"), "Not set"));
+  await sees(() => expect(knots("Anyone else", "data-over")).toEqual(["none", "none", "look", "look", "look", "none"]));
+});
+
+test("what anyone may do in a room is said beside what stands for each person", async () => {
+  await open("people", { statements: only({ "place-crag": [{ ...says("x", "view"), subject: "anyone" }], "room-crag-general": [{ ...says("x", "speak"), subject: "anyone" }] }) });
+  await press(row("Jonas").querySelector("button"));
+  expect(at("general").textContent).toContain("Anyone may talk hereEverybody Nora knows may look here");
+  expect(at("topos").textContent).not.toContain("Anyone may talk here");
+  expect(at("topos").textContent).toContain("Everybody Nora knows may look here");
+  expect(at("Flat 12").textContent).not.toContain("may look here");
 });
 
 test("those a statement names are there though nobody can say who else is", async () => {

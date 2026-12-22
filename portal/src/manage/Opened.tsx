@@ -52,6 +52,8 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
     </>
   );
   const choose = (place: Place, choice: Choice) => {
+    // Anyone is let in to talk and to nothing else: to let them look is a choice of its own.
+    if (anyone) return does(place.id, { ops: toMake(stands(who, place.id), who, place.id, [["speak", choice === "talk" ? "allow" : "unset"]]).ops, wanted: choice === "talk" ? ["speak"] : [] });
     const { ops, blocks } = toChoose(stands(who, place.id), who, place, choice), act = { ops, wanted: ALLOWS[choice] };
     if (blocks.length) return blocked(place.id, act, blocks);
     // The list holds it and it is denied already, so there is nothing left to take back.
@@ -69,6 +71,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act = { ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
       if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: place.name ?? "" }), t("manage.keeps.give"));
+      if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: place.name ?? "" }), t("manage.showIt"));
       if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: place.name ?? "" }), t("manage.keeps.take"));
       does(at, act);
     };
@@ -76,7 +79,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
       <div key={at}>
         <div className="kept">
           <div>
-            <b id={`k-${at}`}>{title}</b><span className="small soft">{note}</span>
+            <b id={`k-${at}`}>{title}</b>{note && <span className="small soft">{note}</span>}
             <Since own={own} places={places} />
             {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: w.by.name ?? "" })}</span>)}
           </div>
@@ -89,17 +92,19 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   // Who looks after a place is told only to those who choose it. What was given further in stands beside the place it was given for.
   const own = unit.actions.includes("delegate"), within = places.filter((p) => !p.retired && p.actions.includes("delegate") && above(places, p).includes(unit))
     .flatMap((p) => LOOKS_AFTER.filter((a) => stands(who, p.id).some((s) => s.action === a)).map((a) => kept(a, p, t(KEEPS[a].name), called(p))));
+  const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
   return (
-    <div className={anyone ? "person1 alone swap" : "person1 swap"}>
+    <div className="person1 swap">
       <div>
         <h3>{t("manage.where")}</h3>
         <ul className="where">
-          {inTree(places, unit.parent).filter(({ place }) => !place.retired).map(({ place, depth }) => {
-            const own = stands(who, place.id), is = given(own);
-            const choices: { value: Choice; label: ReactNode }[] = [{ value: "none", label: t("manage.choice.none") }, { value: "look", label: t("manage.choice.look") }, { value: "talk", label: t("manage.choice.talk") }];
+          {all.map(({ place, depth }) => {
+            const own = stands(who, place.id), is = given(own), open = anyone ? [] : [place, ...above(places, place)].flatMap((p) => stands("anyone", p.id));
+            const choices: { value: Choice; label: ReactNode }[] = [{ value: "none", label: t("manage.choice.none") }, { value: "talk", label: t("manage.choice.talk") }];
             // Anyone at all can be let in and never shut out.
+            if (!anyone) choices.splice(1, 0, { value: "look", label: t("manage.choice.look") });
             if (!anyone) choices.push({ value: "shut", label: <><X className="i" aria-hidden="true" /><span className="sr">{t("manage.given.shut")}</span></> });
-            const value = choices.find((c) => c.value === is)?.value ?? null, choice = may(place, "manage_grants") && !suspended;
+            const value = anyone ? (states(own, "speak") ? "talk" : "none") : choices.find((c) => c.value === is)?.value ?? null, choice = may(place, "manage_grants") && !suspended;
             // What the choice beside it has no word for.
             const beside = parts([choice && !value && t(GIVEN[is]), partly(own)]);
             return (
@@ -108,8 +113,10 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
                   <div>
                     <b>{called(place)}</b>
                     {beside && <span className="small">{beside}</span>}
-                    <Since own={own.filter((s) => s.action === "speak" || s.action === "view")} places={places} />
+                    <Since own={own.filter((s) => s.action === "speak" || (s.action === "view" && !anyone))} places={places} />
                     {around(stands, who, places, place).map((line) => <span className="small soft" key={line}>{line}</span>)}
+                    {states(open, "speak") && <span className="small soft">{t("manage.anyoneTalks")}</span>}
+                    {states(open, "view") && <span className="small soft">{t("manage.anyoneLooks")}</span>}
                   </div>
                   {!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : choice ? (
                     <div onKeyDownCapture={along}>
@@ -126,7 +133,13 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           })}
         </ul>
       </div>
-      {!anyone && (
+      {anyone ? (
+        <div>
+          <h3>{t("manage.shown")}</h3>
+          <p className="small soft">{t("manage.shownNote")}</p>
+          {all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), ""))}
+        </div>
+      ) : (
         <div>
           {member && member.accounts.length > 0 && (
             <section>

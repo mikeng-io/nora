@@ -1129,7 +1129,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .one .lg-segmented[data-stands=shut] .i { color: var(--bad); }
 .one .lg-segmented { transition: opacity .16s var(--in); }
 .one .lg-segmented[aria-busy=true] { opacity: .6; }
-.person1.alone { grid-template-columns: minmax(0, 1fr); }
 .where .leave, .person1 .leave { margin-top: 10px; }
 .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }

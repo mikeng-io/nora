@@ -69,6 +69,7 @@ statements.
 | act | needs | asks first when |
 |---|---|---|
 | give talking or looking in a place, or take it back | manage grants | a member list holds it |
+| let *anyone* look in a place, or no longer | manage grants | it is allowed |
 | shut somebody out of a place, or let them back in | manage grants | it is a whole unit or server |
 | allow or end private messages, in the primary unit | manage grants | |
 | give or take a management action | delegate | given to somebody, or one's own |
@@ -82,8 +83,11 @@ statements.
 - Where somebody cannot be given a management action yet, because they have no
   [proof](sign-in.md#fresh-proof) strong enough for one, the page says what they lack. What they
   already hold can still be taken back.
-- *Anyone* can be given talking and looking, in a room or for a whole server, and is never shut
-  out. That is how a large server is opened, and not person by person.
+- *Anyone* can be given talking, in a room or for a whole server, and is never shut out. That is
+  how a large server is opened, and not person by person.
+- To let *anyone* look is a choice of its own and never comes with talking: it shows a room's
+  pictures, documents and threads to everybody Nora knows, and the page says so first.
+- What *anyone* may do in a place is said in each person's row, for it holds for them as well.
 - Letting somebody back in brings back what was given before, for that was never removed. Private
   messages end with a shut-out from the primary unit and come back with it, and with nothing else.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
