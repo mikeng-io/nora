@@ -78,7 +78,7 @@ run; baseline events report historical alerts without blocking on existing debt.
 Absent or malformed SARIF and unsuccessful analysis fail closed. This is a
 changed-line gate, not a promise that all pre-existing vulnerabilities are fixed.
 GitHub's separate code-scanning results remain visible; repository settings and
-the two required check names are unchanged. Dependency review enforces its high
+the required check names are unchanged. Dependency review enforces its high
 threshold inside the same required result.
 Accepted ADRs describing earlier private-repository behavior remain historical.
 
@@ -144,7 +144,8 @@ host that is not ready (`nora-release` «The version convention»).
 The repository has native auto-merge enabled. Only the generated release PR on
 `release-please--branches--master--components--nora` gets `gh pr merge --auto
 --merge --match-head-commit`, with an authored `merge:` subject. GitHub waits for
-required checks and an up-to-date base. The contribution check binds one metadata
+required checks, not for an up-to-date base: a merge that lands during that wait
+ships in the release without its changelog line. The contribution check binds one metadata
 commit to its recorded full `Release-Candidate` and current base. Never use Update
 branch: another master push re-prepares the range in the same PR. Actions
 concurrency serializes work. A coalesced run reads latest master and checks that
@@ -232,12 +233,13 @@ python3 scripts/configure_github_rules.py            # show the policy
 python3 scripts/configure_github_rules.py --apply    # write it, then read it all back
 ```
 
-`master` needs a pull request, merge commits only, resolved conversations, an up-to-date branch
-and the `checks` and `pr-metadata` jobs (the second runs the PR content check and fails on a bad
-title, body or branch). Three names are easy to confuse: `CI` is the workflow and
-`checks` its required final job; `Contribution content` is the workflow and
-`pr-metadata` its required job, which also publishes an informational `PR content`
-check run on the PR head. Wait on `checks` and `pr-metadata`. Force-push and
+`master` needs a pull request, merge commits only, resolved conversations, GitGuardian's scan
+and the `checks`, `acceptance` and `pr-metadata` jobs (the last runs the PR content check and fails
+on a bad title, body or branch). It does not need an up-to-date branch. `acceptance` is Affected's
+verdict; on a draft its skipped job carries another name, because GitHub counts a skip as a pass.
+Three names are easy to confuse: `CI` is the workflow and `checks` its required final job;
+`Contribution content` is the workflow and `pr-metadata` its required job, which also publishes an informational `PR content`
+check run on the PR head. Wait on `checks`, `acceptance` and `pr-metadata`. Force-push and
 deletion are blocked, and `v*` tags
 cannot be moved or deleted. There are no bypass actors, so the owner cannot merge a failing PR
 either; the way out is editing the ruleset in the repository settings. Only checks that report

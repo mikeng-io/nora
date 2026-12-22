@@ -78,7 +78,6 @@ def _readback(rules):
 def test_rules_require_exactly_the_checks_that_report_on_every_pr_and_allow_no_bypass():
     rules = _rules()
     branch = rules.branch_ruleset()
-    assert rules.REQUIRED == ["checks", "pr-metadata"]
     assert branch["bypass_actors"] == [] and rules.tag_ruleset()["bypass_actors"] == []
     contexts = [
         c["context"]
@@ -88,7 +87,7 @@ def test_rules_require_exactly_the_checks_that_report_on_every_pr_and_allow_no_b
     ]
     # CodeQL and dependency-review are skipped while private and the site build is
     # path-filtered: requiring any of them would block every PR that never reports one.
-    assert contexts == ["checks", "pr-metadata"]
+    assert contexts == ["checks", "pr-metadata", "acceptance", "GitGuardian Security Checks"]
 
 
 def test_a_matching_readback_passes_and_every_drift_is_named():
@@ -102,6 +101,12 @@ def test_a_matching_readback_passes_and_every_drift_is_named():
     repo_state, branch, tag = _readback(rules)
     branch["rules"] = [r for r in branch["rules"] if r["type"] != "required_status_checks"]
     assert any("required checks" in p for p in rules.problems(repo_state, branch, tag))
+
+    repo_state, branch, tag = _readback(rules)
+    for rule in branch["rules"]:
+        if rule["type"] == "required_status_checks":
+            rule["parameters"]["strict_required_status_checks_policy"] = True
+    assert any("up-to-date" in p for p in rules.problems(repo_state, branch, tag))
 
     repo_state, branch, tag = _readback(rules)
     repo_state["allow_squash_merge"] = True

@@ -67,6 +67,20 @@ comm -12 <(git diff --name-only "$FINAL_SHA...origin/master" | sort) \
 git diff --name-only "$FINAL_SHA...origin/master"                      # migrations, shared wiring
 ```
 
+When shared files are the only miss, test the merged tree on this machine instead of
+rerunning CI. In the PR's own worktree, on `FINAL_SHA` with nothing uncommitted:
+
+```bash
+git merge --no-ff --no-commit origin/master
+uv run python scripts/affected_tests.py --base origin/master --include-worktree | tee /dev/stderr | wc -w
+make lint typecheck imports && make test-affected BASE=origin/master; RC=$?; echo "RC=$RC"
+git merge --abort                                                      # nothing is pushed
+```
+
+`RC=0` merges the PR: record master's SHA and the counts in its gate section. To spare the
+disk, do this only for 40 test files or fewer, one PR at a time. `ALL`, more files or a red
+result goes to CI.
+
 Otherwise merge master in once, when the PR is next to land, and let CI run again.
 Never refresh a PR that is still waiting for a review or for another PR.
 

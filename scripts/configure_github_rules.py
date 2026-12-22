@@ -8,6 +8,9 @@ owner `gh` login, never from a PR job:
     python3 scripts/configure_github_rules.py           # show what would change
     python3 scripts/configure_github_rules.py --apply   # apply, then read it all back
 
+`acceptance` is the verdict on the tests a PR's diff affects. An up-to-date branch is not
+required: when a PR must take master in is the `nora-land` skill's rule.
+
 `pr-metadata` is the job that runs the PR content check; it fails when the title, body or
 branch break the rules. The `PR content` check run it also publishes is NOT required: GitHub's
 merge evaluation answered "Required status check 'PR content' is expected" for it although it
@@ -27,7 +30,13 @@ import sys
 from scripts.configure_public_github import api
 
 GITHUB_ACTIONS_APP_ID = 15368
-REQUIRED = ["checks", "pr-metadata"]
+GITGUARDIAN_APP_ID = 46505
+REQUIRED = {
+    "checks": GITHUB_ACTIONS_APP_ID,
+    "pr-metadata": GITHUB_ACTIONS_APP_ID,
+    "acceptance": GITHUB_ACTIONS_APP_ID,
+    "GitGuardian Security Checks": GITGUARDIAN_APP_ID,
+}
 BRANCH_RULESET = "master requires a conforming pull request"
 TAG_RULESET = "Release tags are immutable"
 REPO_SETTINGS = {
@@ -41,7 +50,7 @@ REPO_SETTINGS = {
 
 
 def checks_wanted() -> list[dict]:
-    return [{"context": name, "integration_id": GITHUB_ACTIONS_APP_ID} for name in REQUIRED]
+    return [{"context": name, "integration_id": app} for name, app in REQUIRED.items()]
 
 
 def branch_ruleset() -> dict:
@@ -68,7 +77,7 @@ def branch_ruleset() -> dict:
             {
                 "type": "required_status_checks",
                 "parameters": {
-                    "strict_required_status_checks_policy": True,
+                    "strict_required_status_checks_policy": False,
                     "do_not_enforce_on_create": False,
                     "required_status_checks": checks_wanted(),
                 },
@@ -111,9 +120,9 @@ def problems(repo_state: dict, branch: dict, tag: dict) -> list[str]:
     checks = by_type.get("required_status_checks", {}).get("parameters", {})
     contexts = [c["context"] for c in checks.get("required_status_checks", [])]
     if sorted(contexts) != sorted(REQUIRED):
-        found.append(f"required checks are {contexts}, wanted {REQUIRED}")
-    if not checks.get("strict_required_status_checks_policy"):
-        found.append("required checks do not need an up-to-date branch")
+        found.append(f"required checks are {contexts}, wanted {list(REQUIRED)}")
+    if checks.get("strict_required_status_checks_policy") is not False:
+        found.append("required checks need an up-to-date branch, so every merge reruns every PR")
     wanted = {c["context"]: c["integration_id"] for c in checks_wanted()}
     seen = {c["context"]: c.get("integration_id") for c in checks.get("required_status_checks", [])}
     if seen != wanted:
@@ -140,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="write the settings, then read back")
     args = parser.parse_args(argv)
     if not args.apply:
-        print(f"Would require {REQUIRED} on the default branch of {args.repo}, with no bypass.")
+        print(f"Would require {list(REQUIRED)} on master of {args.repo}, with no bypass.")
         print("Run with --apply to write it.")
         return 0
     api(args.repo, method="PATCH", body=REPO_SETTINGS)
