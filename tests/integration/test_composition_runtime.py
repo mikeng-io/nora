@@ -213,11 +213,7 @@ async def test_the_instagram_backend_is_composed_with_the_person_index(cfg):
 
 @pytest.mark.parametrize("linkedin_on", [False, True])
 async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, linkedin_on):
-    """DEC-201: the router's one default backend serves X AND LinkedIn, so LinkedIn's switch
-    is at the composition root: `[social.linkedin] enabled` hands the SAME router to the
-    LinkedIn tools, and off hands them `None` while X keeps it. A root that ignored the
-    flag would read LinkedIn on a deployment whose operator never set up a dedicated,
-    private-viewing account."""
+    """The router applies the LinkedIn switch independently of the default backend."""
     from nora.infra.social import SocialRouter
 
     deps = await build_dependencies(override_config(cfg, {
@@ -226,10 +222,11 @@ async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, link
     try:
         registry = deps.engagement._tool_registry
         assert isinstance(registry._social, SocialRouter)
-        if linkedin_on:
-            assert registry._linkedin is registry._social
-        else:
-            assert registry._linkedin is None
+        x = registry._social._provider_for(("x", "search"))
+        assert x is not None
+        assert registry._social._provider_for(("linkedin", "search")) is (
+            x if linkedin_on else None
+        )
     finally:
         await deps.background.cancel_all()
 
@@ -306,6 +303,27 @@ async def test_the_social_poller_is_built_only_when_enabled(cfg, monkeypatch):
         # who opted out.
         assert deps.social_perception is not None
         assert deps.social_perception._store is poller._store
+        # Recognition is off as shipped: nothing names, nothing learns.
+        assert deps.social_perception._naming is None
+        assert deps.recognition_loop is None
+    finally:
+        await deps.background.cancel_all()
+
+
+async def test_recognition_names_and_learns_only_while_it_is_enabled(cfg, monkeypatch):
+    """On, arriving items are named by the store that also decides, at a sighting's write,
+    whether its person may be named, and the loop is there for `__main__` to start."""
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    deps = await build_dependencies(override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "media.recognition.enabled": True,
+    }))
+    try:
+        naming = deps.social_perception._naming
+        assert naming is not None
+        assert deps.recognition_loop._naming is naming
+        consent = naming._sightings._admission._store._consent
+        assert isinstance(consent, type(naming._references))
     finally:
         await deps.background.cancel_all()
 

@@ -4,7 +4,7 @@ import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { readingOf } from "./documents/address";
-import { ManagePage } from "./manage/ManagePage";
+import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
@@ -18,8 +18,10 @@ import { YouPage } from "./you/YouPage";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
+const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
+const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
 const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
@@ -87,6 +89,7 @@ const room = createRoute({
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", loader: () => MusicPage.preload?.(), component: () => <MusicPage /> });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -109,11 +112,19 @@ const document_ = createRoute({
 });
 const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
-const manage = createRoute({ getParentRoute: () => frame, path: "/manage", component: ManagePage });
+const manage = createRoute({
+  getParentRoute: () => frame,
+  path: "/manage",
+  loader: () => ManagePage.preload?.(),
+  validateSearch: (s: Record<string, unknown>): { view?: View } => { const view = VIEWS.find((v) => v === s.view && v !== "people"); return view ? { view } : {}; },
+  component: function Manage() {
+    return <ManagePage view={manage.useSearch().view ?? "people"} />;
+  },
+});
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage]),
 ]);
 
 export const router = createRouter({

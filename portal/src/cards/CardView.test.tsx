@@ -19,7 +19,7 @@ const buttons = () => [...box.querySelectorAll("button")].map((b) => [b.getAttri
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  present({ person: people.you, may_manage: false, operator: false });
+  present({ person: people.you, operator: false });
   box = document.createElement("div");
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });

@@ -11,10 +11,11 @@ const READS: Record<Topic, string[][]> = {
   conversation: [["portal-lines"], ["progress"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"], ["graph"]],
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
-  manage: [["health"], ["grants"]],
+  manage: [["health"], ["managed"]],
   documents: [["documents"], ["files"]],
-  positions: [["positions"]],
+  positions: [["positions"], ["health"]],
   people: [["looks"]],
+  music: [["music"]],
   map: [["map-week"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
 };
 

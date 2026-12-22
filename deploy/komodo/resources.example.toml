@@ -23,7 +23,7 @@ send_alerts = true
 # Discovery includes inactive profiles. Remove a name only if that separately
 # managed infrastructure profile is running.
 ignore_services = [
-    "embedder",
+    "embedder", "face-recogniser",
     "firecrawl-relay", "firecrawl-api", "firecrawl-playwright", "firecrawl-redis",
 ]
 env_file_path = ".komodo.env"

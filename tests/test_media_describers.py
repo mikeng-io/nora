@@ -18,7 +18,7 @@ two apart; the reason label can, and is asserted.
 # Postgres/blob-store setup here, which would be a second thing to keep in step.
 from nora.config import Config, MediaConfig
 from nora.infra.vision import DESCRIBE_PROMPTS, VisionResult
-from tests.test_media_fetch import (  # noqa: F401 — fixtures are used by name
+from tests.media_fetch_helpers import (  # noqa: F401 — fixtures are used by name
     PNG_SHA,
     _append_image,
     _call,

@@ -88,6 +88,20 @@ given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the pers
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
+## Music
+
+`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
+as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
+plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
+
+```bash
+export VITE_NORA_MUSIC=1
+npm run build && npm run preview
+```
+
+`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
+It asks nobody who they are, so it is for this machine or a private network only.
+
 ## On the device
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and

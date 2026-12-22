@@ -963,7 +963,7 @@ def test_reuse_preserves_original_provenance_and_checks_current_inputs(
     assert manifest['artifacts']['app'] == old_app  # no relabel/restamp of reused bytes
     assert manifest['artifacts']['app']['commit'] == old_commit != commit
     assert generated['services']['app']['image'] == old_app['image']
-    assert len(manifest['services']) == len(bundle.BUILDS) + 2
+    assert len(manifest['services']) == len(set(bundle.BUILDS) - bundle.OPT_IN) + 2
     assert len(manifest['artifacts']) == len(bundle.BUILDS)
     assert commands == [('docker', 'buildx', 'imagetools', 'inspect', old_app['image'])]
     # Same context is insufficient without the exact previous provenance receipt.

@@ -16,7 +16,7 @@ import { useAct } from "../shell/act";
 import { Arches, Spool } from "../shell/icons";
 import { Pane, Row } from "../shell/panes";
 import { Avatar, platformName } from "../shell/people";
-import { signedOut, useMe } from "../shell/session";
+import { signedOut, useManages } from "../shell/session";
 import { unitsOf } from "../threads/data";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -34,7 +34,7 @@ const GROUPS: { how: "told" | "worked" | "guess"; mark: ReactNode; title: Messag
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
-  const mayManage = useMe()?.may_manage ?? false;
+  const mayManage = useManages();
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   return (
     <div className="in wide">

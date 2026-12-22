@@ -13,7 +13,7 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
-  return ok(page([{ id: you.id, display_name: you.name }], "id"));
+  return ok(page([{ id: you.id, display_name: you.name, recognition: { state: "on", since: ago(24 * 30) } }], "id"));
 }
 
 export function accounts(): S["accounts.list"] {
