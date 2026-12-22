@@ -79,8 +79,6 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     await asyncio.to_thread(
         prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,
-        # As in test_graph_query_lexical: an unflushed commit hides its page from VACUUM.
-        session_settings={"synchronous_commit": "on"},
     )
     async with scenario.engine.connect() as conn:
         count = await conn.scalar(sa.text("""
