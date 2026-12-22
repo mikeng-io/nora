@@ -1,0 +1,125 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Together: a test</title>
+<style>:root{color-scheme:light dark;--bg:light-dark(#F4F1EA,#0D0E10);--ink:light-dark(#1A2134,#E8EDF8);--soft:light-dark(#6B6253,#BBC4D8);--cu:light-dark(#AF5321,#F4A16D);--on:light-dark(#FFFCFA,#140C09);--up:light-dark(#FEFDFA,#1B1E23);--line:light-dark(#DED9CD,#303640)}
+*{box-sizing:border-box;margin:0}body{font:400 16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:24px 16px 48px;max-width:520px;margin:auto}h1{font-size:26px;margin-bottom:4px}p{color:var(--soft)}button{font:600 16px system-ui;min-height:52px;border-radius:99px;border:1px solid var(--line);background:var(--up);color:inherit;padding:0 20px;width:100%;margin-top:12px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .12s}button:active{transform:scale(.97);filter:brightness(.92)}button.on{border-color:var(--cu);color:var(--cu)}button.p{background:var(--cu);color:var(--on);border:0}button:disabled{opacity:.45}
+ul{list-style:none;padding:0;margin-top:20px}li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}li small{color:var(--soft);display:block}b.n{font-variant-numeric:tabular-nums}#say{min-height:3em;margin-top:16px;color:var(--ink)}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}</style>
+<h1>Playing together</h1><p id="link">Connecting…</p>
+<button id="join" class="p">Play on this phone</button><button id="hear">Line everyone up by ear (30 s, quiet room)</button>
+<div class="two"><button id="clicks">Clicks</button><button id="song">Song</button></div><button id="stop">Stop</button>
+<p id="say" role="status"></p><ul id="who"></ul>
+<audio id="a" playsinline></audio>
+<script type="module">
+import { late, median, TONES } from "/align.js";
+const $ = (id) => document.getElementById(id), say = (t) => ($("say").textContent = t);
+const me = (sessionStorage.me ??= Math.random().toString(36).slice(2, 8));
+const kind = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(navigator.userAgent) ? "Android" : /Mac/.test(navigator.platform) ? "Mac" : "Device";
+let ws, off = 0, rtt = 999, pings = [], state = null, playing = false, joined = false;
+const now = () => performance.now() + off;            // Nora's clock, in ms
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { pings = []; link("Open this on every phone in the same room."); send({ t: "hello", me, kind }); if (joined) send({ t: "join" }); for (let i = 0; i < 16; i++) setTimeout(ping, i * 60); };
+  ws.onclose = () => { link("Not connected. Trying again…"); setTimeout(connect, 500); };
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data), t = performance.now();
+    if (m.t === "pong") { pings.push({ rtt: t - m.c, off: m.s - (t + m.c) / 2, when: t }); pings = pings.filter((p) => t - p.when < 60000).slice(-60); const best = pings.reduce((x, y) => (y.rtt < x.rtt ? y : x)); off = best.off; rtt = best.rtt; }
+    if (m.t === "state") { const was = state?.play?.start; state = m; draw(); if (was !== m.play?.start) { mark(m.play?.what); if (m.play && joined && $("say").textContent === "Starting…") say(""); } follow(); } };
+}
+const link = (t) => ($("link").textContent = t);
+const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)), ping = () => send({ t: "ping", c: performance.now() });
+setInterval(ping, 2000);
+const mine = () => state?.devices.find((d) => d.id === me);
+let out = null, src = null, base = null, key = "", starts = 0, errs = [], err = 0, rate = 1; const kept = new Map();
+const sound = (url) => { let one = kept.get(url); if (!one) { one = fetch(url).then((r) => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then((b) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)); one.catch(() => kept.delete(url)); kept.set(url, one); } return one; };
+/** Which moment of the sound engine's own clock leaves the device at a moment of Nora's. Read often and taken in the middle, because each reading is rough. */
+let reads = []; void sound("/media/clicks.wav"); void sound("/media/song.m4a");
+function look() { const s = out?.getOutputTimestamp?.(); if (!s || !s.performanceTime || out.state !== "running") return; reads.push(s.contextTime * 1000 - s.performanceTime); reads = reads.slice(-41); }
+const engine = (nora) => (nora - off + median(reads)) / 1000;
+setInterval(look, 50);
+/** Where in the file Nora's clock is, ahead by as much as this device's speaker is late. */
+const target = (nora = now()) => (nora - state.play.start + (mine()?.late ?? 0)) / 1000;
+const url = () => { const p = state.play; return `/media/${p.what === "tones" ? `tones-${mine()?.slot ?? 0}.wav` : p.what === "clicks" ? "clicks.wav" : "song.m4a"}`; };
+function quiet() { try { src?.stop(); } catch {} src = null; base = null; }
+async function follow() {
+  const p = state?.play;
+  if (!joined || !p) { quiet(); key = ""; playing = false; return; }
+  const want = url() + p.start; if (key === want) return;
+  key = want; quiet(); playing = true; starts = 0; const file = await sound(url()); if (key === want) begin(file);
+}
+function begin(file) {
+  if (reads.length < 5) return void setTimeout(() => state?.play && playing && begin(file), 100);
+  const from = Math.max(target() + 0.12, 0), nora = state.play.start - (mine()?.late ?? 0) + from * 1000, when = engine(nora);
+  quiet(); src = out.createBufferSource(); src.buffer = file; src.connect(out.speaker);
+  src.start(Math.max(when, out.currentTime + 0.01), from); base = { t: Math.max(when, out.currentTime + 0.01), at: from, file }; rate = 1; errs = []; starts++;
+}
+// Two clocks never run quite alike, so its speed is led by a hair, far less than an ear can tell.
+setInterval(() => {
+  if (!playing || !base || !state?.play || out.state !== "running") return;
+  const nora = now(), t = engine(nora); if (t < base.t + 0.2) return;
+  errs.push(base.at + (t - base.t) * rate - target(nora)); errs = errs.slice(-9); if (errs.length < 5) return; err = median(errs);
+  if (Math.abs(err) > 0.05) return begin(base.file);
+  const next = Math.abs(err) < 0.0007 ? 1 : 1 - Math.max(-0.002, Math.min(0.002, err * 0.15));
+  if (Math.abs(next - rate) > 0.00002) { const c = out.currentTime; base = { ...base, at: base.at + (c - base.t) * rate, t: c }; rate = next; src.playbackRate.setValueAtTime(rate, c); }
+}, 250);
+document.addEventListener("visibilitychange", () => send({ t: "note", what: document.hidden ? "screen off" : "screen on", state: out?.state }));
+setInterval(() => playing && send({ t: "at", err: Math.round(err * 1e4) / 10, rate, seeks: starts, settled: !!base, rtt: Math.round(rtt), hidden: document.hidden, paused: out.state }), 1000);
+const mark = (what) => { for (const w of ["clicks", "song"]) { $(w).classList.toggle("on", w === what); $(w).textContent = (w === "song" ? "Song" : "Clicks") + (w === what ? " ▸ playing" : ""); } };
+let drawn = "";
+function draw() {
+  if (!state) return;
+  $("join").textContent = joined ? "This phone is playing along" : "Play on this phone"; $("join").disabled = joined;
+  const other = state.listener && state.listener !== me; if (other !== undefined) $("hear").disabled = !!other || state.listener === me;
+  $("hear").textContent = other ? "Another device is listening…" : "Line everyone up by ear (30 s, quiet room)";
+  const next = JSON.stringify([joined, state.devices.map((d) => [d.id, d.joined, d.at?.err, d.late, d.measured])]); if (next === drawn) return; drawn = next;
+  $("who").replaceChildren(...state.devices.map((d) => { const li = document.createElement("li"); li.innerHTML = `<span>${d.kind}${d.id === me ? " (this one)" : ""}<small>${d.joined ? "plays" : "is only here"}${d.at ? `, off by ${d.at.err} ms` : ""}</small></span><b class="n">${d.measured ? `${d.late.toFixed(0)} ms late, corrected` : ""}</b>`; return li; }));
+}
+const join = () => {
+  if (joined) return void out.resume();
+  // Without this an iPhone's silent switch would silence it.
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  out = new AudioContext({ latencyHint: "playback" }); out.speaker = out.createGain();
+  if (new URLSearchParams(location.search).has("stream")) { const d = out.createMediaStreamDestination(); out.speaker.connect(d); $("a").srcObject = d.stream; void $("a").play(); } else out.speaker.connect(out.destination);
+  void out.resume(); out.onstatechange = () => send({ t: "note", what: "engine", state: out.state });
+  joined = true; send({ t: "join" }); draw(); say("This phone will play. Turn its sound up.");
+};
+$("join").onclick = join;
+// Pressing play on a phone that has not joined joins it: a press must be heard where it was made.
+for (const what of ["clicks", "song"]) $(what).onclick = () => { join(); if (state?.play?.what === what && now() - state.play.start < 1500) return; mark(what); say("Starting…"); send({ t: "play", what }); };
+$("stop").onclick = () => { quiet(); mark(""); say("Stopped."); send({ t: "stop" }); };
+$("hear").onclick = async () => {
+  if (state?.listener && state.listener !== me) return say("Another device is listening. Wait for it to finish.");
+  if (!joined) { join(); await new Promise((r) => setTimeout(r, 600)); }
+  const plays = state.devices.filter((d) => d.joined).length;
+  if (plays < 2) return say("Only this device is playing along. Press “Play on this phone” on the others first, then this again.");
+  const go = $("hear"); go.disabled = true; let ctx, mic; send({ t: "listen", on: true });
+  try {
+    // An iPhone gives no microphone to a page that only plays. It stays in this mode afterwards, because the mode changes how late its speaker is.
+    try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch {}
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    // The change of mode can stop the sound and move its clock.
+    reads = []; await out.resume(); send({ t: "note", what: `microphone on, mode ${navigator.audioSession?.type}`, state: out.state }); await new Promise((r) => setTimeout(r, 700));
+    ctx = new AudioContext(); await ctx.resume();
+    const code = `registerProcessor("tap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(4096);this.n=0;this.f=0}process([i]){const x=i[0];if(x){if(!this.n)this.f=currentFrame;this.b.set(x,this.n);this.n+=x.length;if(this.n>=4096){this.port.postMessage([this.f,this.b.slice()]);this.n=0}}return true}})`;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    const tap = new AudioWorkletNode(ctx, "tap"); ctx.createMediaStreamSource(mic).connect(tap); const mute = ctx.createGain(); mute.gain.value = 0; tap.connect(mute).connect(ctx.destination);
+    for (let pass = 1; pass <= 2; pass++) {
+      const parts = []; tap.port.onmessage = ({ data }) => parts.push(data);
+      send({ t: "play", what: "tones" }); say(`Listening, ${pass} of 2. Keep the room quiet for half a minute.`);
+      const began = await new Promise((done) => { const i = setInterval(() => { if (state.play?.what === "tones" && state.play.start > now() - 2500) { clearInterval(i); done(state.play.start); } }, 50); });
+      // One moment read on both clocks; whatever it is wrong by is the same for every phone, so it falls away.
+      const seen = []; for (let i = 0; i < 9; i++) { seen.push(ctx.currentTime * 1000 - now()); await new Promise((r) => setTimeout(r, 40)); }
+      await new Promise((r) => setTimeout(r, began + TONES * 1000 - now()));
+      send({ t: "stop" });
+      // By the frame each part began at: a busy device skips some.
+      const first = parts[0][0], end = parts.at(-1), heard = new Float32Array(end[0] + end[1].length - first); parts.forEach(([f, d]) => heard.set(d, f - first));
+      const zero = (began + median(seen)) / 1000 * ctx.sampleRate - first, slots = state.devices.filter((d) => d.joined).map((d) => d.slot);
+      const loud = Math.sqrt(heard.reduce((s, v) => s + v * v, 0) / heard.length);
+      const found = late(heard, ctx.sampleRate, zero, slots);
+      send({ t: "heard", pass, found, slots, loud, rate: ctx.sampleRate, input: mic.getAudioTracks()[0].getSettings() });
+      const n = Object.keys(found).length; if (heard.every((v) => Math.abs(v) < 1e-6)) { say("This device’s microphone gives only silence. Listen with another one."); break; } if (n < 2) { say(n ? "Only one phone was heard. Turn the others up and try again." : "No phone was heard. Turn them up and try again."); break; }
+      const all = Object.values(found).map((f) => f.ms), apart = Math.max(...all) - Math.min(...all);
+      say(pass === 1 ? `${n} of ${slots.length} heard. They were ${apart.toFixed(0)} ms apart. Correcting, then listening once more.` : `Done. They are now ${apart.toFixed(1)} ms apart. Press Clicks or Song.`);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  } catch (e) { say(e.name === "NotAllowedError" ? "This phone was not allowed to use its microphone." : `It could not listen: ${e.name} ${e.message}`); send({ t: "oops", what: String(e) }); }
+  finally { mic?.getTracks().forEach((t) => t.stop()); await ctx?.close(); send({ t: "listen", on: false }); go.disabled = false; reads = []; void out.resume(); key = ""; void follow(); }
+};
+connect();
+</script></html>
