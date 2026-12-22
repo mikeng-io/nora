@@ -7,7 +7,7 @@ Ownership, lifecycle, aliases and recovery contracts are declared in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
@@ -69,15 +69,21 @@ from nora.infra.sql.schema_managed import (
 
 MANAGED_MUTATION_LOCK = "nora-managed-identity-writer"
 
+#: Told, inside the transaction, that a person's membership of a scope ended.
+MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
+
 
 class SqlBindingStore:
     """PostgreSQL `BindingStore` — see the module docstring for the rules it
     enforces. `nora.testing.managed.FakeBindingStore` is the second
     implementation; `tests/contract/` is the one suite both pass."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
+    ) -> None:
         self._engine = engine
         self._mutation_lock = asyncio.Lock()
+        self._membership_left = membership_left
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
@@ -503,6 +509,8 @@ class SqlBindingStore:
             )
         else:
             await drop_membership_support(conn, person_id=person_id, scope=scope)
+            if self._membership_left is not None:
+                await self._membership_left(conn, person_id, scope)
         return complete()
 
     async def set_membership(
@@ -528,8 +536,10 @@ class SqlBindingStore:
             ).fetchone()
             if exists is None:
                 return denied("absent-person")
-            await retract_membership_support(
+            left = await retract_membership_support(
                 conn, person_id=person_id, scope=scope, source=source)
+            if left and self._membership_left is not None:
+                await self._membership_left(conn, person_id, scope)
             return complete()
 
     async def memberships_for(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
 
@@ -28,21 +28,39 @@ from nora.people.app.management_reads import (
     list_own_rooms,
     read_own_identity,
 )
+from nora.people.app.recognition import OwnRecognition, RecognitionOperations
 from nora.web.v1 import CollectionRoute
 
 T = TypeVar("T")
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _IDENTITIES_SOURCE = "people.identities"
+_RECOGNITION_SOURCE = "people.recognition"
 _ACCOUNTS_SOURCE = "people.accounts"
 _ROOMS_SOURCE = "people.rooms"
 
 
+class RecognitionItem(BaseModel):
+    """The holder's own recognition: off, on, or not started (never chose and never told)."""
+
+    state: Literal["off", "on", "not_started"]
+    since: datetime | None
+
+
 class IdentityItem(BaseModel):
-    """The asking person's canonical identity record."""
+    """The asking person's canonical identity record. `recognition` is the holder's alone: on
+    their own record it is present, null when it could not be read; elsewhere it is absent."""
 
     id: str
     display_name: str
+    recognition: RecognitionItem | None = None
+
+    @model_serializer(mode="wrap")
+    def _holder_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if "recognition" not in self.model_fields_set:
+            data.pop("recognition", None)
+        return data
 
 
 class AccountItem(BaseModel):
@@ -95,8 +113,10 @@ def _nothing_found_read(source: str, observed_at: datetime) -> Read[T]:
     )
 
 
-def _project_identity(person: ManagedPerson) -> IdentityItem:
-    return IdentityItem(id=person.person_id, display_name=person.display_name)
+def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> IdentityItem:
+    """The holder's own record: the only projection there is, so it always says recognition."""
+    shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
+    return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown)
 
 
 def _project_account(account: ManagedAccount) -> AccountItem:
@@ -119,22 +139,31 @@ def _project_room(room: ViewableRoom) -> RoomItem:
 def identities_route(
     *,
     bindings: BindingStore,
+    recognition: RecognitionOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[IdentityItem]:
-    """Declare the `management` `identities` collection and one-item read route for a person."""
+    """Declare the `management` `identities` collection and one-item read route for a person.
+    A recognition state that cannot be read, or is not wired, leaves the read partial."""
+
+    async def _own(person: ManagedPerson) -> tuple[IdentityItem, tuple[str, ...]]:
+        own = None if recognition is None else await recognition.own(person.person_id)
+        failed = (_RECOGNITION_SOURCE,) if own is None else ()
+        return _project_identity(person, own), failed
 
     async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
         observed_at = clock()
         outcome, person = await read_own_identity(request.caller, bindings=bindings)
         if outcome.status is not OutcomeStatus.COMPLETE or person is None:
             return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
-        item = _project_identity(person)
+        item, failed = await _own(person)
         return Read(
             outcome=ReadOutcome.OK,
             payload=Page(items=(item,), order="id", next_cursor=None, complete=True),
             observed_at=observed_at,
             source=_IDENTITIES_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=failed,
+            complete=not failed,
         )
 
     async def _get_identity(request: ReadRequest) -> Read[IdentityItem]:
@@ -144,12 +173,15 @@ def identities_route(
             return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
         if request.item_id != person.person_id:
             return _nothing_found_read(_IDENTITIES_SOURCE, observed_at)
+        item, failed = await _own(person)
         return Read(
             outcome=ReadOutcome.OK,
-            payload=_project_identity(person),
+            payload=item,
             observed_at=observed_at,
             source=_IDENTITIES_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=failed,
+            complete=not failed,
         )
 
     return CollectionRoute(

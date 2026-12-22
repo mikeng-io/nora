@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -38,6 +39,7 @@ from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.recognition import NoticeNotWired, RecognitionNotice
 from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import (
@@ -59,7 +61,9 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    RecognitionOperations,
     SessionAuthority,
+    SqlRecognitionChoice,
     accounts_route,
     identify_bearer,
     identify_operator,
@@ -242,6 +246,18 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
     return convo.unit
 
 
+def recognition(
+    *, engine: Any, bindings: BindingStore, notice: RecognitionNotice | None = None,
+) -> RecognitionOperations:
+    """People's recognition choice, erasing what media learned: where the two owners meet.
+    Media is reached by name: its root imports this module's importers."""
+    media = importlib.import_module("nora.media")
+    return RecognitionOperations(
+        bindings=bindings, choices=SqlRecognitionChoice(engine),
+        erasers=(media.FaceReferenceErasure(),), notice=notice or NoticeNotWired(),
+    )
+
+
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -276,10 +292,11 @@ def public_routes(
     primary_unit: Callable[[], str | None] | None = None,
     transcript: TranscriptRows | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
+    recognition: RecognitionOperations | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings),
+        identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -392,6 +409,7 @@ def public_operations(
     portal_answered: bool = False,
     transcript: TranscriptRows | None = None,
     screen: Callable[[str], str | None] | None = None,
+    recognition: RecognitionOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -402,7 +420,7 @@ def public_operations(
             raise ValueError("bindings, sessions and fresh_proof_seconds go together")
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
-            fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
+            fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

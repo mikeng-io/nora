@@ -86,6 +86,9 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_memory_operation import (
     MEMORY_OPERATION as MEMORY_OPERATION,
 )
+from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
+from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
+from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
