@@ -56,6 +56,15 @@ test("a page that listens again reads again, and waits longer each time it is re
   expect(Stream.all).toHaveLength(3);
 });
 
+test("where no notices are served a page asks for them only now and then", () => {
+  const until = (ms: number) => { for (let at = 0; at < ms; at += 1_000) { const last = Stream.all.at(-1)!; if (last.readyState !== Stream.CLOSED) last.refused(); vi.advanceTimersByTime(1_000); } };
+  until(20 * 60_000);
+  const before = Stream.all.length;
+  until(60 * 60_000);
+  expect(Stream.all.length - before).toBeLessThanOrEqual(6);
+  expect(live.get()).toBe(false);
+});
+
 test("a page nobody looks at holds no stream", () => {
   look(true);
   expect(Stream.all[0]!.readyState).toBe(Stream.CLOSED);

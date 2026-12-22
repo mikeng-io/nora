@@ -8,6 +8,9 @@ const READS: Record<string, string[][]> = {
   "documents/documents": [["documents"]],
 };
 
+/** An install may serve no notices at all, so a page that is refused soon asks for them only now and then. */
+const LONGEST_WAIT = 10 * 60_000;
+
 /** Whether notices are coming. While they are not, what must not be missed is asked for at intervals. */
 export const live = store(false);
 
@@ -39,7 +42,7 @@ export function listen(client: QueryClient): () => void {
       if (mine.readyState !== EventSource.CLOSED) return;
       source = null;
       again = setTimeout(open, wait);
-      wait = Math.min(wait * 2, 60_000);
+      wait = Math.min(wait * 2, LONGEST_WAIT);
     };
   };
   const close = () => {
