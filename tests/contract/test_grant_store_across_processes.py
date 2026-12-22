@@ -16,6 +16,7 @@ from aiohttp import web
 from nora.domain.access_contract import (
     ANYONE,
     Action,
+    Identity,
     Question,
     RegisteredResource,
     Statement,
@@ -167,11 +168,15 @@ async def test_an_answer_another_process_overtakes_every_round_is_unavailable(
 async def test_another_process_writing_what_was_not_asked_costs_no_retry(
     keto_module: tuple[str, str],
 ) -> None:
-    """Bob's grant changes after every round; id-a's answer is kept after two, both allowed."""
-    flips = [True]
+    """Bob's grant changes after every round; id-a's answer is kept from the first."""
+    flips, reads = [True], [0]
     both = (allow(ID_A, Action.SPEAK, R), allow(ID_B, Action.SPEAK, R))
 
     class _BobChanging(KetoClient):
+        async def all_tuples(self, **match):
+            reads[0] += bool(match)
+            return await super().all_tuples(**match)
+
         async def batch_check(self, tuples):
             answers = await super().batch_check(tuples)
             flips.append(not flips[-1])
@@ -183,7 +188,87 @@ async def test_another_process_writing_what_was_not_asked_costs_no_retry(
         assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
         answer = await asyncio.wait_for(asker.ask(_SPEAK, TREE), 5)
     assert [a.verdict for a in answer] == [Verdict.ALLOWED]
-    assert len(flips) - 1 == 2  # rounds asked: one, and the one that confirms it
+    assert (len(flips) - 1, reads[0]) == (1, 2)  # rounds asked, stamp reads
+
+
+async def test_two_publishes_inside_one_round_cost_one_more_and_still_answer(
+    keto_module: tuple[str, str],
+) -> None:
+    """The first reaches id-a between the checks; the second, bob's, lands after them and
+    replaced the first, not the stamp id-a read before."""
+    old, new = _MIXED["anyone and a deny withdrawn"]
+    bob = allow(ID_B, Action.SPEAK, R)
+    rounds = [0]
+
+    class _TwoPublishes(KetoClient):
+        async def batch_check(self, tuples):
+            rounds[0] += 1
+            if rounds[0] > 1:
+                return await super().batch_check(tuples)
+            head = await super().batch_check(tuples[:-1])
+            assert (await writer.rebuild(*new)).status is OutcomeStatus.COMPLETE
+            tail = await super().batch_check(tuples[-1:])
+            assert (await writer.rebuild(new[0], (*new[1], bob))).status is (
+                OutcomeStatus.COMPLETE)
+            return (*head, *tail)
+
+    async with _stores(keto_module, _TwoPublishes) as (asker, writer):
+        assert (await writer.rebuild(*old)).status is OutcomeStatus.COMPLETE
+        answer = await asyncio.wait_for(asker.ask(_SPEAK, TREE), 5)
+    assert [a.verdict for a in answer] == [Verdict.DENIED]
+    assert rounds == [2]
+
+
+@pytest.mark.parametrize("subject", ["everyone", "x:y:everyone", "none:none:subject:identity:id-a"])
+async def test_a_subject_whose_id_spells_a_stamp_key_reaches_only_itself(
+    keto_module: tuple[str, str], subject: str,
+) -> None:
+    """An entry Nora never wrote, for a subject id that spells another key or carries the
+    stamp's separator, is cleared after every round."""
+    rounds = [0]
+    stray = RelationTuple("Room", "r", "grant_speak", subject_id=subject)
+
+    class _Clearing(KetoClient):
+        async def batch_check(self, tuples):
+            answers = await super().batch_check(tuples)
+            rounds[0] += 1
+            assert (await self.patch_tuples(inserts=[stray])).status is OutcomeStatus.COMPLETE
+            assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+            return answers
+
+    async with _stores(keto_module, _Clearing) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        answer = await asyncio.wait_for(asker.ask(_SPEAK, TREE), 5)
+    assert [a.verdict for a in answer] == [Verdict.ALLOWED]
+    assert rounds == [1]
+
+
+async def test_a_stamp_absent_before_and_present_after_has_moved(
+    keto_module: tuple[str, str],
+) -> None:
+    """A store an older Nora left without stamps; this one moves a room, writing everyone's."""
+    old, new = _MIXED["a room moved to another parent"]
+    between, written = asyncio.Event(), asyncio.Event()
+
+    class _PausedBeforeLast(KetoClient):
+        async def batch_check(self, tuples):
+            if between.is_set():
+                return await super().batch_check(tuples)
+            head = await super().batch_check(tuples[:-1])
+            between.set()
+            await written.wait()
+            return (*head, *await super().batch_check(tuples[-1:]))
+
+    async with _stores(keto_module, _PausedBeforeLast) as (asker, writer):
+        assert (await writer.rebuild(*old)).status is OutcomeStatus.COMPLETE
+        assert (await writer._client.patch_tuples(deletes=tuple(await _stamps(writer)))
+                ).status is OutcomeStatus.COMPLETE
+        asking = asyncio.create_task(asker.ask(_SPEAK, TREE))
+        await between.wait()
+        assert (await writer.rebuild(*new)).status is OutcomeStatus.COMPLETE
+        written.set()
+        answer = await asyncio.wait_for(asking, 5)
+    assert [a.verdict for a in answer] == [Verdict.DENIED]
 
 
 _FAULTS: dict[str, tuple[dict[str, Any], list[Verdict]]] = {
@@ -196,45 +281,36 @@ _FAULTS: dict[str, tuple[dict[str, Any], list[Verdict]]] = {
 _PAIR = [ask(ID_A, Action.MANAGE_GRANTS, R), ask(ID_B, Action.MANAGE_GRANTS, R)]
 
 
-def _stamped(read: int) -> web.Response:
-    """A stamp read that finds a new stamp every time: no round's stamp ever holds."""
+def _stamped() -> web.Response:
+    """A stamp read that finds the same stamp every time."""
     row = {"namespace": "Identity", "object": "grants", "relation": "stamp",
-           "subject_id": f"stamp:{read}"}
+           "subject_id": "held:none:everyone"}
     return web.json_response({"relation_tuples": [row], "next_page_token": ""})
 
 
-@pytest.mark.parametrize("faulty_round", [1, 2])
 @pytest.mark.parametrize("fault", list(_FAULTS))
-async def test_an_unavailable_check_in_either_compared_round_is_unavailable(
-    fault: str, faulty_round: int,
-) -> None:
+async def test_an_unavailable_check_in_the_kept_round_is_unavailable(fault: str) -> None:
     body, expected = _FAULTS[fault]
-    calls = {"check": 0, "stamp": 0}
 
     async def handler(request: web.Request) -> web.StreamResponse:
         if request.path == "/relation-tuples":
-            calls["stamp"] += 1
-            return _stamped(calls["stamp"])
-        calls["check"] += 1
-        if calls["check"] == faulty_round:
-            return web.json_response(body)
-        return web.json_response({"results": [{"allowed": True}, {"allowed": True}]})
+            return web.json_response({"relation_tuples": [], "next_page_token": ""})
+        return web.json_response(body)
 
     async for store, _ in _run_with_stub(handler):
         assert [a.verdict for a in await store.ask(_PAIR, TREE)] == expected
 
 
-@pytest.mark.parametrize("unreadable", [1, 2, 3])
-async def test_an_unreadable_stamp_is_unavailable(unreadable: int) -> None:
-    """The stamp read before the checks, after them, or after the next round fails."""
-    calls = {"check": 0, "stamp": 0}
+@pytest.mark.parametrize("unreadable", ["before the checks", "after them"])
+async def test_an_unreadable_stamp_is_unavailable(unreadable: str) -> None:
+    """The stamps hold, but one read of them fails."""
+    checks = [0]
 
     async def handler(request: web.Request) -> web.StreamResponse:
         if request.path == "/relation-tuples":
-            calls["stamp"] += 1
-            return web.Response(status=503) if calls["stamp"] == unreadable else _stamped(
-                calls["stamp"])
-        calls["check"] += 1
+            failing = checks[0] == (0 if unreadable == "before the checks" else 1)
+            return web.Response(status=503) if failing else _stamped()
+        checks[0] += 1
         return web.json_response({"results": [{"allowed": True}, {"allowed": True}]})
 
     async for store, _ in _run_with_stub(handler):
@@ -305,39 +381,69 @@ async def _stamps(store: KetoGrantStore) -> frozenset[RelationTuple]:
     return frozenset(row for row in held if is_stamp(row))
 
 
-async def test_a_publish_replaces_the_stamp_only_when_it_writes(
+def _parts(stamps: frozenset[RelationTuple]) -> tuple[set[str], set[str], set[str]]:
+    """The values, replaced values and keys of a stamp's entries."""
+    fields = [row.subject_id.split(":", 2) for row in stamps if row.subject_id]
+    return ({f[0] for f in fields}, {f[1] for f in fields}, {f[2] for f in fields})
+
+
+async def test_a_publish_replaces_the_whole_stamp_naming_whom_it_reached(
+    keto_module: tuple[str, str],
+) -> None:
+    both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+    async with _stores(keto_module) as (store, _):
+        assert (await store.rebuild(_MOVED, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        first = await _stamps(store)
+        (value,), _, keys = _parts(first)
+        assert keys == {"everyone"}  # containment reaches everyone
+        assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        assert await _stamps(store) == first  # nothing to change, nothing written
+        assert (await store.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        second = await _stamps(store)
+        assert _parts(second)[1:] == ({value}, {"subject:identity:id-b"})
+        extra = dataclasses.replace(next(iter(second)), subject_id="other:none:everyone")
+        assert (await store._client.patch_tuples(inserts=[extra])).status is (
+            OutcomeStatus.COMPLETE)
+        assert (await store.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        third = await _stamps(store)  # two stamps end as one, though nothing else changed
+        assert len(_parts(third)[0]) == 1 and not third & (second | {extra})
+        crowd = [allow(Identity(f"crowd-{i}"), Action.VIEW, R) for i in range(51)]
+        assert (await store.rebuild(TREE, (*both, *crowd[:50]))).status is (
+            OutcomeStatus.COMPLETE)
+        assert len(_parts(await _stamps(store))[2]) == 50
+        assert (await store.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        assert (await store.rebuild(TREE, (*both, *crowd))).status is OutcomeStatus.COMPLETE
+        assert _parts(await _stamps(store))[2] == {"everyone"}  # more than 50: everyone
+
+
+async def test_a_publish_that_finds_no_stamp_says_it_replaced_none(
     keto_module: tuple[str, str],
 ) -> None:
     async with _stores(keto_module) as (store, _):
-        assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
-        first = await _stamps(store)
-        assert len(first) == 1
-        assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
-        assert await _stamps(store) == first  # nothing to change, nothing written
         assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
-        second = await _stamps(store)
-        assert len(second) == 1 and second != first
-        stray = RelationTuple("Identity", "grants", "stamp", subject_id="stamp:stray")
-        assert (await store._client.patch_tuples(inserts=[stray])).status is (
-            OutcomeStatus.COMPLETE)
-        assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
-        third = await _stamps(store)
-        assert len(third) == 1 and not third & (second | {stray})  # two stamps end as one
+        assert (await store._client.patch_tuples(deletes=tuple(await _stamps(store)))
+                ).status is OutcomeStatus.COMPLETE
+        assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        assert _parts(await _stamps(store))[1:] == ({"none"}, {"subject:identity:id-a"})
 
 
 @pytest.mark.parametrize("case", VERDICT_CASES, ids=lambda case: f"{case.group.name}:{case.name}")
 async def test_stamps_change_no_answer_in_the_conformance_set(
     keto_module: tuple[str, str], case: VerdictCase,
 ) -> None:
-    """Even stamps naming the identities asked about, or *anyone*, confer nothing."""
+    """Even stamps on every resource's key, naming the identities asked about or *anyone*,
+    confer nothing."""
     held = expand(case.listings, case.registry).statements | set(case.statements)
     async with _stores(keto_module) as (store, _):
         assert (await store.rebuild(case.registry, held)).status is OutcomeStatus.COMPLETE
-        written, = await _stamps(store)
-        planted = [dataclasses.replace(written, subject_id=subject)
-                   for subject in ("identity:id-a", "identity:id-b", ANYONE_SUBJECT_ID)]
-        assert (await store._client.patch_tuples(inserts=planted)).status is (
+        written = await _stamps(store)
+        planted = {dataclasses.replace(next(iter(written)), object=r.address.key, subject_id=sid)
+                   for r in case.registry.resources
+                   for sid in ("identity:id-a", "identity:id-b", ANYONE_SUBJECT_ID)} - written
+        assert (await store._client.patch_tuples(inserts=tuple(planted))).status is (
             OutcomeStatus.COMPLETE)
-        assert len(await _stamps(store)) == 1 + len(planted)
+        stored = await store._client.all_tuples()
+        assert isinstance(stored, frozenset) and planted <= stored
         answer = await store.ask([case.question], case.registry)
     assert [a.verdict for a in answer] == _verdicts([case.question], (case.registry, held))

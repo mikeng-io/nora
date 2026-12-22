@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -41,14 +42,17 @@ from nora.people.domain.grant_store import GrantStore
 ANYONE_SUBJECT_ID = "anyone"
 _IDENTITY_PREFIX = "identity:"
 
-#: How many rounds of checks one answer asks at most before writes that keep overtaking it make
-#: it unavailable, and the pause after an overtaken round that lets a short write land.
-_ASK_ROUNDS = 4
+#: How often one answer is asked before writes that keep overtaking it make it unavailable,
+#: and the pause between tries that lets a short write land.
+_ASK_TRIES = 3
 _ASK_RETRY_PAUSE_SECONDS = 0.02
-#: The stamp: one entry every publish that changes grants replaces in the same transaction. No
-#: permit reads the `Identity` namespace, so it confers nothing on anyone.
+#: The stamp: every publish that changes grants replaces it in the same transaction, with one
+#: entry per write counter key it reached. No permit reads the `Identity` namespace, so it
+#: confers nothing on anyone.
 _STAMP = ("Identity", "grants", "stamp")
 _STAMP_FILTER = dict(zip(("namespace", "object", "relation"), _STAMP, strict=True))
+#: More subjects than this are marked as everyone, so the stamp stays one small read.
+_STAMP_MAX_SUBJECTS = 50
 #: The write counter every question reads: a write moves it when its change reaches everyone.
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
@@ -139,19 +143,63 @@ def is_stamp(row: RelationTuple) -> bool:
     return (row.namespace, row.object, row.relation) == _STAMP
 
 
-def _agreed(
-    first: Sequence[CheckResult], second: Sequence[CheckResult]
-) -> tuple[CheckResult, ...] | None:
-    """Two rounds' checks as one, or None when a check available in both changed between them."""
-    merged: list[CheckResult] = []
-    for earlier, later in zip(first, second, strict=True):
-        if Verdict.UNAVAILABLE in (earlier.verdict, later.verdict):
-            merged.append(earlier if earlier.verdict is Verdict.UNAVAILABLE else later)
-        elif earlier.verdict is not later.verdict:
+def _stamp_key(key: str | None) -> str:
+    """Everyone, or a subject under a prefix, so no subject id spells everyone."""
+    return "everyone" if key is _EVERYONE else f"subject:{key}"
+
+
+@dataclass(frozen=True)
+class _Stamp:
+    """A publish's value, the value it replaced, and the keys it reached."""
+
+    value: str
+    replaced: str
+    keys: frozenset[str]
+
+
+_NO_STAMP = _Stamp("none", "", frozenset())
+
+
+def _stamp_of(rows: frozenset[RelationTuple]) -> _Stamp | None:
+    """The stamp these entries make, or None when they do not agree with each other."""
+    if not rows:
+        return _NO_STAMP
+    parts: set[tuple[str, str]] = set()
+    keys: set[str] = set()
+    for row in rows:
+        # The value and the one it replaced are hex or `none`, so the key keeps any colon.
+        fields = (row.subject_id or "").split(":", 2)
+        if len(fields) != 3 or not all(fields[:2]):
             return None
-        else:
-            merged.append(later)
-    return tuple(merged)
+        parts.add((fields[0], fields[1]))
+        keys.add(fields[2])
+    if len(parts) != 1:
+        return None
+    ((value, replaced),) = parts
+    return _Stamp(value, replaced, frozenset(keys))
+
+
+def _stamp_rows(reached: frozenset[str | None], replaced: str) -> frozenset[RelationTuple]:
+    subjects = {key for key in reached if key is not _EVERYONE}
+    if _EVERYONE in reached or len(subjects) > _STAMP_MAX_SUBJECTS:
+        keys = {_stamp_key(_EVERYONE)}
+    else:
+        keys = {_stamp_key(key) for key in subjects} or {"nobody"}
+    value = uuid.uuid4().hex
+    return frozenset(
+        RelationTuple(*_STAMP, subject_id=f"{value}:{replaced}:{key}") for key in keys
+    )
+
+
+def _passed_by(
+    before: frozenset[RelationTuple], after: frozenset[RelationTuple], mine: frozenset[str]
+) -> bool:
+    """One publish landed between the reads, and it reached none of these keys."""
+    earlier, later = _stamp_of(before), _stamp_of(after)
+    return (
+        earlier is not None and later is not None and later.replaced == earlier.value
+        and not later.keys & mine
+    )
 
 
 def _combine_anyone(
@@ -194,24 +242,22 @@ class KetoGrantStore(GrantStore):
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # Kept when the stamp held across the checks, so no publish landed between, or when the
-        # checks equal the round before on everything asked; and no write of this process reached
-        # them meanwhile. An unreadable stamp is unavailable; none before and after is equal.
+        # Kept only if no write reaching it (for an identity it asks about, or for everyone) was in
+        # flight or began meanwhile: in this process by its counters, in any by the stamp, which
+        # names whom its publish reached. Overtaken again and again, or unreadable, it fails closed.
         if not questions:
             return ()
         pending, plan, asked = self._plan(questions, registry)
         if not pending:
             return _answers((), plan)
         keys = (_EVERYONE, *sorted(asked))
+        mine = frozenset(_stamp_key(key) for key in keys)
         stamp = await self._client.all_tuples(**_STAMP_FILTER)
-        earlier: tuple[CheckResult, ...] | None = None
-        overtaken = False
-        for _ in range(_ASK_ROUNDS):
-            if overtaken:
+        for attempt in range(_ASK_TRIES):
+            if attempt:
                 await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
             start = self._counts(keys)
             if any(count % 2 for count in start):
-                overtaken, earlier = True, None
                 continue
             if isinstance(stamp, CheckResult):
                 break
@@ -219,13 +265,8 @@ class KetoGrantStore(GrantStore):
             before, stamp = stamp, await self._client.all_tuples(**_STAMP_FILTER)
             if isinstance(stamp, CheckResult):
                 break
-            if self._counts(keys) != start:
-                overtaken, earlier = True, None
-                continue
-            agreed = checked if stamp == before else earlier and _agreed(earlier, checked)
-            if agreed:
-                return _answers(agreed, plan)
-            overtaken, earlier = earlier is not None, checked
+            if self._counts(keys) == start and (stamp == before or _passed_by(before, stamp, mine)):
+                return _answers(checked, plan)
         if isinstance(stamp, CheckResult):
             return _answers(tuple(stamp for _ in pending), plan)
         return tuple(check_unavailable("grants-changing") for _ in questions)
@@ -297,18 +338,19 @@ class KetoGrantStore(GrantStore):
         if isinstance(current, CheckResult):
             return unavailable(current.detail)
         stamps = frozenset(row for row in current if is_stamp(row))
+        stamp = _stamp_of(stamps)
         to_delete = current - stamps - desired
         to_insert = desired - current
-        if not to_delete and not to_insert and len(stamps) <= 1:
+        if not to_delete and not to_insert and stamp is not None:
             return complete()
         reached = _reach(to_insert | to_delete)
-        stamp = RelationTuple(*_STAMP, subject_id=f"stamp:{uuid.uuid4().hex}")
-        desired |= {stamp}
+        fresh = _stamp_rows(reached, stamp.value if stamp is not None else _NO_STAMP.value)
+        desired |= fresh
         async with self._writing:
             self._moved(reached)
             try:
                 applied = await self._client.patch_tuples(
-                    inserts=[*sorted(to_insert, key=_tuple_sort_key), stamp],
+                    inserts=sorted(to_insert | fresh, key=_tuple_sort_key),
                     deletes=sorted(to_delete | stamps, key=_tuple_sort_key),
                 )
             finally:

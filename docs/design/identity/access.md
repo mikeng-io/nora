@@ -153,7 +153,8 @@ allow.
 
 Nora's record holds every statement with its sources. The **grant store**, Ory Keto,
 holds the declared permission model and evaluates it; Nora publishes to it the
-statements in force and the registry's containment.
+statements in force and the registry's containment. Each publish also marks whose
+answers it changes, so an answer read across it is asked again.
 
 - **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
   checked against the conformance set below. So it is never repaired by hand, and a
