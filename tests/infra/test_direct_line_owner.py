@@ -9,9 +9,9 @@ import logging
 import pytest
 import sqlalchemy as sa
 
+from nora.app.composition_stores import build_audit
 from nora.doctrine.loader import Doctrine
 from nora.domain.audience import ONE_TIME_CODE, PROACTIVE, TAG
-from nora.app.composition_stores import build_audit
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.engagement.stages import deliver
 from nora.infra.sql.audit import SqlRecordStore

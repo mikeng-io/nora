@@ -23,7 +23,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 
