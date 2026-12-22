@@ -58,12 +58,12 @@ export function useConversation(waits: boolean) {
     await room.fetchNextPage();
     if (cut) void room.refetch();
   };
-  // As many pages are read again as before, so new lines push the oldest out: then it reads on until it is back as far as it was.
+  // As many pages are read again as before, so new lines push the oldest out: where the person had gone back, it reads on until it is there again.
   const reached = useRef(Infinity);
   useEffect(() => {
-    const first = recorded[0] ? Date.parse(recorded[0].at) : Infinity;
-    if (first > reached.current && room.hasNextPage) void readOn();
-    reached.current = Math.min(first, reached.current);
+    const first = recorded[0] && room.data!.pages.length > 1 ? Date.parse(recorded[0].at) : null;
+    if (first !== null && first > reached.current && room.hasNextPage) void readOn();
+    reached.current = first === null ? Infinity : Math.min(first, reached.current);
   }, [recorded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
