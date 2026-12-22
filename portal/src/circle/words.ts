@@ -3,7 +3,7 @@ import { nowMs } from "../now";
 import { clock, hourMinute } from "../time";
 import { useWeek, type Week } from "./data";
 import { legAt, seenAt, type Leg, type Track } from "./movement";
-import { knownUntil, patience, signal } from "./signal";
+import { knownUntil, patience, placed, signal } from "./signal";
 
 /** Where someone is, was or was going, in words that never say more than is known. */
 export function whereabouts(week: Week, track: Track, ms: number, live: boolean): { line: string; age: string } {
@@ -15,9 +15,9 @@ export function whereabouts(week: Week, track: Track, ms: number, live: boolean)
   const l = legAt(track, Math.min(ms, until));
   if (!l || l.from > until) return { line: live ? "" : t("circle.cantCheck"), age: "" };
   if (live && last!.stale) return { line: t("move.lost", { time: clock(new Date(last!.at).toISOString()) }), age: minutes(ms - last!.at, 1) };
-  if (l.kind === "stay") return { line: week.nameOf(l.place!), age: live ? minutes(ms - last!.at) : spanOf(l, until) };
+  if (l.kind === "stay") return { line: week.nameOf(l.place!), age: live ? minutes(ms - last!.at) : spanOf(l, until, placed(id)) };
   const [from, to] = l.ends!.map(week.nameOf) as [string, string];
-  if (!live) return { line: l.to > until ? t("move.from", { from }) : t("move.fromTo", { from, to }), age: spanOf(l, until) };
+  if (!live) return { line: l.to > until ? t("move.from", { from }) : t("move.fromTo", { from, to }), age: spanOf(l, until, placed(id)) };
   if (l.by === "train") {
     const seen = seenAt(l, until);
     return { line: t("move.train", { place: seen.name }), age: minutes(ms - seen.at) };
@@ -44,11 +44,11 @@ const minutes = (ms: number, least = 0) => {
   return count < 1 ? t("circle.justNow") : t("circle.minutesAgo", { count });
 };
 
-/** From when to when; since when while it still goes on; or up to when it was last seen going on. */
-export function spanOf(l: { from: number; to: number }, until = nowMs()): string {
+/** From when to when; since when while it is known to go on `still`; or up to when it was last seen going on. */
+export function spanOf(l: { from: number; to: number }, until: number, still: boolean): string {
   const from = hourMinute(l.from);
   if (l.to <= until) return t("circle.span", { from, to: hourMinute(l.to) });
-  return until < nowMs() - patience() ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
+  return !still || until < nowMs() - patience() ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
 }
 
 /** A leg by where it was, or by where it began while its end is not known. */

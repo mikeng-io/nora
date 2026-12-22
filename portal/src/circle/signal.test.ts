@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LngLat } from "../api/proposed";
-import { known, weekOf, type Week } from "./data";
+import { known, knownTogether, weekOf, type Week } from "./data";
 import { placeAt, tracksOf } from "./movement";
 import { allPlaced, lostSince, placed, signal, whereAt, whereNow } from "./signal";
 import { legName, spanOf, whereabouts } from "./words";
@@ -42,7 +42,7 @@ test("once the signal has gone, nothing later than the last position is told", (
   expect(known(track).map((l) => l.kind)).toEqual(["stay", "trip"]);
   const [, trip] = track.legs;
   expect(legName(week, trip!, at(1000))).not.toContain("away");
-  expect(spanOf(trip!, at(1000))).toContain("last seen");
+  expect(spanOf(trip!, at(1000), false)).toContain("last seen");
   expect(whereabouts(week, track, NOW, true).line).toContain("No signal since");
   expect(whereabouts(week, track, NOW, false).line).not.toContain("away");
 });
@@ -87,4 +87,23 @@ test("someone who does not share now is on no day, and in no company", () => {
     expect(left.tracks(n).map((tr) => tr.person.id)).toEqual(["o", "r"]);
     expect(left.day(n)!.together.map((g) => g.people.map((p) => p.id))).toEqual([["o", "r"]]);
   }
+});
+
+test("a stay is not said to go on once it cannot be told", () => {
+  expect(spanOf(track.legs[2]!, NOW - 1000, true)).toContain("Since");
+  expect(spanOf(track.legs[2]!, NOW - 1000, false)).toContain("last seen");
+});
+
+test("people were together only as far as each one's positions reach", () => {
+  const people = ["p", "o", "r"].map((id) => ({ id, name: id }));
+  const day = { date: iso(0), events: [], people: [], together: [{ label: "Walk", place: "home", from: iso(600), to: iso(1800), people }] };
+  const last = (seconds: Record<string, number>) => signal.set({ down: null, sharing: null, heard: new Map(Object.entries(seconds).map(([id, s]) => [id, { ...fix(s), from: fix(s), since: at(s), stale: false }])) });
+  const seen = () => knownTogether(day).map((g) => [g.people.map((p) => p.id).join(""), g.until]);
+  last({});
+  expect(seen()).toEqual([]);
+  last({ p: 2400, o: 2500, r: 300 });
+  expect(seen()).toEqual([["po", at(2400)]]);
+  last({ p: 1200, o: 900 });
+  expect(seen()).toEqual([["po", at(900)]]);
+  expect(knownTogether({ ...day, together: [{ ...day.together[0]!, from: iso(-86_400), to: iso(-80_000) }] })[0]!.people).toHaveLength(3);
 });

@@ -53,5 +53,15 @@ export function weekOf(read: MapWeek, who: ReadonlySet<string> | null): Week {
   };
 }
 
+/** Those seen together, as far as the positions of each of them reach: all of it, or up to when the first of them was last seen. */
+export function knownTogether(day: MapDay | undefined) {
+  return (day?.together ?? []).flatMap((g) => {
+    const [from, to] = [Date.parse(g.from), Date.parse(g.to)];
+    const known = (ms: number) => g.people.filter((p) => knownUntil(p.id) >= ms);
+    const people = known(to).length > 1 ? known(to) : known(from + 1);
+    return people.length > 1 ? [{ ...g, from, to, people, until: Math.min(...people.map((p) => knownUntil(p.id))) }] : [];
+  });
+}
+
 /** The legs known by now, so nothing on the page runs ahead of what was seen. */
 export const known = (track: Track): Leg[] => track.legs.filter((l) => l.from <= knownUntil(track.person.id));

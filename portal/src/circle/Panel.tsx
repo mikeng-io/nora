@@ -11,7 +11,7 @@ import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
 import { ReadNotice } from "../threads/ReadNotice";
-import { known, useWeek, type Week } from "./data";
+import { known, knownTogether, useWeek, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
@@ -58,7 +58,7 @@ function Everyone({ week }: { week: Week }) {
   const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person_id));
   const d = week.day(day);
   const now = useInstant();
-  const together = d?.together.filter((g) => Date.parse(g.from) <= now || day < 0) ?? [];
+  const together = knownTogether(d).filter((g) => g.from <= now || day < 0);
   const people = !off.includes("people");
   return (
     <>
@@ -88,10 +88,10 @@ function Everyone({ week }: { week: Week }) {
           <ul className="list">
             {together.map((g) => (
               <li key={g.label}>
-                <button className="li" onClick={() => showAt((Date.parse(g.from) + Date.parse(g.to)) / 2, [week.placeOf(g.place)?.at])}>
+                <button className="li" onClick={() => showAt((g.from + Math.min(g.to, g.until)) / 2, [week.placeOf(g.place)?.at])}>
                   <div>
                     <b>{g.label}</b>
-                    <div className="small soft">{t("circle.span", { from: hourMinute(Date.parse(g.from)), to: hourMinute(Date.parse(g.to)) })}</div>
+                    <div className="small soft">{spanOf(g, g.until, g.people.every((p) => placed(p.id)))}</div>
                   </div>
                   <Avatars people={g.people} />
                 </button>
@@ -222,7 +222,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           const place = l.place ? week.placeOf(l.place) : undefined;
           const with_ = l.kind === "stay" ? others(l) : [];
           const title = legName(week, l, until);
-          const detail = [spanOf(l, until), legHow(l), with_.length ? t("move.with", { names: names(with_, true) }) : null].filter(Boolean).join(", ");
+          const detail = [spanOf(l, until, placed(track.person.id)), legHow(l), with_.length ? t("move.with", { names: names(with_, true) }) : null].filter(Boolean).join(", ");
           return (
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={l === here || undefined}>
               <div className="ev">
@@ -250,13 +250,18 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
   const names = useNames();
   const here = peopleAt(week, place.id, ms);
   const visits = [0, -1, -2, -3].flatMap((day) => {
-    const stays = week.tracks(day).flatMap((tr) => known(tr).filter((l) => l.place === place.id).map((l) => ({ person: tr.person, l, until: knownUntil(tr.person.id) })));
-    // How long a visit is known to have gone on is what is known of whoever was heard last.
-    const groups: { from: number; to: number; until: number; people: Person[] }[] = [];
-    for (const { person, l, until } of stays.sort((a, b) => a.l.from - b.l.from)) {
-      const g = groups.find((x) => l.from < x.to && l.to > x.from);
-      if (g) (g.from = Math.min(g.from, l.from), g.to = Math.max(g.to, l.to), g.until = Math.max(g.until, until), g.people.some((p) => p.id === person.id) || g.people.push(person));
-      else groups.push({ from: l.from, to: l.to, until, people: [person] });
+    const stays = week.tracks(day).flatMap(({ person, legs }) => {
+      const until = knownUntil(person.id);
+      return legs.filter((l) => l.place === place.id && l.from <= until).map((l) => ({ person, from: l.from, until: Math.min(l.to, until), goes: l.to > until }));
+    });
+    const groups: { from: number; to: number; until: number; still: boolean; people: Person[] }[] = [];
+    for (const { person, from, until, goes } of stays.sort((a, b) => a.from - b.from)) {
+      const g = groups.find((x) => from < x.until && until > x.from) ?? groups[groups.push({ from, to: until, until, still: false, people: [] }) - 1]!;
+      g.until = Math.max(g.until, until);
+      // While one of them may still be there, the visit has no end.
+      g.to = goes ? Infinity : Math.max(g.to, until);
+      g.still ||= goes && placed(person.id);
+      if (!g.people.some((p) => p.id === person.id)) g.people.push(person);
     }
     return groups.reverse().map((g) => ({ ...g, day }));
   });
@@ -280,10 +285,10 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
         <ul className="list">
           {visits.map((v) => (
             <li key={v.from}>
-              <button className="li" onClick={() => showAt((v.from + Math.min(v.to, v.until)) / 2, [place.at])}>
+              <button className="li" onClick={() => showAt((v.from + v.until) / 2, [place.at])}>
                 <div>
                   <b>{v.day ? weekdayOf(v.from, true) : t("circle.today")}</b>
-                  <div className="small soft">{spanOf(v, v.until)}</div>
+                  <div className="small soft">{spanOf(v, v.until, v.still)}</div>
                 </div>
                 <Avatars people={v.people} />
               </button>

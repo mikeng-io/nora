@@ -134,8 +134,9 @@ apart, so a ride is seen at most of its stations and
 ## When it cannot be read
 
 Where people are comes from their positions alone. The record of the day is followed no
-further than the newest one, so nobody is placed before a first position is read, without
-one, or while it cannot be told whether they share.
+further than the newest one, alone or together, so nobody is placed today before a first
+position is read or without one. Someone of whom it cannot be told whether they share is
+on no day at all.
 
 If positions cannot be read, or stop coming for whatever reason, the people leave the map,
 each row says it cannot be checked, and past days and plans stay as far as they can be

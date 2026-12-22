@@ -9,7 +9,7 @@ import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
 import type { Track } from "../circle/movement";
 import { PlaceRow } from "../circle/Panel";
-import { knownUntil, signal, whereNow } from "../circle/signal";
+import { knownUntil, placed, signal, whereNow } from "../circle/signal";
 import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
@@ -130,19 +130,19 @@ function Today({ week, track }: { week: Week; track: Track }) {
           <span><MapPin className="i" aria-hidden="true" />{t("person.follow")}</span>
         </Link>
       )}
-      <section className="blk">
+      {legs.length > 0 && <section className="blk">
         <h2>{t("circle.today")}</h2>
         <ol className="line dayl" style={{ "--h": hue(id), "--k": "18px" } as CSSProperties}>
           {legs.map((l) => (
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to) || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
-                <div className="small soft">{[spanOf(l, until), legHow(l)].filter(Boolean).join(", ")}</div>
+                <div className="small soft">{[spanOf(l, until, placed(id)), legHow(l)].filter(Boolean).join(", ")}</div>
               </Link>
             </li>
           ))}
         </ol>
-      </section>
+      </section>}
     </>
   );
 }
