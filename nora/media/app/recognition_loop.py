@@ -58,7 +58,7 @@ class RecognitionLoop:
                 return
             await self._look_again()
             for unit in await self._items.units():
-                await self._learning.forget_leavers(unit)
+                await self._learning.forget(unit)
                 if await self._due(unit):
                     self._tried[unit] = self._clock()
                     if await self._learning.run(unit) == "complete":

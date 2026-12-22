@@ -29,6 +29,7 @@ from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
     Outcome,
+    OutcomeStatus,
     PersonLifecycle,
     SourceObservation,
     complete,
@@ -71,6 +72,8 @@ MANAGED_MUTATION_LOCK = "nora-managed-identity-writer"
 
 #: Told, inside the transaction, that a person's membership of a scope ended.
 MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
+#: Told, inside the transaction, that a person gained a former id.
+Linked = Callable[[AsyncConnection, str], Awaitable[None]]
 
 
 class SqlBindingStore:
@@ -80,10 +83,12 @@ class SqlBindingStore:
 
     def __init__(
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
+        linked: Linked | None = None,
     ) -> None:
         self._engine = engine
         self._mutation_lock = asyncio.Lock()
         self._membership_left = membership_left
+        self._linked = linked
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
@@ -585,7 +590,10 @@ class SqlBindingStore:
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         async with self._engine.begin() as conn:
-            return await consolidate_people(conn, survivor=survivor, former=former)
+            outcome = await consolidate_people(conn, survivor=survivor, former=former)
+            if outcome.status is OutcomeStatus.COMPLETE and self._linked is not None:
+                await self._linked(conn, survivor)
+            return outcome
 
     async def add_alias(self, *, former_id: str, person_id: str) -> Outcome:
         async with self._engine.begin() as conn:
@@ -625,6 +633,8 @@ class SqlBindingStore:
                     former_person_id=former_id, person_id=person_id
                 )
             )
+            if self._linked is not None:
+                await self._linked(conn, person_id)
             return complete()
 
     # ------------------------------------------------------------------

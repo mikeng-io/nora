@@ -361,10 +361,14 @@ class RecognitionConfig(BaseModel):
     # The service's own limit is 10 s per picture, waiting for a slot included.
     timeout_seconds: float = Field(default=15.0, gt=0)
 
-    @property
-    def matcher_is_local(self) -> bool:
-        """Whether `url` is known to be on this machine: the compose service or loopback."""
-        return urlsplit(self.url).hostname in ("face-recogniser", "localhost", "127.0.0.1", "::1")
+    @model_validator(mode="after")
+    def _matches_on_this_machine(self) -> RecognitionConfig:
+        """Members are told that matching stays here, so only the compose service or loopback may
+        be sent their pictures."""
+        if self.enabled and urlsplit(self.url).hostname not in (
+                "face-recogniser", "localhost", "127.0.0.1", "::1"):
+            raise ValueError("[media.recognition] url must be on this machine")
+        return self
 
 
 class MediaConfig(BaseModel):

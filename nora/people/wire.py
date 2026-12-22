@@ -139,7 +139,8 @@ def managed_services(
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
     including explicit environment overrides. Policy retains topology across backends because
-    Nora owns configuration. Leaving a unit erases what `recognition_erasers` learned there."""
+    Nora owns configuration. Leaving a unit erases what `recognition_erasers` learned there, and
+    linking an id that is off erases what they learned of the person."""
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
@@ -147,7 +148,8 @@ def managed_services(
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
-    from nora.people.adapters.recognition_leave import LeaveUnitErasure
+    from nora.people.adapters.recognition_choice import SqlRecognitionChoice
+    from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
     from nora.people.app.managed import ManagedServices
 
     def key(name):
@@ -175,6 +177,7 @@ def managed_services(
     return ManagedServices(
         bindings=SqlBindingStore(
             engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+            linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
         ),
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),

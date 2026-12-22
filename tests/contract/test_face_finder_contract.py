@@ -146,11 +146,38 @@ async def test_the_recorded_answer_is_read_exactly(adapter):
     (200, {**OK, "version": {}}, "bad_response"),
     (200, {**OK, "faces": []}, "bad_response"),
     (200, {**NOTHING, "faces": OK["faces"]}, "bad_response"),
+    (200, {**OK, "faces": OK["faces"][:1] * 65}, "bad_response"),
+    (200, json.dumps(OK) + " " * 1024 * 1024, "bad_response"),
+    (200, "[" * 100_000, "bad_response"),
+    (200, json.dumps({**OK, "faces": [{**OK["faces"][0], "size": 1}]}).replace(
+        '"size": 1', '"size": 1e999'), "bad_response"),
+    (200, {**OK, "faces": [{**OK["faces"][0], "score": float("nan")}]}, "bad_response"),
 ])
 async def test_each_failure_maps_to_unavailable_with_its_reason(adapter, status, body, reason):
     adapter.script = (status, body)
     result = await adapter.finder.find_faces(WITH_FACES)
     assert (result.status, result.reason, result.faces) == ("unavailable", reason, ())
+
+
+async def test_a_redirect_is_refused_and_the_picture_goes_nowhere_else(adapter):
+    received = []
+
+    async def elsewhere(request: web.Request) -> web.Response:
+        received.append(await request.read())
+        return web.json_response(OK)
+
+    async def redirect(request: web.Request) -> web.Response:
+        await request.read()
+        return web.Response(status=307, headers={"Location": str(other.make_url("/faces"))})
+
+    apps = web.Application(), web.Application()
+    apps[0].router.add_post("/faces", elsewhere)
+    apps[1].router.add_post("/faces", redirect)
+    async with TestServer(apps[0]) as other, TestServer(apps[1]) as service:
+        finder = HttpFaceFinder(str(service.make_url("/")), timeout_seconds=2)
+        result = await finder.find_faces(WITH_FACES)
+    assert (result.status, result.reason) == ("unavailable", "bad_response")
+    assert received == []
 
 
 async def test_a_slow_service_is_a_timeout(adapter):

@@ -96,14 +96,31 @@ class LearningRun:
             log.warning("recognition: a learning run ended early and changed nothing: %s", outcome)
         return outcome
 
-    async def forget_leavers(self, unit: str) -> None:
-        """Delete what is held of anyone no longer in the unit. Where people are read from files
-        nothing else notices that someone left."""
-        people = {ref.person_id for ref in await self._references.held(unit)}
-        people |= await self._sightings.people(unit)
-        for person_id, person in (await self._references.standing(unit, people)).items():
-            if person.standing == "left":
+    async def forget(self, unit: str) -> None:
+        """Delete what may no longer be held in the unit: anything of someone who left it, or whose
+        ids now include one that is off, and a reference whose post may no longer be read. Where
+        people are read from files nothing else notices a leave or a link."""
+        held = await self._references.held(unit)
+        people = {ref.person_id for ref in held} | await self._sightings.people(unit)
+        standing = await self._references.standing(unit, people)
+        for person_id, person in standing.items():
+            if person.standing in ("left", "off"):
                 await self._references.delete_person(person_id, unit=unit)
+        # What a person confirmed is theirs on their own word, not on the post's.
+        learned = [ref for ref in held if not ref.face.confirmed]
+        gone = await self._items.withdrawn(unit, {ref.face.source for ref in learned})
+        losing = {standing[ref.person_id].ids for ref in learned if ref.face.source in gone
+                  and standing[ref.person_id].standing == "nameable"}
+        for ids in sorted(losing):
+            faces = [ref.face for ref in held if ref.person_id in ids
+                     and (ref.face.confirmed or ref.face.source not in gone)]
+            still = {face.picture_sha256 for face in faces}
+            # Ended before too, so a crash between the two leaves the next tick the same loss.
+            for person_id in ids:
+                await self._sightings.retire(unit, person_id, still=still)
+            await self._references.replace(unit, ids[0], faces)
+            for person_id in ids:
+                await self._sightings.retire(unit, person_id, still=still)
 
     async def _learn(self, unit: str) -> None:
         gathered = await self._gather(await self._items.pictures(

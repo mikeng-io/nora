@@ -16,19 +16,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.api import Caller, CallerKind, OperationOutcome
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import OutcomeStatus, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_REFUSAL, PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media import FaceReferenceErasure, SqlFaceReferences
 from nora.media.domain.face_references import LearnedFace
 from nora.memory.wire import SightingErasure
 from nora.people import RecognitionOperations, SqlRecognitionChoice
-from nora.people.adapters.recognition_leave import LeaveUnitErasure
+from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
 from nora.testing.managed import FakeTopologySource
 
 PERSON = "person-face-a"
@@ -240,6 +241,48 @@ async def test_an_unknown_person_is_never_matched(engine: AsyncEngine) -> None:
         await conn.execute(sa.update(FACE_REFERENCE).values(person_id="person-face-gone"))
 
     assert await refs.for_matching(UNIT) == ()
+
+
+async def test_a_leave_during_a_learning_write_leaves_no_reference(engine: AsyncEngine) -> None:
+    refs, units = _references(engine), [UNIT]
+
+    async def member_units(person_id: str) -> tuple[str, ...]:
+        return tuple(units)
+
+    refs._member_units = member_units
+    async with engine.connect() as leaving:
+        transaction = await leaving.begin()
+        await lock_people(leaving, (PERSON, FORMER))
+        learner = asyncio.create_task(refs.replace(UNIT, PERSON, [_face(1)]))
+        await _a_lock_is_waited_on(engine, unless=learner)
+        units.clear()
+        await transaction.commit()
+
+    assert await learner == 0
+    assert await _held(engine) == []
+
+
+@pytest.mark.parametrize("how", ["accounts", "former id"])
+@pytest.mark.parametrize("off", [True, False])
+async def test_linking_an_id_that_is_off_erases_what_was_learned_of_either(
+    engine: AsyncEngine, off: bool, how: str,
+) -> None:
+    refs, choices = _references(engine), SqlRecognitionChoice(engine)
+    bindings = SqlBindingStore(engine, linked=LinkErasure(choices, recognition_erasers()))
+    linked = OTHER if how == "accounts" else "person-face-c"
+    for person in (PERSON, OTHER):
+        await refs.replace(UNIT, person, [_face(1)])
+        await _sighting(engine, UNIT, person)
+    if off:
+        await choices.turn_off((linked,), set_by=linked, erasers=())
+
+    done = await (bindings.consolidate(survivor=PERSON, former=OTHER) if how == "accounts"
+                  else bindings.add_alias(former_id=linked, person_id=PERSON))
+
+    assert done.status is OutcomeStatus.COMPLETE
+    left = [] if how == "accounts" else [(UNIT, OTHER)]
+    assert await _held(engine) == (left if off else [(UNIT, PERSON), (UNIT, OTHER)])
+    assert await _seen(engine) == set(left if off else [(UNIT, PERSON), (UNIT, OTHER)])
 
 
 def _membership(engine: AsyncEngine) -> SqlBindingStore:

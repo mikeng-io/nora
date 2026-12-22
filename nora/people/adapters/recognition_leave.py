@@ -1,9 +1,11 @@
-"""Leaving a unit erases what was learned of the person there: told by the managed membership
-store, inside the transaction that ended a membership."""
+"""Leaving a unit erases what was learned of the person there, and linking an identity to one that
+is off erases what was learned of either: told by the managed store, inside the transaction that
+ended the membership or made the link."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from typing import Protocol
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -14,6 +16,33 @@ from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_MEMBERSHIP
 from nora.people.domain.recognition import LearnedErasure
+
+
+async def _family(conn: AsyncConnection, person_id: str) -> tuple[str, ...]:
+    formers = await conn.scalars(sa.select(MANAGED_ALIAS.c.former_person_id).where(
+        MANAGED_ALIAS.c.person_id == person_id))
+    return (person_id, *sorted(formers))
+
+
+class _Choices(Protocol):
+    async def off_among(
+        self, conn: AsyncConnection, person_ids: Sequence[str],
+    ) -> Collection[str]: ...
+
+
+class LinkErasure:
+    """A person gained a former id: when any of their ids is off, all of them are."""
+
+    def __init__(self, choices: _Choices, erasers: Sequence[LearnedErasure]) -> None:
+        self._choices = choices
+        self._erasers = tuple(erasers)
+
+    async def __call__(self, conn: AsyncConnection, person_id: str) -> None:
+        ids = await _family(conn, person_id)
+        await lock_people(conn, ids)
+        if await self._choices.off_among(conn, ids):
+            for eraser in self._erasers:
+                await eraser.erase(conn, ids, unit=None)
 
 
 class LeaveUnitErasure:
@@ -43,9 +72,7 @@ class LeaveUnitErasure:
         for row in held:
             if await self._unit_of(Scope(ScopeKind(row.scope_kind), row.scope_id)) == unit:
                 return
-        formers = await conn.scalars(sa.select(MANAGED_ALIAS.c.former_person_id).where(
-            MANAGED_ALIAS.c.person_id == person_id))
-        ids = (person_id, *sorted(formers))
+        ids = await _family(conn, person_id)
         await lock_people(conn, ids)
         for eraser in self._erasers:
             await eraser.erase(conn, ids, unit=unit)

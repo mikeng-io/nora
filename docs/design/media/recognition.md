@@ -82,9 +82,10 @@ tags anyone for her to begin. She already holds the evidence:
 - **She never learns from her own answers.** Learning weighs the evidence above, never a name
   she gave, so one mistake does not teach the next.
 - **It runs again as pictures arrive**, over the pictures still held. A reference counts as the
-  post it came from, so it outlives an expired story. It goes when a better one takes its place,
-  its person removes it, or a later run gives its face to someone else or to nobody, and that last also
-  retires the sightings that rested on it. References are bounded in number and favour recent,
+  post it came from, so it outlives an expired story. It goes when a better one takes its place or
+  its person removes it. It also goes, with the sightings that rested on it, when its post is removed
+  at the source, forgotten or no longer hers to read, unless the person confirmed it, and when a
+  later run gives its face to someone else or to nobody. References are bounded in number and favour recent,
   clear and varied pictures.
 - **Someone who turned recognition off is still weighed**, in memory and only so that their face
   is not taken for someone else's. A face that fits them best is given to nobody. A person whose
@@ -154,7 +155,7 @@ exposure.
   unconfirmed sightings that came nearest to it. Its picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
-  identities.
+  identities: linking an identity to one that is off erases what was learned of either.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may

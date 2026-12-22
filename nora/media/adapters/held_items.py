@@ -135,6 +135,13 @@ class SqlHeldItems:
                 SOCIAL_ITEM,
             ).where(_I.unit == unit, *(() if since is None else (_I.recorded_at > since,)))) or 0)
 
+    async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
+        occasion = _I.network + ":" + _I.item_id
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(occasion).where(
+                _I.unit == unit, occasion.in_(sorted(occasions)),
+                ~sa.and_(*self._readable()))))
+
     async def units(self) -> tuple[str, ...]:
         async with self._engine.connect() as conn:
             return tuple(sorted(filter(None, await conn.scalars(

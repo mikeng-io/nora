@@ -21,9 +21,9 @@ from nora.media.domain.faces import (
 #: sighting in the unit that reads it.
 LookResult = Literal["found", "nothing_found", "unavailable"]
 
-#: How a person stands in a unit: may be named, is weighed but never named, has left it, or
-#: cannot be read, which decides nothing.
-Standing = Literal["nameable", "withheld", "left", "unreadable"]
+#: How a person stands in a unit: may be named, was not told so is weighed but never named, the
+#: same because they turned it off, has left it, or cannot be read, which decides nothing.
+Standing = Literal["nameable", "withheld", "off", "left", "unreadable"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +90,11 @@ class HeldItems(Protocol):
         ...
 
     async def units(self) -> tuple[str, ...]: ...
+
+    async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
+        """Which of `occasions` the unit may no longer read: removed at the source, forgotten, or
+        by someone who opted out. One that only expired is not among them."""
+        ...
 
 
 class References(Protocol):

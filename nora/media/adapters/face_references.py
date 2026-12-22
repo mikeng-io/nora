@@ -85,8 +85,7 @@ class SqlFaceReferences:
         off. Stores nothing for a person off, not told in `unit` or not in it; returns how many
         it kept."""
         ids = await self._family(person_id)
-        if (unit not in await self._notice.told(ids)
-                or unit not in await self._member_units(ids[0])):
+        if unit not in await self._notice.told(ids):
             return 0
         async with self._engine.begin() as conn:
             return await self.replace_on(conn, unit, ids, faces)
@@ -94,9 +93,11 @@ class SqlFaceReferences:
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
     ) -> int:
-        """`replace` inside the caller's transaction, under the lock, after the choice check."""
+        """`replace` inside the caller's transaction. Membership and the choice are read under
+        the lock a leave and an off take, so neither can end in between."""
         await lock_people(conn, ids)
-        if await self._choices.off_among(conn, ids):
+        if (unit not in await self._member_units(ids[0])
+                or await self._choices.off_among(conn, ids)):
             return 0
         refused = set(await conn.scalars(
             sa.select(_X.picture_sha256).where(_X.person_id.in_(ids))))
@@ -136,8 +137,9 @@ class SqlFaceReferences:
         except Exception as exc:
             raise ReferencesUnavailableError("the choice cannot be read") from exc
         return {
-            person_id: replace(person, standing="withheld")
-            if person.standing == "nameable" and off.intersection(person.ids) else person
+            person_id: replace(person, standing="off")
+            if person.standing in ("nameable", "withheld") and off.intersection(person.ids)
+            else person
             for person_id, person in found.items()
         }
 
@@ -174,10 +176,11 @@ class SqlFaceReferences:
         commits; None when they are off, left the unit, refused one of the item's pictures, or
         no longer hold the reference from the picture `reference`."""
         ids = await self._identity_ids(person_id)
-        if not ids or unit not in await self._member_units(ids[0]):
+        if not ids:
             return None
         await lock_people(conn, ids)
-        if await self._choices.off_among(conn, ids):
+        if (unit not in await self._member_units(ids[0])
+                or await self._choices.off_among(conn, ids)):
             return None
         i = SOCIAL_ITEM.c
         refused = sa.exists().where(

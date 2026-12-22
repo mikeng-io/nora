@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from nora.agent.egress import scan_reply
 from nora.agent.markdown import render_markdown
@@ -66,11 +67,15 @@ def test_without_a_portal_address_the_notice_is_refused(caplog: pytest.LogCaptur
     ("http://localhost:8000", True), ("https://faces.example.com", False),
     ("http://192.0.2.10:8000", False), ("face-recogniser:8000", False), ("", False),
 ])
-def test_a_matcher_not_known_to_be_on_this_machine_refuses_the_notice(
-    url: str, local: bool, caplog: pytest.LogCaptureFixture,
+def test_recognition_cannot_be_enabled_with_a_matcher_not_known_to_be_on_this_machine(
+    url: str, local: bool,
 ) -> None:
-    assert (_build(recognition={"url": url}) is not None) is local
-    assert ("not on this machine" in caplog.text) is not local
+    assert RecognitionConfig(url=url).enabled is False
+    if local:
+        assert RecognitionConfig(enabled=True, url=url).url == url
+    else:
+        with pytest.raises(ValidationError, match="must be on this machine"):
+            RecognitionConfig(enabled=True, url=url)
 
 
 @pytest.mark.parametrize(("delivery", "ledger", "ledgered", "outcome"), [

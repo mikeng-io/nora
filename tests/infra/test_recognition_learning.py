@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
+from nora.app.composition_recognition import recognition_erasers
 from nora.domain.faces import FaceResult
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import FACE_REFERENCE
+from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM
+from nora.media.adapters.held_items import SqlHeldItems
 from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
 from nora.media.app.face_learning_run import RunLimits
 from nora.media.app.recognition_loop import RecognitionLoop
+from nora.memory import wire
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
 from tests.unit.face_fixtures import SETTINGS, Album
 
@@ -168,6 +173,63 @@ async def test_leaving_deletes_a_persons_references_and_hides_their_sightings_th
     assert await world.sighted("both", FAMILY) == ["ada"]
 
 
+async def test_linking_someone_who_is_off_to_an_id_already_learned_forgets_both(
+    world: World,
+) -> None:
+    await world.learned("ada", "bea")
+    await world.post("both", "ada", world.picture("ada", "bea"))
+    await world.perception().tick()
+    await world.choices.turn_off(("bea-old",), set_by="bea-old", erasers=recognition_erasers())
+    world.access = type(world.access)(
+        file_persons=replace(world.persons, _subject_aliases={"bea-old": "bea"}),
+        file_policy=world.policy)
+
+    await _loop(world).tick()
+
+    assert "bea" not in await world.held()
+    assert await world.sighted("both") == ["ada"]
+
+
+async def _forgotten(world: World, item_id: str) -> None:
+    await wire.memory_intake(world.engine).forget(
+        unit=FRIENDS, author="ada", targets=(await world.graph_id(item_id),),
+        at=await world.clock())
+
+
+async def _removed(world: World, item_id: str) -> None:
+    await world.store.record_state(network="instagram", item_id=item_id, state="gone")
+
+
+async def _expired(world: World, item_id: str) -> None:
+    async with world.engine.begin() as conn:
+        await tombstone_items(conn, SOCIAL_ITEM, SOCIAL_ITEM.c.item_id == item_id)
+
+
+@pytest.mark.parametrize(("end", "kept"), [(_forgotten, 13), (_removed, 13), (_expired, 14)])
+async def test_a_reference_goes_with_a_post_taken_back_and_outlives_one_that_expired(
+    world: World, end: Any, kept: int,
+) -> None:
+    await world.learned("ada")
+    await end(world, "old-ada-3")
+    await _loop(world, _ForgetOnly(world.learning())).tick()
+    assert await world.held() == {"ada": kept}
+
+
+async def test_someone_who_opts_out_of_social_reading_is_no_longer_known_by_face(
+    world: World,
+) -> None:
+    await world.learned("ada", "bea")
+    await world.post("both", "bea", world.picture("ada", "bea"))
+    await world.perception().tick()
+    assert await world.sighted("both") == ["ada", "bea"]
+    world.items = SqlHeldItems(world.engine, opted_out=frozenset({"ada"}))
+
+    await _loop(world).tick()
+
+    assert await world.held() == {"bea": 14}
+    assert await world.sighted("both") == ["bea"]
+
+
 async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     world: World,
 ) -> None:
@@ -190,11 +252,19 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     assert world.finder.calls == []
 
 
+class _ForgetOnly:
+    def __init__(self, learning: Any) -> None:
+        self.forget = learning.forget
+
+    async def run(self, unit: str) -> str:
+        return "stopped_early"
+
+
 class _NoLearning:
     async def run(self, unit: str) -> str:
         return "stopped_early"
 
-    async def forget_leavers(self, unit: str) -> None: ...
+    async def forget(self, unit: str) -> None: ...
 
 
 async def test_an_item_too_long_to_finish_does_not_keep_the_others_waiting(world: World) -> None:
@@ -225,7 +295,7 @@ async def test_a_run_comes_daily_or_after_enough_new_items(world: World) -> None
             runs.append(unit)
             return "complete"
 
-        async def forget_leavers(self, unit: str) -> None: ...
+        async def forget(self, unit: str) -> None: ...
 
     await world.post("p0", "cy", world.picture("cy"))
     loop = _loop(world, Counted())

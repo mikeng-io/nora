@@ -249,18 +249,14 @@ def build_recognition_notifier(
     cfg: Any, engine: Any, room: FireRoom, *, is_live: Callable[[str], bool],
     doctrine_store: DoctrineStore, metrics: Any, clock: Callable[[], datetime],
 ) -> RecognitionNotifier | None:
-    """The notifier, or None where nobody may be told: recognition or its notice is off, there
-    is no page to turn it off on, or the matcher is not local and the words would be false."""
+    """The notifier, or None where nobody may be told: recognition or its notice is off, or
+    there is no page to turn it off on."""
     recognition = cfg.media.recognition
     if not (recognition.enabled and recognition.notice_enabled):
         return None
     if not cfg.documents.public_url:
         log.error("recognition notice refused: [documents] public_url is not set, so nobody "
                   "could turn recognition off")
-        return None
-    if not recognition.matcher_is_local:
-        log.error("recognition notice refused: [media.recognition] url is not on this machine, "
-                  "so the notice would be false")
         return None
     return RecognitionNotifier(
         notices=SqlRecognitionNotice(engine), access=room.access, policy=room.policy,
