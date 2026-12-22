@@ -36,9 +36,6 @@ if TYPE_CHECKING:
 #: may examine: a page short of its limit is partial only past this many hidden candidates.
 MIN_BATCH = 251
 ROUNDS = 4
-#: Edges admitted in one piece: their ids and both ends stay far below a statement's limit
-#: of 32,767 parameters.
-ADMIT_PIECE = 4000
 
 Key = tuple[datetime, str]
 
@@ -188,42 +185,52 @@ async def open_rows_range(
 async def holding_lines(
     session: _MemberSession, sources: tuple[str, ...],
 ) -> GraphReadResult[GraphEdge]:
-    """The lines leaving `sources` whose both ends the member may see, in source order, read on
-    until a row has one more than it may carry, so a hidden end never counts. A row past its
-    lines or its examined edges, or a page past its lines, makes the answer partial."""
+    """The lines leaving `sources` whose both ends the member may see, in source order. A row,
+    and then the page, is read until it has one line more than it carries, so a hidden end never
+    counts; rows after the page's cut have none. Past either, or a row's examined edges, partial."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
+    place = {source: index for index, source in enumerate(sources)}
     kept: dict[str, list[GraphEdge]] = {source: [] for source in sources}
     examined, after = dict.fromkeys(sources, 0), dict.fromkeys(sources, "")
-    walking, stop = list(sources), None
+    walking, stop, cut, shown = list(sources), None, len(sources), 0
     try:
         async with asyncio.timeout_at(session._deadline):
             while walking:
                 found = await outbound_edge_ids(
                     session._conn, session.unit, tuple((key, after[key]) for key in walking),
                     LINES_PER_ROW + 1)
-                admitted = await _admitted_lines(session, tuple(key for _, key in found))
                 by_source: dict[str, list[str]] = {}
                 for source, key in found:
                     by_source.setdefault(source, []).append(key)
-                following = []
-                for source in walking:
-                    keys = by_source.get(source, [])
-                    examined[source] += len(keys)
-                    kept[source] += [admitted[key] for key in keys if key in admitted]
-                    if len(keys) <= LINES_PER_ROW or len(kept[source]) > LINES_PER_ROW:
-                        continue
-                    if examined[source] >= LINES_EXAMINED_PER_ROW:
-                        stop = GraphStop("edges", "candidates")
-                        continue
-                    after[source] = keys[-1]
-                    following.append(source)
-                walking = following
+                queue, following = list(walking), []
+                while queue and shown <= LINES_PER_PAGE:
+                    # At most a page's lines and a row's edges: one statement takes them.
+                    piece = _piece(queue, by_source, LINES_PER_PAGE + 1 - shown)
+                    ids = tuple(key for source in piece for key in by_source.get(source, ()))
+                    admitted = await _admitted_lines(session, ids)
+                    for source in piece:
+                        keys = by_source.get(source, [])
+                        examined[source] += len(keys)
+                        carried = min(len(kept[source]), LINES_PER_ROW)
+                        kept[source] += [admitted[key] for key in keys if key in admitted]
+                        shown += min(len(kept[source]), LINES_PER_ROW) - carried
+                        if shown > LINES_PER_PAGE:
+                            cut = min(cut, place[source] + 1)
+                            break
+                        if len(keys) <= LINES_PER_ROW or len(kept[source]) > LINES_PER_ROW:
+                            continue
+                        if examined[source] >= LINES_EXAMINED_PER_ROW:
+                            stop = GraphStop("edges", "candidates")
+                            continue
+                        after[source] = keys[-1]
+                        following.append(source)
+                walking = [source for source in following if place[source] < cut]
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))
     except (sa.exc.SQLAlchemyError, TimeoutError):
         return GraphReadResult("unavailable", cause="statement_failed")
-    if any(len(lines) > LINES_PER_ROW for lines in kept.values()):
+    if any(len(kept[source]) > LINES_PER_ROW for source in sources[:cut]):
         stop = stop or GraphStop("edges", "rows")
     lines = [edge for source in sources for edge in sorted(
         kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target))]
@@ -235,14 +242,22 @@ async def holding_lines(
     return GraphReadResult("ok", tuple(lines))
 
 
+def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list[str]:
+    """Whole sources off the front of `queue` until their edges reach `need`."""
+    piece = [queue.pop(0)]
+    count = len(by_source.get(piece[0], ()))
+    while queue and count < need:
+        count += len(by_source.get(queue[0], ()))
+        piece.append(queue.pop(0))
+    return piece
+
+
 async def _admitted_lines(session: _MemberSession, ids: tuple[str, ...]) -> dict[str, GraphEdge]:
-    """Each edge of `ids` the member may see with both its ends, in pieces a statement takes."""
-    lines: dict[str, GraphEdge] = {}
-    for start in range(0, len(ids), ADMIT_PIECE):
-        admitted, ends = await session._admit_with_endpoints(ids[start:start + ADMIT_PIECE])
-        # A deleted source's tombstone says no more where it was said: no line is drawn to it.
-        gone = {key for key, (route, _, _) in ends.items() if route.tombstoned}
-        for key, row in session._structural_rows(admitted).items():
-            if row.edge is not None and row.state == "live" and row.edge.target not in gone:
-                lines[key] = row.edge
-    return lines
+    """Each edge of `ids` the member may see with both its ends."""
+    if not ids:
+        return {}
+    admitted, ends = await session._admit_with_endpoints(ids)
+    # A deleted source's tombstone says no more where it was said: no line is drawn to it.
+    gone = {key for key, (route, _, _) in ends.items() if route.tombstoned}
+    return {key: row.edge for key, row in session._structural_rows(admitted).items()
+            if row.edge is not None and row.state == "live" and row.edge.target not in gone}

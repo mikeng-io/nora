@@ -30,13 +30,13 @@ from nora.memory.app.member_reads import MemberAccess, MemberGraph
 from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
 from nora.web.v1 import CollectionRoute
 
-
 HOLDINGS_DESCRIPTION = (
     "What Nora holds, her claims and intentions, as the signed-in person may see them: a window "
     "of time newest first (90 days before `until` by default, a year at most), or every open "
     "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
     "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
-    "and in a window an earlier `until` reads past them."
+    "and in a window an earlier `until` reads past them. A row carries at most 64 lines and a "
+    "page 8,000; past either the page is not complete, and rows after the page's cut carry none."
 )
 
 

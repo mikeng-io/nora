@@ -14,6 +14,8 @@ from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, REGISTRY
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters import query_engine_holdings as holdings_engine
+from nora.memory.domain.holdings import LINES_PER_PAGE, LINES_PER_ROW
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.policy import Policy
 from tests.infra.test_graph_holdings import (
@@ -54,6 +56,8 @@ async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[s
                     {"id": row["id"], "unit": UNIT, "kind": kind, "table_name": kind}
                     for row in piece])
                 await conn.execute(sa.insert(table), piece)
+        # A bulk load leaves the planner's counts behind; a live database's are kept current.
+        await conn.exec_driver_sql("ANALYZE edge")
 
 
 async def _targets(scenario: Any, count: int) -> list[str]:
@@ -85,10 +89,18 @@ async def test_a_row_with_more_admitted_lines_than_it_may_carry_is_partial(door,
 
 
 async def test_a_page_of_many_rows_with_40_lines_each_answers_and_stops_at_its_lines(
-    door, scenario,
+    door, scenario, monkeypatch,
 ):
-    """850 rows of 40 edges send 34,000 edge ids to admission: more than one statement takes,
-    so they are admitted in pieces; the page then stops at 8,000 lines and says so."""
+    """850 rows of 40 edges: lines are admitted in source order until the page has its 8,000,
+    so the first 200 rows carry theirs, the rows after the cut none, and the page says so."""
+    admitted: list[int] = []
+    admit = holdings_engine._admitted_lines
+
+    async def counted(session: Any, ids: tuple[str, ...]) -> Any:
+        admitted.append(len(ids))
+        return await admit(session, ids)
+
+    monkeypatch.setattr(holdings_engine, "_admitted_lines", counted)
     targets = await _targets(scenario, 40)
     sources = [f"claim:many-{n:04}" for n in range(850)]
     await _bulk(scenario, [
@@ -98,7 +110,8 @@ async def test_a_page_of_many_rows_with_40_lines_each_answers_and_stops_at_its_l
     assert (status, body["outcome"]) == (200, "ok"), body["from"]
     page = body["payload"]
     assert len(page["items"]) == 850 and page["complete"] is False
-    assert sum(len(item["lines"]) for item in page["items"]) == 8000
+    assert [len(item["lines"]) for item in page["items"]] == [40] * 200 + [0] * 650
+    assert sum(admitted) <= LINES_PER_PAGE + LINES_PER_ROW + 1, admitted
 
 
 async def test_no_line_is_drawn_to_a_deleted_source_or_along_a_tombstoned_edge(door, scenario):
