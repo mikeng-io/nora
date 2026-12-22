@@ -139,8 +139,8 @@ export type Holding = {
   due_at: string | null; ended_at: string | null; ending: "achieved" | "dropped" | "leaked" | "ceased" | "unknown" | null;
   lines: HoldingLine[];
 };
-/** One row alone, with the address of its thread where it has one. */
-export type HoldingWhole = Holding & { thread: string | null };
+/** One row alone, with the unit it is of and the address of its thread where it has one. */
+export type HoldingWhole = Holding & { unit: string; thread: string | null };
 /** A page may hold fewer rows than it was asked for. */
 export type Holdings = { items: Holding[]; order: "newest"; complete: boolean; next_cursor: string | null };
 /** A stretch of time, from `since` and up to but without `until`, or whatever is still open, however old. */

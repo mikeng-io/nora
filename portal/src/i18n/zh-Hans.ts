@@ -213,6 +213,7 @@ export const hans: Catalogue = {
   "graph.asItStands": "她相信的事，一律按现在的看法显示。",
   "graph.weave": "看它怎样织成",
   "graph.quote": "“{words}”",
+  "graph.questioned": "有人质疑：{words}",
   "graph.private": "私下告诉 Nora 的话，内容只留在那里。",
   "graph.due": "{time} 到期",
   "graph.until": "直到 {time}",

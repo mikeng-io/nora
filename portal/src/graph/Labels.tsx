@@ -9,7 +9,7 @@ import type { Held } from "./holdings";
 import { DAY, dueOf, mattersOf, NORA, STRIP, type Graph, type Knot } from "./model";
 import type { Scene } from "./scene";
 import { firstOf, ticksOf } from "./ticks";
-import { saidOf, wordsOf } from "./words";
+import { labelOf } from "./words";
 
 const TICKS = 14, TAGS = 22;
 /** How often it is worked out anew which rows speak, in ms, and for how many of them words are asked for at a time. */
@@ -54,7 +54,7 @@ function Flag({ k, graph, open }: { k: Knot; graph: Graph; open: (k: Knot) => vo
   const due = dueOf(k, graph.present);
   return (
     <button className={due === null ? "gflag" : "gflag will"} data-flag={k.row.id} onClick={() => open(k)}>
-      <b>{wordsOf(k)}</b>
+      <b>{labelOf(k)}</b>
       {due !== null && <span className="will-t">{t("room.nextAt", { time: clock(new Date(graph.zero + due * DAY).toISOString()) })}</span>}
       <i />
     </button>
@@ -146,7 +146,7 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       for (const { k, x, y } of found.sort((a, b) => a.rank - b.rank)) {
         if (chosen.length >= tags.length) break;
         if (!k.read || x <= left || x >= right - 90) continue;
-        const w = Math.min(190, wordsOf(k).length * 7);
+        const w = Math.min(190, labelOf(k).length * 7);
         if (!free(x + 12, y - 18, w, 38)) continue;
         taken.push({ x: x + 12, y: y - 18, w, h: 38 });
         chosen.push(k);
@@ -165,7 +165,7 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       const k = said[i];
       shown(el, !!k);
       if (!k) return;
-      const text = saidOf(k);
+      const text = labelOf(k);
       if (el.textContent !== text) (el.textContent = text, el.dataset.kind = k.row.kind);
       const [x, y] = s.see(k.t, k.y, k.z);
       put(el, x + 12, y - 9);

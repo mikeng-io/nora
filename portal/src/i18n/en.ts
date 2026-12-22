@@ -214,6 +214,7 @@ export const en = {
   "graph.asItStands": "What she believes is shown as it stands now.",
   "graph.weave": "Watch it being woven",
   "graph.quote": "“{words}”",
+  "graph.questioned": "Questioned: {words}",
   "graph.private": "Said to Nora in private. The words stay there.",
   "graph.due": "Due {time}",
   "graph.until": "Until {time}",

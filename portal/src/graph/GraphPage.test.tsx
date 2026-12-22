@@ -7,7 +7,7 @@ import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
 import GraphPage, { type GraphSearch } from "./GraphPage";
-import { ben, given, hours, matter, memory, nora, NOW, row, surface } from "./testing";
+import { ben, given, hours, line, matter, memory, nora, NOW, row, surface } from "./testing";
 
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
@@ -90,9 +90,9 @@ test("a matter is told to its end though nothing says when its next step is due,
 });
 
 test("a belief is worded as it stands: held, held at the time, or questioned and then never as sure", async () => {
-  const told = async (more: Partial<Holding>) => {
-    await open(matter().map((r) => (r.id === "belief" ? { ...r, ...more } : r)), { row: "belief" });
-    const words = find(".gself").textContent!;
+  const told = async (more: Partial<Holding>, id = "belief", where = ".gself") => {
+    await open([...matter().map((r) => (r.id === "belief" ? { ...r, ...more } : r)), row("leans", "claim", "trait", 2, { state: "current", lines: line("draws_on", "belief") })], { row: id });
+    const words = find(where).textContent!;
     await act(async () => root!.unmount());
     return words;
   };
@@ -101,6 +101,7 @@ test("a belief is worded as it stands: held, held at the time, or questioned and
   const questioned = await told({ state: "disputed" });
   expect(questioned).toContain("questioned");
   expect(questioned).not.toMatch(/sure of it/);
+  expect(await told({ state: "disputed" }, "leans", ".gside")).toContain("questioned");
 });
 
 test("the keyboard walks only what is there at the moment shown", async () => {
@@ -267,4 +268,42 @@ test("what may not be seen any more goes from the page at once", async () => {
   await pass(100);
   expect(box.textContent).not.toContain("words of belief");
   expect(find(".gnote").textContent).toContain("not there");
+});
+
+test("the list asks for the words of what it shows and of what comes next, and of nothing else", async () => {
+  await open(Array.from({ length: 200 }, (_, i) => row(`said-${i}`, "item", "message", 24 * (i / 4 + 1), { by: "ann" })));
+  nora.words = [];
+  await click(find(".glistb"));
+  await click(find(".glist .chip[aria-pressed=false]"));
+  await pass(100);
+  expect([...box.querySelectorAll(".glist .li")].map((l) => /words of said-\d+/.test(l.textContent!))).toEqual(Array.from({ length: 60 }, () => true));
+  expect(new Set(nora.words.flat())).toEqual(new Set(Array.from({ length: 120 }, (_, i) => `said-${i}`)));
+});
+
+test("a sentence that somebody questions says so wherever it stands alone in the picture", async () => {
+  await open([row("talk", "item", "message", 30, { by: "ann" }), row("matter", "claim", "situation", 20, { state: "disputed" }), row("doubted", "claim", "fact", 10, { state: "disputed" }), row("held", "claim", "fact", 40, { state: "current" })]);
+  expect(find("[data-flag=matter]").textContent).toBe("Questioned: words of matter");
+  find(".gstage").focus();
+  for (let i = 0; i < 2; i++) await press("+");
+  const tags = [...box.querySelectorAll(".gtag")].map((el) => el.textContent);
+  expect(tags).toEqual(expect.arrayContaining(["Questioned: words of doubted", "words of held"]));
+});
+
+test("a row that is let go of while it is read leaves the page by itself, and a part that is missing is said", async () => {
+  await open(matter(), { row: "belief" });
+  expect(find(".gself").textContent).toContain("words of belief");
+  nora.rows = nora.rows.filter((r) => r.id !== "belief");
+  await act(async () => { void client.invalidateQueries(); });
+  await pass(200);
+  expect(box.textContent).not.toContain("words of belief");
+  expect(find(".gnote").textContent).toMatch(/not there/);
+  await act(async () => go({ row: "talk" }));
+  nora.lacks = ["talk"];
+  await act(async () => { void client.invalidateQueries(); });
+  await pass(60_000);
+  expect(find(".gself").textContent).toContain("words of talk");
+  expect(find(".gnote").textContent).toContain("could not be read");
+  nora.lacks = [];
+  await pass(130_000);
+  expect(find(".gnote").textContent).not.toContain("could not be read");
 });

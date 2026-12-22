@@ -74,7 +74,7 @@ function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey;
       <button className="gto" onClick={() => open(k)}>
         <i className="gpin" data-pin={k.row.id} />
         <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
-        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? clock(k.row.at)].join(" · ")}</span>
+        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? clock(k.row.at)].join(" · ")}</span>
       </button>
     </li>
   );

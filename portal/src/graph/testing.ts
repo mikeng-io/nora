@@ -33,43 +33,55 @@ export async function graphOf(rows: Holding[], me = "ben") {
 }
 
 /** Whoever answers for the rows, a few to a page, and what was asked: of the shape, of words and of single rows. */
-export const nora = {
-  rows: [] as Holding[], page: 1_000, whole: true,
-  /** How long words take, in ms. */
+const fresh = {
+  page: 1_000, whole: true,
+  /** How many rows come at once when they are asked for by name, and which are left out of an answer that says it is not whole. */
+  gives: 50, lacks: [] as string[],
+  /** How long an answer takes, in ms. */
   takes: 0,
-  shapes: [] as HoldingsAsked[], words: [] as string[][], ones: [] as string[],
+  /** The unit of a row that is in another than the rest. */
+  units: {} as Record<string, string>,
   /** What is not answered, by what is asked for. */
   silent: null as "shapes" | "words" | null,
-  begin(rows: Holding[]) { Object.assign(nora, { rows, page: 1_000, whole: true, takes: 0, shapes: [], words: [], ones: [], silent: null }); },
+};
+export const nora = {
+  ...fresh, rows: [] as Holding[], shapes: [] as HoldingsAsked[], words: [] as string[][], ones: [] as string[],
+  begin(rows: Holding[]) { Object.assign(nora, { ...fresh, rows, shapes: [], words: [], ones: [] }); },
 };
 const ok = <T>(payload: T): Read<T> => ({ outcome: "ok", when: hours(0), payload });
-const answer = (items: Holding[], next_cursor: string | null = null): Holdings => ({ items, order: "newest", complete: nora.whole, next_cursor });
+/** Some rows, from one on and so many at a time, without those that are left out. */
+function answer(rows: Holding[], from: number, many: number): Read<Holdings> {
+  const items = rows.filter((r) => !nora.lacks.includes(r.id)), to = from + many;
+  return ok({ items: items.slice(from, to), order: "newest", complete: nora.whole && items.length === rows.length, next_cursor: to < items.length ? String(to) : null });
+}
 const away: Read<never> = { outcome: "unavailable", when: hours(0), payload: null };
+const unitOf = (r: Holding) => nora.units[r.id] ?? "unit";
+const taking = async () => { if (nora.takes) await new Promise((go) => setTimeout(go, nora.takes)); };
 export const answers = {
   async holdings(asked: HoldingsAsked): Promise<Read<Holdings>> {
     nora.shapes.push(asked);
+    await taking();
     if (nora.silent === "shapes") return away;
-    const all = nora.rows.filter((r) => ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at >= asked.since && (!asked.until || r.at < asked.until)))
+    const all = nora.rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at >= asked.since && (!asked.until || r.at < asked.until)))
       .sort((a, b) => b.at.localeCompare(a.at)).map((r) => ({ ...r, text: null }));
-    const from = Number(asked.cursor ?? 0), to = from + Math.min(asked.limit, nora.page);
-    return ok(answer(all.slice(from, to), to < all.length ? String(to) : null));
+    return answer(all, Number(asked.cursor ?? 0), Math.min(asked.limit, nora.page));
   },
-  async holdingWords(_: string, ids: string[]): Promise<Read<Holdings>> {
+  async holdingWords(unit: string, ids: string[]): Promise<Read<Holdings>> {
     nora.words.push(ids);
-    if (nora.takes) await new Promise((go) => setTimeout(go, nora.takes));
-    return nora.silent === "words" ? away : ok(answer(nora.rows.filter((r) => ids.includes(r.id))));
+    await taking();
+    return nora.silent === "words" ? away : answer(nora.rows.filter((r) => unitOf(r) === unit && ids.includes(r.id)), 0, nora.gives);
   },
   async holding(id: string): Promise<Read<HoldingWhole>> {
     nora.ones.push(id);
     if (nora.silent === "words") return away;
     const r = nora.rows.find((o) => o.id === id);
-    return ok(r ? { ...r, thread: r.id === "aim" ? "thread-of-aim" : null } : null) as Read<HoldingWhole>;
+    return ok(r ? { ...r, unit: unitOf(r), thread: r.id === "aim" ? "thread-of-aim" : null } : null) as Read<HoldingWhole>;
   },
 };
-/** Somebody's own memory of the page, who is in one room. */
-export function memory() {
+/** Somebody's own memory of the page, who is in one room of each unit. */
+export function memory(...units: string[]) {
   const client = newCache();
-  client.setQueryData(["rooms"], { outcome: "ok", when: hours(0), payload: { items: [{ ...room, unit: "unit" }] } });
+  client.setQueryData(["rooms"], { outcome: "ok", when: hours(0), payload: { items: (units.length ? units : ["unit"]).map((unit) => ({ ...room, unit })) } });
   return client;
 }
 

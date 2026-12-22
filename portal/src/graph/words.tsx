@@ -33,6 +33,8 @@ export const wordsOf = ({ row: r, read }: Knot): string => (!read ? "…" : r.te
 /** Whether the words are somebody's own, to be shown as they were said. */
 export const quoted = ({ row: r }: Knot) => !!r.text && r.form === "message";
 export const saidOf = (k: Knot) => (quoted(k) ? t("graph.quote", { words: k.row.text! }) : wordsOf(k));
+/** The words of a row where they stand alone in the picture, so they say themselves that somebody questions them. */
+export const labelOf = (k: Knot) => (k.read && k.row.state === "disputed" ? t("graph.questioned", { words: wordsOf(k) }) : saidOf(k));
 /** The words of a row where they are read; they come in softly when they were still on their way. */
 export const Words = ({ k }: { k: Knot }) => <span key={String(k.read)} className="gwd">{saidOf(k)}</span>;
 

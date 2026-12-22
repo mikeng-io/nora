@@ -95,8 +95,9 @@ rules decide which rows are there, and whose words. Five things follow for a pic
   under You takes it out of the picture at once; what had been said stays.
 - **What people said in a direct room is there for its holder without its words**, so that a
   belief can be seen to rest on something said in private. Nora's own sentence is shown to them.
-- **A row that is no longer visible when its words are asked for leaves the picture**, with every
-  line to it, and nothing says that it was there.
+- **A row that is no longer visible leaves the picture** with its words and every line to it, and
+  nothing says that it was there. Only an answer that is whole decides that: a row that a part of
+  an answer lacks stays, the place says that something is missing, and it is asked for again.
 - What Nora believes about someone's character is in that person's picture and in nobody else's.
 
 ## The read
@@ -122,8 +123,11 @@ two steps, because only one of them decides what the picture looks like:
 - **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
   Other words are read only where somebody looks.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
-  else. Coming back asks only for what is new and for what became of what was open. When less may
-  be seen than before, all of it is let go at once and read anew.
+  else. What is shown becomes true again by itself: when the place is looked at again, when notices
+  come again after a break, and on a notice, the shape that is loaded is read again and replaces what
+  is held, without anything moving, and however many notices come it is not read without a pause. A
+  row that is opened is always read again. When less may be seen than before, all of it is let go at
+  once and read anew.
 
 ## Without the picture
 

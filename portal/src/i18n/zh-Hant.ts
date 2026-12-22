@@ -213,6 +213,7 @@ export const hant: Catalogue = {
   "graph.asItStands": "她相信的事，一律以現在的看法顯示。",
   "graph.weave": "看它怎樣織成",
   "graph.quote": "「{words}」",
+  "graph.questioned": "有人質疑：{words}",
   "graph.private": "私下告訴 Nora 的話，內容只留在那裏。",
   "graph.due": "{time} 到期",
   "graph.until": "直到 {time}",

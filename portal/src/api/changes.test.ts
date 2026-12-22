@@ -42,6 +42,14 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
+  client.setQueryData(["graph"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect([stale(["graph"]), stale(["claims"]), client.getQueryData(["graph"])]).toEqual([true, false, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect(client.getQueryData(["graph"])).toBeUndefined();
+});
+
 test("a page that listens again reads again, and waits longer each time it is refused", () => {
   Stream.all[0]!.onopen();
   expect([live.get(), stale(line("a"))]).toEqual([true, true]);

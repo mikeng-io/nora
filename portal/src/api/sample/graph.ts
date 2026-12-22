@@ -51,7 +51,7 @@ function tell(now: Date): HoldingWhole[] {
   const add = (row: New, at: number): HoldingWhole => {
     const made: HoldingWhole = {
       id: row.id ?? `row-${(seq++).toString(36)}`, by: null, people: Object.values(people).filter((p) => p.id === row.by), room: null, reasoning: null, confidence: null, state: null,
-      due_at: null, ended_at: null, ending: null, lines: [], thread: null, at: new Date(at).toISOString(), ...row,
+      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, at: new Date(at).toISOString(), ...row,
     };
     rows.push(made);
     return made;
@@ -263,7 +263,7 @@ function everything(): Map<string, HoldingWhole> {
   return told;
 }
 const goesOn = (r: HoldingWhole) => r.state === "open" || (r.form === "situation" && (r.state === "current" || r.state === "disputed"));
-const page = (rows: HoldingWhole[], next: string | null = null): Holdings => ({ items: rows.map(({ thread: _, ...row }) => row), order: "newest", complete: true, next_cursor: next });
+const page = (rows: HoldingWhole[], next: string | null = null): Holdings => ({ items: rows.map(({ thread: _, unit: __, ...row }) => row), order: "newest", complete: true, next_cursor: next });
 
 export function holdings({ unit, cursor, limit, ...asked }: HoldingsAsked): Holdings {
   const { since, until } = "since" in asked ? asked : {};

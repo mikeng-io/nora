@@ -2,8 +2,8 @@ import { onlineManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Holding } from "../api/proposed";
 import { graphQuery, SLICES, WINDOW, type Held } from "./holdings";
-import { lineSize } from "./loom";
-import type { Knot } from "./model";
+import { lineSize, markSize } from "./loom";
+import type { Graph, Knot } from "./model";
 import { hours, line, matter, memory, nora, NOW, row } from "./testing";
 import { wordsOf } from "./words";
 
@@ -148,7 +148,7 @@ test("a row that may not be seen any more leaves no trace, and nobody asks for i
   const count = asked().length;
   await held.follow(now.of("belief")!, 2);
   expect(await held.one("talk")).toBeNull();
-  expect([asked().length, nora.ones]).toEqual([count, []]);
+  expect([asked().length, nora.ones]).toEqual([count, ["talk"]]);
 });
 
 test("a read that fails is said to, and asked again after a while, but only while somebody looks", async () => {
@@ -167,10 +167,27 @@ test("a read that fails is said to, and asked again after a while, but only whil
   leave();
   const count = nora.words.length;
   await pass(60_000);
-  expect(nora.words.length).toBeLessThanOrEqual(count + 1);
+  expect(nora.words.length).toBe(count);
 });
 
-test("who comes back has what was read at once, and asks only for what is new and what became of what was open", async () => {
+test("it waits longer after each read that failed, up to a minute, and not at all in a tab nobody sees", async () => {
+  nora.begin(matter());
+  nora.silent = "words";
+  await look();
+  const at: number[] = [];
+  for (let s = 0; s <= 200; s++) { while (at.length < nora.words.length) at.push(s); await pass(1_000); }
+  expect(at.slice(1).map((s, i) => s - at[i]!)).toEqual([5, 10, 20, 40, 60, 60]);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  await pass(600_000);
+  expect(nora.words).toHaveLength(at.length);
+  nora.silent = null;
+  hidden.mockRestore();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(1);
+  expect(nora.words).toHaveLength(at.length + 1);
+});
+
+test("who comes back has what was read at once, and what became of it when it was read again", async () => {
   nora.begin(matter());
   const { client, leave, held } = await look();
   held.say(held.graph.get().knots);
@@ -179,13 +196,13 @@ test("who comes back has what was read at once, and asks only for what is new an
   leave();
   await pass(3_600_000);
   nora.rows = [...nora.rows.map((r): Holding => (r.id === "aim" ? { ...r, state: "ended", ending: "achieved", ended_at: hours(0.8), lines: [...r.lines, ...line("closed_by", "thanks")] } : r)), row("thanks", "item", "message", -0.8, { by: "ann" })];
-  Object.assign(nora, { shapes: [], words: [] });
+  nora.words = [];
   const again = new QueryObserver(client, graphQuery("ben"));
   expect(again.getCurrentResult().data).toBe(held);
   left.push(again.subscribe(() => {}));
   await pass(50);
-  expect(nora.shapes.map((a) => ("since" in a ? a.since : "open"))).toEqual([hours(-1), "open"]);
-  expect(nora.words[0]).toEqual(["aim"]);
+  // The words of what did not change are not read again.
+  expect(asked()).toEqual(["aim"]);
   const now = held.graph.get();
   expect(now.of("aim")).toBe(place);
   expect([place.t, place.y, place.z]).toEqual(at);
@@ -194,6 +211,11 @@ test("who comes back has what was read at once, and asks only for what is new an
   expect(ids(place.after.map((l) => l.to))).toEqual(["step", "thanks"]);
   expect(ids(now.knots).at(-1)).toBe("thanks");
   expect(now.present).toBeCloseTo(1 / 24, 3);
+  // Nor are those of what changed, once they were.
+  await pass(60_000);
+  await held.renew();
+  await pass(50);
+  expect(asked().filter((id) => id === "aim")).toEqual(["aim"]);
 });
 
 test("nothing one person read is there for the next, nor kept on the device", async () => {
@@ -225,4 +247,143 @@ test("what was let go of because less may be seen is gone at once and read from 
   nora.rows = [said("hello", 0)];
   await now.renew();
   expect(now.graph.get().lanes.map((l) => l.by)).toEqual(["ben", "ann", null, "nora"]);
+});
+
+/** All that is drawn, whichever layer it is in. */
+const drawn = ({ layers, air }: Graph) => [...layers, air].flatMap(({ lines, marks }) => [[lines, lineSize] as const, [marks, markSize] as const].flatMap(([all, size]) => Array.from({ length: all.length / size }, (_, i) => all.slice(i * size, (i + 1) * size).join()))).toSorted();
+const readings = () => nora.shapes.filter((a) => "open" in a).length;
+
+test("an answer in part takes nothing away: that something is missing is said, and it is asked for again", async () => {
+  nora.begin(matter());
+  const { held } = await look();
+  nora.lacks = ["belief"];
+  nora.rows = nora.rows.filter((r) => r.id !== "talk");
+  held.say(held.graph.get().knots);
+  await pass(100);
+  const { of } = held.graph.get();
+  expect(["talk", "belief", "aim"].map((id) => of(id)?.read)).toEqual([false, false, true]);
+  expect([held.graph.get().whole, nora.words.at(-1)]).toEqual([false, ["talk", "belief"]]);
+  nora.lacks = [];
+  await pass(5_000);
+  // Only now is it known which of the two is not there any more.
+  expect([held.graph.get().whole, of("belief")!.read, of("talk"), ids(of("aim")!.before.map((l) => l.from))]).toEqual([true, true, undefined, ["belief"]]);
+});
+
+test("rows that come a few at a time all come, and none is lost on the way", async () => {
+  nora.begin(matter());
+  const { held } = await look();
+  nora.gives = 2;
+  held.say(held.graph.get().knots);
+  await pass(100);
+  expect(held.graph.get().knots.map((k) => [k.row.id, k.read])).toEqual(matter().map((r) => [r.id, true]));
+  expect(held.graph.get().whole).toBe(true);
+});
+
+test("a row read alone says which unit it is of, and what it rests on is read there", async () => {
+  const old = matter().slice(0, 4).map((r) => ({ ...r, at: new Date(Date.parse(r.at) - day(300) * 3_600_000).toISOString() }));
+  nora.begin([said("today", 0.1), ...old]);
+  nora.units = Object.fromEntries(old.map((r) => [r.id, "other"]));
+  const { held } = await look(memory("unit", "other"));
+  const k = (await held.one("belief"))!;
+  await held.follow(k, 2);
+  expect([k.unit, ids(k.before.map((l) => l.from)), ids(k.before[0]!.from.before.map((l) => l.from))]).toEqual(["other", ["talk"], ["asked", "agreed"]]);
+});
+
+test("everything a row leads down to is read, however much it is", async () => {
+  const far = Array.from({ length: 70 }, (_, i) => said(`far-${i}`, 200 + i / 10));
+  nora.begin([...far, row("sum", "claim", "fact", 5, { state: "current", lines: line("cites", ...far.map((r) => r.id), "never sent") })]);
+  const { held } = await look();
+  const k = held.graph.get().of("sum")!;
+  await held.follow(k, 1);
+  expect(k.before).toHaveLength(70);
+  expect(Math.max(...nora.words.map((w) => w.length))).toBe(50);
+  await held.follow(k, 1);
+  expect(asked().filter((id) => id === "never sent")).toHaveLength(1);
+});
+
+test("what is shown becomes true again: what was let go of goes with its words, what changed changes, and nothing moves", async () => {
+  // Some of it is in the months that joined later, one part after another.
+  const more = [said("hello", 1), said("early", 200), said("old word", 100), row("doubted", "claim", "fact", day(39), { state: "current", confidence: "high", lines: line("cites", "old word", "asked") }), row("leans", "claim", "trait", day(38), { state: "current", confidence: "medium", lines: line("draws_on", "doubted") }), said("far", 300)];
+  nora.begin([...matter(), ...more]);
+  const { client, held } = await look();
+  held.earlier(-170);
+  held.say(held.graph.get().knots);
+  await held.one("far");
+  await pass(100);
+  const was = held.graph.get(), places = was.knots.map((k) => ({ k, at: [k.t, k.y, k.z] })), { of } = was;
+  nora.rows = [...nora.rows.filter((r) => !["belief", "asked", "far"].includes(r.id)).map((r): Holding => ({
+    ...r, lines: r.lines.filter((l) => !["belief", "asked", "old word"].includes(l.to)),
+    ...(r.id === "doubted" && { state: "disputed", text: "other words" }),
+    ...(r.id === "leans" && { lines: line("draws_on", "doubted", "early") }),
+  })), said("late", 110)];
+  // The stream of notices opened again.
+  void client.invalidateQueries();
+  await pass(100);
+  const now = held.graph.get();
+  expect(ids(now.knots)).toEqual(["early", "late", "old word", "doubted", "leans", "hello", "agreed", "talk", "aim", "step"]);
+  expect(["belief", "asked", "far"].map(of)).toEqual([undefined, undefined, undefined]);
+  expect(of("doubted")!.row).toMatchObject({ state: "disputed", text: "other words" });
+  expect([of("doubted")!.before, of("old word")!.after, of("aim")!.before]).toEqual([[], [], []]);
+  for (const { k, at } of places) if (of(k.row.id)) expect([of(k.row.id), [k.t, k.y, k.z]]).toEqual([k, at]);
+  // It is drawn as it would be for somebody who opens it now.
+  vi.setSystemTime(NOW);
+  const { held: anew } = await look();
+  anew.earlier(-170);
+  await pass(100);
+  expect(drawn(now)).toEqual(drawn(anew.graph.get()));
+});
+
+test("a reading in part takes nothing away, and is made again though nobody gives notice", async () => {
+  nora.begin(matter());
+  const { held } = await look();
+  await pass(100);
+  nora.lacks = ["belief", "asked"];
+  nora.rows = nora.rows.map((r) => (r.id === "talk" ? { ...r, lines: [] } : r));
+  await held.renew();
+  await pass(100);
+  const { of } = held.graph.get();
+  expect([held.graph.get().whole, !!of("belief"), ids(of("talk")!.before.map((l) => l.from))]).toEqual([false, true, ["asked", "agreed"]]);
+  nora.lacks = [];
+  await pass(120_000);
+  expect([held.graph.get().whole, ids(of("aim")!.before.map((l) => l.from)), of("talk")!.before]).toEqual([true, ["belief"], []]);
+  const count = readings();
+  await pass(600_000);
+  expect(readings()).toBe(count);
+});
+
+test("however many notices come it is read about once a minute, never twice at once, and once more after the last", async () => {
+  nora.begin(matter());
+  const { client, held } = await look();
+  const notice = () => void client.invalidateQueries({ queryKey: ["graph"] });
+  notice();
+  await pass(1);
+  expect(readings()).toBe(2);
+  for (let s = 0; s < 300; s++) { notice(); await pass(1_000); }
+  expect(readings()).toBeGreaterThanOrEqual(6);
+  expect(readings()).toBeLessThanOrEqual(7);
+  nora.rows = nora.rows.filter((r) => r.id !== "belief");
+  notice();
+  await pass(61_000);
+  expect(held.graph.get().of("belief")).toBeUndefined();
+  const count = readings();
+  await pass(600_000);
+  expect(readings()).toBe(count);
+  // One that takes longer than that, page after page, is not begun anew, and what was said meanwhile is read after it.
+  Object.assign(nora, { page: 2, takes: 70_000 });
+  notice();
+  for (let s = 0; s < 135; s++) { await pass(1_000); notice(); }
+  expect(readings()).toBe(count + 1);
+  await pass(600_000);
+  expect(readings()).toBe(count + 2);
+});
+
+test("a row that is opened is read again at once, however short a while ago that was", async () => {
+  nora.begin(matter());
+  const { held } = await look();
+  await held.renew();
+  const k = (await held.one("belief"))!, was = drawn(held.graph.get());
+  nora.rows = nora.rows.map((r): Holding => (r.id === "belief" ? { ...r, state: "disputed" } : r));
+  expect(await held.one("belief")).toBe(k);
+  expect([k.row.state, nora.ones, ids(k.after.map((l) => l.to))]).toEqual(["disputed", ["belief", "belief"], ["aim"]]);
+  expect(drawn(held.graph.get())).not.toEqual(was);
 });

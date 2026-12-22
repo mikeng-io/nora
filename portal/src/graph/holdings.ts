@@ -4,7 +4,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { proposed, type Holdings, type HoldingsAsked, type Read } from "../api/proposed";
 import { proposal, q } from "../api/queries";
-import { SignedOut } from "../api/client";
+import { SignedOut, Unavailable } from "../api/client";
 import { nowMs } from "../now";
 import { store, type Store } from "../shell/store";
 import { unitsOf } from "../threads/data";
@@ -13,14 +13,16 @@ import { weaver, type Found } from "./weave";
 
 /** How many days are read at once, in how many slices side by side, and how far back it goes at most. */
 export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
-/** How near to the end of what was read a hand may come before the next part is asked for, and how far behind its own time a row may be written down, in days. */
-const AHEAD = 30, LATE = 1 / 24;
+/** How near to the end of what was read a hand may come before the next part is asked for, in days. */
+const AHEAD = 30;
 /** Rows of a page, and rows whose words are asked for together. */
 const PAGE = 1_000, BATCH = 50;
 /** How many questions for words are out at once while somebody waits for them. */
 const AT_ONCE = 2;
 /** How long words wait for others to be asked with them, and how long it rests after a read that failed, at first and at most, in ms. */
 const GATHER = 20, REST = 5_000, LONGEST = 60_000;
+/** How long after one reading of all that is loaded the next may begin, in ms. */
+const APART = 60_000;
 
 export type Held = {
   graph: Store<Graph>;
@@ -30,54 +32,79 @@ export type Held = {
   say: (knots: Iterable<Knot>, now?: boolean) => void;
   /** A hand is on its way to a day, and what is around it is read before it gets there. */
   earlier: (day: number) => void;
-  /** One row with its thread, in the picture or beyond it; null when it is not there. */
+  /** One row as it is now, with its thread, in the picture or beyond it; null when it is not there. */
   one: (id: string) => Promise<Knot | null>;
   /** Reads what a row leads down to beyond the picture, so many steps deep. */
   follow: (k: Knot, deep: number) => Promise<void>;
-  /** Reads what is new since the last time, and what became of all that was open. */
+  /** Reads all that is loaded again, so that it is true again: at once, or a while after the last time. */
   renew: () => Promise<void>;
 };
 type Stretch = { since: string; until?: string } | { open: true };
+/** An answer that lacks something and says so. */
+class Part extends Unavailable {}
+const all = (got: Holdings | null) => !got || (got.complete && !got.next_cursor);
+/** Waits until the page is not hidden. */
+const seen = () => new Promise<void>((go) => {
+  const look = () => { if (!document.hidden) (document.removeEventListener("visibilitychange", look), go()); };
+  document.addEventListener("visibilitychange", look);
+  look();
+});
 
 async function begin(client: QueryClient, me: string): Promise<Held> {
   const zero = nowMs(), iso = (day: number) => new Date(zero + day * DAY).toISOString();
   const units = unitsOf((await client.fetchQuery(q.rooms)).payload?.items ?? []).map((u) => u.id);
-  let whole = true;
 
   const came = store(0), trouble = store(0);
   let held: Held | undefined;
   /** Nobody is asked for what nobody looks at, nor for what was let go of. */
   const looked = () => !!held && client.getQueryData(["graph"]) === held && !!client.getQueryCache().find({ queryKey: ["graph"] })?.isActive();
+  /** Whether the shape was read whole the last time, and how many answers lack something just now. */
+  let whole = true, lacks = 0;
+  function tell() {
+    const now = whole && !lacks;
+    if (graph.get().whole !== now) graph.set({ ...graph.get(), whole: now });
+  }
+  /** Says that something cannot be read, or only in part, until that is taken back. */
+  function says(part: boolean) {
+    const by = (n: number) => { if (part) (lacks += n, tell()); else trouble.set(trouble.get() + n); };
+    by(1);
+    return () => by(-1);
+  }
   /** One question. Once the picture stands, one that fails is asked again after a while, for as long as somebody looks. */
   async function ask<T>(what: unknown, call: () => Promise<Read<T>>): Promise<T | null> {
-    let late = 0;
+    let better: (() => void) | undefined;
     try {
       for (let rest = REST; ; rest = Math.min(LONGEST, rest * 2)) {
         try {
           return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: () => proposal(call()), staleTime: 0, gcTime: 0 })).payload;
         } catch (error) {
           if (error instanceof SignedOut || !looked()) throw error;
+          better?.();
+          better = says(error instanceof Part);
+          await new Promise((go) => setTimeout(go, rest));
+          await seen();
+          if (!looked()) throw error;
         }
-        if (!late) trouble.set(trouble.get() + ++late);
-        await new Promise((go) => setTimeout(go, rest));
       }
     } finally {
-      if (late) trouble.set(trouble.get() - late);
+      better?.();
     }
   }
   const page = (asked: HoldingsAsked) => ask(asked, () => proposed.holdings(asked));
-  /** Every row of some stretches, oldest first in each. They are read side by side in every unit, each for as many pages as it takes. */
-  async function rows(stretches: Stretch[]): Promise<Found[]> {
+  /** Every row of some stretches, oldest first in each, and whether that is all. They are read side by side in every unit, each for as many pages as it takes. */
+  async function rows(stretches: Stretch[]): Promise<{ found: Found[]; whole: boolean }> {
+    let whole = true;
     const each = units.flatMap((unit) => stretches.map(async (stretch) => {
       const found: Found[] = [];
       for (let cursor: string | null = null; ;) {
         const got: Holdings | null = await page({ unit, ...stretch, cursor, limit: PAGE });
-        for (const row of got?.items ?? []) found.push({ row, unit });
-        whole &&= got?.complete !== false;
+        const part = got?.complete === false;
+        for (const row of got?.items ?? []) found.push({ row, unit, part });
+        if (part) whole = false;
         if (!(cursor = got?.next_cursor ?? null)) return found.reverse();
       }
     }));
-    return (await Promise.all(each)).flat();
+    return { found: (await Promise.all(each)).flat(), whole };
   }
   /** The days from one to another in slices that follow each other without a gap. The newest has no end. */
   const slices = (from: number, to: number): Stretch[] => Array.from({ length: SLICES }, (_, i) => {
@@ -85,30 +112,40 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     return { since: day(i), ...((i < SLICES - 1 || to < 0) && { until: day(i + 1) }) };
   });
 
-  const [found, open, older] = await Promise.all([
-    rows(slices(-WINDOW, 0)), rows([{ open: true }]),
+  const [first, older] = await Promise.all([
+    rows([...slices(-WINDOW, 0), { open: true }]),
     // Whether there is anything to go back to.
     Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }))),
   ]);
-  const { graph, enter, weave, drop } = weaver(zero, me);
-  await weave([...found, ...open], { since: older.some((o) => o?.items.length) ? -WINDOW : -FARTHEST, whole }, true);
+  const { graph, every, stale, enter, weave, drop } = weaver(zero, me);
+  whole = first.whole;
+  await weave(first.found, { since: older.some((o) => o?.items.length) ? -WINDOW : -FARTHEST, whole }, true);
 
-  /** Those that were in no answer are not there, or not any more. */
+  /** Those that a whole answer did not have, so they are not there, or not any more. */
   const gone = new Set<string>();
+  /** Reads rows by name, with their words. What an answer in part does not have is asked for again. */
   async function words(unit: string, ids: string[]) {
-    const got = await ask([unit, ids], () => proposed.holdingWords(unit, ids));
-    const there = new Set(got?.items.map((row) => enter({ row, unit }, true)?.row.id));
-    const lost = ids.filter((id) => !there.has(id));
-    lost.forEach((id) => gone.add(id));
-    came.set(came.get() + 1);
-    await drop(lost);
+    for (let left = ids; left.length;) {
+      const names = left;
+      const got = await ask([unit, names], async () => {
+        const read = await proposed.holdingWords(unit, names);
+        if (!all(read.payload) && !read.payload!.items.some((row) => names.includes(row.id))) throw new Part(read.when);
+        return read;
+      });
+      const part = !all(got), there = new Set(got?.items.map((row) => (enter({ row, unit, part }, true), row.id)));
+      left = names.filter((id) => !there.has(id));
+      came.set(came.get() + 1);
+      if (part) { await drop(); continue; }
+      left.forEach((id) => gone.add(id));
+      return drop(left);
+    }
   }
   /* Words that somebody waits for go before those that are only good to have. */
   const wanted = new Set<Knot>(), later = new Set<Knot>(), asked = new Set<Knot>();
   let out = 0, gathers = false;
-  function say(knots: Iterable<Knot>, now = true) {
+  function say(knots: Iterable<Knot>, now = true, again = false) {
     for (const k of knots) {
-      if (k.read || asked.has(k) || wanted.has(k)) continue;
+      if ((k.read && !again) || asked.has(k) || wanted.has(k)) continue;
       if (now) later.delete(k);
       (now ? wanted : later).add(k);
     }
@@ -123,7 +160,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
       if (!batch.length) return;
       for (const k of batch) (wanted.delete(k), later.delete(k), asked.add(k));
       out++;
-      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => batch.forEach((k) => asked.delete(k))).finally(() => { out--; send(); });
+      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; send(); });
     }
   }
   /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
@@ -135,7 +172,11 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     if (reading || since <= -FARTHEST || reach > since + AHEAD) return;
     reading = true;
     try {
-      await weave(await rows(slices(since - WINDOW, since)), { since: since - WINDOW, whole }, true);
+      const more = await rows(slices(since - WINDOW, since));
+      whole &&= more.whole;
+      await weave(more.found, { since: since - WINDOW }, true);
+      tell();
+      if (!whole && !next) soon(pause);
     } finally {
       reading = false;
     }
@@ -143,45 +184,65 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     await back();
   }
 
-  let until = zero;
+  /** Reads the shape again as far as it is loaded. What that does not have any more, and what changed, is read by name. */
+  async function shape() {
+    const { since } = graph.get(), were = every(), now = await rows([...slices(since, 0), { open: true }]);
+    // More may have been loaded meanwhile, which this says nothing about.
+    whole = now.whole && (whole || graph.get().since === since);
+    const there = new Set(now.found.map((f) => f.row.id));
+    gone.clear();
+    await weave(now.found);
+    tell();
+    say([...were.filter((k) => !there.has(k.row.id)), ...stale], true, true);
+    quietly();
+  }
+  let last = -Infinity, going: Promise<void> | undefined, also = false, next = 0, pause = APART;
+  /** Reads again after a while, if somebody looks then. Whoever comes back later has it read anyway. */
+  function soon(wait: number) {
+    clearTimeout(next);
+    next = window.setTimeout(() => { next = 0; if (looked() && !document.hidden) renew().catch(() => {}); }, wait);
+  }
+  /** One reading at a time. Whoever asks while one goes on, or soon after it, shares the next. */
+  function renew(): Promise<void> {
+    if (going) { also = true; return going; }
+    const wait = last + APART - performance.now();
+    if (wait > 0) { soon(wait); return Promise.resolve(); }
+    last = performance.now();
+    going = shape().then(() => {
+      // A part that never comes is asked for less and less often.
+      pause = whole ? APART : pause * 2;
+      if (also || !whole) soon(Math.max(0, last + (also ? APART : pause) - performance.now()));
+    }, (error: unknown) => { last = -Infinity; throw error; }).finally(() => { going = undefined; also = false; });
+    return going;
+  }
+
   held = {
     graph, came, trouble, say,
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
-      const was = graph.get().of(id);
-      if (was?.thread !== undefined) return was;
-      const got = gone.has(id) ? null : await ask(id, () => proposed.holding(id));
+      const got = await ask(id, () => proposed.holding(id));
       if (!got) { gone.add(id); await drop([id]); return null; }
-      const { thread, ...row } = got, k = enter({ row, unit: was?.unit ?? units[0]! }, true);
+      const { thread, unit, ...row } = got, k = enter({ row, unit }, true);
       if (k) k.thread = thread;
       came.set(came.get() + 1);
+      await drop();
       return k;
     },
     async follow(k, deep) {
       for (let at = [k]; deep > 0 && at.length; deep--) {
-        const away = new Set(at.flatMap((o) => o.row.lines.map((l) => l.to)).filter((id) => !graph.get().of(id) && !gone.has(id)));
-        if (away.size) await words(k.unit, [...away].slice(0, BATCH));
+        const away = [...new Set(at.flatMap((o) => o.row.lines.map((l) => l.to)).filter((id) => !graph.get().of(id) && !gone.has(id)))];
+        while (away.length) await words(k.unit, away.splice(0, BATCH));
         at = at.flatMap((o) => o.before.map((l) => l.from));
       }
     },
-    async renew() {
-      const now = nowMs(), was = graph.get().going;
-      const [fresh, goes] = await Promise.all([rows([{ since: iso((until - zero) / DAY - LATE) }]), rows([{ open: true }])]);
-      const still = new Set(goes.map((f) => f.row.id));
-      for (const unit of units) {
-        const over = was.filter((k) => k.unit === unit && !still.has(k.row.id)).map((k) => k.row.id);
-        while (over.length) await words(unit, over.splice(0, BATCH));
-      }
-      await weave([...fresh, ...goes], { whole });
-      until = now;
-      quietly();
-    },
+    renew,
   };
   quietly();
+  if (!whole) soon(pause);
   return held;
 }
 
-/** What was read stays in the memory of the page and nowhere else, and goes when somebody else signs in. Reading again adds to it, unless it was let go because less may be seen now. */
+/** What was read stays in the memory of the page and nowhere else, and goes when somebody else signs in. Reading again makes it true again, unless it was let go because less may be seen now. */
 export const graphQuery = (me: string) => queryOptions({
   queryKey: ["graph"],
   queryFn: async ({ client }): Promise<Held> => {
