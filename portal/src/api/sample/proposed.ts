@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Health, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
@@ -10,6 +10,7 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
+import { sampleHealth } from "./health";
 import { sampleManage } from "./manage";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
@@ -374,13 +375,6 @@ export const sampleProposed = {
     return complete;
   },
 
-  async health(): Promise<Read<Health[]>> {
-    return read([
-      { part: "Hearing messages", detail: "Signal, WhatsApp, Discord", state: "working", since: null },
-      { part: "Remembering", detail: "The last reflection finished at 04:10", state: "working", since: null },
-      { part: "Location", detail: demo.locationDown.get() ? "The service has not answered" : "Read a moment ago", state: demo.locationDown.get() ? "down" : "working", since: demo.locationDown.get() ? ago(0.2) : null },
-      { part: "Sign-in", detail: "Ory", state: "working", since: null },
-    ]);
-  },
+  ...sampleHealth,
   ...sampleManage,
 };

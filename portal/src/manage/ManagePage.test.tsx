@@ -35,7 +35,7 @@ async function open(view: View = "people", { proven = true, places, statements, 
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /></QueryClientProvider>));
-  await sees(() => expect(box.querySelector(".soul, .room, .vitals")).not.toBeNull());
+  await sees(() => expect(box.querySelector(".soul, .room, .weft")).not.toBeNull());
   return { manage: vi.spyOn(nora, "manage"), nora };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
@@ -51,6 +51,7 @@ const chosen = (place: string) => at(place).querySelector("[aria-checked=true]")
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   // The sample takes its time as Nora would; here it takes a fifth of it.
   const real = setTimeout;
   vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
@@ -375,7 +376,7 @@ test("whoever looks after a server alone is not told to register a room to it", 
 });
 
 test("whoever manages a workspace that has no unit in it is told that there is nothing here", async () => {
-  await open("health", { places: () => [WORK] });
+  await open("status", { places: () => [WORK] });
   await act(async () => root!.unmount());
   const { ManagePage } = await import("./ManagePage");
   root = createRoot(box);
@@ -508,4 +509,10 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
   expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
+});
+
+test("the page's own tab shows whether all of Nora works, in words as well", async () => {
+  await open("rooms");
+  await sees(() => expect(box.querySelector(".tabs .lamp")!.getAttribute("aria-label")).toBe("Social reading is slow."));
+  expect(box.querySelector<HTMLElement>(".tabs .lamp")!.dataset.state).toBe("degraded");
 });

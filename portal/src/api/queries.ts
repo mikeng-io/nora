@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { portalLines } from "./messages";
+import { pace } from "../now";
 import { proposed, readable, type Me, type Read, type Statement } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -70,7 +71,8 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
-  health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
+  health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => proposal(proposed.health()), refetchInterval: () => 60_000 / pace() }),
+  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: 5 * 60_000 }),
   /** What the one who asks manages, with every statement on it that they may read: a place at a time, and shown only once all of it is there. Statements do not say where they stand, so the page keeps it with them. */
   managed: queryOptions({
     queryKey: ["managed", "places"],

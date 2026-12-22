@@ -106,7 +106,22 @@ export type FileItem = { id: string; name: string; kind: "export" | "attachment"
 export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
-export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
+
+/* What Nora recorded about her own parts (docs/design/web/status.md), proposed as `GET /v1/system/health` and
+   `/v1/system/health/{id}/interruptions?since=` for whoever holds a management action. */
+
+export type PartState = "ok" | "degraded" | "unavailable" | "unknown";
+/** Why, where that is known. */
+export type Reason = "signed_out" | "reconnecting" | "not_answering" | "behind" | "refused";
+/** One part that is switched on: `platform.signal`, `positions`, `model`. */
+export type HealthPart = {
+  id: string; state: PartState; reason: Reason | null; since: string | null;
+  /** When it last carried something. A quiet one is well. */
+  last_event_at: string | null;
+  recorded_since: string | null;
+};
+/** A stretch that was not well, or not known, newest first. What is not listed was well, from the first record on. */
+export type Interruption = { state: Exclude<PartState, "ok">; reason: Reason | null; from: string; until: string | null };
 
 /* What whoever looks after something reads there (docs/design/web/manage.md), in the shape of `GET /v1/management/resources`
    and `/statements?resource=`, which are on their way to master. They hold statements and never a verdict. */
