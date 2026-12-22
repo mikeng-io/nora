@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -182,7 +182,9 @@ class MusicOperations:
         if held.report is not None and (ask.number or 0) <= held.report.number:
             return self._rejected(actor, ask, "stale_report", held)
         now = self._clock()
-        music = held.music.report(player.device, ask.entry or "", ask.at or 0.0, now)
+        # It changes nothing others see, so the list keeps the revision it is stored under.
+        music = replace(held.music.report(player.device, ask.entry or "", ask.at or 0.0, now),
+                        turn=held.music.turn)
         mark = ReportMark(actor=actor, id=ask.id, number=ask.number or 0, digest=ask.digest(),
                           recorded_at=now)
         await change.report(Held(music, held.playing, mark), mark,

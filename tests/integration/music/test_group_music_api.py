@@ -137,6 +137,31 @@ async def test_an_outsider_finds_no_list_songs_song_or_sound(
     assert await _find(client, OUTSIDER) == []
 
 
+async def test_changes_made_at_the_same_moment_are_all_kept(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    songs = await _find(client)
+    await asyncio.gather(*(_submit(client, person, op("add", song=song["id"]))
+                           for song in songs for person in ("mei", "theo")))
+    listed = _now(await _list(client))
+    assert 1 + len(listed["next"]) == 2 * len(songs)
+
+
+async def test_a_report_answers_under_the_revision_the_list_is_stored_under(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    await _three(client)
+    playing = op("play_on", device="phone-1")
+    await _submit(client, "mei", playing)
+    stored = _now(await _list(client))["revision"]
+    for number in (1, 2):
+        told = await _submit(client, "mei", op("report", playing=playing["id"], number=number,
+                                               at=float(number)))
+        assert told["payload"]["list"]["revision"] == stored
+
+
 async def test_somebody_removed_while_a_search_runs_is_told_nothing(
     aiohttp_client: Any, world: World,
 ) -> None:

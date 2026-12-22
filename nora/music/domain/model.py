@@ -44,7 +44,8 @@ WorkKind = Literal["sound", "pick", "drop"]
 
 @dataclass(frozen=True, slots=True)
 class StoredSong:
-    """A song Nora found for a unit. `played_at` is set once it was played."""
+    """A song Nora found for a unit. `played_at` is set once it was played, `failed_at` when the
+    list last went on without it because its sound did not come."""
 
     id: str
     unit: str
@@ -55,6 +56,7 @@ class StoredSong:
     played_at: datetime | None = None
     last_added_by: str | None = None
     unplayable: bool = False
+    failed_at: datetime | None = None
 
     def found(self) -> Found:
         """The song as the rules know it: asked for by Nora's own id."""
@@ -121,7 +123,8 @@ class Sound:
 
 @dataclass(frozen=True, slots=True)
 class Work:
-    """One piece of recorded work, claimed by `owner` until its claim expires."""
+    """One piece of recorded work, waiting since `began`, claimed by `owner` until its claim
+    expires."""
 
     kind: WorkKind
     subject: str
@@ -129,6 +132,7 @@ class Work:
     detail: str | None
     attempts: int
     owner: str
+    began: datetime
 
 
 @dataclass(frozen=True, slots=True)

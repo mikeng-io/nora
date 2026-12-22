@@ -77,6 +77,7 @@ def _song(row: Any) -> StoredSong:
         id=str(row.id), unit=row.unit, locator=row.locator, title=row.title, by=row.by_name,
         seconds=row.seconds, played_at=row.played_at and _utc(row.played_at),
         last_added_by=row.last_added_by, unplayable=row.unplayable,
+        failed_at=row.failed_at and _utc(row.failed_at),
     )
 
 
@@ -97,7 +98,7 @@ def _report_record(unit: str, revision: int, mark: ReportMark) -> OperationRecor
 
 def _work(row: Any) -> Work:
     return Work(kind=row.kind, subject=row.subject, unit=row.unit, detail=row.detail,
-                attempts=row.attempts, owner=row.owner)
+                attempts=row.attempts, owner=row.owner, began=_utc(row.began))
 
 
 def _notice(unit: str, *collections: str) -> Change:
@@ -177,7 +178,13 @@ class _Change:
             await self._conn.execute(sa.update(MUSIC_SONGS).where(
                 _S.id == parsed, _S.unit == self._unit).values(unplayable=True))
 
-    async def write(self, after: Held, record: OperationRecord | None) -> None:
+    async def failed(self, song_id: str) -> None:
+        await self._conn.execute(sa.update(MUSIC_SONGS).where(
+            _S.id == UUID(song_id), _S.unit == self._unit).values(failed_at=_CLOCK))
+
+    async def write(
+        self, after: Held, record: OperationRecord | None, *, heard: bool = True,
+    ) -> None:
         before, conn = self.held, self._conn
         changed = after.music.turn != before.music.turn or after.playing != before.playing
         if changed:
@@ -190,7 +197,7 @@ class _Change:
             await conn.execute(sa.update(MUSIC_LISTS).where(_L.unit == self._unit)
                                .values(**values))
         effect = effects(before.music, after.music)
-        for song in effect.played:
+        for song in effect.played if heard else ():
             await conn.execute(sa.update(MUSIC_SONGS).where(
                 _S.id == UUID(song.found.track), sa.not_(_S.unplayable),
             ).values(played_at=_CLOCK, last_added_by=song.added_by))
@@ -211,7 +218,7 @@ class _Change:
             ))
         if record is not None:
             await self.record(record)
-        touched = (("lists",) if changed else ()) + (("songs",) if effect.played else ())
+        touched = (("lists",) if changed else ()) + (("songs",) if effect.played and heard else ())
         if touched:
             await publish(conn, _notice(self._unit, *touched))
         self.held = after
@@ -333,7 +340,8 @@ class SqlMusicStore:
         free = sa.or_(_W.owner.is_(None), _W.expires < _CLOCK)
         due = (sa.select(_W.kind, _W.subject).where(_W.not_before <= _CLOCK, free)
                .order_by(_W.not_before).limit(1).with_for_update(skip_locked=True)
-               .subquery())
+               # Worked out once: as a plain subquery it may run again for each row, and take all.
+               .cte("due").prefix_with("MATERIALIZED"))
         lease = sa.func.make_interval(0, 0, 0, 0, 0, 0, lease_seconds)
         stmt = (sa.update(MUSIC_WORK)
                 .where(_W.kind == due.c.kind, _W.subject == due.c.subject)
@@ -376,6 +384,11 @@ class SqlMusicStore:
             await publish(conn, _notice(unit, "songs"))
         return True
 
-    async def key_in_use(self, key: str) -> bool:
+    async def made_since(self, began: datetime) -> bool:
+        async with self._engine.connect() as conn:
+            made = await conn.execute(sa.select(sa.literal(1)).where(_N.made_at > began).limit(1))
+            return made.first() is not None
+
+    async def held_elsewhere(self, key: str) -> bool:
         async with self._engine.connect() as conn:
             return bool(await held_elsewhere(conn, [key]))

@@ -185,6 +185,7 @@ APPEND_ONLY: dict[str, str] = {
     "document_state": "recorded_at",
     # 0174_document_operation: append-only per-actor operation records for document changes.
     "document_operation": "recorded_at",
+    "music_operations": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
     # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
@@ -272,6 +273,7 @@ DEFERRED: dict[str, str] = {}
 NOT_RESTORED: dict[str, str] = {
     "music_lists": "a group's live music, played from the portal; no turn reads it",
     "music_songs": "the songs a group's music found and played; no turn reads them",
+    "music_sounds": "fetched again when a list wants the song; let go once it was played",
     "music_work": "fetching for a group's music, claimed and redone from the list",
     "activity_head": "live state and debounce only, rebuilt by the next poll",
     "activity_admission": "intake deduplication only, no collector runs during replay",

@@ -23,18 +23,22 @@ BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for diges
 ))
 
 _PHYSICAL_SINKS = {
-    _READER: "4fbfb8f49ad750801c4d",
+    _READER: "3cd7f026adf6fbe7a0b7",
     "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
     "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",
     "nora.social.adapters.tools.web._web_fetch__guards": "19823540f236ad5cb57a",
+    "nora.music.adapters.store.SqlMusicStore.held_elsewhere": "f701cc5ab67c076d2d2d",
+    "nora.music.app.fetching.Fetching._drop": "10cbba534777355e146a",
 }
 _DIRECT = Counter({
     (_READER, "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere"): 1,
     (_READER, "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired"): 1,
+    (_READER, "nora.music.adapters.store.SqlMusicStore.held_elsewhere"): 1,
 })
 _PORTS = Counter({
     ("held_elsewhere", "nora.app.social_expiry.StoryMediaExpiry._delete"): 1,
+    ("held_elsewhere", "nora.music.app.fetching.Fetching._drop"): 1,
     ("purge_expired", "nora.social.adapters.tools.web._web_fetch__guards"): 1,
 })
 

@@ -9,7 +9,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from nora.music.domain.model import LONGEST_SECONDS, Held, Sound, StoredSong, Work
@@ -19,16 +19,19 @@ from nora.music.domain.rules import GroupMusic, Song
 log = logging.getLogger("nora.music.fetching")
 
 #: How long a claim holds: longer than fetching and measuring the longest song takes.
-LEASE_SECONDS = 600.0
+LEASE_SECONDS = 180.0
 #: Bytes put this recently are kept, so a sound another list just fetched is not taken from it.
 IDLE_SECONDS = 600.0
-#: After this many failures, about a minute and a half, the list goes on without the song.
+#: After this many failures, about a minute, the list goes on without a song, if the source has
+#: given another meanwhile. While it gives none, every song waits for it.
 MOST_ATTEMPTS = 6
+#: A song that did not come is not picked again for this long.
+REST = timedelta(hours=1)
 _RECENT = 50
 
 
 def _backoff(attempts: int) -> float:
-    return min(600.0, 3.0 * 2 ** max(0, attempts - 1))
+    return min(15.0, 3.0 * 2 ** max(0, attempts - 1))
 
 
 def _wanted(music: GroupMusic) -> set[str]:
@@ -93,7 +96,8 @@ class Fetching:
             return
         made = await self._maker.make(song.locator)
         if not isinstance(made, Made):
-            if made.never or work.attempts >= MOST_ATTEMPTS:
+            if made.never or (work.attempts >= MOST_ATTEMPTS
+                              and await self._store.made_since(work.began)):
                 await self._pass_over(work, song, never=made.never)
             else:
                 await self._store.later(work, _backoff(work.attempts))
@@ -107,8 +111,7 @@ class Fetching:
     async def _pass_over(self, work: Work, song: StoredSong, *, never: bool) -> None:
         """Moves the list past a song that cannot be had, and marks one that never can."""
         async with self._store.change(song.unit) as change:
-            if never:
-                await change.unplayable(song.id)
+            await (change.unplayable if never else change.failed)(song.id)
             held = change.held
             music = held.music
             if music.now is not None and music.now.song.found.track == song.id:
@@ -116,7 +119,7 @@ class Fetching:
             for entry in music.next:
                 if entry.found.track == song.id:
                     music = music.remove(entry.id)
-            await change.write(Held(music, held.playing, held.report), None)
+            await change.write(Held(music, held.playing, held.report), None, heard=False)
         await self._store.finish(work)
 
     async def _pick(self, work: Work) -> None:
@@ -132,21 +135,26 @@ class Fetching:
         played = {*await self._store.lately_played(unit, _RECENT), seed.locator}
         like = [t for t in await self._source.like(seed.locator)
                 if 0 < t.seconds <= LONGEST_SECONDS and t.locator not in played]
+        picked_one = False
         async with self._store.change(unit) as change:
             music = change.held.music
             for track in like:
                 if not (music.wants_more and music.now and music.now.song.id == work.detail):
                     break
                 song = await change.remember(track)
-                if not song.unplayable:
+                rests = song.failed_at is not None and self._clock() - song.failed_at < REST
+                if not song.unplayable and not rests:
+                    picked_one = True
                     picked = music.pick(Song(str(uuid4()), song.found(), None))
                     await change.write(Held(picked, change.held.playing, change.held.report),
                                        None)
                     break
-        await self._store.finish(work)
+        # Nothing yet: the source may have been away, and the song still plays for a while.
+        await (self._store.finish(work) if picked_one
+               else self._store.later(work, _backoff(work.attempts)))
 
     async def _drop(self, work: Work) -> None:
-        if await self._store.key_in_use(work.subject):
+        if await self._store.held_elsewhere(work.subject):
             await self._store.finish(work)
             return
         if self._blobs is None:

@@ -34,7 +34,7 @@ _ENOUGH = 4
 _REFUSALS = 3
 _RANGE = 10 * 1024 * 1024
 _FETCH = aiohttp.ClientTimeout(total=60, sock_connect=10, sock_read=20)
-_ENCODE_SECONDS = 300.0
+_ENCODE_SECONDS = 100.0
 _PER_SECOND = 22_050
 #: How many times a second each band's power reaches Python; ffmpeg averages it down.
 POWER_RATE = 500
@@ -217,8 +217,9 @@ class SourceSounds:
             return NotMade(never=False)
         data = await asyncio.to_thread(_made, target) if run.returncode == 0 else None
         if data is None:
+            # It may have been killed or the disk full, which says nothing about the song.
             log.warning("music sound not made: ffmpeg exited %s", run.returncode)
-            return NotMade(never=True)
+            return NotMade(never=False)
         if not data or len(data) > MOST_BYTES:
             return NotMade(never=True)
         power = band_power(raw)

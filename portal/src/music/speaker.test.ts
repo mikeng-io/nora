@@ -62,7 +62,7 @@ vi.mock("./data", () => ({
 /** An audio element as far as the speaker knows one. */
 class Sound extends EventTarget {
   static all: Sound[] = [];
-  src = ""; paused = true; ended = false; currentTime = 0; preload = "";
+  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; error: unknown = null;
   constructor() { super(); Sound.all.push(this); }
   load() { this.paused = true; }
   removeAttribute() { this.src = ""; }
@@ -327,9 +327,11 @@ test("what is told again is the same request, and every report names this playin
   await later();
   const ends = sent.filter((d) => d.kind === "go_past");
   expect([ends.length > 1, new Set(ends.map((d) => d.id)).size]).toEqual([true, 1]);
+  await later();
+  await later();
   const reports = sent.filter((d) => d.kind === "report");
   expect(reports.map((d) => [d.playing, d.number])).toEqual(reports.map((_, i) => [begun, i + 1]));
-  expect(reports.length).toBeGreaterThan(0);
+  expect(reports.length).toBeGreaterThan(2);
 });
 
 test("it falls silent when the group's music is no longer theirs, whether it reports or tells a song's end", async () => {
@@ -344,4 +346,30 @@ test("it falls silent when the group's music is no longer theirs, whether it rep
     await by();
     expect([speaker.here.get(), Sound.all.map((a) => [a.src, a.paused])]).toEqual([null, [["", true], ["", true]]]);
   }
+});
+
+test("a sound refused before Nora said this device plays is tried again", async () => {
+  let answer = () => {};
+  slow = new Promise((r) => { answer = r; });
+  const speaker = await import("./speaker");
+  const done = speaker.playHere("unit", list());
+  const one = Sound.all[0]!;
+  one.error = { code: 4 };
+  one.dispatchEvent(new Event("error"));
+  answer();
+  await done;
+  vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+  one.src = "broken";
+  await vi.advanceTimersByTimeAsync(3_100);
+  expect(one.src).toBe("/a");
+});
+
+test("another group's list is not followed, and playing for another group stops the first", async () => {
+  const speaker = await started();
+  const theirs = { ...list(), unit: "other", revision: held.turn + 9, now: null };
+  speaker.follow(theirs);
+  expect(Sound.all[0]!.paused).toBe(false);
+  await speaker.playHere("other", null);
+  expect(sent.map((d) => d.kind).filter((k) => k !== "report")).toEqual(["play_on", "stop_on", "play_on"]);
+  expect(speaker.here.get()).toBe("other");
 });

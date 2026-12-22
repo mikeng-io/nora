@@ -56,6 +56,7 @@ def upgrade() -> None:
         sa.Column("played_at", sa.DateTime(timezone=True)),
         sa.Column("last_added_by", sa.Text),
         sa.Column("unplayable", sa.Boolean, nullable=False, server_default=sa.false()),
+        sa.Column("failed_at", sa.DateTime(timezone=True)),
         sa.UniqueConstraint("unit", "locator", name="uq_music_songs_unit_locator"),
         sa.CheckConstraint("seconds > 0", name="ck_music_songs_seconds"),
     )
@@ -74,6 +75,7 @@ def upgrade() -> None:
         sa.Column("levels", sa.LargeBinary, nullable=False),
         sa.Column("sounds_from", sa.Float, nullable=False),
         sa.Column("sounds_to", sa.Float, nullable=False),
+        sa.Column("made_at", sa.DateTime(timezone=True), nullable=False, server_default=_clock()),
         sa.CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="ck_music_sounds_sha256"),
         sa.CheckConstraint("size > 0", name="ck_music_sounds_size"),
         sa.CheckConstraint("0 <= sounds_from AND sounds_from <= sounds_to",
@@ -87,6 +89,7 @@ def upgrade() -> None:
         sa.Column("unit", sa.Text),
         sa.Column("detail", sa.Text),
         sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
+        sa.Column("began", sa.DateTime(timezone=True), nullable=False, server_default=_clock()),
         sa.Column("not_before", sa.DateTime(timezone=True), nullable=False,
                   server_default=_clock()),
         sa.Column("owner", sa.Text),

@@ -143,6 +143,20 @@ async def test_a_stream_is_fetched_in_ranges_and_put_together_again(
         assert await sounds._fetch(f"{base}whole", tmp_path / "whole") == "failed"
 
 
+async def test_an_ffmpeg_that_was_killed_says_nothing_about_the_song(
+    aiohttp_server: Any, tmp_path: Path,
+) -> None:
+    killed = tmp_path / "ffmpeg"
+    killed.write_text("#!/bin/sh\nkill -9 $$\n")
+    killed.chmod(0o755)
+    server, _ = await _serve(aiohttp_server, b"x" * 64)
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}song", base)[0], session,
+                                  ffmpeg=str(killed)).make(LOCATOR)
+    assert made == NotMade(never=False)
+
+
 async def test_a_redirect_to_a_host_the_source_does_not_serve_from_is_never_followed(
     aiohttp_server: Any,
 ) -> None:

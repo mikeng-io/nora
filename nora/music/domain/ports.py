@@ -50,9 +50,15 @@ class ListChange(Protocol):
         """Marks a song as one that can never be fetched."""
         ...
 
-    async def write(self, after: Held, record: OperationRecord | None) -> None:
+    async def failed(self, song_id: str) -> None:
+        """Marks when the list went on without a song whose sound did not come."""
+        ...
+
+    async def write(
+        self, after: Held, record: OperationRecord | None, *, heard: bool = True,
+    ) -> None:
         """Stores `after`, records `record`, and sets going what the change implies, with its
-        notices, all in this change."""
+        notices, all in this change. A song gone past was played, unless it was not `heard`."""
         ...
 
     async def record(self, record: OperationRecord) -> None:
@@ -117,7 +123,11 @@ class MusicStore(Protocol):
         """Records a song's sound and ends its work; False when the claim was lost."""
         ...
 
-    async def key_in_use(self, key: str) -> bool:
+    async def made_since(self, began: datetime) -> bool:
+        """Whether any song's sound was made since then: the source answers."""
+        ...
+
+    async def held_elsewhere(self, key: str) -> bool:
         """Whether anything of Nora's, a song or not, still needs the bytes under this key."""
         ...
 

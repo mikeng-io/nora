@@ -238,6 +238,8 @@ export async function playHere(unit: string, m: Music | null): Promise<boolean> 
   timer = setInterval(speak, EVERY);
   told(list);
   follow(list);
+  // The sound may have been refused before the answer, when this was not yet the device that plays.
+  if (audio.error) void failed();
   return true;
 }
 

@@ -41,9 +41,9 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
 }
 
 function Group({ unit }: { unit: string }) {
-  // Without notices what the others do is asked for again and again.
+  // Without notices what the others do is asked for again and again. Of a device that falls quiet there is no notice.
   const told = live.use();
-  const read = useQuery({ ...music.list(unit), refetchInterval: told ? false : 4_000 });
+  const read = useQuery({ ...music.list(unit), refetchInterval: ({ state }) => (!told ? 4_000 : state.data?.payload?.player ? 10_000 : false) });
   const list = read.data?.payload;
   const { act, failure } = useAct();
   const say: Say = (d) => act(() => tell(unit, d));

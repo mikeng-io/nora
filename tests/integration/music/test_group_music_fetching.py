@@ -18,6 +18,7 @@ from nora.infra.sql.changes import listen_dsn
 from nora.infra.sql.schema import STICKER_INDEX
 from nora.infra.sql.schema_group_music import MUSIC_LISTS, MUSIC_SONGS, MUSIC_WORK
 from nora.music.app.fetching import MOST_ATTEMPTS
+from nora.music.domain.model import Sound
 from nora.testing import FakeBlobStore
 from tests.integration.music.conftest import UNIT, World, as_, op, track
 
@@ -101,25 +102,101 @@ async def test_a_song_that_can_never_be_had_is_marked_and_passed_over(
     assert passed.status == 404
 
 
-async def test_a_source_that_is_away_is_asked_again_and_then_passed_over_but_never_marked(
+async def _at_once(world: World) -> None:
+    """Makes every waiting piece of work due now."""
+    await _sql(world, sa.update(MUSIC_WORK).values(not_before=sa.func.now()).returning(
+        MUSIC_WORK.c.kind))
+
+
+async def test_while_the_source_gives_nothing_every_song_waits_for_it(
     aiohttp_client: Any, world: World,
 ) -> None:
     client = await aiohttp_client(world.door())
     world.maker.away = True
-    songs = await _add(client, 1)
-    tries = 0
-    while await world.fetching().once():
-        tries += world.maker.made.count(track(1).locator) > tries
-        assert (await _list(client))["now"] is not None or tries == MOST_ATTEMPTS
-        await _sql(world, sa.update(MUSIC_WORK).values(not_before=sa.func.now()).returning(
-            MUSIC_WORK.c.kind))
-    assert (tries, (await _list(client))["now"]) == (MOST_ATTEMPTS, None)
+    await _add(client, 3)
+    before = await _list(client)
+    for _ in range(MOST_ATTEMPTS * 2 + 2):
+        await _at_once(world)
+        assert await world.fetching().once()
+    assert world.maker.made.count(track(1).locator) >= MOST_ATTEMPTS
+    assert await _list(client) == before
     world.maker.away = False
-    await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("add", song=songs[0]["id"]))
+    await _at_once(world)
     await _drain(world)
-    got = await client.get(f"/v1/music/blobs/{songs[0]['id']}", headers=as_("mei"))
+    got = await client.get(f"/v1/music/blobs/{before['now']['song']['song']}", headers=as_("mei"))
     assert got.status == 200
+
+
+async def test_a_song_that_does_not_come_while_another_does_is_gone_past_and_was_not_played(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.late.add(track(1).locator)
+    world.source.like_these = [track(1), track(8)]
+    songs = await _add(client, 2)
+    for _ in range(MOST_ATTEMPTS + 6):
+        await _at_once(world)
+        await world.fetching().once()
+    listed = await _list(client)
+    assert listed["now"]["song"]["song"] == songs[1]["id"]
+    # It rests: what Nora picks to follow is another, and it is not said to have been played.
+    assert [e["title"] for e in listed["next"]] == ["Song 8"]
+    got = await client.get(f"/v1/music/songs?unit={UNIT}", headers=as_("mei"))
+    assert (await got.json())["payload"]["items"] == []
+    # It may still be added, and is had once it comes.
+    world.maker.late.clear()
+    added = await client.post("/v1/music/operations", headers=as_("mei"),
+                              json=op("add", song=songs[0]["id"]))
+    assert (await added.json())["outcome"] == "complete"
+
+
+async def test_a_claim_takes_one_piece_however_few_the_database_believes_there_are(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    await _sql(world, sa.insert(MUSIC_WORK).values(
+        kind="drop", subject="k", not_before=sa.func.now()).returning(MUSIC_WORK.c.kind))
+    async with world.store()._engine.connect() as conn:
+        await (await conn.execution_options(isolation_level="AUTOCOMMIT")).execute(
+            sa.text("ANALYZE music_work"))
+    await _add(client, 3)
+    assert await world.store().claim("one", 600.0) is not None
+    held = await _sql(world, sa.select(MUSIC_WORK.c.owner).where(MUSIC_WORK.c.owner.isnot(None)))
+    assert len(held) == 1
+
+
+async def test_a_song_taken_off_the_list_or_claimed_by_another_meanwhile_keeps_no_sound(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    await _add(client, 2)
+    store = world.store()
+    works = {w.subject: w for w in [await store.claim("a", 600.0), await store.claim("a", 600.0)]
+             if w is not None}
+    listed = await _list(client)
+    now, following = listed["now"]["song"], listed["next"][0]
+    made = Sound(key="k", sha256="0" * 64, size=1, levels=b"", sounds_from=0.0, sounds_to=1.0)
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("remove", entry=following["id"]))
+    await store.keep_sound(works[following["song"]], made)
+    assert await store.sound(following["song"]) is None
+    await _sql(world, sa.update(MUSIC_WORK).values(owner="b").where(
+        MUSIC_WORK.c.kind == "sound").returning(MUSIC_WORK.c.kind))
+    assert not await store.keep_sound(works[now["song"]], made)
+    assert await store.sound(now["song"]) is None
+
+
+async def test_nobody_is_picked_while_the_source_is_silent_and_somebody_is_once_it_speaks(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    await _add(client, 1)
+    await _drain(world)
+    assert (await _list(client))["next"] == []
+    world.source.like_these = [track(9)]
+    await _at_once(world)
+    await _drain(world)
+    assert [e["title"] for e in (await _list(client))["next"]] == ["Song 9"]
 
 
 async def test_a_song_like_the_last_follows_when_nobody_added_what_comes_next(
