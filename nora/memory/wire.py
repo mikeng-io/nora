@@ -68,6 +68,8 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.sightings import SightingErasure as SightingErasure
+from nora.memory.adapters.sightings import SqlSightings
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
@@ -91,11 +93,13 @@ from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.app.sightings import AdmittedSightings
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
 from nora.memory.domain.graph_operations import REVIEW_PARTS as REVIEW_PARTS
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS as WAKE_OPERATIONS
+from nora.memory.domain.sightings import SightingConsent
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -154,6 +158,7 @@ def admission(
     skill_rules: Callable[[], SkillRules] | None = None,
     timezone: str = ZONE,
     metrics: Metrics | None = None,
+    consent: SightingConsent | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
@@ -161,6 +166,7 @@ def admission(
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
         lesson_checker=lesson_checker, support=claim_support(engine, timezone=timezone),
+        consent=consent,
     )
     from nora.infra.sql.tension import SqlTensionStore
 
@@ -170,6 +176,12 @@ def admission(
         watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
         metrics=metrics,
     )
+
+
+def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSightings:
+    """Recognition's sightings through `admission`, which must hold recognition's consent."""
+    registration = engine.get_execution_options()["item_registration"]
+    return AdmittedSightings(admission, SqlSightings(engine), registration.revisions)
 
 
 def condition_matcher(

@@ -44,9 +44,9 @@ async def drop_membership_support(
 
 async def retract_membership_support(
     conn: AsyncConnection, *, person_id: str, scope: Scope, source: str
-) -> None:
+) -> bool:
     """Retract ONE source's support; the membership row falls `left`
-    when its last support is gone (the roster-departure verb)."""
+    when its last support is gone (the roster-departure verb), and then answers True."""
     await conn.execute(sa.delete(MANAGED_MEMBERSHIP_SUPPORT).where(
         MANAGED_MEMBERSHIP_SUPPORT.c.person_id == person_id,
         MANAGED_MEMBERSHIP_SUPPORT.c.scope_kind == scope.kind.value,
@@ -61,7 +61,7 @@ async def retract_membership_support(
         )
     ))
     if remaining:
-        return
+        return False
     await conn.execute(
         pg_insert(MANAGED_MEMBERSHIP)
         .values(
@@ -81,6 +81,7 @@ async def retract_membership_support(
             },
         )
     )
+    return True
 
 
 async def supports_for(

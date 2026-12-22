@@ -112,6 +112,11 @@ nora/version.json
 # this repo" invariant intact.
 deploy/voice-wake/tests/fixtures/seam_frames.bin
 
+# The face recogniser's two models and their licences: fetched and hash-checked
+# by `python facerec/models.py models` (and by its image build), never committed.
+deploy/face-recogniser/models/*.onnx
+deploy/face-recogniser/models/LICENSE-*
+
 
 # The embedder service's model files (docker-compose.yml `embedder`,
 # EMBEDDER_MODELS_DIR): gigabytes of GGUF, never committed.

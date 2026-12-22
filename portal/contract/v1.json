@@ -1247,7 +1247,7 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record.",
+    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
     "properties": {
      "display_name": {
       "title": "Display Name",
@@ -1256,6 +1256,17 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "recognition": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RecognitionItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      }
     },
     "required": [
@@ -1330,14 +1341,18 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
     "properties": {
      "id": {
       "title": "Id",
       "type": "string"
      },
      "kind": {
-      "const": "end_session",
+      "enum": [
+       "end_session",
+       "turn_off_recognition",
+       "turn_on_recognition"
+      ],
       "title": "Kind",
       "type": "string"
      },
@@ -1368,14 +1383,21 @@
       "title": "Reason"
      },
      "subject": {
-      "title": "Subject",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
      }
     },
     "required": [
      "id",
      "kind",
-     "subject",
      "outcome"
     ],
     "title": "ManagementOperationItem",
@@ -2230,6 +2252,38 @@
      "complete"
     ],
     "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "RecognitionItem": {
+    "description": "The holder's own recognition: off, on, or not started (never chose and never told).",
+    "properties": {
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "state": {
+      "enum": [
+       "off",
+       "on",
+       "not_started"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "since"
+    ],
+    "title": "RecognitionItem",
     "type": "object"
    },
    "ReplyTo": {
@@ -4809,6 +4863,50 @@
      "from"
     ],
     "title": "OperationEnvelope[ManagementOperationItem]",
+    "type": "object"
+   },
+   "management_operations.turn_off_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_recognition`.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOffRecognitionOperation",
+    "type": "object"
+   },
+   "management_operations.turn_on_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_recognition`.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOnRecognitionOperation",
     "type": "object"
    },
    "message_operations.message": {
@@ -8683,7 +8781,25 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/management_operations.end_session"
+        "discriminator": {
+         "mapping": {
+          "end_session": "#/components/schemas/management_operations.end_session",
+          "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
+          "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/management_operations.end_session"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.turn_off_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         }
+        ]
        }
       }
      },
@@ -8814,11 +8930,15 @@
      "person"
     ],
     "x-nora-contract": "management",
-    "x-nora-fresh-proof": [],
+    "x-nora-fresh-proof": [
+     "turn_on_recognition"
+    ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
     "x-nora-operation-kinds": [
-     "end_session"
+     "end_session",
+     "turn_off_recognition",
+     "turn_on_recognition"
     ],
     "x-nora-outcomes": [
      "complete",

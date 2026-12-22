@@ -498,6 +498,23 @@ async def test_media_disabled_is_off_even_with_a_valid_key(cfg, monkeypatch):
     assert deps.ingest._blobs is None
 
 
+async def test_the_recognition_notifier_runs_only_when_on_and_only_in_the_live_app(cfg):
+    off = await build_dependencies(cfg)
+    assert off.recognition_notifier is None
+    on = override_config(cfg, {
+        "media.recognition.enabled": True, "media.recognition.notice_enabled": True,
+        "documents.public_url": "https://portal.example",
+    })
+    deps = await build_dependencies(on)
+    try:
+        App(cfg=on, deps=deps, driven=True)._start_clocks()
+        assert not _spawned(deps, "RecognitionNotifier.run")
+        App(cfg=on, deps=deps)._start_clocks()
+        assert _spawned(deps, "RecognitionNotifier.run")
+    finally:
+        await deps.background.cancel_all()
+
+
 async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
     """Only the live app starts the composed proactive poller in the background."""
     on = override_config(cfg, {

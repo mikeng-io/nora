@@ -45,6 +45,7 @@ from nora.memory.domain.retrieval import (
     ScopedGraph,
     SearchMatches,
 )
+from nora.memory.domain.sightings import SIGHTING_PART
 from nora.memory.domain.skill_admission import SKILL_PART
 
 _INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
@@ -298,6 +299,7 @@ class _EngineRetrieval:
                     or other not in rows
                     or rows[other].state in _INACTIVE
                     or (rows[other].part == SKILL_PART and not whole_unit)
+                    or rows[other].part == SIGHTING_PART  # Read beside its item.
                 ):
                     continue
                 # Item index edges connect the subject lookup to evidence.

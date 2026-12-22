@@ -20,7 +20,8 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 
 The application cohort is `nora`, `presence`, `analytics`, `app`, optional
 `site`, `stt`, `voice-sidecar`, `voice-wake`, all four platform bridges and
-`bridge-projection`. The projection publisher is a running admission service,
+`bridge-projection`. `face-recogniser` is released with them but opt-in: its
+Compose profile starts it, and the release deploy never does. The projection publisher is a running admission service,
 not a bootstrap job: bridges use its shared projection volume while Nora is
 restarting. Signal's `signal-cli` executable runs **inside `signal-bridge`**;
 there is no current standalone `signal-cli` service.
@@ -178,6 +179,10 @@ The newest:
   transcription via the local `stt` service, and the transcript POSTed to
   Nora's `/app/v1/voice/utterance` as text. Audio is transient end to end.
   See `deploy/voice-wake/README.md`.
+* **`face-recogniser/`** — finds every face in one still image (YuNet) and
+  measures each (SFace) on the CPU; stateless, on an internal network only
+  Nora joins, behind the `face-recogniser` profile. See
+  `deploy/face-recogniser/README.md`.
 
 ## Monitoring
 
