@@ -59,7 +59,9 @@ The build is an app a person can install: `installable.ts` writes its manifest, 
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
 kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
-`src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it.
+`src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it. Whatever
+signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,
+so that every open page of the device asks again.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
 
 ## Language

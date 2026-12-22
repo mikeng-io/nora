@@ -22,15 +22,14 @@ export const useMe = (): Me | null => session.use().me;
 
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
 const LAST = "nora/last";
-/** What the device says of that now; undefined where it refuses to. Every open page of the device shares it. */
-const last = () => attempt(() => localStorage.getItem(LAST), undefined);
+/** Another value each time someone signs out or in, so that it shows even when nobody was here before. */
+const TURN = "nora/turn";
+const last = () => attempt(() => localStorage.getItem(LAST), null);
+/** What the device says of both now; undefined where it refuses to. Every open page of the device shares it. */
+const said = () => attempt(() => JSON.stringify([LAST, TURN].map((key) => localStorage.getItem(key))), undefined);
 /** What it said when this page last looked. Once that has changed, whatever was asked before was asked for somebody else. */
-let seen = last();
-const moved = () => last() !== seen;
-function remember(person: string | null) {
-  attempt(() => (person === null ? localStorage.removeItem(LAST) : localStorage.setItem(LAST, person)), undefined);
-  seen = last();
-}
+let seen = said();
+const moved = () => said() !== seen;
 
 function become(next: Partial<Session> & Pick<Session, "person">) {
   const was = session.get();
@@ -45,7 +44,8 @@ function become(next: Partial<Session> & Pick<Session, "person">) {
 /** Nora said who is signed in. */
 export function present(me: Me) {
   if (moved()) return askAgain();
-  remember(me.person.id);
+  attempt(() => localStorage.setItem(LAST, me.person.id), undefined);
+  seen = said();
   become({ person: me.person.id, me, sure: true });
 }
 
@@ -57,18 +57,21 @@ export function doubt() {
 /** She cannot be asked: it is whoever was here last, since no one has signed in since. Only their own words are shown. */
 export function recall() {
   if (session.get().person !== null) return;
-  const person = (seen = last());
+  seen = said();
+  const person = last();
   if (person) become({ person, me: null, sure: false });
 }
 
 /** It may be somebody else by now, so the page is nobody's until she says. */
 export function askAgain() {
-  seen = last();
+  seen = said();
   become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 }
 
+/** Someone leaves, or is about to come. */
 export function signedOut() {
-  remember(null);
+  attempt(() => localStorage.removeItem(LAST), undefined);
+  attempt(() => localStorage.setItem(TURN, crypto.randomUUID()), undefined);
   askAgain();
 }
 

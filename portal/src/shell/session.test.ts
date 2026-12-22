@@ -86,6 +86,20 @@ test("an answer that was asked for before somebody else came is not believed", a
   expect(localStorage.getItem(LAST)).toBe("b");
 });
 
+test("someone who signs in where nobody was kept is noticed by a page that is still asking", async () => {
+  (await page()).present(me("a"));
+  const [open, signIn] = [await page(), await page()];
+  // The sign-in page opens, and the other page asks again who is here: it is still the last person.
+  signIn.signedOut();
+  expect(localStorage.getItem(LAST)).toBeNull();
+  open.askAgain();
+  // Somebody else signs in before that is answered.
+  signIn.signedOut();
+  open.present(me("a"));
+  expect(open.now()).toMatchObject({ person: null, sure: false });
+  expect(localStorage.getItem(LAST)).toBeNull();
+});
+
 test("coming back to the page puts it in doubt, and shows nobody when someone else was here meanwhile", async () => {
   const p = await page();
   p.present(me("a"));
