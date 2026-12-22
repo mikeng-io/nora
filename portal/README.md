@@ -94,8 +94,12 @@ so that every open page of the device asks again.
 
 ## Language
 
-Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another
-language is a second catalogue with the same keys.
+Every word the portal shows is in `src/i18n/en.ts`, read through `t()`, and again in `zh-Hant.ts` and
+`zh-Hans.ts`; a key missing from either fails the type check. A new sentence is one message with blanks and no typed gaps around them in Chinese,
+never pieces put together, because each language orders them its own way. What writes dates, numbers or
+lists is made with `inLanguage()`, so it follows the choice in Settings. Traditional is written Chinese
+in Hong Kong's words; Simplified has its own words and is no conversion of it. The map's names follow
+the language too.
 
 ## The map
 

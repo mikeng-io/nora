@@ -6,7 +6,7 @@ import { refers } from "../api/messages";
 import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
-import { t } from "../i18n";
+import { parts, t } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
@@ -224,7 +224,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           const place = l.place ? week.placeOf(l.place) : undefined;
           const with_ = l.kind === "stay" ? others(l) : [];
           const title = legName(week, l, until);
-          const detail = [spanOf(l, until, placed(track.person.id)), legHow(l), with_.length ? t("move.with", { names: names(with_, true) }) : null].filter(Boolean).join(", ");
+          const detail = parts([spanOf(l, until, placed(track.person.id)), legHow(l), with_.length > 0 && t("move.with", { names: names(with_, true) })]);
           return (
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={l === here || undefined}>
               <div className="ev">

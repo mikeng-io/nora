@@ -19,7 +19,8 @@ export function eventTime({ event, day }: Coming): string {
   const at = beginsAt({ event, day });
   const evening = new Date(at).getHours() >= 18;
   const which = day ? weekdayOf(startOf(day), true) : t(evening ? "event.tonight" : "circle.today");
-  return `${which}, ${event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning")}`;
+  const time = event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning");
+  return t("event.when", { day: which, time });
 }
 
 function where(week: Week, event: MapEvent): string {
