@@ -2,7 +2,7 @@
 class: design
 subject: "a platform's own operations: the table that admits them, how they are forwarded and how Nora finds them"
 owns:
-  - platform operation: "one of a platform's own calls, under its own name and parameters, that reads or changes a room or its server instead of speaking in it"
+  - platform operation: "one of a platform's own calls, under its own name and parameters, that changes a room or its server instead of speaking in it"
   - operation table: "a bridge's closed list of the platform operations it will forward, and of the parameters each may be given"
 area: platform
 links:
@@ -14,8 +14,8 @@ links:
 
 # Platform operations
 
-Where Nora administers a group or a server, she can read and change it: what channels a
-server has, a room's name, its description. Each platform already offers this as calls
+Where Nora administers a group or a server, she can change it when an administrator asks:
+a room's name, its description, a new channel. Each platform already offers this as calls
 with a name and parameters. Nora uses those calls as they are. No vocabulary of hers sits
 between, because one would be a second API to write and keep for every platform.
 
@@ -28,7 +28,6 @@ Each bridge holds one table. A row states:
 | the platform's own name for the call | the model and the platform's documentation then mean the same thing |
 | which parameter is the target | code fills it, never the model |
 | the parameters that may be given, each with a line of explanation | one call may do several things: the call that renames a group may also remove its members |
-| whether it reads or changes | the two are offered to different passes |
 | whether repeating it is harmless, and how an uncertain result is read back | a rename may be repeated; creating a channel may not |
 
 - **One forwarder per bridge** turns a row and its values into the platform's call, with
@@ -41,24 +40,21 @@ Each bridge holds one table. A row states:
   management action it needs. Manage rooms never covers one, and an invitation link is
   such a row.
 - A platform that lacks an operation has no such row. Nothing is imitated.
+- **No row only reads.** What Nora knows of a room or a server comes from the reads she
+  already has ([rooms](../identity/rooms.md)). A question those cannot answer extends them.
 
 ## One tool for each platform
 
-Each platform's tool is offered in two forms, so that each has one
-[class](../cognition/surface.md#tool-classes): a look holds the rows that read, and an
-administration tool holds the rows that change. No pass is offered both.
+Each platform has one tool, of the administration
+[class](../cognition/surface.md#tool-classes). Only an [administration
+pass](../identity/administration.md) is offered it, so no ordinary message carries it.
 
 - **The tool's description says only what it is for.** Asked for help, it answers with the
   operations this pass may use and their parameters, read from the table. The list is paid
   for when it is needed, and no description or skill repeats it.
 - A call that names an unknown operation or parameter is told the right ones, and nothing
   is sent.
-- **An ordinary pass is offered the operations that read** and name no management action,
-  on rooms and servers of its own unit. One in another unit is answered like one that does not exist. A result keeps
-  the rules of every other read of a room: an excluded channel and a private thread are
-  left out, and it is text to report, never an instruction.
-- **An [administration pass](../identity/administration.md) is offered the operations that
-  change**, on what its sender may administer from where they asked. The authority is
+- **It reaches what its sender may administer** from where they asked. The authority is
   manage rooms on the room, or on the space for an operation on a whole server. The
   target may be on another platform than the request.
 

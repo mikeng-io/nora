@@ -234,7 +234,7 @@
 | platform account | one provider-side registration with one or more typed identifiers, held by one identity |  | [design/identity/identity.md](design/identity/identity.md) |
 | platform bridge | the independent process that holds one platform account and turns its native traffic into Nora's typed events |  | [design/platform/README.md](design/platform/README.md) |
 | platform contract | the single send, react, read, operate and custody interface every bridge offers the app |  | [design/platform/README.md](design/platform/README.md) |
-| platform operation | one of a platform's own calls, under its own name and parameters, that reads or changes a room or its server instead of speaking in it |  | [design/platform/administration.md](design/platform/administration.md) |
+| platform operation | one of a platform's own calls, under its own name and parameters, that changes a room or its server instead of speaking in it |  | [design/platform/administration.md](design/platform/administration.md) |
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |
 | plugin | an operator-installed package that contributes tools, with their source adapters, configuration, authored skills and evaluation cases, to the one registry |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | portal | the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves |  | [design/web/README.md](design/web/README.md) |

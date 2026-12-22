@@ -36,8 +36,9 @@ A room joined Nora only when the operator edited a file on the host.
    approve. An administrator's side is approved in the portal.
 6. **An administrator always has a passkey or a second factor.** A code sent to a chat account is
    never an administrator's proof and never adds one.
-7. **Each platform has one tool, offered either to read or to change, which forwards the platform's own calls from a closed table** of
-   operations and parameters. The tool answers a request for help from that table.
+7. **Each platform has one tool, offered only to a marked request, which forwards the platform's
+   own calls from a closed table** of operations and parameters. It changes and never only reads,
+   and it answers a request for help from that table.
 8. **People are registered from the member list only in a small closed group.** In a server, a
    group anyone can join, a large group, or where the platform gives no list, each is registered on first
    speaking. The rule is the same on every platform.
@@ -69,6 +70,8 @@ The design is in [administration](../design/identity/administration.md),
 
 ## Rejected
 
+- **A second form of each platform's tool that only reads, in ordinary turns.** Up to five more
+  tools on every message, for much that the room directory and the existing reads already answer.
 - **A command grammar.** Precise, but people do not remember one, and the model already
   understands the sentence.
 - **Administration tools in every turn, guarded by permission alone.** Conversation about an

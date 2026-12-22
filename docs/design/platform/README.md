@@ -109,7 +109,7 @@ lane cannot repeat an effect under a stale claim.
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
   or a reaction a platform cannot carry fails visibly and never fakes success.
-- Reading or changing a room or server itself is a [platform operation](administration.md).
+- Changing a room or server itself is a [platform operation](administration.md).
 - Roster, channel and presence reads carry their observation time. A roster
   that cannot be read in full is unavailable, never a smaller list.
 
