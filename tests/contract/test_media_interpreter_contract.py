@@ -58,13 +58,7 @@ class _RecordingStubVisionClient:
 
 
 class _StubVisionClient:
-    """A minimal `VisionClient` stand-in, local to this file on purpose: a
-    shared double living in `tests/test_media_fetch.py`
-    (`_RecordingVisionClient`) would make this contract suite depend on
-    another test module's internals instead of standing on its own. All it
-    needs to do is hand back a configured `VisionResult` — it is not used to
-    assert on calls here, only to drive `MediaComprehender`'s branches.
-    """
+    """Hands back a configured `VisionResult` to drive `MediaComprehender`'s branches."""
 
     def __init__(self, *, result: VisionResult) -> None:
         self.result = result
@@ -233,18 +227,7 @@ async def test_summarize_never_raises(make_interpreter):
 async def test_the_label_is_accepted_and_changes_nothing_it_should_not(
     make_interpreter,
 ):
-    """`label` is a port argument, and both implementations must ACCEPT it — a
-    fake that took only `media_type` would make every caller passing a label
-    untestable against production, which is the exact drift this directory
-    exists to prevent.
-
-    What it may not do is change the RESULT SHAPE: the same bytes with a label
-    and without one comprehend the same way. What it selects — which authored
-    question is asked — is a property of the concrete adapter and is pinned in
-    `tests/test_media_fetch.py::test_a_label_picks_the_authored_question`,
-    because the fake has no prompt table to select from and asserting on one
-    here would be asserting on the fake.
-    """
+    """Every implementation accepts `label`, and the result shape is the same with or without it."""
     interpreter = make_interpreter(available=True, text="a cartoon cat", reason="")
 
     labelled = await interpreter.describe(

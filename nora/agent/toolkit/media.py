@@ -49,6 +49,7 @@ def media_look(
     persist: bool,
     max_video_seconds: float = MAX_READ_VIDEO_SECONDS,
     slots: asyncio.Semaphore | None = None,
+    frame_code: Callable[[str], str] | None = None,
 ) -> TurnLook:
     """Use the turn's own media_fetch with only the URL and caller label."""
     if caller not in MEDIA_FETCH_CALLERS:
@@ -62,8 +63,13 @@ def media_look(
             _MEDIA_READ.reset(token)
 
     if slots is None:
-        return TurnLook(fetch=look, max_video_seconds=float(max_video_seconds))
-    return TurnLook(fetch=look, slots=slots, max_video_seconds=float(max_video_seconds))
+        return TurnLook(
+            fetch=look, max_video_seconds=float(max_video_seconds), frame_code=frame_code,
+        )
+    return TurnLook(
+        fetch=look, slots=slots, max_video_seconds=float(max_video_seconds),
+        frame_code=frame_code,
+    )
 
 
 def _stored_reading(obj) -> str:

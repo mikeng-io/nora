@@ -1,19 +1,6 @@
-"""`MediaComprehender`'s VIDEO path — the chunked read.
-
-The still-image and audio halves of this adapter are pinned by the contract
-suite (`tests/contract/test_media_interpreter_contract.py`) and by
-`tests/test_media_fetch.py`. What lives here is the part neither of those can
-reach: how a clip's window outputs are composed into `content`, what the answer
-SAYS about the parts it did not see, and where the timecodes come from.
-
-A partial read must never be served as a complete answer, such as a description of a clip's first
-minutes phrased as a description of the video. So every test here asserts on what the read SAYS as
-well as on what it did — and on all THREE ways a read comes back short (the chunk ceiling, windows
-the cut dropped, windows the model refused).
-
-The ffmpeg seam is `cut`, injected through `__init__` (CLAUDE.md's test-seam
-policy) — `preprocess.cut_video` owns its own runner seam one level down, and
-what these tests are about is the composition above it.
+"""`MediaComprehender`'s chunked video read: how window outputs become one answer and where the
+timecodes come from. A partial read must say what it did not see, in all three ways it can fall
+short: the chunk ceiling, windows the cut dropped and windows the model refused.
 """
 
 from __future__ import annotations

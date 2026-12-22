@@ -655,6 +655,8 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .words code { font: 450 .92em/1.4 var(--mono); background: var(--p4); border-radius: 6px; padding: 1px 5px; }
 .doc pre { font: 450 13px/1.6 var(--mono); background: var(--p4); border-radius: 16px; padding: 12px 14px; overflow-x: auto; }
 .wide { overflow-x: auto; min-width: 0; }
+/* A page is wide too, and must not scroll by itself: nothing in it could then stay in view. */
+.in.wide { overflow-x: clip; }
 .wide table, .fig table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .wide th, .wide td, .fig th, .fig td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--p6); }
 .wide th { font-weight: 500; color: var(--soft); }

@@ -19,6 +19,7 @@ from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.operations import MemoryOperationKind
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.sightings import SIGHTING_PART
 
 _OWN_DISPUTE = DISPUTE.alias("own_dispute")
 _CLAIM_REGISTRY = REGISTRY.alias("claim_registry")
@@ -42,7 +43,9 @@ def _about(person: str) -> sa.ColumnElement[bool]:
 
 def readable_claims(viewer: str) -> ClaimRows:
     """The claims the claims read shows `viewer`, before its room and lineage rules."""
-    return ClaimRows(CLAIM, sa.and_(_about(viewer), visible_to_reads(CLAIM)))
+    # A sighting is never shown there, and one person can have any number of them.
+    return ClaimRows(CLAIM, sa.and_(
+        _about(viewer), visible_to_reads(CLAIM), CLAIM.c.part != SIGHTING_PART))
 
 
 def actionable_claims(kind: MemoryOperationKind, actor: str) -> ClaimRows:

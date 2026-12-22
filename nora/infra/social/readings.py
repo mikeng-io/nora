@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
@@ -79,6 +79,8 @@ class TurnLook:
         default_factory=lambda: asyncio.Semaphore(READ_CONCURRENCY),
     )
     max_video_seconds: float = MAX_READ_VIDEO_SECONDS
+    #: A story frame's link → the turn's opaque code for it, so the link never reaches the model.
+    frame_code: Callable[[str], str] | None = None
 
 
 #: Recognize coverage by fixed openings because ordinary parenthesized sentences belong to the
