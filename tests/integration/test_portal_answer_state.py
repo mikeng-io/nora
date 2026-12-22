@@ -13,10 +13,11 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.api import encode_cursor
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
-from nora.infra.sql.schema import BRIDGE_WORK
+from nora.infra.sql.schema import BRIDGE_WORK, MESSAGE_DELETE, MESSAGES
 from tests.integration.portal_world import (
     FORMER,
     OTHER,
@@ -211,6 +212,32 @@ async def test_another_persons_turn_naming_the_same_row_never_gives_one(world, d
             BRIDGE_WORK.c.conversation_id == OTHER).values(state="done"))
 
     assert await states(door) == [("Fixture question", "waiting")]
+
+
+# --- what her lines tell ------------------------------------------------------
+
+
+async def test_an_answer_is_found_past_the_page_and_one_taken_away_reads_as_an_end(world, door):
+    await door.send("Fixture question")
+    await run(world, Echo())
+    hers = int((await door.lines())[0]["id"])
+    async with world.engine.connect() as conn:
+        at = await conn.scalar(sa.select(MESSAGES.c.ts).where(MESSAGES.c.id == hers))
+
+    async def below(place: int) -> list[tuple[str, str]]:
+        """The person's lines on the page under a cursor at `place`, each with its state."""
+        cursor = encode_cursor({"v": 1, "t": place, "id": hers})
+        return [(m["said_by"], (m["answer"] or {}).get("state")) for m in await door.lines(
+            query=f"&cursor={cursor}")]
+
+    older = await below(at)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=hers, sender_id="fixture", ts=at))
+
+    assert older == [("person", "answered")]  # her line is on the page before
+    assert await below(at) == [("person", "ended")]
+    assert await states(door) == [("Fixture question", "ended")]
 
 
 # --- done when 6 -------------------------------------------------------------

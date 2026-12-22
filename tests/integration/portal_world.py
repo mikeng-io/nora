@@ -56,9 +56,8 @@ DIRECT_TOOLS, DIRECT_TOOL = "fixture-direct", "fixture_direct_lookup"
 
 
 class Echo(FakeAgentRunner):
-    """Answers `reply-to-<body>`, or says each of `texts` (a text, or the arguments of a call),
-    through the real `message_send`.
-    Records what each call was shown; a call waits on `hold` when one is set. Unguarded, it
+    """Answers `reply-to-<body>`, or says each of `texts` (a text, or a call's arguments), through
+    the real `message_send`. Records what each call was shown and waits on `hold`. Unguarded, it
     skips the reply guard's own check so the deliverer's guards are what refuse."""
 
     def __init__(self, *, hold: asyncio.Event | None = None,

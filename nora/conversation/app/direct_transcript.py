@@ -49,6 +49,8 @@ _SOURCE = "graph.messages"
 _ANSWERS = "graph.messages.answers"
 _ORDER = "said_at desc,id"
 _MAX_MS = 2**62
+#: How far the clocks of the processes that write a room's lines may differ.
+_CLOCK_SLACK_MS = 60_000
 
 TextScreen = Callable[[str], str | None]
 
@@ -101,17 +103,13 @@ def _kept(part: str | None, said: str | None) -> str | None:
     return part if part is not None and said and contains_source_span(part, said) else None
 
 
-def _answer(turn: OwedTurn | None, answering: frozenset[int], bound_ms: int) -> AnswerState:
-    """Where a line's answer stands, by its newest turn and the turns her lines answer."""
-    # An ended turn's lines were written before it ended: below the page's newest bound they are
-    # among its rows, past it one may lie on a newer page.
+def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> AnswerState:
+    """Where a line's answer stands, by its newest turn and the turns her shown lines answer."""
     if turn is None:
         return "unknown"
-    if turn.ended_ms is None:
+    if not turn.ended:
         return "working" if turn.working else "waiting"
-    if turn.id in answering:
-        return "answered"
-    return "ended" if turn.ended_ms < bound_ms else "unknown"
+    return "answered" if turn.id in answering else "ended"
 
 
 @dataclass(frozen=True)
@@ -230,32 +228,40 @@ class DirectTranscriptReads:
                 for row_id, ref in refs.items()}
 
     async def _answers(
-        self, owners: frozenset[str], hits: list[RecordHit], bound_ms: int,
+        self, owners: frozenset[str], hits: list[RecordHit],
     ) -> tuple[dict[int, AnswerState], bool]:
-        """The person's portal lines' answers, one read of their turns, and whether it was read."""
-        mine = frozenset(h.row.id for h in hits if h.platform == PORTAL and not h.row.is_nora)
+        """The person's portal lines' answers, and whether their turns and her lines were read."""
+        said = {h.row.id: h.row.ts for h in hits if h.platform == PORTAL and not h.row.is_nora}
+        mine = frozenset(said)
         if not mine:
             return {}, True
         turns: Mapping[int, OwedTurn] | None = None
+        answering: frozenset[int] = frozenset()
         if self._turns is not None:
             try:
-                turns = await self._turns.newest(owners, mine)
+                found = await self._turns.newest(owners, mine)
+                if ended := {row_id: turn.id for row_id, turn in found.items() if turn.ended}:
+                    hers = await self._rows.turn_lines(
+                        owners, frozenset(ended.values()),
+                        since_ms=min(said[row_id] for row_id in ended) - _CLOCK_SLACK_MS)
+                    # A line no longer shown answers nothing: `answered` would tell of it.
+                    answering = frozenset(
+                        turn for h in hers if shown_text(h, self._screen)
+                        and (turn := answered_turn(h.row.raw_json)) is not None)
+                turns = found
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
                 log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
         if turns is None:
             return dict.fromkeys(mine, "unknown"), False
-        answering = frozenset(turn for h in hits if h.platform == PORTAL and h.row.is_nora
-                              and (turn := answered_turn(h.row.raw_json)) is not None)
-        return {row_id: _answer(turns.get(row_id), answering, bound_ms) for row_id in mine}, True
+        return {row_id: _answer(turns.get(row_id), answering) for row_id in mine}, True
 
     async def list_messages(
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
-        """Return the next `limit` lines older than `cursor`. Every page reads the line as it
-        is now, so an edit or an unsend is current; the cursor's place keeps the walk stable.
-        The answer is incomplete while a line the viewer wrote has no recorded owner, or while
-        their portal lines' answers cannot be read."""
+        """The next `limit` lines older than `cursor`, each as it is now; the cursor's place keeps
+        the walk stable. Incomplete while a line the viewer wrote has no recorded owner, or their
+        portal lines' answers cannot be read."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
@@ -280,8 +286,7 @@ class DirectTranscriptReads:
             if has_more and not taken:
                 raise _Unsettled
             replies = await self._replies(owners, taken, as_of)
-            answers, answered = await self._answers(
-                owners, taken, min(place.ts, as_of + 1) if place else as_of + 1)
+            answers, answered = await self._answers(owners, taken)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
             return Page(

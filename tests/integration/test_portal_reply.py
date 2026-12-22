@@ -94,16 +94,16 @@ class Door:
                      "Content-Type": "application/json"})
         return resp.status, dict(await resp.json())
 
-    async def read(self, who: str = PERSON) -> dict[str, Any]:
+    async def read(self, who: str = PERSON, query: str = "") -> dict[str, Any]:
         """The whole answer to a read of the person's portal room."""
-        resp = await self.client.get("/v1/graph/messages?room=portal",
+        resp = await self.client.get(f"/v1/graph/messages?room=portal{query}",
                                      headers={"Authorization": f"Bearer {TOKENS[who]}"})
         body = await resp.json()
         assert resp.status == 200, body
         return dict(body)
 
-    async def lines(self, who: str = PERSON) -> list[dict[str, Any]]:
-        return list((await self.read(who))["payload"]["items"])
+    async def lines(self, who: str = PERSON, query: str = "") -> list[dict[str, Any]]:
+        return list((await self.read(who, query))["payload"]["items"])
 
 
 class _Lines(SqlTranscriptHistory):

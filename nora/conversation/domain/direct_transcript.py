@@ -38,15 +38,19 @@ class TranscriptRows(Protocol):
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
     ) -> tuple[RecordHit, ...]: ...
 
+    async def turn_lines(
+        self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int,
+    ) -> tuple[RecordHit, ...]: ...
+
 
 @dataclass(frozen=True)
 class OwedTurn:
     """The newest turn a person's portal line is owed: its id, which names her lines, whether
-    it runs under a live lease, and when it ended, if it has."""
+    it runs under a live lease, and whether it has ended."""
 
     id: int
     working: bool
-    ended_ms: int | None
+    ended: bool
 
 
 class OwedTurns(Protocol):

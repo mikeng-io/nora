@@ -29,13 +29,11 @@ class SqlOwedTurns:
             return {}
         work = BRIDGE_WORK.c
         line = work.payload["message_row_id"].astext
-        ended_at = sa.func.coalesce(work.completed_at, work.updated_at)
         query = (
             sa.select(
                 line.label("line"), work.id,
                 ((work.state == "running") & (work.leased_until > sa.func.now())).label("working"),
-                sa.case((work.state.in_(sorted(WORK_TERMINAL)),
-                         sa.func.floor(1000 * sa.extract("epoch", ended_at)))).label("ended"),
+                work.state.in_(sorted(WORK_TERMINAL)).label("ended"),
             )
             .where(work.kind == "turn", work.platform == PORTAL, work.account_key == PORTAL,
                    work.conversation_id.in_(sorted(owners)),
@@ -44,6 +42,5 @@ class SqlOwedTurns:
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(query)).all()
-        return {int(row.line): OwedTurn(id=row.id, working=bool(row.working),
-                                        ended_ms=None if row.ended is None else int(row.ended))
+        return {int(row.line): OwedTurn(id=row.id, working=bool(row.working), ended=row.ended)
                 for row in rows}

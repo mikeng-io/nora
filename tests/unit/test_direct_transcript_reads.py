@@ -43,6 +43,12 @@ class FakeTranscriptRows:
         self.error, self.block = error, block
         self.owners: list[frozenset[str]] = []
         self.portal: list[bool] = []
+        self.turns_asked: list[tuple[frozenset[int], int]] = []
+
+    async def turn_lines(self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int):
+        self.turns_asked.append((turns, since_ms))
+        return tuple(h for h in self.hits if h.row.is_nora and h.row.ts >= since_ms
+                     and any(f'"turn:{turn}:' in (h.row.raw_json or "") for turn in turns))
 
     async def direct_rows(self, owners: frozenset[str], *, portal: bool, end_ms: int,
                           as_of_ms: int, limit: int):
@@ -82,7 +88,7 @@ def _reads(rows: FakeTranscriptRows, access: FakeDirectAccess | None = None,
            primary: str | None = "u1", **kw) -> DirectTranscriptReads:
     return DirectTranscriptReads(
         access=access or FakeDirectAccess(), primary_unit=lambda: primary, rows=rows,
-        screen=lambda _text: None, clock=lambda: NOW, **kw,
+        screen=lambda text: "held" if "screened" in text else None, clock=lambda: NOW, **kw,
     )
 
 
@@ -229,16 +235,17 @@ async def test_the_read_asks_for_the_room_that_was_named(room, portal: bool) -> 
 
 
 def portal_hit(row_id: int, *, nora: bool = False, handle: str | None = None,
-               fulfils: bool | None = None) -> RecordHit:
+               fulfils: bool | None = None, body: str | None = None,
+               deleted: bool = False) -> RecordHit:
     """A line of the portal room: the person's, or hers under a turn's `handle`."""
     raw = {} if handle is None else {"message_id": handle}
     if fulfils is not None:
         raw["fulfils"] = fulfils
     return RecordHit(PORTAL, "alice", TranscriptRow(
         id=row_id, sender_id="nora" if nora else "alice", sender_name=None, ts=TS + row_id,
-        body=f"line {row_id}", is_nora=nora, delivery_status=DeliveryStatus.SENT,
+        body=body or f"line {row_id}", is_nora=nora, delivery_status=DeliveryStatus.SENT,
         raw_json=json.dumps(raw), person_id=None if nora else "alice",
-    ))
+    ), deleted=deleted)
 
 
 class FakeOwedTurns:
@@ -287,16 +294,21 @@ async def test_the_turns_are_asked_once_by_every_id_of_the_person_for_their_line
 
 
 @pytest.mark.parametrize(("turn", "hers", "state"), [
-    (OwedTurn(7, working=False, ended_ms=None), (), "waiting"),
-    (OwedTurn(7, working=True, ended_ms=None), (), "working"),
-    (OwedTurn(7, working=False, ended_ms=TS), (portal_hit(2, nora=True, handle="turn:7:0"),),
+    (OwedTurn(7, working=False, ended=False), (), "waiting"),
+    (OwedTurn(7, working=True, ended=False), (), "working"),
+    (OwedTurn(7, working=False, ended=True), (portal_hit(2, nora=True, handle="turn:7:0"),),
      "answered"),
-    (OwedTurn(7, working=False, ended_ms=TS),
+    (OwedTurn(7, working=False, ended=True),
      (portal_hit(2, nora=True, handle="turn:7:0", fulfils=False),), "ended"),
-    (OwedTurn(7, working=False, ended_ms=TS), (portal_hit(2, nora=True, handle="turn:8:0"),),
+    (OwedTurn(7, working=False, ended=True), (portal_hit(2, nora=True, handle="turn:8:0"),),
      "ended"),
+    (OwedTurn(7, working=False, ended=True),
+     (portal_hit(2, nora=True, handle="turn:7:0", deleted=True),), "ended"),
+    (OwedTurn(7, working=False, ended=True),
+     (portal_hit(2, nora=True, handle="turn:7:0", body="screened words"),), "ended"),
     (None, (), "unknown"),
-], ids=["waiting", "working", "answered", "heads-up", "another-turns-line", "no-turn"])
+], ids=["waiting", "working", "answered", "heads-up", "another-turns-line", "deleted-line",
+        "screened-line", "no-turn"])
 async def test_a_portal_lines_answer_follows_its_newest_turn_and_her_lines(turn, hers, state):
     turns = FakeOwedTurns({} if turn is None else {1: turn})
 
@@ -305,20 +317,32 @@ async def test_a_portal_lines_answer_follows_its_newest_turn_and_her_lines(turn,
     assert answers[1] == state
 
 
-async def test_an_end_after_the_pages_newest_bound_with_no_line_seen_is_unknown() -> None:
-    """Her lines of a turn that ended after the page's bound, its cursor's place or the time it
-    was read, may lie on a newer page or have come since, so whether one answers is not read."""
-    turns = FakeOwedTurns({1: OwedTurn(7, working=False, ended_ms=TS + 2),
-                           3: OwedTurn(8, working=False, ended_ms=TS + 10),
-                           4: OwedTurn(9, working=False, ended_ms=int(NOW.timestamp() * 1000) + 1)})
-    reads = _reads(FakeTranscriptRows((portal_hit(1), portal_hit(3), portal_hit(4))), turns=turns)
+async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:
+    """The state is read from her lines of the turn, wherever they lie, so neither a page's edge nor
+    a cursor a caller makes up tells when a turn ended."""
+    turns = FakeOwedTurns({1: OwedTurn(7, working=False, ended=True),
+                           2: OwedTurn(8, working=False, ended=True)})
+    rows = FakeTranscriptRows((portal_hit(1), portal_hit(2), portal_hit(9, nora=True,
+                                                                       handle="turn:7:0")))
+    reads = _reads(rows, turns=turns)
 
-    whole = await reads.list_messages("alice", room="portal")
-    first = await reads.list_messages("alice", room="portal", limit=1)
-    assert first.payload is not None and first.payload.next_cursor is not None
-    rest = await reads.list_messages("alice", room="portal", cursor=first.payload.next_cursor)
+    seen = []
+    for offset in range(3, 12):
+        cursor = encode_cursor({"v": 1, "t": TS + offset, "id": 1})
+        read = await reads.list_messages("alice", room="portal", cursor=cursor)
+        assert read.payload is not None
+        seen.append({m.id: m.answer for m in read.payload.items if m.said_by == "person"})
 
-    assert whole.payload is not None and rest.payload is not None
-    assert {int(m.id): m.answer for m in whole.payload.items} == {
-        4: "unknown", 3: "ended", 1: "ended"}
-    assert {int(m.id): m.answer for m in rest.payload.items} == {3: "unknown", 1: "ended"}
+    assert seen == [{"1": "answered", "2": "ended"}] * 9
+    # A line of hers is looked for from the oldest line asked about, a minute of clocks apart.
+    assert set(rows.turns_asked) == {(frozenset({7, 8}), TS + 1 - 60_000)}
+
+
+async def test_no_line_of_hers_is_asked_for_while_no_turn_has_ended() -> None:
+    rows = FakeTranscriptRows((portal_hit(1),))
+    reads = _reads(rows, turns=FakeOwedTurns({1: OwedTurn(7, working=True, ended=False)}))
+
+    await reads.list_messages("alice", room="portal")
+
+    assert rows.turns_asked == []
+
