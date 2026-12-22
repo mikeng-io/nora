@@ -7,6 +7,7 @@ from typing import Any
 
 from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
+from nora.domain.ports import RecordStore
 
 
 async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
@@ -18,7 +19,9 @@ async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
 class PortalRoomRecords:
     """The record store for a portal turn: its own room's windows read by owner, the rest as is."""
 
-    def __init__(self, store: Any, history: Any, access: Any, conversation_id: str) -> None:
+    def __init__(
+        self, store: RecordStore, history: Any, access: Any, conversation_id: str,
+    ) -> None:
         self._store, self._history = store, history
         self._access, self._conversation_id = access, conversation_id
 
