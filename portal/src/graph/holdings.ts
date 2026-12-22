@@ -28,6 +28,8 @@ export type Held = {
   graph: Store<Graph>;
   /** Goes up whenever words came; and how many reads cannot be made just now. */
   came: Store<number>; trouble: Store<number>;
+  /** Whether it is going further back just now. */
+  back: Store<boolean>;
   /** Asks for the words of some rows: at once when somebody waits for them, else when there is time. */
   say: (knots: Iterable<Knot>, now?: boolean) => void;
   /** A hand is on its way to a day, and what is around it is read before it gets there. */
@@ -131,7 +133,8 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     // Whether there is anything to go back to.
     Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }))),
   ]);
-  const { graph, every, stale, enter, weave, drop } = weaver(zero, me);
+  const { graph, every, stale, enter, weave, drop: take } = weaver(zero, me);
+  const drop = async (ids?: string[]) => { await take(ids); onward(); };
   whole = first.whole;
   await weave(first.found, { since: older.some((o) => o?.items.length || !all(o)) ? -WINDOW : -FARTHEST, whole }, true);
 
@@ -180,24 +183,27 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
   const quietly = () => say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false);
 
-  let reach = 0, reading = false;
+  let reach = 0;
+  const reading = store(false);
   async function back() {
     const { since, knots } = graph.get();
     // While there is nothing yet to look at it goes on by itself.
-    if (reading || since <= -FARTHEST || (knots.length && reach > since + AHEAD)) return;
-    reading = true;
+    if (reading.get() || since <= -FARTHEST || (knots.length && reach > since + AHEAD)) return;
+    reading.set(true);
     try {
       const more = await rows(slices(since - WINDOW, since));
       whole &&= more.whole;
       await weave(more.found, { since: since - WINDOW }, true);
       tell();
       if (!whole && !next) soon(pause);
+      quietly();
     } finally {
-      reading = false;
+      reading.set(false);
     }
-    quietly();
     await back();
   }
+  /** With nothing to look at there is no hand that could go further back. */
+  function onward() { if (!graph.get().knots.length) back().catch(() => {}); }
 
   /** Reads the shape again as far as it is loaded. What that does not have any more, and what changed, is read by name. */
   async function shape() {
@@ -205,10 +211,12 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     // More may have been loaded meanwhile, which this says nothing about.
     whole = now.whole && (whole || graph.get().since === since);
     const there = new Set(now.found.map((f) => f.row.id));
+    // What was changed or taken back says only in which room, so all that was said there may read otherwise now.
+    const turned = new Set(now.found.flatMap(({ row }) => ((row.form === "edit" || row.form === "removal") && !graph.get().of(row.id) ? [row.room?.id] : [])));
     gone.clear();
     await weave(now.found);
     tell();
-    say([...were.filter((k) => !there.has(k.row.id)), ...stale], true, true);
+    say([...were.filter(({ row }) => !there.has(row.id) || (row.kind === "item" && row.text && turned.has(row.room?.id))), ...stale], true, true);
     quietly();
   }
   let last = -Infinity, going: Promise<void> | undefined, also = false, next = 0, apart = APART, pause = APART;
@@ -219,6 +227,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   }
   /** One reading at a time. Whoever asks while one goes on, or soon after it, shares the next. */
   function renew(): Promise<void> {
+    onward();
     if (going) { also = true; return going; }
     const wait = last + apart - performance.now();
     if (wait > 0) { soon(wait); return Promise.resolve(); }
@@ -233,7 +242,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   }
 
   held = {
-    graph, came, trouble, say,
+    graph, came, trouble, back: reading, say,
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
       const got = await ask(id, () => holding(id));
@@ -255,7 +264,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   };
   quietly();
   if (!whole) soon(pause);
-  if (!graph.get().knots.length) back().catch(() => {});
+  onward();
   return held;
 }
 

@@ -102,6 +102,25 @@ test("it goes back a year at most, a part at a time, and asks once whether there
   expect(nora.shapes.length).toBe(shapes);
 });
 
+test("a read of older months ends where the newer ones begin", async () => {
+  nora.begin([said("today", 0.1), said("old", 100)]);
+  const { held } = await look();
+  nora.shapes = [];
+  held.earlier(-75);
+  await pass(1);
+  expect(nora.shapes.map((a) => ("until" in a ? a.until : null)).toSorted().at(-1)).toBe(hours(-day(WINDOW)));
+  expect(nora.shapes).toHaveLength(SLICES);
+});
+
+test("once one part of a stretch cannot be read nobody asks for the rest of it", async () => {
+  nora.begin(matter());
+  nora.shut = day(75);
+  const units = Array.from({ length: 6 }, (_, i) => `unit ${i}`), { page } = await look(memory(...units));
+  expect(page.getCurrentResult().isError).toBe(true);
+  // Beside what was out already, and what asks whether there is anything before.
+  expect(nora.shapes.length).toBeLessThanOrEqual(2 * (SLICES + 1) + units.length);
+});
+
 test("no row is asked for its words twice, nor more of them at a time than may be", async () => {
   nora.begin([...Array.from({ length: 130 }, (_, i) => said(`said-${i}`, i / 4)), ...Array.from({ length: 70 }, (_, i) => row(`held-${i}`, "claim", "fact", i, { state: "current" }))]);
   const { held } = await look();
@@ -415,6 +434,8 @@ test("a row with more lines than one may have keeps those it had, and nothing el
   await held.renew();
   await pass(100);
   expect([long.before.length, ids(of("talk")!.before.map((l) => l.from)), held.graph.get().whole]).toEqual([80, ["asked"], true]);
+  await held.one("long");
+  expect(long.before.length).toBe(80);
   // Nor is it asked for again and again, though the answer is never complete.
   held.say([long, of("m-3")!]);
   await pass(100);
@@ -442,6 +463,54 @@ test("with nothing in the last months it goes further back by itself, as far as 
   const { held: none } = await look();
   await pass(100);
   expect([none.graph.get().knots, none.graph.get().since]).toEqual([[], -4 * WINDOW]);
+});
+
+test("with nothing to look at it goes on further back though a read failed and whoever looked left", async () => {
+  nora.begin([said("spring", 200)]);
+  nora.takes = 1_000;
+  const { client, held, leave } = await look();
+  await pass(1_500);
+  const at = client.getQueryData<Held>(["graph"])!;
+  expect([held, at.graph.get().knots, at.back.get()]).toEqual([undefined, [], true]);
+  nora.silent = "shapes";
+  await pass(1_000);
+  leave();
+  await pass(10_000);
+  expect([at.graph.get().knots, at.back.get()]).toEqual([[], false]);
+  nora.silent = null;
+  await look(client);
+  expect(at.back.get()).toBe(true);
+  await pass(5_000);
+  expect([ids(at.graph.get().knots), at.back.get()]).toEqual([["spring"], false]);
+});
+
+test("it goes further back once the only row of the last months is not there any more", async () => {
+  nora.begin([said("today", 0.1), said("spring", 200)]);
+  const { held } = await look();
+  nora.rows = nora.rows.slice(1);
+  held.say(held.graph.get().knots);
+  await pass(100);
+  expect([ids(held.graph.get().knots), held.back.get()]).toEqual([["spring"], false]);
+});
+
+test("the words of what was said in a room are read again once something there was changed or taken back", async () => {
+  const kitchen = { id: "kitchen", name: "Kitchen" };
+  nora.begin([said("regretted", 2), said("elsewhere", 2, { room: kitchen }), ...matter()]);
+  const { held } = await look();
+  held.say(held.graph.get().knots);
+  await pass(100);
+  nora.words = [];
+  nora.rows = [...nora.rows.map((r): Holding => (r.id === "regretted" ? { ...r, text: null, words: "none" } : r)), row("sorry", "item", "removal", -0.01)];
+  await pass(60_000);
+  await held.renew();
+  await pass(100);
+  expect(held.graph.get().of("regretted")!.row.text).toBeNull();
+  expect(asked().toSorted()).toEqual(["agreed", "asked", "regretted"]);
+  // Once, for it stays taken back.
+  await pass(60_000);
+  await held.renew();
+  await pass(100);
+  expect(asked()).toHaveLength(3);
 });
 
 test("that rows were stepped over, with none to show, does not say that there is nothing before", async () => {

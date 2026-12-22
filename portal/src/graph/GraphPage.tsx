@@ -28,7 +28,7 @@ type Place = ((s: Scene) => void) | null;
 /** How many of the rows around a pointer have their words read before it gets to them. */
 const AROUND = 30;
 /** Until the first read there is no graph. */
-const none = store<Graph | null>(null), quiet = store(0);
+const none = store<Graph | null>(null), quiet = store(0), stands = store(false);
 const number = inLanguage((l) => new Intl.NumberFormat(l));
 
 /** What Nora holds, as cloth and thread: what happened is stitched on the ground, and threads rise from it to what she believes and means to do. */
@@ -45,7 +45,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const [over, setOver] = useState<Knot | null>(null);
   const [kind, setKind] = useState<HoldingKind | null>(null);
   const read = useQuery(graphQuery(useMe()?.person.id ?? ""));
-  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use();
+  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use(), back = (held?.back ?? stands).use();
+  // That there is nothing is said only of what was read, and that more is read only while it is.
+  const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
   // Whatever shows words is drawn again when some came.
   (held?.came ?? quiet).use();
   const dark = useDark();
@@ -188,10 +190,10 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
         <div className="gnote">
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
-          {graph?.whole === false && <p role="status">{t("graph.partly")}</p>}
+          {lacks && <p role="status">{t("graph.partly")}</p>}
           {id && !asked && alone?.id === id && !alone.there && <p role="status">{t("graph.notThere")}</p>}
         </div>
-        {graph?.knots.length === 0 && <p className="nomap" role="status">{t(graph.since > -FARTHEST ? "graph.nothingLately" : "graph.nothing")}</p>}
+        {bare && !lacks && !trouble && <p className="nomap" role="status">{t(end ? "graph.nothing" : "graph.nothingLately")}</p>}
         <p className="sr" aria-live="polite">{over?.read && !reading && t("graph.heard", { what: words.what(over.row), words: wordsOf(over), when: words.when(over.row) })}</p>
         {over && !reading && !told && ready && <Hovered knot={over} scene={ready} />}
         <div className="gtop">

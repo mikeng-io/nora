@@ -1148,6 +1148,8 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .gnote { left: 16px; top: 68px; }
   .graph[data-bare] .gnote { top: calc(124px + var(--off)); }
   .graph[data-state=read] .gnote { right: 88px; bottom: calc(20px + env(safe-area-inset-bottom)); }
+  /* What is read ends above the note, which would lie over its words. */
+  .graph[data-state=read]:has(.gnote > p) .gread { bottom: calc(96px + env(safe-area-inset-bottom)); padding-bottom: 24px; }
   .gread { grid-template-columns: minmax(0, 1fr); padding: 68px 16px 110px; gap: 26px; }
   .gread > .gside :is(h3, .gto, p) { text-align: left; padding: 9px 8px 9px 46px; }
   .gread > .gside .gpin, .gmid .gside .gpin { left: 14px; right: auto; }

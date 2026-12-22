@@ -93,8 +93,9 @@ rules decide which rows are there, and whose words. Five things follow for a pic
   the place is silent, because it cannot tell nothing from nothing to be shown.
 - **A belief its subject disputes, and one that is retired, never reach the page.** Disputing one
   under You takes it out of the picture at once; what had been said stays.
-- **What people said in a direct room is there for its holder without its words**, so that a
-  belief can be seen to rest on something said in private. Nora's own sentence is shown to them.
+- **What was said in a direct room, by Nora too, is there for its holder without its words**, so that a
+  belief can be seen to rest on something said in private. What she believes and means to do is shown to
+  them in her own sentence.
 - **A row that is no longer visible leaves the picture** with its words and every line to it, and
   nothing says that it was there. Only an answer that is whole decides that: a row that a part of
   an answer lacks stays, the place says that something is missing, and it is asked for again.
@@ -128,12 +129,14 @@ two steps, because only one of them decides what the picture looks like:
 - **A row that leads down to more than one answer can name says that there may be more**, where it is read.
   That is no fault of the read, and nothing is asked for again because of it.
 - **Until the first months are all there** the place says that they are being read and how much came. With
-  nothing in them it goes further back by itself, and only at the end says that Nora holds nothing yet.
+  nothing in them it goes further back by itself, and only at the end says that there is nothing. That is
+  said only of what was read: where a part was not, the place says so instead.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
   else. What is shown becomes true again by itself: when the place is looked at again, when notices
   come again after a break, and on a notice, the shape that is loaded is read again and replaces what
   is held, without anything moving, and however many notices come it is not read without a pause, a longer one the longer a reading takes. A
-  row that is opened is always read again. When less may be seen than before, all of it is let go at
+  row that is opened is always read again, and so is all that was said in a room once something there was
+  changed or taken back. When less may be seen than before, all of it is let go at
   once and read anew.
 
 ## Without the picture

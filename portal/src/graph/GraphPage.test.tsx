@@ -363,7 +363,37 @@ test("that there is nothing is said only once all was looked through", async () 
   await act(async () => root!.unmount());
   await open([]);
   await pass(20_000);
-  expect(find(".nomap").textContent).toContain("Nora holds nothing for you yet");
+  expect(find(".nomap").textContent).toContain("There is nothing here from the last year");
+});
+
+test("where something was not read it is never said that there is nothing, nor that more is read when none is", async () => {
+  const said = () => [find(".nomap")?.textContent, find(".gnote").textContent];
+  const missing = "Part of this could not be read, so some of it is missing here.";
+  await open([], {}, { whole: false });
+  await pass(20_000);
+  expect(said()).toEqual([undefined, missing]);
+  await act(async () => root!.unmount());
+  // What is further back is not for them.
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { shut: 24 * 91 });
+  await pass(20_000);
+  expect(said()).toEqual([undefined, missing]);
+  await act(async () => root!.unmount());
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  nora.silent = "shapes";
+  await pass(4_000);
+  expect(said()).toEqual([undefined, expect.stringContaining("can't be read right now")]);
+});
+
+test("of what was said in a direct room, by Nora too, it is said only that it was", async () => {
+  const seen = async (by: string) => {
+    await open([row("a", "item", "message", 2, { by, room: null, text: null, words: "direct_room" })], { row: "a" });
+    const words = [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+    await act(async () => root!.unmount());
+    return words;
+  };
+  const there = "This was in a private chat with Nora. The words stay there.";
+  expect(await seen("ben")).toEqual([expect.stringContaining("said"), there]);
+  expect(await seen("nora")).toEqual(["Nora said", there]);
 });
 
 test("until the picture is there the page says that it is being read and how much came, and when it cannot be read only that", async () => {

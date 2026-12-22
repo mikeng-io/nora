@@ -46,8 +46,8 @@ const fresh = {
   units: {} as Record<string, string>,
   /** What is not answered, by what is asked for. */
   silent: null as "shapes" | "words" | null,
-  /** Whether every question is refused. */
-  refuses: false,
+  /** Whether every question is refused, or those of the shape alone from so many hours before on. */
+  refuses: false, shut: Infinity,
   /** How often it was asked at once, now and at most. */
   out: 0, most: 0,
 };
@@ -77,6 +77,7 @@ export const answers = {
   async holdings(asked: HoldingsAsked) {
     nora.shapes.push(asked);
     await taking();
+    if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
     if (nora.silent === "shapes") return away();
     const all = nora.rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
       .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent" }));
