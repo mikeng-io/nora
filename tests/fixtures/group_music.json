@@ -1,0 +1,20 @@
+{
+  "about": "What a group's music does, step by step: [seconds from the start, the step, its subject, more]. Songs last 200 seconds. Run by tests/unit/music/test_group_music_rules.py and portal/src/music/queue.test.ts.",
+  "cases": [
+    {"name": "the first song plays and the others wait their turn", "steps": [[0, "add", "a"], [1, "add", "b"], [2, "add", "c"]], "at": 2, "expect": {"order": ["a", "b", "c"], "before": []}},
+    {"name": "the same press sent twice adds one song", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "b"]], "at": 0, "expect": {"order": ["a", "b"]}},
+    {"name": "two people who skip the same song at once skip one song", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "c"], [1, "past", "a"], [1, "past", "a"]], "at": 1, "expect": {"order": ["b", "c"], "before": ["a"]}},
+    {"name": "what a person adds goes before what was picked", "steps": [[0, "add", "a"], [0, "pick", "p"], [1, "add", "b"], [2, "add", "c"]], "at": 2, "expect": {"order": ["a", "b", "c", "p"]}},
+    {"name": "a pick nobody needs any more is dropped", "steps": [[0, "add", "a"], [0, "add", "b"], [1, "pick", "p"]], "at": 1, "expect": {"order": ["a", "b"]}},
+    {"name": "the last song leaves nothing playing", "steps": [[0, "add", "a"], [5, "past", "a"]], "at": 5, "expect": {"order": [null], "before": ["a"]}},
+    {"name": "a song put next goes first, and one removed is gone", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "c"], [0, "add", "d"], [1, "sooner", "d"], [1, "remove", "b"]], "at": 1, "expect": {"order": ["a", "d", "c"]}},
+    {"name": "a song nobody plays does not move", "steps": [[0, "add", "a"]], "at": 60, "expect": {"position": 0, "player": null}},
+    {"name": "a song goes on from where the device said it was", "steps": [[0, "add", "a"], [60, "play_here", "one"], [90, "heard", "one", {"song": "a", "at": 30}]], "at": 95, "expect": {"position": 35, "player": "one", "quiet": false}},
+    {"name": "it moves to another device from where it was, and the first decides nothing more", "steps": [[0, "add", "a"], [60, "play_here", "one"], [90, "heard", "one", {"song": "a", "at": 30}], [95, "play_here", "two"], [96, "heard", "one", {"song": "a", "at": 99}]], "at": 96, "expect": {"position": 36, "player": "two"}},
+    {"name": "a device that falls silent is quiet, and the song goes no further than it was heard", "steps": [[0, "add", "a"], [0, "play_here", "one"]], "at": 100, "expect": {"position": 12, "quiet": true}},
+    {"name": "a device that left before any song was added is quiet", "steps": [[0, "play_here", "one"]], "at": 20, "expect": {"order": [null], "quiet": true}},
+    {"name": "a paused song stays where it is, and its device has nothing to say", "steps": [[0, "add", "a"], [0, "play_here", "one"], [5, "pause", null]], "at": 100, "expect": {"position": 5, "paused": true, "quiet": false}},
+    {"name": "it goes on from there when resumed", "steps": [[0, "add", "a"], [0, "play_here", "one"], [5, "pause", null], [50, "resume", null]], "at": 53, "expect": {"position": 8, "paused": false}},
+    {"name": "stopping on a device leaves the song where it was, for the next one to take up", "steps": [[0, "add", "a"], [0, "play_here", "one"], [7, "stop_here", "one"]], "at": 90, "expect": {"position": 7, "player": null}}
+  ]
+}
