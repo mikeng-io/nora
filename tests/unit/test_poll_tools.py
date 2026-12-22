@@ -106,6 +106,19 @@ async def test_a_number_split_between_the_question_and_an_option_is_blocked(doct
     assert bridge.polls == []
 
 
+@pytest.mark.parametrize(("question", "options"), [
+    ("Call +852 91**23 45**67?", ("Yes", "No")),
+    ("Who drives?", ("Ada", "Call +852 91**23 45**67")),
+])
+async def test_a_number_split_by_markdown_is_blocked_in_a_poll(doctrine, question, options):
+    bridge = _Bridge()
+    outcome = await _deliverer(doctrine, bridge).poll(
+        question=question, options=options, multiple=False)
+
+    assert outcome == "egress_block"
+    assert bridge.polls == []
+
+
 async def test_a_document_link_no_tool_gave_her_is_removed_from_a_poll(doctrine):
     bridge, links = _Bridge(), LinkCarry()
     links.claim_documents("https://nora.example")
@@ -288,7 +301,7 @@ async def test_a_vote_names_the_bridges_own_poll_and_option_refs(doctrine):
 
 @pytest.mark.parametrize(("state", "options", "say"), [
     ("closed", ["Sushi"], "closed"),
-    ("open", ["Pizza"], "The options are: Ramen, Sushi"),
+    ("open", ["Pizza"], "Use poll_read to see the options"),
     ("open", ["Ramen", "Sushi"], "one choice"),
 ])
 async def test_a_vote_that_cannot_be_cast_says_why_and_sends_nothing(
@@ -299,6 +312,7 @@ async def test_a_vote_that_cannot_be_cast_says_why_and_sends_nothing(
                       object=handle, options=options)
     assert out["status"] == "refused"
     assert say in out["note"]
+    assert "Ramen" not in out["note"]
     assert bridge.votes == []
 
 
