@@ -1,21 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { refers } from "../api/messages";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
-import { proposed, type Offer } from "../api/proposed";
+import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
-import { closed, Missing } from "../cards/OfferChips";
+import { useOffer } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { parts, t, tn, type MessageKey } from "../i18n";
+import { useNow } from "../now";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
-import { listedThread, threadQuery, titleName } from "./data";
+import { anchorOf, inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
@@ -32,8 +33,7 @@ const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
-  const beside = useQuery(q.threadExtra(id));
-  const extra = beside.data?.payload;
+  const extra = useQuery(q.threadExtra(id)).data?.payload;
   const names = useNames();
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
@@ -41,6 +41,13 @@ export function ThreadPage({ id }: { id: string }) {
   const title = head?.text ?? t("threads.untitled");
   const places = useThreadPlaces(id);
   const invite = useInvite(id);
+  /** Nora said that it is stopped, so that stands even before the thread is read again. */
+  const [stopped, setStopped] = useState(false);
+  const end = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
+  const over = stopped || head?.state === "settled";
+  const anchor = detail && anchorOf(detail);
+  const asks = refers && !over, stops = !!extra?.stoppable && !over;
 
   return (
     <div className="in wide">
@@ -62,28 +69,30 @@ export function ThreadPage({ id }: { id: string }) {
           <div className="meta" style={{ margin: "12px 0 28px" }}>
             <Avatars people={head.people} />
             <span>{names(head.people)}</span>
-            {head.room && <span className="tag">{head.room}</span>}
-            {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
-            {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
+            {head.room && <span className="tag">{head.room.name ?? t("room.unnamed")}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
+            {head.kind === "situation" && !over && <span>{aged(head)}</span>}
+            <span ref={end} role="status" tabIndex={-1}>
+              {head.ending ? parts([ended(head.ending), head.ended_at && clock(head.ended_at)]) : stopped ? t("outcome.dropped") : over && t("tag.settled")}
+            </span>
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
-          <ReadNotice error={thread.error ? null : beside.error} what={t("read.extra")} />
           <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div>
                 <Sections thread={detail} offerId={extra?.offer ?? null} />
-                <div className="acts">
-                  {refers && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
+                {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
+                {(asks || anchor || stops) && <div className="acts">
+                  {asks && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("thread.askToChange")}
                   </button>}
-                  <Link className="b" to="/graph" search={{ tell: id }} viewTransition>
+                  {anchor && <Link className="b" to="/graph" search={{ tell: anchor }} viewTransition>
                     <Arches />
                     {t("graph.how")}
-                  </Link>
-                  {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
-                </div>
+                  </Link>}
+                  {stops && <Stop id={id} done={() => setStopped(true)} />}
+                </div>}
               </div>
             )}
             {thread.isPending && <Waiting what={t("read.thread")} />}
@@ -112,56 +121,70 @@ export function ThreadPage({ id }: { id: string }) {
   );
 }
 
-function StopButton({ threadId, stopped }: { threadId: string; stopped: boolean }) {
+/** How old what Nora believes is, and how much was said since. */
+const aged = ({ asserted_at, items_since }: Pick<ThreadDetail, "asserted_at" | "items_since">) => parts([asserted_at && age(asserted_at), !!items_since && tn("thread.newSince", items_since)]);
+
+/** Stopping cannot be undone, so it says what it does and is pressed once more. */
+function Stop({ id, done }: { id: string; done: () => void }) {
+  const client = useQueryClient();
+  const [asked, setAsked] = useState<boolean | null>(null);
   const { act, busy, failure } = useAct();
-  if (stopped) return <span className="st soft swap"><Check className="i" aria-hidden="true" />{t("thread.stopped")}</span>;
+  const stop = async () => {
+    if (busy || !(await act(() => proposed.stop(id)))) return;
+    done();
+    for (const key of ["thread", "threads", "graph"]) void client.invalidateQueries({ queryKey: [key] });
+  };
+  if (!asked) return <button className="b" autoFocus={asked === false} onClick={() => setAsked(true)}>{t("thread.stop")}</button>;
   return (
-    <>
-      <button className="b" disabled={busy} onClick={() => void act(() => proposed.stop(threadId))}>
-        {busy ? t("thread.stopping") : t("thread.stop")}
-      </button>
+    <div className="leave swap">
+      <p className="small" id="stop-note">{t("thread.stopNote")}</p>
+      <div>
+        <button className="b sm" autoFocus aria-describedby="stop-note" aria-disabled={busy} onClick={() => { if (!busy) setAsked(false); }}>{t("thread.keep")}</button>
+        <button className="b bad sm" aria-disabled={busy} onClick={() => void stop()}>{t(busy ? "thread.stopping" : "thread.stop")}</button>
+      </div>
       {failure}
-    </>
+    </div>
   );
 }
 
 function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string | null }) {
+  const steps = stepsOf(thread, useNow());
   return (
     <>
       {thread.rests_on.length > 0 && (
         <section className="blk">
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
-            {thread.rests_on.map((r) => <Rests key={r.id} row={r} />)}
+            {inTime(thread.rests_on, (r) => r.at).map((r) => <Rests key={r.id} row={r} />)}
           </ol>
         </section>
       )}
       {offerId && <OfferBlock offerId={offerId} />}
-      <section className="blk">
+      {(steps.length > 0 || thread.state === "open") && <section className="blk">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
-          {thread.next.length === 0 && (
+          {steps.length === 0 && (
             <li style={step}>
-              <div className="ev soft swap">{thread.state === "settled" ? t("thread.nothingNow") : t("thread.nothingPlanned")}</div>
+              <div className="ev soft swap">{t("thread.nothingPlanned")}</div>
             </li>
           )}
-          {thread.next.map((n) => (
-            <li key={n.id} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
+          {steps.map((s) => (
+            <li key={s.id} className={`swap${s.at ? " will" : ""}`} style={step}>
               <div className="ev">
                 <div>
-                  {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}
-                  <div>{n.text ?? t("thread.aStep")}</div>
+                  {s.at && <span className="will-t">{clock(s.at)}</span>}
+                  <div>{s.own ? t("threads.nextStep") : s.text ?? t("thread.aStep")}</div>
                 </div>
               </div>
             </li>
           ))}
         </ol>
-      </section>
+      </section>}
       {thread.happened.length > 0 && (
         <section className="blk">
           <h2>{t("thread.happened")}</h2>
           <ol className="line">
-            {thread.happened.map((h, i) => <Happened key={i} event={h} />)}
+            {inTime(thread.happened, happenedAt).map((h, i) => <Happened key={i} event={h} />)}
           </ol>
         </section>
       )}
@@ -170,20 +193,18 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
 }
 
 function OfferBlock({ offerId }: { offerId: string }) {
-  const read = useQuery(q.offer(offerId));
-  const { act, busy, failure } = useAct();
-  const offer = read.data?.payload;
-  if (!offer) return <Missing error={read.error} answered={!!read.data} what={t("read.options")} />;
+  const { offer, over, busy, missing, foot, pick } = useOffer(offerId);
+  if (!offer) return missing;
   return (
     <section className="blk">
       <h2>{offer.question}</h2>
       <div className={offer.options.every((o) => o.place) ? "opts seen" : "opts"}>
         {offer.options.map((o) => (
-          <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} disabled={busy || closed(offer)} onClick={() => void act(() => proposed.pick(offer.id, o.id))}>
+          <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} disabled={over} aria-disabled={busy} onClick={() => void pick(o.id)}>
             {o.place && <CityPicture points={[o.place.at]} marks={[{ key: o.id, at: o.place.at }]} tilt closest={16.2} />}
             <span className="ol">
               <span>
-                <b>{o.label}</b>
+                <b>{offer.mine === o.id && <Check className="i" aria-hidden="true" />}{o.label}</b>
                 <span className="small soft">{o.detail}</span>
               </span>
               <Avatars people={o.picked_by} />
@@ -191,18 +212,9 @@ function OfferBlock({ offerId }: { offerId: string }) {
           </button>
         ))}
       </div>
-      <p className="small soft swap" key={offer.mine ?? "none"} style={{ marginTop: 8 }}>{offerNote(offer)}</p>
-      {failure}
+      {foot}
     </section>
   );
-}
-
-function offerNote(offer: Offer): string {
-  const chosen = offer.options.find((o) => o.id === offer.mine);
-  if (!chosen) return closed(offer) ? t("offer.closed") : t("offer.whoSees", { room: offer.room });
-  return offer.open_until && !closed(offer)
-    ? t("offer.picked", { option: chosen.label, time: clock(offer.open_until) })
-    : t("offer.pickedClosed", { option: chosen.label });
 }
 
 function Rests({ row }: { row: ThreadRow }) {
@@ -223,8 +235,9 @@ function Rests({ row }: { row: ThreadRow }) {
   );
 }
 
+const happenedAt = (event: ThreadClosed | ThreadDeed) => (event.kind === "deed" ? event.at : event.ended_at);
 function Happened({ event }: { event: ThreadClosed | ThreadDeed }) {
-  const when = event.kind === "deed" ? event.at : event.ended_at;
+  const when = happenedAt(event);
   const how = event.kind === "deed" ? event.outcome : event.ending;
   const by = event.kind === "closed" ? event.closed_by?.text : null;
   return (

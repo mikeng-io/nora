@@ -1,39 +1,54 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { Check, Copy, Reply, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Check, ChevronRight, Copy, Reply, X } from "lucide-react";
 import { LONGEST, type PortalLine } from "../api/messages";
+import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
-import { parts, t } from "../i18n";
+import { parts, t, tn } from "../i18n";
+import { useNow } from "../now";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
 import { Nothing, Waiting } from "../shell/states";
+import { atPresent, faults } from "../status/vitals";
 import { About, Composer } from "./Composer";
+import { addresses } from "./lines";
 import { still } from "../thread/pace";
 import { ReadNotice } from "../threads/ReadNotice";
 import { Rosette } from "../thread/Rosette";
 import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
+import { Seen } from "./seen";
 import { drop, say, unsent } from "./unsent";
 import { Working } from "./Working";
 
-export default function Conversation({ onClose }: { onClose: () => void }) {
+/** Where one is, or why an answer may take its time, as far as that is known. `away`: there is no way to her. */
+function Whether({ away }: { away: boolean }) {
+  const offline = useOffline(), read = useQuery(q.health).data, now = useNow();
+  const worst = read && faults(atPresent(read, now).filter((p) => p.id === "messages" || p.id === "model"))[0]?.state;
+  const trouble = away ? (offline ? "talk.offline" : "talk.away") : worst === "unavailable" ? "talk.cannot" : worst === "degraded" ? "talk.slow" : null;
+  return <div className={trouble ? "small" : "small soft usual"} role="status">{t(trouble ?? "talk.where")}</div>;
+}
+
+/** `away` where the conversation covers what the page says of it. */
+export default function Conversation({ onClose, away = false }: { onClose: () => void; away?: boolean }) {
   const { sure } = session.use();
   const step = useProgress();
-  const { runtime, room, over } = useConversation(useOffline() || !sure);
+  const { runtime, room, over, lines, arrived } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
         <Rosette size={48} />
         <div>
-          <b>Nora</b>
-          <div className="small soft">{t("talk.where")}</div>
+          <Link to="/nora" className="hername">Nora<ChevronRight className="i" aria-hidden="true" /></Link>
+          <Whether away={away} />
         </div>
         <button className="ib" onClick={onClose} aria-label={t("talk.close")}>
           <X className="i" aria-hidden="true" />
         </button>
       </div>
       <ThreadPrimitive.Root className="talkin">
-        <ThreadPrimitive.Viewport className="log" role="log" aria-live="polite" tabIndex={0} aria-label={t("talk.label")}>
-          <ReadNotice error={room.error} what={t("read.talk")} />
+        <ThreadPrimitive.Viewport className="log" role="log" aria-live="off" tabIndex={0} aria-label={t("talk.label")}>
           {room.isPending && <Waiting what={t("read.talk")} like="talk" many={5} />}
           {room.isSuccess && <ThreadPrimitive.Empty><Nothing>{t("talk.none")}</Nothing></ThreadPrimitive.Empty>}
           <AuiIf condition={(s) => s.thread.hasEarlier}>
@@ -48,6 +63,10 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
         </SelectionToolbarPrimitive.Root>
+        <Seen lines={lines} />
+        {/* Read out as it comes, and nothing else is: neither what was read before nor what the person said. */}
+        <p className="sr" role="status">{arrived && <span key={arrived.id}>{t("talk.byHer")} {arrived.text || (arrived.files > 0 && tn("talk.files", arrived.files))}</span>}</p>
+        <ReadNotice error={room.error} what={t("read.talk")} shownAt={room.data ? room.dataUpdatedAt : undefined} />
         {over > 0 && <p className="small danger" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
         <Composer />
       </ThreadPrimitive.Root>
@@ -57,28 +76,33 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about, refused, fresh, settled, ended, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused, held, fresh, settled, ended, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
       <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : settled ? "" : "swap"}`}>
+        <span className="sr" data-aui-quote-selectable="false">{t(hers ? "talk.byHer" : "talk.byYou")}</span>
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
-        <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
+        <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached, files: Files } } }} />
         <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{ended ? parts([when, t("talk.ended")]) : when}{hers && <Doing />}</span>
         {refused && <Refused />}
+        {held && <Held />}
         {again && <div className="quickopts"><button type="button" className="b q sm" onClick={again}>{t("talk.askAgain")}</button></div>}
       </MessagePrimitive.Root>
     </>
   );
 }
 
-const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="false">{text}</div>;
+/** What was said, with the web addresses in it to be followed. Where one leads is not told where from, and nothing of it is fetched here. */
+const Linked = ({ text }: { text: string }) => addresses(text).map((part, i) => (part.address ? <a key={i} href={part.text} target="_blank" rel="noreferrer noopener">{part.text}</a> : part.text));
+const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="false"><Linked text={text} /></div>;
 /** Only her words are answered by quoting them: a card's records may read differently later. */
 function Hers({ text }: { text: string }) {
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
-  return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}>{text}</div>;
+  return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}><Linked text={text} /></div>;
 }
+const Files = ({ data }: { data: number }) => <div className="bub soft" data-aui-quote-selectable="false">{tn("talk.files", data)}</div>;
 const Attached = ({ data }: { data: NonNullable<PortalLine["card"]> }) => <CardView {...data} />;
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
@@ -112,17 +136,24 @@ function Refused() {
   );
 }
 
-/** What can be done with a line of hers. */
+/** It has not gone to her yet, so its writer may think better of it. */
+function Held() {
+  const id = useAuiState((s) => s.message.id);
+  return <div className="quickopts"><button type="button" className="b q sm" onClick={() => drop(id)}>{t("talk.drop")}</button></div>;
+}
+
+/** What can be done with a line of hers that says something. */
 function Doing() {
   const aui = useAui();
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  if (!words) return null;
   return (
     <ActionBarPrimitive.Root className="doing">
       <ActionBarPrimitive.Copy className="ib" aria-label={t("talk.copy")}>
         <AuiIf condition={(s) => s.message.isCopied}><Check className="i" role="img" aria-label={t("talk.copied")} /></AuiIf>
         <AuiIf condition={(s) => !s.message.isCopied}><Copy className="i" aria-hidden="true" /></AuiIf>
       </ActionBarPrimitive.Copy>
-      {words && <button
+      <button
         type="button" className="ib" aria-label={t("talk.quote")}
         onClick={() => {
           const { id, content } = aui.message.getState();
@@ -132,7 +163,7 @@ function Doing() {
         }}
       >
         <Reply className="i" aria-hidden="true" />
-      </button>}
+      </button>
     </ActionBarPrimitive.Root>
   );
 }

@@ -683,7 +683,7 @@ async def test_a_suspended_and_an_unregistered_subject_are_shown_plainly(
     items = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]["items"]
     subjects = [s["subject"] for s in items if s["subject"] != "anyone"]
     assert subjects == [{"id": "bob", "name": "Bob"}, {"id": "dora", "name": "Dora"},
-                        {"id": "ghost"}]
+                        {"id": "ghost", "name": None}]
 
 
 async def test_answers_page_and_a_cursor_minted_for_another_resource_is_refused(

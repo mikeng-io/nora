@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
-from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
+from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
 from nora.memory.app.api_reads import DEFAULT_READ_TIMEOUT_SECONDS as DEFAULT_READ_TIMEOUT_SECONDS
@@ -21,6 +21,7 @@ from nora.memory.app.api_reads import (
     now_utc,
     to_utc,
 )
+from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
 
@@ -78,17 +79,13 @@ class ViewerScopeSnapshot(Protocol):
 ViewerAccess = Callable[[str], Awaitable[ViewerScopeSnapshot | CheckResult]]
 
 
-#: An active person who authored a visible message source.
-ClaimSourceAuthorView = ActivePerson
-
-
 @dataclass(frozen=True)
 class ClaimSourceView:
     """One visible message cited by a claim, with coordinates masked and screen applied."""
 
     text: str
     said_at: datetime
-    said_by: ClaimSourceAuthorView | None
+    said_by: ActivePerson | None
 
 
 @dataclass(frozen=True)
@@ -106,7 +103,7 @@ class ShownClaim:
     window_end: datetime | None
     verdict: ClaimVerdict | None
     disputed_at: datetime | None
-    room: str | None
+    room: NamedRoom | None
     from_direct_room: bool
     sources: tuple[ClaimSourceView, ...]
 
@@ -122,6 +119,7 @@ class SubjectClaimReads:
         viewer_access: ViewerAccess,
         screen: TextScreen,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -130,6 +128,7 @@ class SubjectClaimReads:
         self._read = read
         self._viewer_access = viewer_access
         self._room_label = room_label
+        self._primary_room = primary_room
         self._read_timeout = read_timeout
         self._guard = ReleaseGuard(
             source=_CLAIMS_SOURCE, bindings=bindings, screen=screen, clock=clock,
@@ -144,13 +143,13 @@ class SubjectClaimReads:
     def _safe_text(self, raw: str) -> str | None:
         return self._guard.safe_text(raw)
 
-    async def _active_authors(self, raw_ids: set[str]) -> dict[str, ClaimSourceAuthorView]:
+    async def _active_authors(self, raw_ids: set[str]) -> dict[str, ActivePerson]:
         return await self._guard.active_people(raw_ids)
 
     def _shape_sources(
         self,
         evidence: list[dict[str, Any]],
-        authors: dict[str, ClaimSourceAuthorView],
+        authors: dict[str, ActivePerson],
     ) -> tuple[ClaimSourceView, ...]:
         sources: list[ClaimSourceView] = []
         for entry in evidence:
@@ -174,7 +173,7 @@ class SubjectClaimReads:
         *,
         unit: str,
         rooms: frozenset[RoomKey],
-        authors: dict[str, ClaimSourceAuthorView],
+        authors: dict[str, ActivePerson],
     ) -> ShownClaim:
         part = _SHOWN_PARTS[claim["part"]]
         state = _CLAIM_STATES[claim["state"]]
@@ -210,7 +209,8 @@ class SubjectClaimReads:
             window_end=window_end,
             verdict=verdict,
             disputed_at=disputed_at,
-            room=self._guard.room_name(claim.get("origin_room"), rooms, self._room_label),
+            room=self._guard.room(claim.get("origin_room"), rooms, self._room_label,
+                                  self._primary_room),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
         )
