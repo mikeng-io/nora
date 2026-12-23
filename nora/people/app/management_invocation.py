@@ -87,30 +87,7 @@ class HumanManagement:
                 if (principal is None
                         or operation.actor.person_id != principal.binding.person_id):
                     return denied("authentication-changed")
-                scope = (operation.payload.scope
-                         if isinstance(operation.payload,
-                                       (AccountRegistration, ProfileEdit))
-                         else operation.target.scope)
-                if scope is None:
-                    return denied("unscoped-operation")
-                permission = await self._authority.check(scope=scope,
-                    person_id=principal.binding.person_id, permit=_REQUIRED_PERMIT[operation.kind])
-                if permission.verdict is Verdict.UNAVAILABLE:
-                    return unavailable("authority-unavailable")
-                if not permission.allowed:
-                    return denied("operator-not-authorized")
-                if target is not None:
-                    refused = await self._target_current(operation, target)
-                    if refused is not None:
-                        return refused
-                # One area-owned invocation holds the gate through authentication and effects.
-                service = (
-                    self._registration if operation.kind == "register_account"
-                    else self._scoped_profile
-                    if operation.kind == "update_profile"
-                    else self._authority
-                )
-                return await service._apply(operation)
+                return await self.commit(operation, target)
         except (IdentifierConflictError, OperationConflictError):
             return denied("operation-conflict")
         except Exception as error:  # noqa: BLE001 — an unreadable authority never authorizes
@@ -120,6 +97,36 @@ class HumanManagement:
             # a partial write "nothing applied".
             admitted = await _journal_after_failure(self._bindings, operation)
             return admitted if admitted is not None else unavailable("store-failure")
+
+    async def commit(
+        self, operation: Operation, target: ResolvedTarget | None = None,
+    ) -> Outcome:
+        """Check the actor's live authority at the scope, then apply. The caller holds
+        `bindings.mutation()` and has established under it who the actor is."""
+        actor = operation.actor
+        if actor.kind is not ActorKind.OPERATOR or operation.kind not in SCOPED_HUMAN_OPERATIONS:
+            return denied("unsupported-human-invocation")
+        scope = (operation.payload.scope
+                 if isinstance(operation.payload, (AccountRegistration, ProfileEdit))
+                 else operation.target.scope)
+        if scope is None:
+            return denied("unscoped-operation")
+        permission = await self._authority.check(
+            scope=scope, person_id=actor.person_id, permit=_REQUIRED_PERMIT[operation.kind])
+        if permission.verdict is Verdict.UNAVAILABLE:
+            return unavailable("authority-unavailable")
+        if not permission.allowed:
+            return denied("operator-not-authorized")
+        if target is not None:
+            refused = await self._target_current(operation, target)
+            if refused is not None:
+                return refused
+        service = (
+            self._registration if operation.kind == "register_account"
+            else self._scoped_profile if operation.kind == "update_profile"
+            else self._authority
+        )
+        return await service._apply(operation)
 
     async def _target_current(
         self, operation: Operation, target: ResolvedTarget

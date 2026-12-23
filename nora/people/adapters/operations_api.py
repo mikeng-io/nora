@@ -1,5 +1,5 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session» and
-turning recognition off or on.
+"""Route declaration for the `management` operations on Nora's API: «end a session», turning
+recognition off or on, and granting and retracting access.
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
 turning their own recognition off: those only take away, so a borrowed device gains nothing."""
@@ -21,10 +21,19 @@ from nora.domain.api import (
     OperationOutcome,
     OperationRequest,
     Read,
+    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.adapters.grants_api import (
+    GRANT_MODELS,
+    GrantOperation,
+    RetractOperation,
+    statement_asked,
+)
+from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.recognition import (
     RECOGNITION_KINDS,
     TURN_OFF_RECOGNITION,
@@ -41,7 +50,9 @@ from nora.people.app.session_operations import answer as unwired
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
-ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "uncertain"]
+ManagementOperationOutcome = Literal[
+    "complete", "denied", "rejected", "incomplete", "unavailable", "uncertain",
+]
 
 
 class EndSessionOperation(BaseModel):
@@ -75,18 +86,26 @@ class TurnOnRecognitionOperation(_OwnRecognition):
     kind: Literal["turn_on_recognition"]
 
 
-ManagementKind = Literal["end_session", "turn_off_recognition", "turn_on_recognition"]
+ManagementKind = Literal[
+    "end_session", "turn_off_recognition", "turn_on_recognition", "grant", "retract",
+]
 
 
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason only. A
-    recognition choice has no subject."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition
+    choice has no subject. An incomplete change of access is finished by Nora, never sent again."""
 
     id: str
     kind: ManagementKind
     subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
+    #: Only after an allow was taken back: the asked actions something allows even so, not what
+    #: or where; null when that could not be told.
+    still: list[_ActionName] | None = None
+    #: What stands for the subject there now, for the next change. Null in a record read back,
+    #: and when it could not be told or is not the caller's to read.
+    revision: str | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -96,6 +115,8 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "subject": record.subject,
         "outcome": record.outcome.value,
         "reason": record.reason,
+        "still": None if record.still is None else list(record.still),
+        "revision": record.revision,
     })
 
 
@@ -109,6 +130,7 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+    *GRANT_MODELS,
 )
 _ALL_KINDS = frozenset({END_SESSION}) | RECOGNITION_KINDS
 
@@ -119,10 +141,11 @@ def management_operations_route(
     sessions: SessionAuthority,
     fresh_proof_window: timedelta,
     recognition: RecognitionOperations | None = None,
+    grants: GrantOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition` its two kinds answer unavailable."""
+    Without `recognition` its two kinds answer unavailable, and so do those of `grants`."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
@@ -138,6 +161,9 @@ def management_operations_route(
             else:
                 answer = await recognition.submit(
                     request.caller, kind=body.kind, operation_id=body.id)
+        elif isinstance(body, (GrantOperation, RetractOperation)):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
+                      else await grants.submit(request.caller, statement_asked(body)))
         else:
             raise TypeError("unexpected management operation payload")
         payload = _to_item(answer.payload) if answer.payload is not None else None
@@ -148,6 +174,9 @@ def management_operations_route(
         if request.item_id is None:
             raise ValueError("a management operation read needs its id")
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
+            # The same journal: an id is held by one kind, whichever reads it.
+            read = await grants.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

@@ -67,6 +67,7 @@ from nora.people import (
     AuthorityService,
     CodeSignIn,
     FreshProof,
+    GrantOperations,
     Issuer,
     RecognitionOperations,
     SessionAuthority,
@@ -488,6 +489,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    grants: GrantOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -499,6 +501,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
+            grants=grants,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

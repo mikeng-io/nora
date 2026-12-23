@@ -476,9 +476,12 @@ class AuthorityService:
         return None
 
     async def _self_promotion(self, op: Operation) -> Outcome | None:
-        """Fold aliases before checking self-delegation. None means no refusal."""
+        """Nobody gives or denies themselves a management action, or lifts a deny of one.
+        Aliases are folded first; None means no refusal."""
+        lifts = (op.kind == "revoke_delegation" and isinstance(op.payload, Delegation)
+                 and op.payload.effect is Effect.DENY)
         if (
-            op.kind != "delegate"
+            not (op.kind == "delegate" or lifts)
             or op.actor.kind is not ActorKind.OPERATOR
             or op.actor.person_id is None
             or not isinstance(op.payload, Delegation)

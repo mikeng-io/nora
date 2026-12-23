@@ -3,9 +3,10 @@ them (`docs/design/identity/access.md#reading-access`): statements, never verdic
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
@@ -133,6 +134,22 @@ class ShownStatement:
     sources: tuple[ShownSource, ...]
     since: datetime
     in_force: bool
+    #: What the reader may read for this holder on this resource, as `revision_of` names it.
+    revision: str
+
+
+#: The revision where nothing the reader may read stands for a subject on a resource.
+NOTHING_STANDS = "nothing"
+
+
+def revision_of(rows: Iterable[HeldStatement]) -> str:
+    """Names what `rows` say, one subject's readable statements on one resource: a change to any
+    action, effect or kind of source there is another revision."""
+    lines = sorted({
+        f"{row.statement.action.value}|{row.statement.effect.value}|"
+        f"{row.statement.source.kind.value}" for row in rows
+    })
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:32] if lines else NOTHING_STANDS
 
 
 def _parts(address: ResourceAddress) -> tuple[str, str]:
@@ -147,7 +164,7 @@ def resource_id(address: ResourceAddress) -> str:
     return object_handle(_KIND_NAMES[address.kind], address.key)
 
 
-def _scope_of(address: ResourceAddress) -> Scope | None:
+def scope_of(address: ResourceAddress) -> Scope | None:
     try:
         if address.kind is ResourceKind.WORKSPACE:
             return Scope(ScopeKind.WORKSPACE, unquote(address.key))
@@ -217,7 +234,7 @@ async def read_reach(
     live: dict[ResourceAddress, Scope] = {}
     for held, _ in described:
         if not held.retired:
-            scope = _scope_of(held.address)
+            scope = scope_of(held.address)
             if scope is None:
                 return unavailable("invalid-resource-address"), None
             live[held.address] = scope
@@ -398,10 +415,13 @@ def shown_on(
     holder with all of its sources."""
     readable = readable_actions(asked, reach)
     grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
+    own: dict[Subject, list[HeldStatement]] = {}
     for row in rows:
         statement = row.statement
         if statement.resource == asked.address and statement.action in readable:
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
+            own.setdefault(row.holder, []).append(row)
+    revisions = {holder: revision_of(held) for holder, held in own.items()}
     shown = []
     for (holder, action, effect), held in grouped.items():
         sources = {_source(row, reach, services) for row in held}
@@ -411,6 +431,7 @@ def shown_on(
             since=min(row.since for row in held),
             in_force=not asked.retired and not any(
                 {row.statement.subject, row.holder} & pending for row in held),
+            revision=revisions[holder],
         ))
     return shown
 

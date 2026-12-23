@@ -659,6 +659,7 @@ class SqlBindingStore:
                     snapshot=dict(record.snapshot),
                     outcome=record.outcome,
                     detail=record.detail,
+                    actor=record.actor,
                 )
                 .on_conflict_do_nothing(index_elements=["operation_id"])
             )

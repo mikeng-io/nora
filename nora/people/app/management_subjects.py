@@ -80,8 +80,10 @@ def _cut(found: tuple[HeldSubject, ...], limit: int, bound: int) -> tuple[HeldSu
 def _gathered(
     opened: tuple[ReachedResource, ...], rows: tuple[HeldStatement, ...], reach: Reach,
     services: Mapping[str, frozenset[str]], pending: Mapping[ResourceAddress, frozenset[Subject]],
+    actions: frozenset[Action],
 ) -> dict[Subject, list[tuple[str, ShownStatement]]]:
-    """Each holder's statements, read resource by resource as `statements` reads one."""
+    """Each holder's statements of `actions`, all when empty, read resource by resource as
+    `statements` reads one."""
     by_place: dict[ResourceAddress, list[HeldStatement]] = {}
     for row in rows:
         by_place.setdefault(row.statement.resource, []).append(row)
@@ -89,7 +91,8 @@ def _gathered(
     for place in opened:
         placed = tuple(by_place.get(place.address, ()))
         for shown in shown_on(place, placed, reach, services, pending[place.address]):
-            held.setdefault(shown.holder, []).append((place.id, shown))
+            if not actions or shown.action in actions:
+                held.setdefault(shown.holder, []).append((place.id, shown))
     return held
 
 
@@ -144,8 +147,10 @@ async def list_subjects(
     page = _cut(found, limit, bound)
     if not page:
         return await nobody()
-    rows = await reads.statements_of(question, tuple(item.holder for item in page))
-    held = _gathered(opened, rows, reach, services, pending)
+    # Every action, though only some are shown: a revision names all that the caller may read.
+    every = SubjectsAsked(places={place.address: readable[place] for place in opened})
+    rows = await reads.statements_of(every, tuple(item.holder for item in page))
+    held = _gathered(opened, rows, reach, services, pending, asked.actions)
     subjects = tuple(
         ShownSubject(item.holder, item.name, tuple(sorted(held[item.holder], key=_order)))
         for item in page if item.holder in held

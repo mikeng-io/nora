@@ -1561,7 +1561,7 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition\nchoice has no subject. An incomplete change of access is finished by Nora, never sent again.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1571,7 +1571,9 @@
       "enum": [
        "end_session",
        "turn_off_recognition",
-       "turn_on_recognition"
+       "turn_on_recognition",
+       "grant",
+       "retract"
       ],
       "title": "Kind",
       "type": "string"
@@ -1579,7 +1581,9 @@
      "outcome": {
       "enum": [
        "complete",
+       "denied",
        "rejected",
+       "incomplete",
        "unavailable",
        "uncertain"
       ],
@@ -1591,7 +1595,16 @@
        {
         "enum": [
          "no_such_session",
-         "operation_conflict"
+         "operation_conflict",
+         "not_allowed",
+         "no_second_factor",
+         "own_management",
+         "no_such_subject",
+         "invalid_statement",
+         "stale",
+         "subject_without_second_factor",
+         "last_administrator",
+         "own_last_management_action"
         ],
         "type": "string"
        },
@@ -1601,6 +1614,41 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
+     },
+     "still": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "speak",
+          "view",
+          "direct",
+          "manage_members",
+          "manage_grants",
+          "delegate"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Still"
      },
      "subject": {
       "anyOf": [
@@ -2980,6 +3028,10 @@
       "title": "Resource",
       "type": "string"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -2999,7 +3051,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "PlacedStatementItem",
     "type": "object"
@@ -3617,6 +3670,10 @@
       "title": "In Force",
       "type": "boolean"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -3648,7 +3705,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "StatementItem",
     "type": "object"
@@ -5915,6 +5973,80 @@
     "title": "EndSessionOperation",
     "type": "object"
    },
+   "management_operations.grant": {
+    "additionalProperties": false,
+    "description": "Writes a statement that allows or denies. Only a subject with a passkey or a second\nfactor is given a management action.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "grant",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "GrantOperation",
+    "type": "object"
+   },
    "management_operations.record": {
     "properties": {
      "from": {
@@ -6025,6 +6157,85 @@
      "from"
     ],
     "title": "OperationEnvelope[ManagementOperationItem]",
+    "type": "object"
+   },
+   "management_operations.retract": {
+    "additionalProperties": false,
+    "description": "Takes back what somebody wrote. What a member list holds stays, and `still` names each\nasked action that something allows even so, not what or where. `confirmed` says again that\nthe caller gives up their own last management action there.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "confirmed": {
+      "default": false,
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "retract",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "RetractOperation",
     "type": "object"
    },
    "management_operations.turn_off_recognition": {
@@ -10820,6 +11031,8 @@
         "discriminator": {
          "mapping": {
           "end_session": "#/components/schemas/management_operations.end_session",
+          "grant": "#/components/schemas/management_operations.grant",
+          "retract": "#/components/schemas/management_operations.retract",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
          },
@@ -10834,6 +11047,12 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.grant"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.retract"
          }
         ]
        }
@@ -10967,14 +11186,18 @@
     ],
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
-     "turn_on_recognition"
+     "turn_on_recognition",
+     "grant",
+     "retract"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
     "x-nora-operation-kinds": [
      "end_session",
      "turn_off_recognition",
-     "turn_on_recognition"
+     "turn_on_recognition",
+     "grant",
+     "retract"
     ],
     "x-nora-outcomes": [
      "complete",

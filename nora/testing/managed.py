@@ -524,7 +524,9 @@ class FakeBindingStore(BindingStore):
         self._up()
         if record.operation_id not in self.operations:
             return denied("absent")
-        self.operations[record.operation_id] = record
+        # As the table does: who asked is written once.
+        actor = self.operations[record.operation_id].actor
+        self.operations[record.operation_id] = replace(record, actor=actor)
         return complete()
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:
