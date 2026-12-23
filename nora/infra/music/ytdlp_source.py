@@ -64,8 +64,11 @@ _YDL_OPTS: dict[str, Any] = {
     "socket_timeout": 20,
 }
 
-# The best audio that is AAC-LC, which every phone plays as it is; else the best of any kind.
-_AAC_FIRST = "bestaudio[acodec=mp4a.40.2]/bestaudio/best"
+# The best audio that is AAC-LC in stereo and one file, which every phone plays as it is; else the
+# best of any kind. In more channels it would weigh three times as much.
+_AAC_FIRST = (
+    "bestaudio[acodec=mp4a.40.2][audio_channels<=?2][protocol^=http]/bestaudio/best"
+)
 
 # List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {

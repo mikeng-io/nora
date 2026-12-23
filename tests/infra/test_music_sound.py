@@ -16,7 +16,9 @@ from aiohttp import web
 
 from nora.infra.blocking import NoThreadFreeError
 from nora.infra.music.ytdlp_source import YtDlpSource
+from nora.music import wire
 from nora.music.adapters.sound import MOST_BYTES, SourceSounds
+from nora.music.app.fetching import Fetching
 from nora.music.domain.model import BANDS, LONGEST_SECONDS
 from nora.music.domain.ports import Made, NotMade
 
@@ -125,19 +127,48 @@ async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
 
 
 @needs_ffmpeg
-async def test_a_sound_whose_kind_cannot_be_told_is_converted(
-    aiohttp_server: Any, tmp_path: Path,
+@pytest.mark.parametrize("says", [None, "echo aac,HE-AAC", "echo aac,LC; exit 1", "sleep 4; echo aac,LC"])
+async def test_a_sound_not_known_to_be_what_every_phone_plays_is_converted(
+    aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str | None,
 ) -> None:
-    source, sent = tmp_path / "source.m4a", tmp_path / "sent.m4a"
+    source, sent, probe = (tmp_path / n for n in ("source.m4a", "sent.m4a", "ffprobe"))
+    if says is not None:
+        probe.write_text(f"#!/bin/sh\n{says}\n")
+        probe.chmod(0o755)
+    monkeypatch.setattr("nora.music.adapters.sound._PROBE_SECONDS", 1.0)
     _tones(source, "sine=frequency=440:duration=2")
     server, _ = await _serve(aiohttp_server, source.read_bytes())
     base = str(server.make_url("/"))
     async with aiohttp.ClientSession() as session:
         made = await SourceSounds(_source(f"{base}song", base)[0], session,
-                                  ffprobe=str(tmp_path / "missing")).make(LOCATOR)
+                                  ffprobe=str(probe)).make(LOCATOR)
     assert isinstance(made, Made)
     sent.write_bytes(made.data)
     assert _codec(sent) == "aac,LC" and _packets(sent) != _packets(source)
+
+
+@needs_ffmpeg
+async def test_what_was_fetched_cannot_name_another_file_to_look_at(tmp_path: Path) -> None:
+    _tones(tmp_path / "other.m4a", "sine=frequency=440:duration=1")
+    fetched = tmp_path / "source"
+    fetched.write_text("ffconcat version 1.0\nfile other.m4a\n")
+    sounds = SourceSounds(_source("", "")[0])
+    assert await sounds._plays_as_is(tmp_path / "other.m4a")
+    assert not await sounds._plays_as_is(fetched)
+
+
+async def test_the_music_pages_fetching_asks_for_the_aac(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[Fetching] = []
+
+    async def _once(self: Fetching, *, interval_seconds: float) -> None:
+        built.append(self)
+
+    monkeypatch.setattr(Fetching, "run", _once)
+    await wire.fetching(object(), blobs=None).run()
+    asked = built[0]._maker._tracks._extractor._build()  # type: ignore[attr-defined]
+    assert "mp4a.40.2" in asked.params["format"]
 
 
 @needs_ffmpeg
