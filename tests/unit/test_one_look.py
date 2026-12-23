@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from nora.domain.faces import FaceResult
-from nora.media.app.one_look import OneLook
+from nora.media.app.one_look import MOST_BYTES, OneLook
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.testing import FakeBlobStore, FakeFaceFinder
 
@@ -109,3 +109,21 @@ async def test_a_failure_ends_the_turn_and_is_not_tried_again(blobs: Any) -> Non
     finder.down = False
     await blobs.put(data=PICTURE)
     assert await look.at(_medium()) is not None
+
+
+async def test_a_picture_larger_than_the_recogniser_takes_is_never_held() -> None:
+    read: list[int] = []
+
+    class _Large:
+        size = MOST_BYTES + 1
+
+        async def pieces(self, start: int, stop: int) -> Any:
+            read.append(stop)
+            yield PICTURE
+
+    class _Blobs:
+        async def open(self, *, key: str) -> Any:
+            return _Large()
+
+    assert await OneLook(finder=FakeFaceFinder(), blobs=_Blobs()).at(_medium()) is None
+    assert read == []

@@ -123,14 +123,18 @@ async def test_a_picture_that_may_not_be_seen_is_marked_like_one_never_held(
 
 
 async def test_access_lost_during_the_look_releases_nothing(world: GalleryWorld) -> None:
-    key, find = await _dinner(world), world.world.finder.find_faces
+    key = await _dinner(world)
+    for last in (1, 2):  # Lost after the first answer about access, then after the second.
+        looked, start = len(world.world.finder.calls), world.asked
 
-    async def _loses(data: bytes) -> FaceResult:
-        world.scopes["cy"] = scopes()
-        return await find(data)
+        async def _lose(asked: int, last: int = start + last) -> None:
+            world.scopes["cy"] = scopes(*([FRIENDS] if asked < last else []))
 
-    world.world.finder.find_faces = _loses  # type: ignore[method-assign]
-    assert (await world.marks(key))["outcome"] != "ok"
+        world.on_ask = _lose
+        assert (await world.marks(key))["outcome"] != "ok", last
+        assert len(world.world.finder.calls) == looked + 1, "it was lost after the look began"
+        world.on_ask, world.scopes["cy"] = None, scopes(FRIENDS)
+    assert _said(await world.marks(key))
 
 
 async def test_only_a_persons_own_session_reads_marks_and_references(world: GalleryWorld) -> None:
@@ -207,6 +211,13 @@ async def test_a_name_everybody_may_know_is_on_its_face(world: GalleryWorld) -> 
     expected = [("recognised", "ada"), ("recognised", "bea"), ("unnamed", None)]
     for viewer in ("cy", "bea"):
         assert _said(await world.marks(key, viewer)) == expected
+
+
+async def test_somebody_named_on_one_face_is_not_offered_another(world: GalleryWorld) -> None:
+    mirror = world.pictured((LEFT, CY), (MIDDLE, _like("cy")))
+    await world.post("dinner", "ada", mirror, shows=["cy"])
+    [item] = await world.items()
+    assert _said(await world.marks(item["id"])) == [("recognised", "cy"), ("unnamed", None)]
 
 
 async def test_a_possible_match_is_shown_to_that_person_alone(world: GalleryWorld) -> None:
@@ -288,15 +299,6 @@ async def _store_down(world: GalleryWorld) -> None:
     world.blobs.open = _down
 
 
-async def _too_large(world: GalleryWorld) -> None:
-    opened = world.blobs.open
-
-    async def _open(*, key: str) -> Any:
-        return replace(await opened(key=key), data=bytes(one_look.MOST_BYTES + 1))
-
-    world.blobs.open = _open
-
-
 async def _references_down(world: GalleryWorld) -> None:
     held = world._standings
 
@@ -311,7 +313,7 @@ async def _references_down(world: GalleryWorld) -> None:
 
 
 @pytest.mark.parametrize("why", [
-    _service_down, _no_picture_it_reads, _it_breaks, _bytes_gone, _store_down, _too_large,
+    _service_down, _no_picture_it_reads, _it_breaks, _bytes_gone, _store_down,
     _references_down])
 async def test_where_she_could_not_look_the_names_already_known_are_told(
     world: GalleryWorld, why: Callable[[GalleryWorld], Awaitable[None]],

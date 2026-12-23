@@ -103,9 +103,11 @@ async def test_an_outage_is_never_no_references(world: GalleryWorld) -> None:
 async def test_access_lost_while_they_are_read_releases_none(world: GalleryWorld) -> None:
     await world.learn("cy", "c" * 64)
 
-    async def _lose(asked: int) -> None:
-        if asked:
-            world.scopes["cy"] = scopes()
+    for last in (1, 2):  # Lost after the first answer about access, then after the second.
+        async def _lose(asked: int, last: int = world.asked + last) -> None:
+            world.scopes["cy"] = scopes(*([FRIENDS] if asked < last else []))
 
-    world.asked, world.on_ask = 0, _lose
-    assert (await world.references())["outcome"] != "ok"
+        world.on_ask = _lose
+        assert (await world.references())["outcome"] != "ok", last
+        world.on_ask, world.scopes["cy"] = None, scopes(FRIENDS)
+    assert _items(await world.references())

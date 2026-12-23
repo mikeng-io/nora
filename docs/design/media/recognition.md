@@ -177,8 +177,8 @@ exposure.
 
 ## The matcher is replaceable
 
-Find and compare for faces sit behind one port, which Nora and the public door each hold. The default runs on the deployment's own
-hardware, so no face leaves it. Only the
+Find and compare for faces sit behind one port, which Nora and the public door each hold. The
+default runs on the deployment's own hardware, so no face leaves it. Only the
 [cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
 may bind a managed face service instead, under these rules:
 
