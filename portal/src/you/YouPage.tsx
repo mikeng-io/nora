@@ -5,7 +5,6 @@ import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
-import { refers } from "../api/messages";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -192,7 +191,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
               </li>
             ))}
           </ul>
-          {refers && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+          {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text! })}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("you.askWhy")}
           </button>}

@@ -75,7 +75,7 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{nameOf(person)}</h1>
               {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
             </div>
-            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
+            {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}

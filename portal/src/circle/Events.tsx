@@ -157,7 +157,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       </Block>
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>
-        {refers && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
+        {refers("thread") && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
           <MessageCircle className="i" aria-hidden="true" />
         </button>}
       </div>

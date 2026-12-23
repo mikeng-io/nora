@@ -131,7 +131,7 @@ test("stopping says what it does and is pressed once more; the end is said once,
   await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped, /));
   expect(document.activeElement).toBe(box.querySelector(".meta [role=status]"));
   expect(box.textContent!.match(/Stopped/g)).toHaveLength(1);
-  expect([button("Stop this"), button("Ask to change it"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
+  expect([button("Stop this"), button("Ask Nora about this"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
   await sees(() => expect(headings()).toEqual(["What it rests on"]));
 });
 

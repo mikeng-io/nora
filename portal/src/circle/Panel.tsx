@@ -328,7 +328,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                   <div className={l.kind === "trip" ? "soft" : undefined}>{title}</div>
                   <div className="small soft">{detail}</div>
                 </button>
-                {refers && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
+                {refers(place ? "place" : "person") && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />
                 </button>}
               </div>
@@ -418,7 +418,7 @@ function PlaceView({ place }: { place: MapPlace }) {
         </ul>
       </Block>}
       {place.circle && <p className="small soft" style={{ marginTop: 24 }}>{t("place.seenBy", { circle: place.circle })}</p>}
-      {refers && <div className="acts">
+      {refers("place") && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
           {t("circle.askThis")}
