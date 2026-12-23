@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -106,8 +107,12 @@ async def test_a_picture_that_may_not_be_seen_is_marked_like_one_never_held(
 ) -> None:
     key = await _dinner(world)
     await world.copies()
-    for viewer in ("dee", "eve"):  # One reads another unit, one reads none.
+    # One is of the unit and may view none of its rooms, one reads another unit, one reads none.
+    world.scopes["bea"] = replace(
+        scopes(FRIENDS), rooms=frozenset(), room_units=MappingProxyType({}))
+    for viewer in ("bea", "dee", "eve"):
         await _nowhere(world, key, viewer)
+    assert not world.world.finder.calls, "a look would tell by its length that it is held"
     assert _said(await world.marks(key))
     looked, find = len(world.world.finder.calls), world.world.finder.find_faces
 
@@ -125,7 +130,8 @@ async def test_a_picture_that_may_not_be_seen_is_marked_like_one_never_held(
 
 async def test_access_lost_during_the_look_releases_nothing(world: GalleryWorld) -> None:
     key = await _dinner(world)
-    for last in (1, 2):  # Lost after the first answer about access, then after the second.
+    # Three answers about access come before a look and two after it; lost after each in turn.
+    for last in range(1, 6):
         looked, start = len(world.world.finder.calls), world.asked
 
         async def _lose(asked: int, last: int = start + last) -> None:
@@ -133,7 +139,7 @@ async def test_access_lost_during_the_look_releases_nothing(world: GalleryWorld)
 
         world.on_ask = _lose
         assert (await world.marks(key))["outcome"] != "ok", last
-        assert len(world.world.finder.calls) == looked + 1, "it was lost after the look began"
+        assert len(world.world.finder.calls) == looked + (last > 3), last
         world.on_ask, world.scopes["cy"] = None, scopes(FRIENDS)
     assert _said(await world.marks(key))
 

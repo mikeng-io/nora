@@ -95,13 +95,21 @@ class MarkReads:
 
     async def marks(self, viewer: str | None, ref: str) -> Read[Page[ShownMark]]:
         """The faces of one picture as `viewer` may be told of them, then the people named in the
-        post who were not found. Access is asked again after the look. Without a viewer, who
-        asks may read neither these nor references."""
+        post who were not found. Access is asked before the look and again after it. Without a
+        viewer, who asks may read neither these nor references."""
         key = decode_medium(ref)
 
         async def _work() -> tuple[Page[ShownMark], bool]:
             asked = await self._store.medium(key) if key is not None else None
             if viewer is None or key is None or asked is None:
+                raise NotVisible
+
+            async def _held() -> tuple[PostMedium, ...]:
+                return (asked,)
+
+            # Asked before the look too: how long one takes would tell that the picture is held.
+            first = await self._posts.read(viewer, asked.unit, _held, posters, naming=False)
+            if first is None or asked.graph_id not in first.posts:
                 raise NotVisible
 
             async def _looked() -> tuple[_Looked, ...]:
