@@ -10,9 +10,14 @@ import { above, looksAfter, reader } from "./access";
 
 const NONE: never[] = [];
 
+/** How often it is read again while something is written and not in force yet, in ms. */
+const SETTLING = 4_000;
+/** What was given in a place that is gone is never in force, so that is not waited for. */
+const settling = (all: Statement[] | undefined, places: Place[]) => (all?.some((s) => !s.in_force && !places.some((p) => p.id === s.resource && p.retired)) ? SETTLING : false);
+
 /** Every statement on the places around one, as far as they are the viewer's to read; none of it before all of it is there, for a deny may be among what is missing. */
 function useAround(unit: Place, places: Place[]) {
-  return useQueries({ queries: above(places, unit).filter(readable).map((p) => q.standing(p.id)), combine: gathered });
+  return useQueries({ queries: above(places, unit).filter(readable).map((p) => ({ ...q.standing(p.id), refetchInterval: (query: { state: { data?: Statement[] | undefined } }) => settling(query.state.data, places) })), combine: gathered });
 }
 const gathered = (all: UseQueryResult<Statement[]>[]) => ({
   statements: all.every((r) => r.data) ? all.flatMap((r) => r.data!) : null,
@@ -43,7 +48,7 @@ const held = (pages: Awaited<ReturnType<typeof holders>>[] = []) => new Map(page
 /** The people of a unit with what stands for them, some at a time, or those of them with some letters in their name. Whoever is there without a statement of their own comes last, for until all are read theirs may still be missing. */
 export function useReach(unit: Place, places: Place[], named: string) {
   const me = useMe()?.person.id, around = useAround(unit, places);
-  const everyone = useInfiniteQuery(q.holders(unit.id));
+  const everyone = useInfiniteQuery({ ...q.holders(unit.id), refetchInterval: (query) => settling(query.state.data?.pages.flatMap((p) => p.payload?.items ?? []).flatMap(stated), places) });
   // Only Nora can find somebody among those who were not read yet. Until she answers they are looked for among the others.
   const asks = named !== "" && everyone.hasNextPage;
   const found = useInfiniteQuery({ ...q.holders(unit.id, named), enabled: asks }), answered = asks && !!found.data;

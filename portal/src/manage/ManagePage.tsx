@@ -1,25 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
-import { Search, Slash, X } from "lucide-react";
+import { KeyRound, Search, Slash, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { sampled } from "../api/demo";
 import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
+import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { above, denied, given, inTree, type Who } from "./access";
-import { Board, called, nameOf } from "./Board";
+import { above, denied, given, inTree, LOOKS_AFTER, type Who } from "./access";
+import { Board, held, nameOf } from "./Board";
 import { Opened } from "./Opened";
-import { ToSay } from "./parts";
+import { ADD, REGISTER, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
+/** Names of two units that are longer than this together do not fit beside each other. */
+const BESIDE = 24;
 const NONE: never[] = [];
 
 /** For those who look after a unit: what was given to whom in it, and its rooms. */
@@ -39,18 +42,25 @@ export function ManagePage({ view }: { view: View }) {
           <h1>{top?.name ?? t("manage.title")}</h1>
           {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
         </div>
-        {tops.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={top!.id} onValueChange={setChosen} items={tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") }))} />}
+        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={setChosen} />}
       </div>
-      <nav className="tabs" aria-label={t("manage.title")}>
+      {(top || managed.isPending) && <nav className="tabs" aria-label={t("manage.title")}>
         {VIEWS.map((v) => (
           <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
           </Link>
         ))}
-      </nav>
+      </nav>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
+      {!top && managed.isSuccess && <p><Link to="/you" className="b">{t("manage.toYou")}</Link></p>}
     </div>
   );
+}
+
+function Tops({ tops, value, onChoose }: { tops: Place[]; value: string; onChoose: (id: string) => void }) {
+  const items = tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })), says = t("manage.unit");
+  if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <SegmentedControl aria-label={says} value={value} onValueChange={onChoose} items={items} />;
+  return <Select aria-label={says} value={value} onChange={(e) => onChoose(e.target.value)}>{items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}</Select>;
 }
 
 function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
@@ -70,23 +80,25 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   const named = useDeferredValue(find.trim());
   const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
   const { rooms, closed, marks } = useMemo(() => {
-    const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), all = there.flatMap((p) => [...some].map((who) => stands(who, p.id)));
+    const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), each = there.flatMap((p) => [...some].map((who) => ({ own: stands(who, p.id), wide: above(places, p).flatMap((by) => stands(who, by.id)) }))), all = each.map(({ own }) => own);
     return {
       rooms: there.filter((p) => p.kind === "room" && readable(p)), closed: there.filter((p) => !readable(p)),
       // What is seldom is explained only where it is to be seen.
-      marks: { speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)) },
+      marks: { speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)),
+        beneath: each.some(({ own, wide }) => held(own, wide)), keeps: all.some((own) => LOOKS_AFTER.some((action) => own.some((s) => s.action === action && s.effect === "allow"))) },
     };
   }, [places, statements, stands]);
   const more = () => {
     setMany(many + PAGE);
     if (!whole && people.length < many + PAGE) next();
   };
+  const board = ready && !nobody && (people.length > 0 || (rooms.length > 0 && !named));
   return (
     <>
       <section className="blk">
         <div className="manage-legend">
           <h2>{t("manage.people")}</h2>
-          <ul>
+          {board && rooms.length > 0 && <ul>
             <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>
             <li><i data-given="look" aria-hidden="true" />{t("manage.given.look")}</li>
             {marks.speak && <li><i data-given="speak" aria-hidden="true" />{t("manage.given.speak")}</li>}
@@ -94,7 +106,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
             <li><X className="i" aria-hidden="true" />{t("manage.legend.shut")}</li>
             {marks.part && <li><Slash className="i" aria-hidden="true" />{t("manage.legend.part")}</li>}
             {marks.waits && <li><i data-given="talk" data-pending aria-hidden="true" />{t("manage.notYet")}</li>}
-          </ul>
+            {marks.beneath && <li><i data-given="talk" data-beneath aria-hidden="true" />{t("manage.legend.beneath")}</li>}
+            {marks.keeps && <li><KeyRound className="i" aria-hidden="true" />{t("manage.legend.keeps")}</li>}
+          </ul>}
         </div>
         <ReadNotice error={error} what={t("read.managed")} shownAt={shownAt} />
         <ReadNotice error={unlisted} what={t("read.people")} />
@@ -105,10 +119,10 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
           </div>
         )}
         {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
-        {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(called) : [called(unit)]) })}</p>}
+        {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(nameOf) : [nameOf(unit)]) })}</p>}
         {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
-        {!sampled && ready && (rooms.length > 0 || people.length > 0) && <p className="small soft">{t("manage.onlyGiven")}</p>}
-        {ready && (rooms.length > 0 || people.length > 0) && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
+        {!sampled && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
+        {board && <Board stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
         </Board>}
         {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}
@@ -116,7 +130,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         <ReadNotice error={stuck} what={t("read.managed")} />
         {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
       </section>
-      {unit.actions.includes("manage_members") && <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} words={t("manage.addPersonWords")} />}
+      {unit.actions.includes("manage_members") && (
+        <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} lines={[{ words: REGISTER, does: t("manage.toRegister") }, ...(unit.actions.includes("manage_grants") ? [{ words: ADD, does: t("manage.toAdd") }] : [])]} />
+      )}
     </>
   );
 }

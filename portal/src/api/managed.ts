@@ -11,6 +11,9 @@ export type Action = Statement["action"];
 /** Somebody, or anyone, with every statement of theirs within a place that the one who asks may read. */
 export type Holder = Schemas["HoldingsItem"];
 
+/** One statement given to somebody or taken back, through one of its sources; another may still hold it. Who did it is not always recorded. */
+export type Change = Pick<Statement, "resource" | "subject" | "action" | "effect"> & { kind: "given" | "taken_back"; source: Statement["sources"][number]; changed_at: string; changed_by: { id: string; name: string | null } | null };
+
 export const stated = ({ subject, statements }: Holder): Statement[] => statements.map((s) => ({ ...s, subject }));
 
 /** Whether the one who asks may read there who may talk and look. */

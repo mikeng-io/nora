@@ -1,5 +1,5 @@
 // The sample's unit as somebody who looks after it reads and changes it.
-import type { Action, Holder, Place, RoomSettings, Statement } from "../managed";
+import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import type { Done, ManageOp, Managed, Person, Read } from "../proposed";
 import { now as clockNow } from "../../now";
 import { demo } from "../demo";
@@ -43,6 +43,18 @@ let statements: Statement[] = [
   ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
+/** What was given and taken back so far, oldest first. Of the first of it nobody wrote down who did it. */
+const did = (kind: Change["kind"], subject: Person, actions: Action[], resource: string, days: number, by: Person | null, more: Partial<Change> = {}): Change[] =>
+  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: by, ...more }));
+let changed: Change[] = [
+  ...did("given", mei, TALK, rooms.hikers.id, 61, null, { source: { kind: "member_list", resource: rooms.hikers.id } }), ...did("given", mei, ["direct"], UNIT, 61, null),
+  ...did("given", mei, TALK, CRAG, 40, theo), ...did("given", mei, ["manage_members"], UNIT, 38, you), ...did("taken_back", mei, ["manage_members"], UNIT, 24, you),
+  ...did("given", mei, TALK, KYOTO, 11, you), ...did("given", mei, TALK, rooms.flat.id, 8, theo), ...did("taken_back", mei, TALK, rooms.flat.id, 5, theo),
+  ...did("given", bo, TALK, rooms.flat.id, 30, null, { source: { kind: "member_list", resource: rooms.flat.id } }), ...did("given", bo, [...TALK, "direct"], UNIT, 2, theo, { effect: "deny" }),
+  ...did("given", tobias, TALK, CRAG, 33, theo), ...did("given", tobias, TALK, "room-crag-general", 6, you, { effect: "deny" }),
+  ...did("given", jonas, TALK, "room-crag-lifts", 9, theo), ...did("given", ravi, TALK, "room-crag-lifts", 9, theo), ...did("given", ada, ["view"], CRAG, 21, theo), ...did("given", ada, TALK, "room-crag-topos", 20, you),
+];
+
 const known: Managed[] = ([
   [you, ["signal", "discord"]], [theo, ["signal", "whatsapp", "discord"]], [mei, ["signal", "discord", "telegram"]], [ravi, ["signal", "discord"]],
   [ada, ["discord"]], [jonas, ["discord"]], [lin, ["whatsapp"]], [tobias, ["discord"]], [bo, ["whatsapp"]],
@@ -68,6 +80,8 @@ function apply(op: ManageOp): Done {
   if (!who || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
   const effect = op.kind.endsWith("allow") ? "allow" : "deny";
   const is = (s: Statement) => subject(s) === op.subject && s.resource === op.place && s.effect === effect && op.actions.includes(s.action);
+  if (op.subject === you.id && op.kind === "allow" && op.actions.some((a) => !TALK.includes(a) && a !== "direct")) return { outcome: "denied", reason: "own_management" };
+  if (who !== "anyone") changed = [...changed, ...did(op.kind.startsWith("retract") ? "taken_back" : "given", who, op.actions, op.place, 0, you, { effect })];
   // Only what somebody gave can be taken back; a member list keeps its own hold.
   statements = statements.flatMap((s) => {
     const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
@@ -123,6 +137,11 @@ export const sampleManage = {
   /** Who is in reach within one place that the one who asks manages. */
   async managedPeople(within: string): Promise<Read<Managed[]>> {
     return read(places.some((p) => p.id === within) ? known : []);
+  },
+  /** What was given to somebody and taken back within one place, newest first. */
+  async managedChanges(within: string, person: string): Promise<Read<Change[]>> {
+    const reach = [within, ...places.filter((p) => p.parent === within).flatMap((p) => [p.id, ...places.filter((r) => r.parent === p.id).map((r) => r.id)])];
+    return read(changed.filter((c) => c.subject !== "anyone" && c.subject.id === person && reach.includes(c.resource)).reverse());
   },
   /** One management operation. The same id again is the same operation. */
   async manage(_id: string, op: ManageOp): Promise<Done> {

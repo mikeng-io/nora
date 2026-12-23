@@ -76,7 +76,7 @@ export function above(places: Place[], place: Place): Place[] {
 }
 
 /** No operation of Nora's changes any of this yet, so only the sample can be changed. */
-const changeable = sampled;
+export const changeable = sampled;
 /** Whether the one who asks may write this there. */
 export const may = (place: Place, action: Place["actions"][number]) => changeable && place.actions.includes(action);
 
