@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 from io import BytesIO
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -153,6 +154,40 @@ def test_a_non_image_is_not_stripped_and_survives_byte_for_byte():
     blob = b"ID3\x04\x00 fake mp3 with \x00 embedded tags"
     assert strip_exif(blob, "audio/mpeg") == blob
     assert strip_exif(blob, "application/pdf") == blob
+
+
+def _written(image: Any, kind: str, **how: Any) -> bytes:
+    out = BytesIO()
+    image.save(out, kind, **how)
+    return out.getvalue()
+
+
+def test_a_turned_photo_is_held_upright():
+    """The tag that says how to turn it is stripped, so nothing could turn it later."""
+    photo, turned = Image.new("RGB", (60, 40), "white"), Image.Exif()
+    photo.paste("red", (0, 0, 60, 10))  # Its top, which a quarter turn puts at the right.
+    turned[0x0112] = 6
+    with Image.open(BytesIO(strip_for_test(_written(photo, "JPEG", exif=turned)))) as held:
+        assert held.size == (40, 60) and not held.getexif()
+        assert held.getpixel((37, 30))[1] < 80 < 200 < held.getpixel((5, 30))[1]
+
+
+@pytest.mark.parametrize("kind", ["PNG", "GIF"])
+def test_a_picture_with_a_palette_keeps_its_colours(kind):
+    from nora.ingest.exif import strip_exif
+
+    data = _written(Image.new("RGB", (20, 20), (200, 30, 40)).quantize(8), kind)
+    with Image.open(BytesIO(strip_exif(data, f"image/{kind.lower()}"))) as held:
+        assert held.convert("RGB").getpixel((5, 5)) == (200, 30, 40)
+
+
+@pytest.mark.parametrize("kind", ["GIF", "WEBP", "PNG"])
+def test_a_moving_picture_is_held_as_it_came(kind):
+    from nora.ingest.exif import strip_exif
+
+    frames = [Image.new("RGB", (20, 20), colour) for colour in ("red", "blue")]
+    data = _written(frames[0], kind, save_all=True, append_images=frames[1:], duration=100)
+    assert strip_exif(data, f"image/{kind.lower()}") == data
 
 
 def strip_for_test(data: bytes) -> bytes:
