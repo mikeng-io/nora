@@ -192,6 +192,7 @@ async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_r
 @pytest.mark.fresh_database
 async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     head = head_revision()
     behind = ScriptDirectory.from_config(alembic_config(clean_pg_url)).get_revision(head)
@@ -202,8 +203,10 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
             async with engine.begin() as conn:
                 await conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"),
                                    {"v": behind.down_revision})
-            assert not await process.readiness.check()
+            for _ in range(3):
+                assert not await process.readiness.check()
             assert await _ready_answer(process) == (503, {"ready": False})
+        assert sum("run `nora migrate`" in r.getMessage() for r in caplog.records) == 1
     finally:
         await engine.dispose()
 

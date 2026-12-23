@@ -169,15 +169,21 @@ def health_gate(readiness: Readiness) -> Middleware:
 def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str, Probe]:
     """Readiness's questions; the database is asked on `probe_engine`, never the requests' pool."""
     managed = parts.shared.managed
-    usable = (head,)
+    usable = told = (head,)
 
     async def _schema() -> bool:
-        nonlocal usable
+        nonlocal usable, told
         async with probe_engine.connect() as conn:
             found = (await conn.execute(sa.text("SELECT version_num FROM alembic_version"))).all()
         tips = tuple(row[0] for row in found)
         if tips != usable:  # judged once: it reads the migration files, and warns of a newer one
-            refuse_schema_behind(tips)
+            try:
+                refuse_schema_behind(tips)
+            except DatabaseRefusedError as exc:
+                if tips != told:  # once for each schema found, however often the door asks
+                    log.warning("public door: %s", exc)
+                told = tips
+                raise
             usable = tips
         return True
 

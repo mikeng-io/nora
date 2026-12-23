@@ -1050,6 +1050,7 @@ test('a non-ASCII bearer is a 401, not a crash, and the bridge keeps serving', a
 for (const [address, refused] of [
   ['postgresql+asyncpg://u:p@127.0.0.1:1/db?sslmode=verify-full', true],
   ['postgresql+asyncpg://u:p@127.0.0.1:1/db?%73slmode=verify-full', true],
+  ['postgresql+asyncpg://u:p@/db?host=127.0.0.1&sslmode=verify-full', true],
   ['postgresql+asyncpg://u:p@127.0.0.1:1/db', false],
 ]) {
   test(`switching TLS checks off ${refused ? 'refuses' : 'does not stop'} a start on ${address.split('/').pop()}`, async () => {

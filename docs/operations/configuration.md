@@ -160,9 +160,10 @@ build's revision and ends; two at once wait for each other. A process whose
 schema is behind refuses to start and names the command. One whose schema is
 **ahead** starts and logs a warning, because a deploy migrates first and old
 processes may still start until they are replaced. A migration must therefore
-keep what the previous build reads. The public door never migrates, and applies the
-same rule to being ready: ready with one warning on a schema that is ahead, not
-ready on one that is behind.
+keep what the previous build reads and writes. The public door never migrates, and
+applies the same rule to being ready: ready with one warning on a schema that is
+ahead, not ready on one that is behind. Replace it in the same deploy as Nora: until
+then it writes, and forgets, as the previous build does.
 
 **The server's certificate.** The check is part of the address, so every process
 that is given the address makes it, the WhatsApp and Instagram bridges included:
@@ -180,8 +181,9 @@ accept a weaker one, so give them the same address. Leave out
 `sslrootcert=system`, which the WhatsApp bridge reads as a file's name. That
 bridge does not start with `NODE_TLS_REJECT_UNAUTHORIZED=0` beside an `sslmode`.
 
-In the user name, the password and the parameters, write `@` as `%40` and `#` as
-`%23`. Nora refuses an address she cannot read, without repeating any of it.
+In the user name, the password, the database name and the parameters, write `@` as
+`%40` and `#` as `%23`; in the password also `/` as `%2F` and `?` as `%3F`, which the
+drivers of the WhatsApp and Instagram bridges read as its end. Nora refuses an address she cannot read, without repeating any of it.
 
 **What stays open with `keep_connections = false`.** The public door's change
 stream listens on one connection. A platform that hands events over through
