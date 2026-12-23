@@ -402,17 +402,10 @@ def public_routes(
             raise ValueError(
                 "subject_claims, screen, topology and authority must be provided together"
             )
-        routes.append(
-            claims_route(
-                read=subject_claims,
-                bindings=bindings,
-                viewer_access=functools.partial(
-                    viewer_scopes, topology=topology, authority=authority,
-                ),
-                screen=screen,
-                room_label=room_label,
-            )
-        )
+        routes.append(claims_route(
+            read=subject_claims, bindings=bindings, screen=screen, room_label=room_label,
+            viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority),
+        ))
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
