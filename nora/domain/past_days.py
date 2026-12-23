@@ -53,13 +53,13 @@ class EpisodeTarget:
 
 @dataclass(frozen=True, slots=True)
 class Readings:
-    """What the collector recorded over an interval. `states`, by person and circle: each change
-    of that sharing with its time, from the one in force at the beginning. `polled`, by circle:
-    while it was read with no longer gap than a healthy source leaves. `seen`, by person, circle
-    and unit: while the circle's own positions of them followed one another."""
+    """What the collector recorded over an interval, by person, circle and unit."""
 
+    #: Each change of sharing with its time, from the one in force at the beginning.
     states: Mapping[tuple[str, str], tuple[tuple[int, WireState], ...]]
+    #: While the circle was read with no longer gap than a healthy source leaves.
     polled: Mapping[str, tuple[Interval, ...]]
+    #: While the circle's own positions of the person followed one another.
     seen: Mapping[tuple[str, str, str], tuple[Interval, ...]]
 
 

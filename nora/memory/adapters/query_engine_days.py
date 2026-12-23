@@ -155,12 +155,12 @@ def _asked(name: str, targets: Sequence[EpisodeTarget]) -> Any:
 
 
 async def _folds(conn: AsyncConnection, targets: Sequence[EpisodeTarget]) -> Sequence[Any]:
-    """Per target: its build, how far it is computed, and any stay in progress, `held` while
-    the build waits to be computed anew: nothing marks such a stay alone."""
+    """Per target: its build, how far it is computed, and any stay in progress."""
     asked, fold = _asked("asked", targets), ROLLUP_FOLD_STATE.c
     return (await conn.execute(sa.select(
         asked.c.person_id, asked.c.subject_id, asked.c.circle_id, asked.c.unit,
         current_build_id().label("build"), fold.logical_now_ms, fold.open_stay,
+        # Nothing marks a stay in progress alone, so it waits with its whole build.
         build_needs_rebuild(current_build_id()).label("held"),
     ).select_from(asked.outerjoin(ROLLUP_FOLD_STATE, sa.and_(
         fold.build_id == current_build_id(), fold.subject_id == asked.c.subject_id,
@@ -276,8 +276,7 @@ def _place(found: Any, build: int) -> Any:
 def _recorded(
     targets: Sequence[EpisodeTarget], lo: int, hi: int, poll_gap_ms: int,
 ) -> sa.CompoundSelect[Any]:
-    """Three things in one read: changes of sharing, with their order in `to_ms`; and, joined
-    where no gap parts them, the readings of each circle and its positions of each person."""
+    """`Readings` as rows: a change of sharing has its `state`, with its order in `to_ms`."""
     asked = _asked("asked", targets)
     state, health, fix = PRESENCE_MEMBER_STATE.c, SOURCE_HEALTH.c, PRESENCE_FIXES.c
     nobody = sa.cast(sa.null(), sa.Text)

@@ -139,8 +139,7 @@ class PositionReads:
         targets: list[PositionTarget], fetched: Mapping[str, MemberPositionData],
         observed_at: datetime,
     ) -> tuple[Mapping[str, StayingNow], frozenset[str]]:
-        """The stays the positions are in, and of whom that is not known: a position stands
-        without it."""
+        """The stays the positions are in, and of whom that is not known."""
         if self._staying is None:
             return {}, frozenset()
         placed = [resolve_person_position(

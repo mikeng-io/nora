@@ -80,10 +80,9 @@ class RecordingRoster:
 
 
 class RecordingCircles:
-    """A `CircleRecord` appending each change to `config_revision` file `circles`, `null` for
-    an unreadable read. Nora and her public door both record, so a change is told by the newest
-    row, not by what this process wrote. A read begun before one already taken writes nothing;
-    a failed write is counted (`kind="circles"`) and retried next read."""
+    """A `CircleRecord` appending to `config_revision` file `circles` what differs from its
+    newest row, which Nora or her public door may have written; `null` is an unreadable read.
+    One begun before one already taken writes nothing, and a failed write is retried next read."""
 
     def __init__(
         self, store: SqlRevisionStore, *, metrics: Metrics,

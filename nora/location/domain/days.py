@@ -366,10 +366,10 @@ def _cut(stay: ShownStay, from_ms: int, to_ms: int) -> ShownStay:
 def together(
     stays: Sequence[ShownStay], *, radius_m: float, min_overlap_ms: int,
 ) -> tuple[ShownTogether, ...]:
-    """Time together, worked out from what the viewer sees and from nothing else. Time is cut
-    wherever a stay begins or ends, and one part names only people who are all there for the
-    whole of it and all within reach of one another. Passing by is not being together: two stays
-    count for each other from `min_overlap_ms` of common time."""
+    """Time together, worked out from what the viewer sees and nothing else: cut wherever a stay
+    begins or ends, a part names only people all there for the whole of it and all near one
+    another."""
+    # Passing by is not being together.
     near: dict[str, set[str]] = {stay.id: set() for stay in stays}
     for one, other in combinations(stays, 2):
         if (one.person.person_id != other.person.person_id
