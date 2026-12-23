@@ -35,10 +35,10 @@ if TYPE_CHECKING:
         restore_revision as restore_revision,
     )
     from nora.documents.app.media import (
-        encode_blob_key as encode_blob_key,
+        RASTER_MEDIA_TYPES as RASTER_MEDIA_TYPES,
     )
     from nora.documents.app.media import (
-        RASTER_MEDIA_TYPES as RASTER_MEDIA_TYPES,
+        encode_blob_key as encode_blob_key,
     )
     from nora.documents.app.media import (
         is_full_sha as is_full_sha,

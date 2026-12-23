@@ -4,7 +4,7 @@ import type {
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
-import type { Extras, SaidLine } from "../messages";
+import type { LineCard, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
@@ -30,10 +30,10 @@ const complete: Act = { outcome: "complete" };
 type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
-const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
+const card = (...children: Node[]): LineCard => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, card: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -76,7 +76,7 @@ function inEnglish(text: string): string {
   return key ? en[key] : text;
 }
 
-function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["card"] } {
+function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard } {
   const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
