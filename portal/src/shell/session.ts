@@ -4,7 +4,7 @@ import { focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import type { Me } from "../api/proposed";
 import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
-import { talk } from "../conversation/state";
+import { asLeft, talk } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { attempt, store } from "./store";
 
@@ -40,6 +40,7 @@ function become(next: Partial<Session> & Pick<Session, "person">) {
     talk.about.set(null);
     view.set(startView);
     writtenBy(next.person);
+    asLeft();
   }
   session.set({ ...was, ...next });
 }

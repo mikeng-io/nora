@@ -110,10 +110,13 @@ in: the portal translates nobody.
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, what they
-ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
+is open beside the page, which line of hers they last looked at, by its id alone, and who was
+signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. One she would not take stays with its
+shown nor sent while anyone else is signed in. One that never left the device can be
+taken back; one that got no answer cannot, because she may have it. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 

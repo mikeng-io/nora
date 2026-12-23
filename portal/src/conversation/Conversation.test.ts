@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 type Item = { id: string; said_by: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null; reply_to?: Op["reply_to"] };
 type Op = { text: string; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
+/** Whether nothing can be read of her just now, and what is wrong with her parts. */
+let down = false, ill: [id: string, state: string][] = [];
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
 async function page(room: Item[], takes: (op: Op, nth: number) => string = () => "complete") {
@@ -17,6 +19,8 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
       const op = (await r.json()) as Op, outcome = takes(op, posts.push(op));
       return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", message_id: `m${posts.length}`, recorded_at: "w" } : null });
     }
+    if (r.url.endsWith("/system/health") && ill.length) return answer({ outcome: "ok", payload: { items: ill.map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null })), order: "id", complete: true, next_cursor: null } });
+    if (down) return answer({ outcome: "unavailable", payload: null }, 503);
     if (!new URL(r.url).pathname.endsWith("/graph/messages")) return answer({ outcome: "nothing_found", payload: null });
     const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, said_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", person_id: null, reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: null } });
@@ -27,9 +31,9 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
   session.set({ ...session.get(), sure: true });
   writtenBy("a");
   const router = createRouter({ routeTree: createRootRoute({ staticData: { called: "Nora" }, component: () => createElement(Conversation, { onClose: () => {} }) }), history: createMemoryHistory() });
-  const el = document.body.appendChild(document.createElement("div"));
+  const el = document.body.appendChild(document.createElement("div")), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   root = createRoot(el);
-  await act(async () => { await router.load(); root!.render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(RouterProvider, { router: router as never }))); });
+  await act(async () => { await router.load(); root!.render(createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router: router as never }))); });
   const settled = (is: () => void) => act(async () => vi.waitFor(is));
   await settled(() => expect(el.querySelectorAll(".m").length).toBeGreaterThanOrEqual(room.length));
   const line = (words: string) => [...el.querySelectorAll<HTMLElement>(".m")].findLast((m) => m.textContent!.includes(words))!;
@@ -42,7 +46,9 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     await Promise.resolve();
     el.querySelector<HTMLButtonElement>(".comp .b.pri")!.click();
   });
-  return { el, posts, settled, line, press, buttons, say };
+  const { talk } = await import("./state");
+  const reread = () => act(async () => { await client.refetchQueries({ queryKey: ["portal-lines"] }); });
+  return { el, posts, settled, line, press, buttons, say, talk, reread };
 }
 
 beforeEach(() => {
@@ -56,6 +62,8 @@ beforeEach(() => {
   Element.prototype.scrollTo = () => {};
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, __: unknown, work: () => Promise<void>) => work() } });
   localStorage.clear();
+  down = false;
+  ill = [];
 });
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -113,4 +121,87 @@ test("she is shown at work on what she has, and nothing is shown where it is not
   const other = await page([{ id: "1", said_by: "person", text: "hello", answer: { state: "unknown" } }]);
   expect(other.el.querySelector(".working")).toBeNull();
   expect(other.line("hello").textContent).not.toContain("No answer");
+});
+
+test("a web address in either one's words is a link that opens beside the portal and is not told where from", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: "It is https://example.org/form." }, { id: "2", said_by: "person", text: "or https://example.org/b" }]);
+  const links = [...c.el.querySelectorAll<HTMLAnchorElement>(".bub a")];
+  expect(links.map((a) => [a.textContent, a.href, a.target, a.rel])).toEqual(["https://example.org/form", "https://example.org/b"].map((to) => [to, to, "_blank", "noreferrer noopener"]));
+  expect(c.line("It is").querySelector(".bub")!.textContent).toBe("It is https://example.org/form.");
+});
+
+test("a later read that fails is told where it is seen, beside the box, with how old the lines are", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  down = true;
+  await c.reread();
+  await c.settled(() => expect(c.el.querySelector(".talkin > .note")?.textContent).toMatch(/^The conversation can't be read right now\. What you see was read at \d\d:\d\d\./));
+  expect([c.el.querySelector(".log .note"), !!c.line("Monday.")]).toEqual([null, true]);
+});
+
+test("each line says who said it, and only what she writes now is read out", async () => {
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }, { id: "2", said_by: "person", text: "thanks" }];
+  const c = await page(room);
+  expect([...c.el.querySelectorAll(".m > .sr")].map((s) => s.textContent)).toEqual(["Nora:", "You:"]);
+  const aloud = () => c.el.querySelector(".talkin > .sr")!.textContent;
+  expect([c.el.querySelector(".log")!.getAttribute("aria-live"), aloud()]).toEqual(["off", ""]);
+  room.push({ id: "3", said_by: "person", text: "and Tuesday?" });
+  await c.reread();
+  expect(aloud()).toBe("");
+  room.push({ id: "4", said_by: "nora", text: "Nothing on Tuesday." });
+  await c.reread();
+  await c.settled(() => expect(aloud()).toBe("Nora: Nothing on Tuesday."));
+});
+
+test("that she wrote while nobody looked is marked until it is looked at, and kept on the device by the line's id alone", async () => {
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], kept = () => localStorage.getItem("nora/a/seen");
+  let c = await page(room);
+  // What was there before this device first showed it is not new.
+  await c.settled(() => expect([c.talk.wrote.get(), kept()]).toEqual([false, "1"]));
+  room.push({ id: "2", said_by: "person", text: "thanks" });
+  await c.reread();
+  expect(c.talk.wrote.get()).toBe(false);
+  room.push({ id: "3", said_by: "nora", text: "Nothing on Tuesday." });
+  // The portal was closed meanwhile.
+  await act(async () => root!.unmount());
+  document.body.replaceChildren();
+  c = await page(room);
+  await c.settled(() => expect([c.talk.wrote.get(), kept()]).toEqual([true, "1"]));
+  expect([c.el.querySelector(".toend")!.getAttribute("aria-label"), c.el.querySelector(".toend .wrote")!.getAttribute("aria-label")]).toEqual(["Go to what Nora wrote", "Nora has written"]);
+  await act(async () => c.talk.open.set(true));
+  await c.settled(() => expect([c.talk.wrote.get(), kept(), c.el.querySelector(".wrote")]).toEqual([false, "3", null]));
+  expect(Object.values({ ...localStorage }).join()).not.toContain("Tuesday");
+});
+
+test("her first words in an empty room are marked too", async () => {
+  const room: Item[] = [], c = await page(room);
+  await c.settled(() => expect(localStorage.getItem("nora/a/seen")).toBe("none"));
+  room.push({ id: "1", said_by: "nora", text: "The bell is mended." });
+  await c.reread();
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
+});
+
+test("Send leaves the cursor in the box", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  await act(async () => {
+    const box = c.el.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "x");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(c.el.querySelector(".comp .b.pri")!.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }))).toBe(false);
+});
+
+test("a line with only a file has nothing of hers to copy, and beside her words the note is not one of them", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: null, files: 1 }, { id: "2", said_by: "nora", text: "The form.", files: 2 }]);
+  expect(c.buttons(c.line("Sent a file"))).toEqual([]);
+  expect([...c.line("The form.").querySelectorAll(".bub")].map((b) => b.textContent)).toEqual(["The form.", "Sent 2 files. The portal can't show them yet."]);
+});
+
+test.each([
+  [[["messages", "unavailable"]], "She can't answer for now"],
+  [[["model", "degraded"], ["messages", "ok"]], "Her answers may take longer for now"],
+  [[["files", "unavailable"], ["model", "ok"], ["messages", "unknown"]], "Your conversation in the portal"],
+] as [[string, string][], string][])("its head says so where she may not answer soon: %j", async (parts, says) => {
+  ill = parts;
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  await c.settled(() => expect(c.el.querySelector(".chead [role=status]")!.textContent).toBe(says));
 });

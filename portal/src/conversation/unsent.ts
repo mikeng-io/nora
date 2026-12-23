@@ -9,6 +9,8 @@ export type Waiting = {
   id: string; text: string; about: AskedAbout | null; answers: Answering | null; at: number;
   /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take, or not from them, stays until its writer decides. */
   sent?: number; line?: string; refused?: "rejected" | "denied";
+  /** It was on its way to her at least once, so she may have it. And a try has ended without her answer. */
+  tried?: boolean; unanswered?: boolean;
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
 type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
@@ -76,11 +78,14 @@ export function took(id: string, line?: string) {
   keep(`said/${id}`, null);
 }
 
-export function refuse(id: string, refused: Waiting["refused"]) {
-  change(id, { refused });
+/** What became of a message that is not taken yet, kept so that a reload knows it too. */
+export function mark(id: string, to: Pick<Waiting, "refused" | "tried" | "unanswered">) {
+  change(id, to);
   const said = unsent.get().waiting.find((w) => w.id === id);
   if (said) keep(`said/${id}`, JSON.stringify(bare(said)));
 }
+
+export const refuse = (id: string, refused: Waiting["refused"]) => mark(id, { refused });
 
 export function drop(...ids: string[]) {
   put(unsent.get().waiting.filter((w) => !ids.includes(w.id)));
