@@ -12,6 +12,8 @@ import { here, local, refused, stopHere } from "./speaker";
 import { useSpeaker } from "./useSpeaker";
 
 vi.mock("./Dance", () => ({ Dance: () => null }));
+// Its links need a router, which these tests have none of.
+vi.mock("../threads/UnitChoice", () => ({ UnitChoice: () => null }));
 vi.mock("./data", async (real) => ({ ...(await real<typeof import("./data")>()), change: vi.fn(), soundOf: (song: string) => `/${song}`, loudnessOf: async () => ({ payload: null }) }));
 // This tab played before it was loaded again.
 vi.hoisted(() => {
@@ -25,9 +27,12 @@ const list = vi.fn(async () => {
   const read = sampleMusic.lists("u");
   return { ...read, payload: { ...read.payload.items[0]!, player, ...(empty && { now: null, next: [] }) } };
 });
+// Each test starts well after the last, so that no press of Skip is taken for the second of an earlier one.
+let began = Date.now();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
+  vi.setSystemTime(began += 60_000);
   list.mockClear();
   empty = false;
   vi.mocked(change).mockReset();
@@ -311,4 +316,31 @@ test("while a skip waits for Nora another does nothing, and the page never says 
   await page.rest();
   expect([nora.passed, title(), nora.sounds(), line()]).toEqual([2, third!.title, `/${third!.song}`, []]);
   await end();
+}, 60_000);
+
+test("on another phone too, two presses of Skip close together are one", async () => {
+  player = { device: "other", person: { id: "theo", name: "Theo" }, quiet: false } as unknown as Music["player"];
+  vi.mocked(change).mockResolvedValue({ outcome: "complete", list: null });
+  const page = await open();
+  const press = async (after: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(after); }); await act(async () => page.button("Skip this song").click()); };
+  await press(0);
+  await press(200);
+  expect(vi.mocked(change).mock.calls.length).toBe(1);
+  await press(600);
+  expect(vi.mocked(change).mock.calls.length).toBe(2);
+  await page.end();
+}, 60_000);
+
+test("another group's music can be chosen on the page as it was opened, with no group in the address", async () => {
+  player = null;
+  const at = document.body.appendChild(document.createElement("div")), errors: unknown[] = [];
+  const root = createRoot(at, { onUncaughtError: (e) => errors.push(e) });
+  const client = new QueryClient({ defaultOptions: { queries: { networkMode: "always", retry: false } } });
+  client.setQueryData(q.rooms.queryKey, { payload: { items: [{ id: "r", platform: "signal", unit: "u", name: "Barbecue" }, { id: "s", platform: "signal", unit: "v", name: "Choir" }] } } as never);
+  const show = (unit?: string) => act(async () => root.render(<QueryClientProvider client={client}><MusicPage unit={unit} /></QueryClientProvider>));
+  await show();
+  await show("v");
+  expect([errors, at.querySelectorAll(".mus-now").length]).toEqual([[], 1]);
+  await act(async () => root.unmount());
+  at.remove();
 }, 60_000);

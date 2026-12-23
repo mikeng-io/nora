@@ -18,15 +18,16 @@ import { Finder, NEXT, SEARCH, type AddSong } from "./Finder";
 import { carry, useSettle } from "./motion";
 import { usePresses } from "./presses";
 import { By, Cover, length, noted } from "./Song";
-import { before, here, local, passing, playHere, position, press as pressHere, refused, skip, stopHere, tell } from "./speaker";
+import { before, here, local, passing, playHere, position, press as pressHere, refused, skip, stopHere, tell, twice } from "./speaker";
 
 const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.player.quiet;
 
 export default function MusicPage({ unit: chosen }: { unit?: string }) {
   const rooms = useQuery(q.rooms);
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
-  // The music that plays here is what they come back to.
-  const wanted = chosen ?? here.use();
+  // The music that plays here is what they come back to. Read on every turn, chosen or not.
+  const playsHere = here.use();
+  const wanted = chosen ?? playsHere;
   const unit = units.find((u) => u.id === wanted) ?? units[0];
   return (
     <div className="in wide"><div className="mus">
@@ -121,6 +122,7 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
   };
   const goOn = (entry: string) => {
     if (mine) return void (skip() && say(t("music.skipped")));
+    if (twice()) return;
     void press(`skip:${entry}`, async () => {
       const done = await tell(list.unit, { id: crypto.randomUUID(), kind: "go_past", entry });
       if (done.outcome === "complete") say(t("music.skipped"));

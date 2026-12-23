@@ -551,6 +551,29 @@ test("a skip Nora has not answered takes no other, and it is kept that she was a
   expect(speaker.passing.get()).toBe(null);
 });
 
+test("next on a headset or a locked screen passes over one song for a double press", async () => {
+  await started();
+  await settle();
+  keys.nexttrack!();
+  await vi.advanceTimersByTimeAsync(150);
+  keys.nexttrack!();
+  await settle();
+  expect([Sound.all[0]!.src, held.now!.song.id]).toEqual(["/b", "b"]);
+});
+
+test("what was refused does not come back when the list stands so again", async () => {
+  const speaker = await started();
+  await settle();
+  no = true;
+  speaker.press(true);
+  await settle();
+  const stood = list();
+  expect(speaker.refused.get()).not.toBe(null);
+  speaker.follow({ ...stood, now: { ...stood.now!, paused: true } });
+  speaker.follow(stood);
+  expect(speaker.refused.get()).toBe(null);
+});
+
 test("what was refused is no longer said once something was done, and nothing is said of music that is no longer theirs", async () => {
   const speaker = await started();
   await settle();

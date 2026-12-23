@@ -149,10 +149,16 @@ export function press(paused: boolean) {
   if (paused) audio!.pause();
   else sound();
 }
+/** A press of Skip this soon after another is the same press, on the device that plays or on any other. */
+export function twice(): boolean {
+  if (Date.now() - skipped < ONCE) return true;
+  skipped = Date.now();
+  return false;
+}
+
 /** One press too many passes over somebody's song: none counts while the last waits for Nora, nor as a double press. */
 export function skip(): boolean {
-  if (passing.get() || Date.now() - skipped < ONCE) return false;
-  skipped = Date.now();
+  if (passing.get() || twice()) return false;
   refused.set(null);
   onward();
   return true;
@@ -262,6 +268,9 @@ export function follow(m: Music) {
   if (here.get() !== m.unit || !audio || m.revision < revision) return;
   revision = m.revision;
   if (m.player?.device !== device) return quiet();
+  // What was refused is not said again once her list has moved on from it, even if it comes to stand so later.
+  const no = refused.get();
+  if (no && (no.entry !== m.now?.song.id || no.paused !== m.now?.paused)) refused.set(null);
   if (owed.length) return;
   if (!m.now) {
     if (playing) { playing = null; audio.pause(); show(); }
@@ -302,7 +311,7 @@ export async function playHere(unit: string, m: Music | null): Promise<boolean> 
     const keys = navigator.mediaSession;
     keys?.setActionHandler("play", () => { if (here.get() && playing) void audio!.play(); });
     keys?.setActionHandler("pause", () => audio!.pause());
-    keys?.setActionHandler("nexttrack", onward);
+    keys?.setActionHandler("nexttrack", skip);
   }
   whose = session.get().person;
   refused.set(null);
