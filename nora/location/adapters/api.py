@@ -18,6 +18,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import PresencePositionsStore
+from nora.location.app.place_ids import PlaceIds, told_place_ids
 from nora.location.app.positions import (
     CurrentCircles,
     LocationUnit,
@@ -95,6 +96,17 @@ def _viewer_id(request: ReadRequest) -> str:
     if person_id is None:
         raise ValueError("positions route requires a person caller")
     return person_id
+
+
+def saved_place_ids(
+    *, store: PresencePositionsStore, bindings: BindingStore, named_rooms: NamedRooms,
+    current_circles: CurrentCircles, location_unit: LocationUnit,
+) -> PlaceIds:
+    """What tells another area's read which saved places its viewer may be told of, by id."""
+    return told_place_ids(PositionReads(
+        store=store, bindings=bindings, named_rooms=named_rooms,
+        current_circles=current_circles, location_unit=location_unit,
+    ))
 
 
 def positions_route(

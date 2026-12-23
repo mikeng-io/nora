@@ -2949,6 +2949,32 @@
     "title": "PagePayload[ThreadItem]",
     "type": "object"
    },
+   "PersonRef": {
+    "description": "A person by Nora's id and the name they go by; null when the name cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
+    "type": "object"
+   },
    "PlacedStatementItem": {
     "description": "A statement as `statements` shows it, with the id of the resource it stands on.",
     "properties": {
@@ -3849,6 +3875,17 @@
       "default": null,
       "title": "Ending"
      },
+     "event": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadEvent"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "happened": {
       "items": {
        "anyOf": [
@@ -3984,6 +4021,96 @@
     "title": "ThreadDetail",
     "type": "object"
    },
+   "ThreadEvent": {
+    "description": "When and where it takes place, only as Nora was told: what nobody said is null. It has\n`since`, or `date` when no hour is known, or neither when only the place is.",
+    "properties": {
+     "created_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The person who asked for it."
+     },
+     "date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The day, when no hour is known.",
+      "title": "Date"
+     },
+     "part_of_day": {
+      "anyOf": [
+       {
+        "enum": [
+         "morning",
+         "afternoon",
+         "evening",
+         "night"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part Of Day"
+     },
+     "places": {
+      "description": "Where; several while the choice is open, none when nobody said.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPlace"
+      },
+      "title": "Places",
+      "type": "array"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins.",
+      "title": "Since"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it ends; null when nobody said.",
+      "title": "Until"
+     }
+    },
+    "required": [
+     "places"
+    ],
+    "title": "ThreadEvent",
+    "type": "object"
+   },
    "ThreadItem": {
     "description": "One matter going on in a unit, as the signed-in person may see it.",
     "properties": {
@@ -4029,6 +4156,17 @@
       ],
       "default": null,
       "title": "Ending"
+     },
+     "event": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadEvent"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "id": {
       "title": "Id",
@@ -4206,6 +4344,39 @@
      "name"
     ],
     "title": "ThreadPerson",
+    "type": "object"
+   },
+   "ThreadPlace": {
+    "description": "A place of an event, by the name it was given.",
+    "properties": {
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The saved place it is, as `presence` `places` names it; null when it is none, or none this person may be told of.",
+      "title": "Id"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when it cannot be told.",
+      "title": "Name"
+     }
+    },
+    "title": "ThreadPlace",
     "type": "object"
    },
    "ThreadRow": {
@@ -9908,6 +10079,7 @@
   },
   "/v1/graph/threads": {
    "get": {
+    "description": "The matters going on in a unit, as the signed-in person may see them, in the order they are owed. With `since` or `until`, only the open threads whose `event` lies in that span, in the order the events begin: `since` as now is what is coming. A thread without an event, or whose event has no time, is not among them.",
     "operationId": "list_threads",
     "parameters": [
      {
@@ -9919,6 +10091,42 @@
        "minLength": 1,
        "title": "Unit",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
       }
      },
      {

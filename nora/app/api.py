@@ -45,7 +45,7 @@ from nora.domain.managed_ports import BindingStore, StatementReads, TopologySour
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
-from nora.location import positions_route
+from nora.location import PlaceIds, positions_route, saved_place_ids
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
@@ -366,6 +366,7 @@ def public_routes(
                 room_label=room_label,
             )
         )
+    place_ids = None
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
         if (
             presence is None
@@ -378,17 +379,9 @@ def public_routes(
                 "presence, presence_circles, location_unit, topology and authority "
                 "must be provided together"
             )
-        routes.append(
-            positions_route(
-                store=presence,
-                bindings=bindings,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-                current_circles=presence_circles,
-                location_unit=location_unit,
-            )
-        )
+        positions, place_ids = _map_reads(
+            presence, bindings, topology, authority, presence_circles, location_unit)
+        routes.append(positions)
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError(
@@ -419,7 +412,7 @@ def public_routes(
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         graph = thread_graph(access)
-        for route in (threads_route, holdings_route):
+        for route in (functools.partial(threads_route, place_ids=place_ids), holdings_route):
             routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
                                 screen=screen, room_label=room_label))
     routes += _management_routes(
@@ -429,6 +422,21 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _map_reads(
+    presence: PresencePositionsStore, bindings: BindingStore, topology: TopologySource,
+    authority: AuthorityService, circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]],
+    location_unit: Callable[[str, str], str | None],
+) -> tuple[CollectionRoute[Any], PlaceIds]:
+    """The people on the map, and which saved places a thread's reader may be told of."""
+    named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
+    return (
+        positions_route(store=presence, bindings=bindings, named_rooms=named_rooms,
+                        current_circles=circles, location_unit=location_unit),
+        saved_place_ids(store=presence, bindings=bindings, named_rooms=named_rooms,
+                        current_circles=circles, location_unit=location_unit),
+    )
 
 
 def _management_routes(

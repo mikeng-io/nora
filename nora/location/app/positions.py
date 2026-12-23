@@ -87,6 +87,13 @@ class PositionReads:
             room_rosters[(platform, conv_id)] = (unit, frozenset(roster))
         return admitted_people(viewer, circles=circles, room_rosters=room_rosters)
 
+    async def shared_circles(self, viewer: str) -> frozenset[tuple[str, str]]:
+        """The circles `viewer` shares now, each with the units whose rooms admit it; raises
+        when that cannot be read."""
+        admitted = await self._snapshot_access(viewer)
+        return frozenset((circle, unit) for person in admitted.values()
+                         for circle in person.circles for unit in person.units)
+
     async def _resolve_targets(
         self,
         ordered_ids: list[str],

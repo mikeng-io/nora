@@ -16,8 +16,15 @@ if TYPE_CHECKING:
     from nora.location.adapters.api import (
         positions_route as positions_route,
     )
+    from nora.location.adapters.api import (
+        saved_place_ids as saved_place_ids,
+    )
+    from nora.location.app.place_ids import PlaceIds as PlaceIds
 
-_API_EXPORTS = frozenset({"Coordinate", "PositionItem", "PositionReading", "positions_route"})
+_API_EXPORTS = frozenset({
+    "Coordinate", "PlaceIds", "PositionItem", "PositionReading", "positions_route",
+    "saved_place_ids",
+})
 
 
 def __getattr__(name: str) -> Any:

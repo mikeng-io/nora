@@ -7,9 +7,11 @@ read opens and again before release; a change in between makes the read unavaila
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, TypeVar
 
 from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
@@ -35,6 +37,7 @@ from nora.memory.app.member_reads import (
     row_identities,
     row_people,
 )
+from nora.memory.domain.events import Event, EventKey, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import (
     DeedAccount,
@@ -63,6 +66,7 @@ from nora.memory.domain.threads import (
 
 _SOURCE = "graph.threads"
 _ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
+_EVENT_ORDER = "event_begins_at,id"
 #: One read's work: the candidates it examines, revision hops, edges and rows it admits.
 THREAD_BUDGET = GraphReadBudget(
     anchors=200, candidates=200, revision_hops=8, edges=400, rows=400, seconds=5.0,
@@ -77,7 +81,12 @@ _CLAIM_STATES = {"live": "current", "awaiting_weighing": "disputed", "retired": 
                  "ended": "retired"}
 _OUTCOMES = frozenset({"answered", "silent", "failed", "cut_off"})
 
+log = logging.getLogger("nora.memory.threads")
+
 T = TypeVar("T")
+#: A saved place by its circle, unit and id there; and the ids of those a viewer may be told.
+PlaceKey = tuple[str, str, str]
+PlaceIds = Callable[[str, Collection[PlaceKey]], Awaitable[Mapping[PlaceKey, str]]]
 ThreadKind = Literal["intention", "situation"]
 ThreadState = Literal["open", "settled"]
 ClaimState = Literal["current", "disputed", "retired"]
@@ -125,6 +134,26 @@ class ShownDeed:
 
 
 @dataclass(frozen=True)
+class ShownPlace:
+    """A place of an event by the name it was given, with its id for who may be told it."""
+
+    id: str | None
+    name: str | None
+
+
+@dataclass(frozen=True)
+class ShownEvent:
+    """When and where it takes place, as Nora was told, and who asked for it."""
+
+    since: datetime | None
+    until: datetime | None
+    day: date | None
+    part_of_day: PartOfDay | None
+    places: tuple[ShownPlace, ...]
+    created_by: ActivePerson | None
+
+
+@dataclass(frozen=True)
 class ShownThread:
     id: str
     unit: str
@@ -144,6 +173,7 @@ class ShownThread:
     next: tuple[ShownNext, ...]
     happened: tuple[ShownClosed | ShownDeed, ...]
     key: ThreadKey
+    event: ShownEvent | None = None
 
 
 @dataclass(frozen=True)
@@ -160,9 +190,24 @@ class _Draft:
     now: datetime
     key: ThreadKey
     names: tuple[str, ...]
+    event: Event | None
     #: The rooms whose name may be shown; none when the anchor was said in a direct room.
     rooms: Collection[RoomKey]
     complete: bool = True
+
+    @property
+    def saved_places(self) -> tuple[PlaceKey, ...]:
+        """The saved places its event names, whoever may be told which they are."""
+        return tuple((place.circle_id, self.unit, place.place_id)
+                     for place in (self.event.places if self.event else ())
+                     if place.circle_id is not None and place.place_id is not None)
+
+    def event_key(self) -> EventKey:
+        """Its place among the threads whose event has a time."""
+        span = self.event.span() if self.event else None
+        if span is None:
+            raise ValueError("the event has no time")
+        return EventKey(span[0], self.key.address)
 
 
 @dataclass
@@ -188,6 +233,7 @@ class ThreadReads:
         viewer_access: MemberAccess,
         screen: TextScreen,
         room_label: RoomLabel | None = None,
+        place_ids: PlaceIds | None = None,
         clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -196,35 +242,47 @@ class ThreadReads:
         self._graph = graph
         self._viewer_access = viewer_access
         self._room_label = room_label
+        self._place_ids = place_ids
         self._timeout = read_timeout
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
 
     async def list_threads(
-        self, viewer: str, *, unit: str, cursor: str | None = None, limit: int = MAX_PAGE_LIMIT,
+        self, viewer: str, *, unit: str, since: datetime | None = None,
+        until: datetime | None = None, cursor: str | None = None, limit: int = MAX_PAGE_LIMIT,
     ) -> Read[Page[ShownThread]]:
-        after = ThreadKey.from_cursor(cursor) if cursor is not None else None
+        """The unit's open threads; with `since` or `until`, only those whose event lies in that
+        span, in the order the events begin."""
+        coming = since is not None or until is not None
+        place: Callable[[_Draft], ThreadKey | EventKey] = (
+            _Draft.event_key if coming else lambda draft: draft.key)
+        after = None if cursor is None else (
+            EventKey if coming else ThreadKey).from_cursor(cursor).sort()
 
         async def _work(read: MemberRead, walk: _Walk) -> tuple[list[_Draft], bool, bool]:
             candidates = tuple(row for row in walk.take(await read.anchor_candidates())
                                if is_open(row))
+            if coming:
+                candidates = tuple(row for row in candidates
+                                   if (event := event_of(row)) and event.lies_in(since, until))
             parents, resting = await _shape(read, walk, candidates)
             anchors = tuple(
                 row for row in candidates
                 if is_anchor(row, parents.get(row.graph_id, ()), resting.get(row.graph_id, ()))
             )
             drafts = sorted(await _assemble(read, walk, anchors, self._guard.read_clock()),
-                            key=lambda draft: draft.key.sort())
+                            key=lambda draft: place(draft).sort())
             if after is not None:
-                drafts = [d for d in drafts if d.key.sort() > after.sort()]
+                drafts = [d for d in drafts if place(d).sort() > after]
             return drafts[:limit], len(drafts) > limit, walk.complete
 
         async def _answer() -> Page[ShownThread]:
             (drafts, more, complete), people = await self._read(
                 viewer, unit, _work, lambda found: (n for d in found[0] for n in d.names),
             )
-            page = tuple(self._render(draft, people) for draft in drafts)
-            return Page(items=page, order=_ORDER, complete=complete,
-                        next_cursor=page[-1].key.cursor() if more else None)
+            places = await self._told_places(viewer, drafts)
+            page = tuple(self._render(draft, people, places) for draft in drafts)
+            return Page(items=page, order=_EVENT_ORDER if coming else _ORDER, complete=complete,
+                        next_cursor=place(drafts[-1]).cursor() if more else None)
 
         return await self._guard.answer(_answer)
 
@@ -254,7 +312,8 @@ class ThreadReads:
         async def _answer() -> ShownThread:
             draft, people = await self._read(viewer, unit, _work, lambda found: found.names)
             shown.append(draft)
-            return self._render(draft, people, detail=True)
+            return self._render(draft, people, await self._told_places(viewer, (draft,)),
+                                detail=True)
 
         return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
@@ -267,8 +326,37 @@ class ThreadReads:
             viewer, unit, lambda read: work(read, _Walk()), names,
         )
 
+    async def _told_places(
+        self, viewer: str, drafts: Collection[_Draft],
+    ) -> Mapping[PlaceKey, str]:
+        """The ids of the saved places `viewer` may be told, asked last; none when unreadable."""
+        named = tuple({key for draft in drafts for key in draft.saved_places})
+        if self._place_ids is None or not named:
+            return {}
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await self._place_ids(viewer, named)
+        except Exception as exc:  # noqa: BLE001 — a place is withheld; names nobody and no place
+            log.warning("%s: places withheld, error=%s", _SOURCE, type(exc).__name__)
+            return {}
+
+    def _event(
+        self, draft: _Draft, people: Mapping[str, ActivePerson], places: Mapping[PlaceKey, str],
+    ) -> ShownEvent | None:
+        event = draft.event
+        if event is None:
+            return None
+        return ShownEvent(
+            since=event.since, until=event.until, day=event.day, part_of_day=event.part_of_day,
+            places=tuple(ShownPlace(
+                places.get((place.circle_id or "", draft.unit, place.place_id or "")),
+                self._guard.safe_text(place.name)) for place in event.places),
+            created_by=people.get(event.created_by) if event.created_by else None,
+        )
+
     def _render(
-        self, draft: _Draft, people: Mapping[str, ActivePerson], *, detail: bool = False,
+        self, draft: _Draft, people: Mapping[str, ActivePerson],
+        places: Mapping[PlaceKey, str], *, detail: bool = False,
     ) -> ShownThread:
         anchor, kids, now = draft.anchor, draft.kids, draft.now
         # An ended intention's header is its account alone: sentence, people, ending, time.
@@ -295,7 +383,7 @@ class ThreadReads:
                   for k in kids if k.state == "ended"],
                 *[self._deed(d) for d in draft.deeds],
             ) if detail else (),
-            key=draft.key,
+            key=draft.key, event=self._event(draft, people, places),
         )
 
     def _text(self, row: GraphRow) -> str | None:
@@ -385,7 +473,7 @@ async def _assemble(
         changed = max((at for at in times if at is not None), default=now)
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
-        address = thread_address(read.scope.unit, key)
+        address, event = thread_address(read.scope.unit, key), event_of(anchor)
         named = (anchor, *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*shown_rests[key], *own_closers.values())
@@ -395,10 +483,17 @@ async def _assemble(
             now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
-            names=tuple(person for row in named for person in row_identities(row)),
+            names=(*(person for row in named for person in row_identities(row)),
+                   *((event.created_by,) if event and event.created_by else ())),
+            event=event,
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
         ))
     return drafts
+
+
+def event_of(row: GraphRow) -> Event | None:
+    """When and where what this row is about takes place; only an intention holds that."""
+    return Event.from_json((row.image or {}).get("event")) if row.kind == "intention" else None
 
 
 async def _nothing() -> ShownThread:

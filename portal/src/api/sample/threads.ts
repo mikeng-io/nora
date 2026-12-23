@@ -21,7 +21,7 @@ function whole(thread: Open): ThreadDetail {
   const due = thread.next.map((n) => n.next_delivery_at).filter((d): d is string => !!d).sort()[0] ?? null;
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id])?.name ?? null;
-  return { ending: null, ended_at: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room, next_delivery_at: due };
+  return { ending: null, ended_at: null, event: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room, next_delivery_at: due };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
@@ -29,7 +29,7 @@ export function sampleThreads(now = clockNow()): ThreadDetail[] {
   return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
-type Open = Omit<ThreadDetail, "ending" | "ended_at" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, "ending" | "ended_at">> & {
+type Open = Omit<ThreadDetail, "ending" | "ended_at" | "event" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, "ending" | "ended_at" | "event">> & {
   rests_on: Row[];
   next: Omit<Schemas["ThreadNext"], "id">[];
 };
@@ -48,6 +48,10 @@ function threads(now: Date): Open[] {
       state: "open",
       text: "Find a place for Wednesday's dinner",
       people: [you, theo, mei, ravi],
+      event: {
+        since: at(wednesday, 19, 0, now), until: null, date: null, part_of_day: null, created_by: theo,
+        places: [{ id: null, name: "Harbour Lane" }, { id: null, name: "Peak Kitchen" }],
+      },
       changed_at: ago(1, now),
       asserted_at: ago(30, now),
       next_delivery_at: evening,
