@@ -337,15 +337,29 @@ class DescribersConfig(BaseModel):
 
 
 class RustfsBlobConfig(BaseModel):
-    """S3 encrypted-blob storage, env credentials; misconfigured, it falls back to filesystem."""
+    """S3 encrypted-blob storage. With `region`, AWS's own store signed in to as this process's
+    role, or no start; with `endpoint`, another one by key, or the filesystem."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     endpoint: str = ""
+    region: str = ""
     bucket: str = "nora-media"
     access_key_env: str = "RUSTFS_ROOT_USER"
     secret_key_env: str = "RUSTFS_ROOT_PASSWORD"  # noqa: S105 — names an env var, not a secret
+
+    @model_validator(mode="after")
+    def _region_says_the_whole_store(self) -> RustfsBlobConfig:
+        """A region half set would leave files on a disk that may not last."""
+        if self.region and not self.enabled:
+            raise ValueError("[media.rustfs] region is set without enabled = true")
+        # Bucket names are shared by all of AWS, so the default is somebody else's.
+        if self.region and not (self.bucket and "bucket" in self.model_fields_set):
+            raise ValueError("[media.rustfs] region is set without bucket")
+        if self.region and self.endpoint:
+            raise ValueError("[media.rustfs] region and endpoint name two stores: set one")
+        return self
 
 
 class RecognitionConfig(BaseModel):

@@ -263,20 +263,18 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
         # A folder store's first read recovers files it finds set aside, which is a write.
         log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
         return None
-    access_key = cfg.credentials.get(rustfs.access_key_env, "")
-    secret_key = cfg.credentials.get(rustfs.secret_key_env, "")
-    if not rustfs.endpoint or not access_key or not secret_key:
-        log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
-        return None
-    import boto3
-    from botocore.config import Config as StoreConfig
-
+    from nora.app.file_store import files_client
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
-    s3 = boto3.client("s3", endpoint_url=rustfs.endpoint, aws_access_key_id=access_key,
-                      aws_secret_access_key=secret_key,
-                      # A connection for every thread, so a check never takes a piece's.
-                      config=StoreConfig(max_pool_connections=FILE_THREADS + CHECK_THREADS))
+    try:
+        # A connection for every thread, so a check never takes a piece's.
+        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS)
+    except StartupError as exc:
+        if rustfs.region:
+            # The library never looks for a sign-in again, so files would stay away for good.
+            raise PublicDoorError(str(exc)) from None
+        log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
+        return None
 
     async def _close() -> None:
         await asyncio.to_thread(s3.close)

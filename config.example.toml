@@ -265,6 +265,9 @@ comprehension_max_concurrent = 4
 [media.rustfs]
 enabled = false
 endpoint = ""              # e.g. "http://rustfs:9000"
+region = ""                # instead of endpoint: AWS's own S3, e.g. "ap-southeast-1", signed in to as
+                           # this machine's role. It needs bucket, reads neither key, and a bucket
+                           # that cannot be used stops the start
 bucket = "nora-media"
 access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var name
 secret_key_env = "RUSTFS_ROOT_PASSWORD"

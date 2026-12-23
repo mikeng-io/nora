@@ -202,7 +202,8 @@ What it does not do:
 
 - It makes and sends no sign-in code, and answers no message.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
-  key they are unavailable; the door never reads or makes a media folder.
+  key they are unavailable; the door never reads or makes a media folder. With
+  [`region`](#files-in-amazon-s3), a door that finds no AWS sign-in does not start.
 - A Discord server in the policy has its channels listed only by a running Nora.
   Reads that need rooms then answer unavailable, and the door logs it when the
   policy first names a server, at start or on a reload.
@@ -303,6 +304,45 @@ start:
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
   the conversation runs on Nova.
+
+## Files in Amazon S3
+
+Files go to a folder beside the record, to an S3 service reached by `endpoint` and a key, or
+to a bucket of Amazon S3 reached as the machine's own role:
+
+```toml
+[media.rustfs]
+enabled = true
+region = "ap-southeast-1"
+bucket = "my-nora-files"
+```
+
+No AWS key is written anywhere: `access_key_env` and `secret_key_env` are not read, and
+Nora signs in the way AWS's library does, renewing credentials that end. That library also
+reads the shared files of the user she runs as (`~/.aws`, `/etc/boto.cfg`, `~/.boto`) and takes
+what it finds there before the machine's role, so leave none there.
+
+- **It is all or nothing.** `region` without `enabled` or `bucket`, or beside `endpoint`, is
+  refused. No media key, no sign-in, or a bucket that is missing, refused or in another
+  region stops the start with the reason. Nora never makes the bucket and never writes
+  files to her disk instead.
+- **When the bucket goes away later,** a message is kept without its picture, reading a file is
+  unavailable, and both work again when it is back.
+- **Requests go to the region's own address over TLS.** An address, a proxy, acceleration, or a
+  FIPS or dual-stack address set in the environment or an AWS profile changes nothing.
+  A machine that reaches AWS only through a proxy cannot use this.
+
+What the bucket needs:
+
+- The role may `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and
+  `s3:DeleteObject` on what is in it, and nothing else. Without `ListBucket` the start is
+  refused, and a file that is missing could not be told from one that is refused.
+- All public access blocked. S3's own default encryption is enough, because Nora encrypts
+  each file before it leaves.
+- Versioning never turned on, and no Object Lock, replication or backup copy. With any of
+  them a file Nora deleted still exists.
+
+Moving to a bucket does not copy the files already held elsewhere.
 
 ## Video reads and message reactions
 
