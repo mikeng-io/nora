@@ -94,6 +94,13 @@ async def refuse(references: SqlFaceReferences, person: str, sha256: str) -> Non
         await references.refuse(conn, ids, sha256)
 
 
+async def matched(references: SqlFaceReferences, unit: str) -> list[Any]:
+    """The unit's references that naming may compare a face with."""
+    held = await references.held(unit)
+    people = await references.standings(unit, {ref.person_id for ref in held})
+    return [ref for ref in held if people[ref.person_id].standing == "nameable"]
+
+
 async def remove(references: SqlFaceReferences, person: str, reference: UUID) -> Any:
     """The person removes a reference, at the store."""
     ids = await references.identity_ids(person)

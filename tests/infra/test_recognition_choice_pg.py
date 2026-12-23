@@ -38,6 +38,7 @@ from nora.people import (
 )
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.infra.recognition_world import matched
 
 PERSON = "person-recog-a"
 OTHER = "person-recog-b"
@@ -141,7 +142,7 @@ async def test_off_erases_every_reference_and_completes(engine: AsyncEngine) -> 
     assert answer.outcome is OperationOutcome.COMPLETE
     assert answer.payload is not None and answer.payload.subject is None
     assert await _choice_rows(engine) == {(PERSON, "off")}
-    assert [r.person_id for r in await refs.for_matching(UNIT)] == [OTHER]
+    assert [r.person_id for r in await matched(refs, UNIT)] == [OTHER]
     assert await _count(engine, FACE_REFERENCE) == 1
 
 
@@ -329,7 +330,7 @@ async def test_a_learner_stores_only_in_a_unit_the_person_belongs_to(engine: Asy
 
     assert await refs.replace(UNIT, PERSON, [_face(1)]) == 1
     assert await refs.replace(ELSEWHERE, PERSON, [_face(2)]) == 0
-    assert [r.unit for r in await refs.for_matching(UNIT)] == [UNIT]
+    assert [r.unit for r in await matched(refs, UNIT)] == [UNIT]
 
 
 @pytest.mark.parametrize("broken", ["choice", "unwired"])

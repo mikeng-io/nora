@@ -11,7 +11,7 @@ import pytest
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.media.domain.recognition import HeldItem
-from tests.infra.recognition_world import FAMILY, FRIENDS, World, policy_of
+from tests.infra.recognition_world import FAMILY, FRIENDS, World, matched, policy_of
 from tests.unit.face_fixtures import axis, unit
 
 
@@ -186,8 +186,17 @@ async def test_who_left_or_turned_it_off_is_not_matched_at_once(world: World) ->
         file_persons=left.persons_view(),
         file_policy=policy_of({FRIENDS: ("ada", "cy"), FAMILY: ("ada", "dee")}))
     # Neither face reaches the comparison, whatever the later check would refuse.
-    matched = await world.references.for_matching(FRIENDS)
-    assert {reference.person_id for reference in matched} == {"ada"}
+    compared = await matched(world.references, FRIENDS)
+    assert {reference.person_id for reference in compared} == {"ada"}
     await world.post("p1", "ada", world.picture("ada", "bea", "cy"))
     await world.perception().tick()
     assert await world.sighted("p1") == ["ada"]
+    # Compared, somebody off who looks just like her would leave her unnamed.
+    first = next(ref.face for ref in await world.references.held(FRIENDS)
+                 if ref.person_id == "ada")
+    await world.choices.turn_on(("cy",), set_by="cy")
+    await world.references.replace(FRIENDS, "cy", [first])
+    await world.choices.turn_off(("cy",), set_by="cy", erasers=())
+    await world.post("p2", "ada", world.still(first.vector))
+    await world.perception().tick()
+    assert await world.sighted("p2") == ["ada"]

@@ -382,7 +382,7 @@ class SqlAdmissionStore:
                 topics=topics,
                 before_lock=partial(
                     hold_nameable, unit=context.unit, claim=row, item=data.citations[0],
-                    consent=self._consent,
+                    consent=self._consent, provenance=data.provenance,
                 ) if is_sighting(data) and within is None else None,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
@@ -585,7 +585,7 @@ def _serialize(
             valid_to=proposal.valid_to,
         )
         if proposal.part == SIGHTING_PART:
-            planes.update(proposal.provenance)
+            planes["trace"] = proposal.provenance["trace"]
     elif isinstance(proposal, CreateEntity):
         planes.update(name=proposal.name, aliases=list(proposal.aliases))
         if row.source_ref is not None:

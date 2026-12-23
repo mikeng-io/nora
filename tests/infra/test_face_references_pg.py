@@ -32,7 +32,7 @@ from nora.memory.wire import SightingErasure
 from nora.people import RecognitionOperations, SqlRecognitionChoice
 from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
 from nora.testing.managed import FakeTopologySource
-from tests.infra.recognition_world import refuse, remove
+from tests.infra.recognition_world import matched, refuse, remove
 
 PERSON = "person-face-a"
 OTHER = "person-face-b"
@@ -173,8 +173,8 @@ async def test_removing_the_last_reference_turns_the_person_off(engine: AsyncEng
     refs = _references(engine)
     await refs.replace(UNIT, PERSON, [_face(1)])
     await refs.replace(ELSEWHERE, PERSON, [_face(2)])
-    first, second = sorted((r.id, r.unit) for r in await refs.for_matching(UNIT)
-                           + await refs.for_matching(ELSEWHERE))
+    first, second = sorted((r.id, r.unit) for r in await matched(refs, UNIT)
+                           + await matched(refs, ELSEWHERE))
 
     assert await remove(refs, FORMER, first[0]) == Removed(turned_off=False)
     async with engine.connect() as conn:
@@ -209,7 +209,7 @@ async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
     await refuse(refs, PERSON, _face(1).picture_sha256)
     kept = await refs.replace(UNIT, PERSON, [_face(1), _face(2), _face(3)])
 
-    pictures = {r.face.picture_sha256 for r in await refs.for_matching(UNIT)}
+    pictures = {r.face.picture_sha256 for r in await matched(refs, UNIT)}
     assert kept == 2 and pictures == {_face(2).picture_sha256, _face(3).picture_sha256}
     await refuse(refs, PERSON, _face(2).picture_sha256)
     await refuse(refs, PERSON, _face(3).picture_sha256)
@@ -221,7 +221,7 @@ async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
 async def test_nobody_removes_or_refuses_for_someone_else(engine: AsyncEngine) -> None:
     refs = _references(engine)
     await refs.replace(UNIT, PERSON, [_face(1)])
-    reference = (await refs.for_matching(UNIT))[0]
+    reference = (await matched(refs, UNIT))[0]
 
     assert await remove(refs, OTHER, reference.id) is None
     await refuse(refs, OTHER, _face(1).picture_sha256)
@@ -235,7 +235,7 @@ async def test_an_unknown_person_is_never_matched(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.update(FACE_REFERENCE).values(person_id="person-face-gone"))
 
-    assert await refs.for_matching(UNIT) == ()
+    assert await matched(refs, UNIT) == []
 
 
 async def test_a_leave_during_a_learning_write_leaves_no_reference(engine: AsyncEngine) -> None:

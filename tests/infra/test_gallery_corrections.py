@@ -392,8 +392,9 @@ async def test_a_later_not_me_of_the_same_picture_elsewhere_stands_over_thats_me
     [found] = await rows(world, CLAIM, CLAIM.c.part == "sighting", CLAIM.c.reasoning == "abduced")
     await wire.memory_intake(world.engine).dispute(
         unit=FRIENDS, author="cy", claim_id=found["id"], at=await world.world.clock())
-    [again] = [i for i in await world.items() if not i["people"]]
-    assert await marks(world, again["id"]) == [("unnamed", None), ("unnamed", None)]
+    for item in await world.items():
+        assert names(item) == [], "it is one picture, in whichever post"
+        assert await marks(world, item["id"]) == [("unnamed", None), ("unnamed", None)]
 
 
 async def test_somebody_elses_dispute_does_not_bring_an_earlier_not_me_back(
@@ -415,4 +416,7 @@ async def test_somebody_elses_word_refuses_nothing_for_them(
     await world.name("dinner", "cy")
     await take_back(world, "bea")
     await world.learn("cy", "c" * 64)
+    assert await marks(world, key) == [("maybe_you", "cy")]
+    await world.learn("bea", "b" * 64, vector=LIKE_CY)
+    assert await marks(world, key, "bea") == [("maybe_you", "bea")], "nor for whoever said it"
     assert await marks(world, key) == [("maybe_you", "cy")]

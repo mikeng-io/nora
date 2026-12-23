@@ -15,8 +15,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.changes import references_changed
+from nora.domain.changes import media_changed, references_changed
+from nora.domain.sightings import TakenBack
 from nora.infra.sql.changes import publish
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_recognition import FACE_REFERENCE, FACE_REFUSAL
@@ -48,6 +50,11 @@ class FaceReferenceErasure:
             where if unit is None else sa.and_(where, _R.unit == unit)))
         if gone.rowcount:
             await publish(conn, references_changed(person_ids[0]))
+
+
+def _own_words(back: Collection[TakenBack], ids: tuple[str, ...]) -> list[TakenBack]:
+    """Of what was taken back, what one person said of a sighting of themselves."""
+    return [word for word in back if word.author in ids and not set(ids).isdisjoint(word.about)]
 
 
 def _same_face(face: LearnedFace) -> sa.ColumnElement[bool]:
@@ -155,8 +162,8 @@ class SqlFaceReferences:
     async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> dict[str, PersonStanding]:
-        """How each person stands in `unit` now. A person whose ids or membership cannot
-        be read is unreadable; a choice that cannot be read raises, for everyone."""
+        """How each person stands in `unit` now, and what they refused. A person whose ids or
+        membership cannot be read is unreadable; when the rest cannot be, it raises for everyone."""
         found: dict[str, PersonStanding] = {}
         for person_id in sorted(person_ids):
             try:
@@ -173,12 +180,14 @@ class SqlFaceReferences:
             async with self._engine.connect() as conn:
                 off = await self._choices.off_among(
                     conn, [i for person in found.values() for i in person.ids])
+                refused = await self._refused_by(conn, {person.ids for person in found.values()})
         except Exception as exc:
-            raise ReferencesUnavailableError("the choice cannot be read") from exc
+            raise ReferencesUnavailableError("the choice or refusals cannot be read") from exc
         return {
-            person_id: replace(person, standing="off")
-            if person.standing == "nameable" and off.intersection(person.ids)
-            else person
+            person_id: replace(
+                person, refused=refused[person.ids], standing="off"
+                if person.standing == "nameable" and off.intersection(person.ids)
+                else person.standing)
             for person_id, person in found.items()
         }
 
@@ -189,21 +198,41 @@ class SqlFaceReferences:
                 sa.select(FACE_REFERENCE).where(_R.unit == unit).order_by(_R.person_id, _R.id))
             return tuple(_reference(row) for row in rows)
 
-    async def for_matching(self, unit: str) -> tuple[FaceReference, ...]:
-        """A unit's references, without anyone off, no longer a member or unreadable."""
-        held = await self.held(unit)
-        people = await self.standings(unit, {ref.person_id for ref in held})
-        return tuple(ref for ref in held if people[ref.person_id].standing == "nameable")
-
-    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]:
-        """The pictures a person refused or removed, and those of a post whose sighting of them
-        they took back, under any of their ids."""
-        async with self._engine.connect() as conn:
-            return await self._refused_on(conn, tuple(person_ids))
-
     async def _refused_on(self, conn: AsyncConnection, ids: tuple[str, ...]) -> frozenset[str]:
-        own = await conn.scalars(sa.select(_X.picture_sha256).where(_X.person_id.in_(ids)))
-        return frozenset(own) | await self._sightings.taken_back(conn, ids)
+        return (await self._refused_by(conn, (ids,)))[ids]
+
+    async def _refused_by(
+        self, conn: AsyncConnection, people: Collection[tuple[str, ...]],
+    ) -> dict[tuple[str, ...], frozenset[str]]:
+        """What each person refused, removed, or took back and never confirmed since."""
+        everyone = sorted({i for ids in people for i in ids})
+        own = (await conn.execute(sa.select(_X.person_id, _X.picture_sha256).where(
+            _X.person_id.in_(everyone)))).all()
+        said = (await conn.execute(sa.select(
+            _R.person_id, _R.picture_sha256, _R.created_at,
+        ).where(_R.confirmed, _R.person_id.in_(everyone)))).all()
+        back = await self._sightings.taken_back(conn, everyone)
+        found: dict[tuple[str, ...], frozenset[str]] = {}
+        for ids in people:
+            since: dict[str, datetime] = {}
+            for row in said:
+                if row.person_id in ids:
+                    before = since.get(row.picture_sha256, row.created_at)
+                    since[row.picture_sha256] = max(before, row.created_at)
+            found[ids] = frozenset(row.picture_sha256 for row in own if row.person_id in ids) | {
+                picture for word in _own_words(back, ids) for picture in word.pictures
+                if picture not in since or since[picture] < word.at}
+        return found
+
+    async def said_since(
+        self, conn: AsyncConnection, ids: tuple[str, ...], picture: str, since: datetime,
+    ) -> bool:
+        """Whether the person, whose lock is held, said after `since` that `picture` does not show
+        them, removed its reference, or took back a name in a post that shows it."""
+        return bool(await conn.scalar(sa.select(sa.exists().where(
+            _X.person_id.in_(ids), _X.picture_sha256 == picture, _X.recorded_at > since,
+        )))) or any(picture in word.pictures and word.at > since for word in _own_words(
+            await self._sightings.taken_back(conn, ids), ids))
 
     async def last_learned(self, unit: str) -> datetime | None:
         """When the unit's newest reference was stored."""
@@ -213,10 +242,11 @@ class SqlFaceReferences:
 
     async def nameable(
         self, conn: AsyncConnection, *, unit: str, person_id: str, reference: str, item: str,
+        seen_in: Collection[str] = (),
     ) -> tuple[str, ...] | None:
         """Every id of a person `item` may be said to show, holding their lock until the caller
-        commits; None when they are off, left the unit, refused one of the item's pictures, or
-        no longer hold the reference from the picture `reference`."""
+        commits; None when they are off, left the unit, refused one of the item's pictures that
+        they were `seen_in`, or no longer hold the reference from the picture `reference`."""
         ids = await self._identity_ids(person_id)
         if not ids:
             return None
@@ -234,7 +264,8 @@ class SqlFaceReferences:
             _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference,
             sa.or_(_R.learned, sa.literal(near)))))
         refused = await self._refused_on(conn, ids)
-        return ids if rests and refused.isdisjoint(pictures) else None
+        # They were not compared with what they had refused, so any of it here was refused since.
+        return ids if rests and refused.isdisjoint(seen_in or pictures) else None
 
     async def confirm(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], face: LearnedFace,
@@ -244,6 +275,7 @@ class SqlFaceReferences:
         held of them there."""
         if not await self._holdable(conn, unit, ids):
             return False
+        shown_again = face.picture_sha256 in await self._refused_on(conn, ids)
         await conn.execute(sa.delete(FACE_REFUSAL).where(
             _X.person_id.in_(ids), _X.picture_sha256 == face.picture_sha256))
         gone = await conn.scalars(sa.delete(FACE_REFERENCE).where(
@@ -252,6 +284,9 @@ class SqlFaceReferences:
         await conn.execute(sa.insert(FACE_REFERENCE).values(_row(
             unit, ids[0], replace(face, confirmed=True, learned=any(gone)))))
         await publish(conn, references_changed(ids[0]))
+        if shown_again:  # The post may have named them all along, but not on this picture.
+            await tell_media(conn, media_changed, SOCIAL_ITEM.c.unit == unit,
+                             holds_any(text_array((face.picture_sha256,))))
         return True
 
     async def remove(
@@ -277,11 +312,12 @@ class SqlFaceReferences:
         self, conn: AsyncConnection, ids: tuple[str, ...], picture_sha256: str,
     ) -> None:
         """*Not me*, under the person's lock: this picture never names them nor teaches Nora their
-        face. The unconfirmed reference that a sighting in it came nearest to goes too, with what
-        rested on it. It never turns them off."""
+        face. The unconfirmed reference that a sighting of its post came nearest to goes too, with
+        what rested on it, once they refused every picture of that post. It never turns them off."""
         nearest = await self._sightings.rested_on(conn, ids, picture_sha256)
         lost = await self._refuse(conn, ids, picture_sha256)
-        for unit, picture in sorted(nearest):
+        refused = await self._refused_on(conn, ids)
+        for unit, picture in sorted({(u, p) for u, p, shown in nearest if shown <= refused}):
             gone = await conn.execute(sa.delete(FACE_REFERENCE).where(
                 _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == picture,
                 ~_R.confirmed))
@@ -295,11 +331,16 @@ class SqlFaceReferences:
         self, conn: AsyncConnection, ids: tuple[str, ...], picture_sha256: str,
     ) -> bool:
         """Refuse the picture everywhere; whether a reference went with it."""
+        # Said again, it is said now, which a *that's me* still under way must find.
         await conn.execute(pg_insert(FACE_REFUSAL).values(
-            person_id=ids[0], picture_sha256=picture_sha256).on_conflict_do_nothing())
+            person_id=ids[0], picture_sha256=picture_sha256,
+        ).on_conflict_do_update(
+            constraint="pk_face_refusal", set_={"recorded_at": sa.func.clock_timestamp()}))
         gone = await conn.execute(sa.delete(FACE_REFERENCE).where(
             _R.person_id.in_(ids), _R.picture_sha256 == picture_sha256))
-        await self._sightings.erase_reference(conn, ids, picture_sha256)
+        said = await conn.scalars(sa.select(_R.picture_sha256).where(
+            _R.person_id.in_(ids), _R.confirmed))
+        await self._sightings.erase_reference(conn, ids, picture_sha256, said=frozenset(said))
         return bool(gone.rowcount)
 
     async def delete_person(self, person_id: str, *, unit: str | None = None) -> None:

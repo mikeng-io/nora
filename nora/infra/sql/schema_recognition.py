@@ -111,7 +111,7 @@ FACE_OPERATION = sa.Table(
     ),
     sa.CheckConstraint(
         "reason IS NULL OR reason IN ('no_such_mark', 'no_such_medium', 'no_such_reference', "
-        "'recognition_off', 'already_named')",
+        "'recognition_off', 'already_named', 'taken_back')",
         name="ck_face_operation_reason",
     ),
     sa.CheckConstraint(

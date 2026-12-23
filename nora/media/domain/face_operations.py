@@ -16,6 +16,7 @@ FaceOperationKind = Literal["name_own_face", "refuse_name", "remove_reference"]
 FaceOperationOutcome = Literal["complete", "rejected"]
 FaceRejection = Literal[
     "no_such_mark", "no_such_medium", "no_such_reference", "recognition_off", "already_named",
+    "taken_back",
     "operation_conflict",
 ]
 
@@ -64,16 +65,21 @@ class FaceWrite:
 
 @dataclass(frozen=True, slots=True)
 class OwnFace:
-    """The face a person says is theirs, the medium it is in, and `others`: the sightings of other
-    people in that post when it was asked whom they name."""
+    """The face a person says is theirs, the medium it is in, `others`: the sightings of other
+    people in that post when it was asked whom they name, and `since`: when the person said so."""
 
     medium: PostMedium
     face: Face
     others: frozenset[str]
+    since: datetime
 
 
 class ToldSightings(Protocol):
     """Memory's sightings, as a person's own word writes them."""
+
+    async def hold(self, conn: Any, unit: str) -> None:
+        """Let nobody dispute or forget a claim of the unit until the caller commits."""
+        ...
 
     async def others(self, unit: str, item: str, person_ids: tuple[str, ...]) -> frozenset[str]:
         """The standing sightings of anybody else in the item."""
@@ -93,6 +99,12 @@ class FaceOperations(Protocol):
     `FaceChangedError` or `FaceCommitUncertainError` when it could not be applied as asked."""
 
     async def operation(self, actor: str, operation_id: UUID) -> FaceOperationRecord | None: ...
+
+    async def asked(
+        self, actor: str, operation_id: UUID,
+    ) -> tuple[datetime, FaceOperationRecord | None]:
+        """The time now, by the clock that everything said is kept by, and what the id holds."""
+        ...
 
     async def reject(self, operation: FaceOperation, reason: FaceRejection) -> FaceWrite:
         """Record that nothing was applied, unless the id already holds a record."""

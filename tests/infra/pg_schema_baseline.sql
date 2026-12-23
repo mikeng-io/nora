@@ -1771,7 +1771,7 @@ CONSTRAINT ck_face_operation_ids CHECK (((length(actor) > 0) AND (length(subject
 CONSTRAINT ck_face_operation_kind CHECK ((kind = ANY (ARRAY['name_own_face'::text, 'refuse_name'::text, 'remove_reference'::text]))),
 CONSTRAINT ck_face_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
 CONSTRAINT ck_face_operation_outcome_reason CHECK (((outcome = 'rejected'::text) = (reason IS NOT NULL))),
-CONSTRAINT ck_face_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_mark'::text, 'no_such_medium'::text, 'no_such_reference'::text, 'recognition_off'::text, 'already_named'::text])))),
+CONSTRAINT ck_face_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_mark'::text, 'no_such_medium'::text, 'no_such_reference'::text, 'recognition_off'::text, 'already_named'::text, 'taken_back'::text])))),
 CONSTRAINT ck_face_operation_turned_off CHECK (((NOT turned_off) OR ((outcome = 'complete'::text) AND (kind = 'remove_reference'::text))))
 CONSTRAINT ck_face_reference_ids CHECK (((length(unit) > 0) AND (length(person_id) > 0) AND (length(matcher) > 0) AND (length(source) > 0))),
 CONSTRAINT ck_face_reference_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text)),

@@ -11,6 +11,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.sightings import Sighting
+from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM
 from nora.media.app.face_learning_run import RunLimits
 from nora.media.app.marks import by_person
@@ -199,20 +200,30 @@ async def test_confirming_a_face_she_had_learned_narrows_nothing(
     assert await world.world.sighted("after") == named
 
 
-async def _claims(world: GalleryWorld, count: int) -> list[str]:
-    """`count` pictures of cy, who never posts, in others' posts on separate days, each claimed."""
+async def _claims(world: GalleryWorld, count: int, *, own: int) -> list[str]:
+    """`count` pictures of cy in others' posts, each claimed, and `own` posts of cy's, learned."""
     world.world.limits = RunLimits(recent_items=0)
     await world.world.history("ada", "bea")
+    await world.world.history("cy", posts=own)
     keys = []
     for n in range(count):
         data = world.pictured((LEFT, world.world.album.photo("cy")))
         await world.post(f"claimed-{n}", ("ada", "bea")[n % 2], data, ago=24 * n + 12)
-        [post] = await rows(world, SOCIAL_ITEM, SOCIAL_ITEM.c.item_id == f"claimed-{n}",
-                            SOCIAL_ITEM.c.unit == FRIENDS)
-        keys.append(MediumKey(post["id"], 1).encode())
+        keys.append(await _key(world, f"claimed-{n}"))
         await done(thats_me(world, keys[-1]))
     assert await world.world.learning().run(FRIENDS) == "complete"
     return keys
+
+
+async def _key(world: GalleryWorld, item: str) -> str:
+    [post] = await rows(world, SOCIAL_ITEM, SOCIAL_ITEM.c.item_id == item,
+                        SOCIAL_ITEM.c.unit == FRIENDS)
+    return MediumKey(post["id"], 1).encode()
+
+
+async def _expire(world: GalleryWorld, *items: str) -> None:
+    async with world.engine.begin() as conn:
+        await tombstone_items(conn, SOCIAL_ITEM, SOCIAL_ITEM.c.item_id.in_(items))
 
 
 async def _named(world: GalleryWorld, item: str) -> list[str]:
@@ -221,10 +232,10 @@ async def _named(world: GalleryWorld, item: str) -> list[str]:
     return await world.world.sighted(item)
 
 
-async def test_enough_claims_teach_her_somebody_who_never_posts_until_they_do_not(
+async def test_claims_with_a_post_of_their_own_teach_her_until_they_do_not(
     world: GalleryWorld,
 ) -> None:
-    keys = await _claims(world, 12)
+    keys = await _claims(world, 11, own=1)
     assert await _named(world, "while") == ["cy"]
     await done(world.say("cy", "refuse_name", keys[0]))
     lost = next(iter(world.world.blobs.blobs))
@@ -237,9 +248,23 @@ async def test_enough_claims_teach_her_somebody_who_never_posts_until_they_do_no
     assert await marks(world, keys[1], "ada") == [("recognised", "cy")]
 
 
-async def test_one_claim_fewer_teaches_her_nobody(world: GalleryWorld) -> None:
-    await _claims(world, 11)
+async def test_claims_alone_teach_her_nobodys_face(world: GalleryWorld) -> None:
+    await _claims(world, 14, own=0)
     assert await _named(world, "after") == []
+    # She keeps each as one of cy's when its picture is gone, and nobody then says who posted it.
+    await _expire(world, *(f"claimed-{n}" for n in range(14)))
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    assert await _named(world, "later") == []
+
+
+async def test_a_confirmed_picture_of_their_own_post_counts_as_one_when_it_expired(
+    world: GalleryWorld,
+) -> None:
+    await _claims(world, 11, own=1)
+    await done(thats_me(world, await _key(world, "old-cy-0")))
+    await _expire(world, "old-cy-0")
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    assert await _named(world, "after") == ["cy"]
 
 
 async def test_a_run_bears_out_only_the_face_it_weighed(world: GalleryWorld) -> None:

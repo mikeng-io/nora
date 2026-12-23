@@ -45,6 +45,10 @@ class SqlToldSightings:
         self._store = store
         self._revisions = revisions
 
+    async def hold(self, conn: AsyncConnection, unit: str) -> None:
+        """Let nobody dispute or forget a claim of the unit until the caller commits."""
+        await lock_claim_unit(conn, unit)
+
     async def others(self, unit: str, item: str, person_ids: tuple[str, ...]) -> frozenset[str]:
         """The standing sightings of anybody else in the item."""
         async with self._engine.connect() as conn:

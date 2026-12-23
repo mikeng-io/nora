@@ -60,13 +60,16 @@ class Nameable(Named, Protocol):
     @property
     def ids(self) -> tuple[str, ...]: ...
 
+    @property
+    def refused(self) -> frozenset[str]: ...
+
 
 class SeenPost(Protocol):
     @property
     def poster(self) -> Named | None: ...
 
     @property
-    def named(self) -> tuple[Named, ...]: ...
+    def named(self) -> tuple[Nameable, ...]: ...
 
 
 class Seen(Protocol[T_co]):
@@ -158,6 +161,12 @@ def posters(rows: Collection[PostMedium]) -> dict[str, str]:
     return {row.graph_id: row.poster for row in rows}
 
 
+def named_on(post: SeenPost, medium: PostMedium) -> tuple[Nameable, ...]:
+    """Whom one medium of a post may be said to show: a name belongs to the post, and a refusal to
+    the picture it was said of."""
+    return tuple(person for person in post.named if medium.sha256 not in person.refused)
+
+
 class GalleryReads:
     def __init__(
         self, *, store: GalleryStore, posts: PostAuthority, screen: Callable[[str], str | None],
@@ -241,7 +250,7 @@ class GalleryReads:
         if post is None:
             return None
         return ShownMedium(
-            row, post.poster, post.named,
+            row, post.poster, named_on(post, row),
             caption=self._text(row.caption) if texts else None,
             reading=self._text(row.reading) if texts else None)
 

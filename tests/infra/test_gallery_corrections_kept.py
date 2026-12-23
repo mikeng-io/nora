@@ -20,7 +20,13 @@ from nora.domain.faces import FaceResult
 from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import FACE_OPERATION, FACE_REFERENCE, FACE_REFUSAL, PERSON_CONSENT
+from nora.infra.sql.schema import (
+    FACE_OPERATION,
+    FACE_REFERENCE,
+    FACE_REFUSAL,
+    PERSON_CONSENT,
+    SOCIAL_ITEM,
+)
 from nora.media import ReferenceChangeAudience, own_face_operations_route
 from nora.media.adapters.own_face_api import NameOwnFaceOperation, RefuseNameOperation
 from nora.memory.adapters.told_sightings import SqlToldSightings
@@ -40,7 +46,9 @@ from tests.infra.test_gallery_corrections import (
     LIKE_CY,
     STRANGER,
     dinner,
+    dispute,
     done,
+    forget,
     marks,
     name_again,
     rows,
@@ -406,15 +414,57 @@ async def _loses_the_room(world: GalleryWorld) -> None:
     world.scopes["cy"] = scopes()
 
 
+async def _says_not_me(world: GalleryWorld) -> None:
+    await done(world.say("cy", "refuse_name", (await world.items())[0]["id"]))
+
+
+async def _says_not_me_again(world: GalleryWorld) -> None:
+    """As before that's me, which was to take the first one back."""
+    await _says_not_me(world)
+
+
+async def _removes_its_reference(world: GalleryWorld) -> None:
+    [held] = await rows(world, FACE_REFERENCE)
+    await done(world.say("cy", "remove_reference", str(held["id"])))
+
+
+async def _disputes(world: GalleryWorld) -> None:
+    await dispute(world, "cy")
+
+
+async def _forgets(world: GalleryWorld) -> None:
+    await forget(world, "cy")
+
+
+async def _learned_from_it(world: GalleryWorld) -> None:
+    [post] = await rows(world, SOCIAL_ITEM, SOCIAL_ITEM.c.unit == FRIENDS)
+    await world.learn("cy", post["media_ref"])
+
+
+async def _named_there(world: GalleryWorld) -> None:
+    await world.name("dinner", "cy")
+
+
+async def _nothing(world: GalleryWorld) -> None: ...
+
+
+#: What the person says later than *that's me*, and what was so before it.
+LATER = {
+    _says_not_me: _nothing, _says_not_me_again: _says_not_me, _disputes: _named_there,
+    _removes_its_reference: _learned_from_it, _forgets: _named_there,
+}
+
+
 @pytest.mark.parametrize("change", [
-    _turns_off, _leaves, _is_linked_to_somebody_off, _loses_the_room, *ENDS])
+    _turns_off, _leaves, _is_linked_to_somebody_off, _loses_the_room, *ENDS, *LATER])
 @pytest.mark.parametrize("when", ["during the look", "after everything was read"])
 async def test_what_ends_before_the_write_leaves_nothing_behind(
     world: GalleryWorld, change: Changes, when: str,
 ) -> None:
-    key = await dinner(world)
+    key, operation = await dinner(world), str(uuid4())
     await world.copies()
     mark = (await world.marks(key))["payload"]["items"][0]["id"]
+    await LATER.get(change, _nothing)(world)
     if when == "during the look":
         find = world.world.finder.find_faces
 
@@ -432,8 +482,15 @@ async def test_what_ends_before_the_write_leaves_nothing_behind(
             return await name(*asked)
 
         world.gallery.own._operations.name_own_face = _ends_first
-    said = await world.say("cy", "name_own_face", mark)
+    said = await world.say("cy", "name_own_face", mark, again=operation)
     assert said["outcome"] in ("rejected", "unavailable"), said
+    if change in LATER:
+        assert said["payload"]["reason"] == "taken_back"
+        assert (await world.say("cy", "name_own_face", mark, again=operation))["payload"] == (
+            said["payload"]), "the same id never applies it afterwards"
+        assert await rows(world, FACE_REFERENCE, FACE_REFERENCE.c.confirmed) == []
+        assert await sightings(world) == []
+        return
     if when == "during the look" and change in (_loses_the_room, *ENDS):
         assert said["payload"]["reason"] == "no_such_mark", "as if it had never been there"
     assert await rows(world, FACE_REFERENCE) == [] == await sightings(world)

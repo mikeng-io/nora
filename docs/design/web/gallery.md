@@ -41,6 +41,8 @@ place, and so does each thing named:
   [rules](../media/recognition.md#where-references-come-from).
 - **Nobody is told why a face has no name.** Somebody who turned recognition off, refused the name
   or is only a possible match looks to everyone else like a face never recognised.
+- **A name belongs to a post, a refusal to one of its pictures.** Nobody is shown on a picture they
+  refused, in its marks, in the list or under a person, though the post still names them.
 - Somebody named whose face was not found again has a mark without a place, unless they may be in
   another picture of the same post.
 - **A video shows its names without places**, because no video is searched for faces when it is
@@ -53,7 +55,7 @@ place, and so does each thing named:
 
 | act | who may | effect |
 |---|---|---|
-| **that's me** | a person, for their own face in a picture they may see | names it in that picture, counts when Nora next learns, and by itself names it further only in [their own posts](../media/recognition.md#where-references-come-from) |
+| **that's me** | a person, for their own face in a picture they may see | names it in that picture, counts when Nora next learns, and by itself names it further only in [their own posts](../media/recognition.md#where-references-come-from); refused when they said otherwise meanwhile |
 | **not me** | a person, for a picture they may see | the name goes from that picture for good, if there was one; what else goes is under [references](../media/recognition.md#where-references-come-from) |
 | **name a thing** | a member, for a thing of theirs | gives it its name and says whose it is |
 | **dispute** | anyone who sees a wrong name | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules |

@@ -54,6 +54,11 @@ class Face:
         return (self.picture, self.index)
 
     @property
+    def medium(self) -> str:
+        """The held picture, or the video that `picture` is a frame of."""
+        return self.picture.partition("#")[0]
+
+    @property
     def order(self) -> tuple[str, int, str, str, datetime, tuple[float, ...]]:
         """A total order over faces, so no result depends on the order they arrived in."""
         return (self.picture, self.index, self.occasion, self.poster, self.at, self.vector)
@@ -62,26 +67,30 @@ class Face:
 @dataclass(frozen=True, slots=True)
 class Reference:
     """A face of one person; `face` says which picture and occasion it came from, and
-    `learned` whether Nora's own learning bears it out, or only its person's word does."""
+    `learned` whether Nora's own learning bears it out, or only its person's word does. `refused`
+    are the pictures and videos that its person said do not show them."""
 
     person: str
     face: Face
     learned: bool = True
+    refused: frozenset[str] = frozenset()
 
     def reaches(self, face: Face) -> bool:
         """Whether it may say whose `face` is: a mere claim does in that same picture and in its
         person's own posts, what is learned everywhere. Both name people by their canonical id."""
-        return (self.learned or face.poster == self.person
-                or face.picture == self.face.picture)
+        return face.medium not in self.refused and (
+            self.learned or face.poster == self.person or face.picture == self.face.picture)
 
 
 @dataclass(frozen=True, slots=True)
 class Confirmation:
-    """A person's own "that's me" on one face: one more post of theirs."""
+    """A person's own "that's me" on one face: one more post of theirs. `poster_known` is false
+    when its picture is gone and nobody recorded that the person had posted it."""
 
     person: str
     picture: str
     index: int
+    poster_known: bool = True
 
 
 @dataclass(frozen=True, slots=True)

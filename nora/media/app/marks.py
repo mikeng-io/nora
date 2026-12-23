@@ -19,6 +19,7 @@ from nora.media.app.gallery import (
     PostAuthority,
     Unsettled,
     answered,
+    named_on,
     now_utc,
     posters,
 )
@@ -45,8 +46,6 @@ class UnitReferences(Protocol):
     async def standings(
         self, unit: str, person_ids: set[str],
     ) -> Mapping[str, PersonStanding]: ...
-
-    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]: ...
 
 
 @dataclass(frozen=True)
@@ -124,7 +123,8 @@ class MarkReads:
             if seen is None or not seen.loaded or asked.graph_id not in seen.posts:
                 raise NotVisible
             [looked] = seen.loaded
-            named: dict[str, Named] = {p.id: p for p in seen.posts[asked.graph_id].named}
+            named: dict[str, Named] = {
+                p.id: p for p in named_on(seen.posts[asked.graph_id], asked)}
             me = looked.viewer.id if looked.viewer else None
             if looked.found is None or not seen.named:
                 marks, complete = names_only(
@@ -154,8 +154,6 @@ class MarkReads:
             return nothing
         try:
             me = await self._posts.nameable(medium.unit, viewer)
-            if me is not None and medium.sha256 in await self._references.refusals(me.ids):
-                me = None
         except Exception as exc:  # noqa: BLE001 - no possible match is told on a doubt
             log.warning("files.media: a possible match not settled: %s", type(exc).__name__)
             return _Looked(medium, found, references, told, poster, None, False)
@@ -221,7 +219,7 @@ async def by_person(
     told: dict[str, Face] = {}
     for ref in held:
         canonical = people[ref.person_id].ids[0]
-        own = as_reference(ref, canonical)
+        own = as_reference(ref, canonical, refused=people[ref.person_id].refused)
         found.setdefault(canonical, []).append(own)
         if ref.face.confirmed and ref.face.picture_sha256 == medium.sha256:
             told[canonical] = own.face

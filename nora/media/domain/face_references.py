@@ -3,12 +3,13 @@ what the store of them needs from the owners of the choice and of identity."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from nora.domain.sightings import TakenBack
 from nora.media.domain.faces import Face, Reference
 
 FACE_VECTOR_LENGTH = 128
@@ -33,6 +34,12 @@ class LearnedFace:
     quality: Mapping[str, float | int | bool]
     confirmed: bool = False
     learned: bool = True
+
+    @property
+    def own_post(self) -> bool:
+        """Whether it is known to come from a post of its own person, for when that is gone. What
+        Nora learned herself does; a confirmed one says so."""
+        return not self.confirmed or bool(self.quality.get("own_post"))
 
     def __post_init__(self) -> None:
         if len(self.vector) != FACE_VECTOR_LENGTH:
@@ -69,14 +76,17 @@ class SightingsOnConnection(Protocol):
     ) -> None: ...
 
     async def erase_reference(
-        self, conn: Any, person_ids: tuple[str, ...], picture: str,
-    ) -> None: ...
+        self, conn: Any, person_ids: tuple[str, ...], picture: str, *, said: Collection[str],
+    ) -> None:
+        """Hide the sightings that came nearest to `picture` or name the person in a post that
+        shows it, but not in a post that shows one of `said`, which they confirmed."""
+        ...
 
     async def rested_on(
         self, conn: Any, person_ids: tuple[str, ...], picture: str,
-    ) -> frozenset[tuple[str, str]]:
-        """The unit, and the picture of the nearest reference, of each standing sighting of the
-        person in a post that shows `picture`."""
+    ) -> frozenset[tuple[str, str, frozenset[str]]]:
+        """Of each sighting that names or, until it was hidden, named the person in a post that
+        shows `picture`: the unit, the picture of the nearest reference, and the post's pictures."""
         ...
 
     async def erase_resting(
@@ -85,9 +95,8 @@ class SightingsOnConnection(Protocol):
         """Hide the unit's sightings that came nearest to the reference from one picture."""
         ...
 
-    async def taken_back(self, conn: Any, person_ids: tuple[str, ...]) -> frozenset[str]:
-        """The pictures of the posts in which the person disputed or forgot a sighting of
-        themselves, unless they said since that one of them shows them."""
+    async def taken_back(self, conn: Any, person_ids: Collection[str]) -> tuple[TakenBack, ...]:
+        """Every sighting that one of them disputed or forgot, whomever it is about."""
         ...
 
 
@@ -102,7 +111,9 @@ def as_learned(face: Face, *, confirmed: bool = False, learned: bool = True) -> 
     )
 
 
-def as_reference(stored: FaceReference, person: str) -> Reference:
+def as_reference(
+    stored: FaceReference, person: str, *, refused: frozenset[str] = frozenset(),
+) -> Reference:
     """A stored reference as one more post of its person, which it keeps counting as."""
     held, quality = stored.face, stored.face.quality
     return Reference(person, Face(
@@ -112,4 +123,4 @@ def as_reference(stored: FaceReference, person: str) -> Reference:
         size_px=int(quality.get("size_px", 1)),
         detector_score=float(quality.get("detector_score", 0.0)),
         sharpness=float(quality.get("sharpness", 0.0)),
-    ), learned=held.learned)
+    ), learned=held.learned, refused=refused)

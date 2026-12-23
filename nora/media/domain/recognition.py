@@ -54,10 +54,12 @@ class HeldItem:
 
 @dataclass(frozen=True, slots=True)
 class PersonStanding:
-    """A person's ids, canonical first, and how they stand in one unit."""
+    """A person's ids, canonical first, how they stand in one unit, and the pictures and videos
+    that they said do not show them."""
 
     ids: tuple[str, ...]
     standing: Standing
+    refused: frozenset[str] = frozenset()
 
 
 class HeldItems(Protocol):
@@ -100,15 +102,11 @@ class HeldItems(Protocol):
 class References(Protocol):
     """The references a unit holds and who may be matched or learned there."""
 
-    async def for_matching(self, unit: str) -> tuple[FaceReference, ...]: ...
-
     async def held(self, unit: str) -> tuple[FaceReference, ...]: ...
 
     async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> Mapping[str, PersonStanding]: ...
-
-    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]: ...
 
     async def replace(self, unit: str, person_id: str, faces: Sequence[LearnedFace]) -> int: ...
 

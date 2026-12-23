@@ -868,6 +868,7 @@
          "no_such_reference",
          "recognition_off",
          "already_named",
+         "taken_back",
          "operation_conflict"
         ],
         "type": "string"

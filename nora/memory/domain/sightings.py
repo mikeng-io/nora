@@ -5,7 +5,7 @@ nothing more, and it is never part of a profile."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal, Protocol
@@ -43,9 +43,10 @@ class SightingConsent(Protocol):
 
     async def nameable(
         self, conn: Any, *, unit: str, person_id: str, reference: str, item: str,
+        seen_in: Collection[str],
     ) -> tuple[str, ...] | None:
-        """Lock the person, then every id they have, or None when they are off, refused a
-        picture of the item, or no longer hold that reference in the unit."""
+        """Lock the person, then every id they have, or None when they are off, refused a picture
+        they were seen in, or no longer hold that reference in the unit."""
         ...
 
 
@@ -103,7 +104,7 @@ def sighting_claim(unit: str, sighting: Sighting, *, told: bool = False) -> Crea
         scope=Scope(unit, identities=(sighting.person_id,), exposure=None),
         citations=(sighting.item,), part=SIGHTING_PART,
         content=f"Nora recognised {sighting.person_id} in this picture",
-        provenance={"trace": nearest_key(sighting.reference)},
+        provenance={"trace": nearest_key(sighting.reference), "seen_in": sighting.seen_in},
     )
 
 

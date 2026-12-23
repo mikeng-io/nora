@@ -266,6 +266,36 @@ def test_thats_me_counts_as_one_more_post_of_theirs() -> None:
     assert _identities(album, learning) == {"a": {"a"}, "b": {"b"}}
 
 
+@pytest.mark.parametrize("claims", [12, 60])
+@pytest.mark.parametrize("off", [False, True])
+def test_no_number_of_claims_gives_a_face_to_somebody_who_never_posted_it(
+    claims: int, off: bool,
+) -> None:
+    album = Album()
+    album.posts("a", 14, "a")
+    album.posts("owner", 14, "owner")
+    said = [album.post(f"poster-{n}-{who}", who)[0]
+            for n in range(claims) for who in ("owner", "stranger")]
+
+    learning = learn(album.faces, SETTINGS, withheld={"owner"} if off else (), confirmed={
+        Confirmation("c", face.picture, face.index) for face in said})
+
+    expected = {"a": {"a"}} if off else {"a": {"a"}, "owner": {"owner"}}
+    assert _identities(album, learning) == expected
+
+
+def test_claims_whose_pictures_are_gone_weigh_for_nobody_and_against_nobody() -> None:
+    album = Album()
+    for n in range(12):
+        album.post("owner", "owner", f"passer-by-{n}")
+    said = [album.post("c", "owner")[0] for _ in range(60)]  # Kept as one of the claimer's.
+
+    learning = learn(album.faces, SETTINGS, confirmed={
+        Confirmation("c", face.picture, face.index, poster_known=False) for face in said})
+
+    assert _identities(album, learning) == {"owner": {"owner"}}
+
+
 def test_references_fed_back_keep_a_person_learned_after_their_posts_expire() -> None:
     album = Album()
     album.posts("a", 14, "a")

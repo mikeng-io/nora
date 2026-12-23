@@ -43,6 +43,9 @@ class _Standing(Protocol):
     @property
     def standing(self) -> str: ...
 
+    @property
+    def refused(self) -> frozenset[str]: ...
+
 
 #: How each person stands in a unit now: `nameable`, `unreadable`, or anything else for never.
 Standings = Callable[[str, Collection[str]], Awaitable[Mapping[str, _Standing]]]
@@ -50,9 +53,11 @@ Standings = Callable[[str, Collection[str]], Awaitable[Mapping[str, _Standing]]]
 
 @dataclass(frozen=True)
 class NameablePerson(ActivePerson):
-    """Somebody who may be named in a unit now; `ids` is every id they are known by."""
+    """Somebody who may be named in a unit now; `ids` is every id they are known by, `refused`
+    the pictures they are never named on, whatever names their post."""
 
     ids: tuple[str, ...]
+    refused: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -60,7 +65,7 @@ class PostPeople:
     """Who posted, or None when they can no longer be named, and who is named in it."""
 
     poster: ActivePerson | None
-    named: tuple[ActivePerson, ...]
+    named: tuple[NameablePerson, ...]
 
 
 @dataclass(frozen=True)
@@ -106,7 +111,7 @@ class MemberPosts:
         if found.standing != "nameable" or not active:
             return None
         person = active[person_id]
-        return NameablePerson(person.id, person.name, found.ids)
+        return NameablePerson(person.id, person.name, found.ids, found.refused)
 
     async def read(
         self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],
@@ -170,8 +175,9 @@ class MemberPosts:
         people = await self._guard.active_people(sorted({*by.values(), *nameable}))
         return {
             post: PostPeople(people.get(poster), tuple({
-                people[p].id: people[p] for p in sighted.get(post, ())
-                if p in nameable and p in people}.values()))
+                people[p].id: NameablePerson(
+                    people[p].id, people[p].name, standing[p].ids, standing[p].refused)
+                for p in sighted.get(post, ()) if p in nameable and p in people}.values()))
             for post, poster in by.items()
         }, all(s.standing != "unreadable" for s in standing.values())
 

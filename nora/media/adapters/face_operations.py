@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -90,6 +91,13 @@ class SqlFaceOperations:
         async with self._reads.connect() as conn:
             return await _find(conn, actor, operation_id)
 
+    async def asked(
+        self, actor: str, operation_id: UUID,
+    ) -> tuple[datetime, FaceOperationRecord | None]:
+        async with self._reads.connect() as conn:
+            now = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
+            return now, await _find(conn, actor, operation_id)
+
     async def reject(self, operation: FaceOperation, reason: FaceRejection) -> FaceWrite:
         async with self._reads.begin() as conn:
             return await _write(conn, operation, reason)
@@ -100,16 +108,21 @@ class SqlFaceOperations:
         """Keep the face as the person's own and name them in its post, as told by them."""
         medium = own.medium
 
-        async def _effect(conn: AsyncConnection, ids: tuple[str, ...]) -> bool:
+        async def _effect(conn: AsyncConnection, ids: tuple[str, ...]) -> FaceRejection | bool:
             if not await still():
                 raise FaceChangedError
+            await self._told.hold(conn, medium.unit)
+            if await self._references.said_since(conn, ids, medium.sha256, own.since):
+                return "taken_back"
             shown = shown_media((), SOCIAL_ITEM.c.id == str(medium.key.post))
             held = (await conn.execute(sa.select(shown.c.network, shown.c.item_id).where(
                 shown.c.position == medium.key.position, shown.c.sha256 == medium.sha256,
             ))).one_or_none()
             if held is None:
                 raise FaceChangedError
-            face = replace(as_learned(own.face), source=f"{held.network}:{held.item_id}")
+            face = as_learned(own.face)
+            face = replace(face, source=f"{held.network}:{held.item_id}",
+                           quality={**face.quality, "own_post": medium.poster in ids})
             if not await self._references.confirm(conn, medium.unit, ids, face):
                 raise FaceChangedError
             if not await self._told.tell(

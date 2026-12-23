@@ -115,13 +115,14 @@ class OwnFaces:
         operations = self._operations
         if operations is None:
             raise Unsettled
-        # Before anything else: what the first one took away is not there to be asked about.
-        first = await operations.operation(operation.actor, operation.id)
+        # Before anything else: what the first one took away is not there to be asked about, and
+        # whatever the person says from now on is a later word than this one.
+        since, first = await operations.asked(operation.actor, operation.id)
         if first is not None:
             return (FaceWrite("repeat", first) if first.operation == operation
                     else FaceWrite("conflict"))
         if operation.kind == "name_own_face":
-            return await self._name_own_face(operations, operation)
+            return await self._name_own_face(operations, operation, since)
         if operation.kind == "refuse_name":
             return await self._refuse_name(operations, operation)
         try:
@@ -160,7 +161,7 @@ class OwnFaces:
             functools.partial(self._still, operation.actor, shown.medium, shown.access))
 
     async def _name_own_face(
-        self, operations: FaceOperations, operation: FaceOperation,
+        self, operations: FaceOperations, operation: FaceOperation, since: datetime,
     ) -> FaceWrite:
         person, where = operation.actor, decode_face(operation.subject)
         key, box = where or (None, None)
@@ -194,7 +195,7 @@ class OwnFaces:
         if marks[index].person not in (None, me.id):
             return await operations.reject(operation, "already_named")
         return await operations.name_own_face(
-            operation, OwnFace(medium, faces[index], others),
+            operation, OwnFace(medium, faces[index], others, since),
             functools.partial(self._still, person, medium, seen.access))
 
 

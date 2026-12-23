@@ -98,22 +98,35 @@ tags anyone for her to begin. She already holds the evidence:
   a stranger, would otherwise carry the claimer's name wherever it appears.
   - Confirming what she had learned narrows nothing. A claim is borne out when she learns its face
     as that person's, and no longer when a later run, having seen everything, does not; what it
-    named in others' posts goes then too. So somebody who seldom posts is learned from enough
-    separate pictures they claimed.
-  - A claim takes no place from a learned reference, and what anyone loses when she learns is judged
-    without what others claimed.
-  - Two limits remain. False claims on enough separate occasions weigh like as many posts: they can
-    leave the face's real owner unlearned, and then teach Nora that face as the claimer's. In the
-    claimer's own posts a claimed face may carry their name from the first.
-- ***Not me* takes the name off that picture for good.** Where the name was a sighting it also
-  removes the reference that sighting came nearest to, unless they had confirmed that one; where it
-  was only possible it removes nothing. A sighting that its own person disputes or forgets is a *not
-  me* for the pictures of that post; somebody else's dispute is not.
-- **The later word stands.** Only the person takes back their own *not me*, by saying *that's me*
-  of the same picture, and the other way round. Learning, naming and the operator, who may correct
-  a name at the host, never put back one its person refused.
+    named in others' posts goes then too.
+  - **Claims alone teach nobody's face.** She learns a face as somebody's only when it is also in a
+    post of their own, however many pictures of it they claimed. So a face its claimer never posted
+    keeps its owner, learned or off, whatever is claimed of it.
+  - A claim takes no place from a learned reference, and what she already holds of somebody is
+    weighed without what others claimed.
+  - **What a false claim leaves.** It keeps the numbers of that face under the claimer's id, and
+    names the claimer on that picture. In the claimer's own posts it may name them, or leave the
+    face's owner unnamed. Where the claimer did post that face, claims on enough separate occasions
+    weigh like as many posts, and can still take it from its owner. Only the claimer takes a claim
+    back; a dispute takes the name off that post and leaves the reference.
+- ***Not me* takes the name off that picture for good.** A name belongs to a post and a refusal to
+  one picture of it, so nobody is shown on a picture they refused, whatever names its post.
+  - The post loses the name, unless the person confirmed another picture of it: then the name stays
+    on the others. It can be named again from a picture they did not refuse.
+  - The reference that the name came nearest to goes too, unless they had confirmed that one, once
+    they refused every picture of the post: until then the name may have been right on another.
+    Where the name was only possible, no reference goes.
+  - A sighting that its own person disputes or forgets is a *not me* for every picture of that post;
+    somebody else's dispute is not.
+  - When she cannot read what was refused, she names nobody and says that she could not.
+- **The later word stands**, picture by picture. Only the person takes back their own *not me*, by
+  saying *that's me* of the same picture, and the other way round. What they say while a *that's me*
+  is still being worked out is later than it, and refuses it. Learning, naming and the operator, who
+  may correct a name at the host, never put back one its person refused. When a *that's me* is erased
+  with everything else by turning recognition off, the *not me* it had taken back is not restored; a
+  dispute from before it counts again.
 - ***That's me* is taken at their word.** It is refused only on a face that everybody is already
-  told is somebody else's, and to somebody who is off. On every other face it succeeds and says
+  told is somebody else's, to somebody who is off, and where they have said otherwise since. On every other face it succeeds and says
   nothing of what Nora thought, as *not me* says nothing of whether anything had named them.
 - **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
@@ -134,7 +147,8 @@ the model that [reads](comprehension.md) it, wherever that model runs.
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
   and about the person or thing. It is a perception claim like a reading, never
-  part of a profile, and needs no edge of its own. *That's me* makes it told by that person.
+  part of a profile, and needs no edge of its own. *That's me* makes it told by that person, which
+  no pass is shown: it reads like any other, so that she cannot tell somebody else who said it.
 - A **kept thing** is an entity admitted with a claim citing the pictures it keeps appearing
   in. Appearing in someone's pictures never makes it theirs.
 - What a person says of their own face is recorded as theirs, once, with its effect: the reference,
@@ -160,7 +174,7 @@ exposure.
 - **Of faces, only members' are ever named or kept.** Learning compares the faces in members'
   held posts with each other, in memory, for one run. Every face it does not give to a member is
   discarded with the run: a stranger's numbers are never stored, numbered or followed from one
-  run to the next. So she cannot remember that a stranger was once refused, and one who looks
+  run to the next, unless a member [claims the face as theirs](#where-references-come-from). So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
 - **Off means off.** Turning recognition off deletes every reference to that person's face at once
   and hides every sighting of them, and they stay off until it is [turned on
@@ -171,8 +185,8 @@ exposure.
   *not me* never does.
 - **Leaving the unit does the same**, for that unit.
 - **Removing one reference** deletes its numbers at once, not at a retention horizon, and hides the
-  sightings that came nearest to it and their name on its own picture, which is not learned from
-  again.
+  sightings that came nearest to it and their name on its own picture, as *not me* does. That
+  picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
   identities: linking an identity to one that is off erases what was learned of either.

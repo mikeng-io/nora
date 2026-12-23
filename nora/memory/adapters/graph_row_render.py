@@ -20,6 +20,7 @@ from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
+from nora.memory.domain.sightings import SIGHTING_PART
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 
@@ -137,6 +138,8 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
     if row.basis == "inferred":
         how = {"told": "reported", "induced": "inferred from observations",
                "deduced": "inferred"}.get(row.reasoning or "", "inferred")
+        if row.part == SIGHTING_PART:
+            how = "inferred"  # That its person said so is nobody else's to hear.
         parts[0] += f", {how}" + (f" with {row.confidence} confidence" if row.confidence else "")
     parts.append(render_graph_content(row.content, now))
     if row.part in ("lesson", "skill"):

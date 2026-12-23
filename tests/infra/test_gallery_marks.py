@@ -289,16 +289,14 @@ async def test_no_possible_match_is_told_on_a_doubt(world: GalleryWorld) -> None
     await world.post("dinner", "ada", world.pictured((LEFT, _like("cy"))))
     [item] = await world.items()
     await world.learn("cy", "c" * 64)
-    refusals = world.world.references.__class__.refusals
 
-    async def _down(self: Any, person_ids: Any) -> Any:
+    async def _down(self: Any, *_: Any) -> Any:
         raise ConnectionError
 
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(world.world.references.__class__, "refusals", _down)
+        patched.setattr(world.world.references.__class__, "_refused_by", _down)
         body = await world.marks(item["id"])
-    assert (_said(body), body["payload"]["complete"]) == ([("unnamed", None)], False)
-    assert world.world.references.__class__.refusals is refusals
+    assert (_said(body), body["payload"]["complete"]) == ([], False), "nor any place"
     assert _said(await world.marks(item["id"])) == [("maybe_you", "cy")]
 
 

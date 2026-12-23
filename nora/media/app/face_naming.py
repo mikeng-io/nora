@@ -106,24 +106,26 @@ class FaceNaming:
         """Compare with one unit's references and record its sure answers; False on a failure."""
         try:
             async with asyncio.timeout(self._write_seconds):
-                # A claim reaches its own person's posts, under whichever id either was kept.
-                poster = (await self._references.standings(unit, {item.poster}))[item.poster].ids
+                held = await self._references.held(unit)
+                # Everybody by their canonical id: a claim reaches all of its person's posts.
+                people = await self._references.standings(
+                    unit, {item.poster} | {stored.person_id for stored in held})
                 references = [
-                    as_reference(
-                        stored, poster[0] if stored.person_id in poster else stored.person_id)
-                    for stored in await self._references.for_matching(unit)
-                    if stored.face.matcher == seen.fingerprint
+                    as_reference(stored, person.ids[0], refused=person.refused)
+                    for stored in held if stored.face.matcher == seen.fingerprint
+                    and (person := people[stored.person_id]).standing == "nameable"
                 ]
                 faces: list[Face] = [
                     face for still in seen.stills for face in measured(
                         still.faces, item, picture=still.key, matcher=seen.fingerprint,
-                        poster=poster[0], truncated=still.truncated)
+                        poster=people[item.poster].ids[0], truncated=still.truncated)
                 ]
                 answers = decide(faces, references, MatcherSettings(matcher=seen.fingerprint))
                 sure = [answer for answer in answers if answer.verdict == "sure"]
                 await self._sightings.record(unit, [
                     Sighting(graph_id, answer.nearest.person, answer.nearest.face.picture,
-                             seen.fingerprint)
+                             seen.fingerprint, seen_in=tuple(sorted({
+                                 face.medium for face in faces if face.key in answer.faces})))
                     for answer in sure if answer.nearest is not None
                 ])
         except Exception as exc:  # noqa: BLE001 - one unit's failure is not another's

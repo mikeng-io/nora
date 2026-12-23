@@ -130,6 +130,8 @@ class _Run:
         self.confirmers: dict[FaceKey, set[str]] = defaultdict(set)
         for c in confirmed:
             self.confirmers[(c.picture, c.index)].add(c.person)
+        #: Kept under the id of who claimed them, since nobody knows any more who posted them.
+        self.unposted = {(c.person, (c.picture, c.index)) for c in confirmed if not c.poster_known}
         self.occasion = _occasion_classes(held, settings.occasion_gap)
         self.people = sorted(
             {f.poster for f in held} | {p for ps in self.confirmers.values() for p in ps}
@@ -182,7 +184,11 @@ class _Run:
         return matched
 
     def score(self, person: str, faces_in: list[Face]) -> tuple[float, bool]:
-        """The person's score for one group, and whether they have enough occasions for it."""
+        """The person's score for one group, and whether they may have it: with enough occasions,
+        and a face from a post of their own, for what is only claimed teaches nobody's face."""
+        posted = any(
+            face.poster == person and self.is_evidence_of(face, person)
+            and (person, face.key) not in self.unposted for face in faces_in)
         own: set[str] = set()
         alone: set[str] = set()
         others: set[str] = set()
@@ -192,12 +198,12 @@ class _Run:
                 own.add(occasion)
                 if face.alone:
                     alone.add(occasion)
-            elif face.poster != person:
+            elif face.poster != person and (face.poster, face.key) not in self.unposted:
                 others.add(occasion)
         others -= own
         s = self.settings
         score = len(own) + s.alone_weight * len(alone) - s.against_weight * len(others)
-        return score, len(own) >= s.min_occasions
+        return score, posted and len(own) >= s.min_occasions
 
     def references(
         self, person: str, faces_in: list[Face], group: tuple[list[float], int]

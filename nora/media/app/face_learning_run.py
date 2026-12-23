@@ -143,11 +143,13 @@ class LearningRun:
                   if ref.face.picture_sha256 not in gathered.pictures]
         learned = await self._learner(
             faces, settings,
-            confirmed=[Confirmation(own.person, own.face.picture, own.face.index)
-                       for ref, own in same if ref.face.confirmed],
+            confirmed=[Confirmation(
+                own.person, own.face.picture, own.face.index,
+                poster_known=own.face.picture in gathered.pictures or ref.face.own_post,
+            ) for ref, own in same if ref.face.confirmed],
             refused=[
                 Refusal(person.ids[0], picture) for person in people.values()
-                for picture in await self._references.refusals(person.ids)
+                for picture in person.refused
             ],
             withheld={person.ids[0] for person in people.values()
                       if person.standing != "nameable"},

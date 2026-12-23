@@ -3,8 +3,7 @@ a reference. A sighting is hidden, never deleted, as any claim a person withdraw
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import datetime
+from collections.abc import Collection, Mapping
 from typing import Any
 
 import sqlalchemy as sa
@@ -12,9 +11,10 @@ from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import media_changed, media_lost
+from nora.domain.sightings import TakenBack
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.gallery_notices import tell_media
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.memory.adapters.sighting_limits import named_by
@@ -46,15 +46,25 @@ def _shows(picture: str) -> sa.ColumnElement[bool]:
     return sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture
 
 
+def _with_post(*columns: Any) -> sa.Select[Any]:
+    """`columns` of claims, and the pictures of each social item that a claim cites."""
+    edge = EDGE.alias("sighting_cites")
+    return sa.select(*columns, SOCIAL_ITEM.c.media_ref).select_from(CLAIM.join(edge, sa.and_(
+        edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites",
+    )).join(SOCIAL_ITEM, sa.and_(
+        SOCIAL_ITEM.c.unit == edge.c.unit, SOCIAL_ITEM.c.graph_id == edge.c.dst_id)))
+
+
 async def hold_nameable(
     conn: AsyncConnection, *, unit: str, claim: Mapping[str, Any], item: str,
-    consent: SightingConsent | None,
+    provenance: Mapping[str, Any], consent: SightingConsent | None,
 ) -> None:
     """Refuse a sighting whose person may not be named, or whose item already names them, or did
     until someone disputed or forgot it. Holds the person's lock, then the unit's claim lock."""
     person = claim["identities"][0] if claim["identities"] else None
     ids = None if consent is None or person is None else await consent.nameable(
         conn, unit=unit, person_id=person, item=item, reference=nearest_picture(claim["trace"]),
+        seen_in=provenance.get("seen_in", ()),
     )
     if ids is None:
         raise AdmissionWriteRefusedError(Refusal("not_nameable", "identities"))
@@ -91,11 +101,15 @@ class SightingErasure:
         await self._hide(conn, person_ids, *(() if unit is None else (_C.unit == unit,)))
 
     async def erase_reference(
-        self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str,
+        self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str, *,
+        said: Collection[str],
     ) -> None:
-        """Hide the sightings that came nearest to `picture`, or that name the person in it."""
+        """Hide the sightings that came nearest to `picture`, or that name the person in a post
+        that shows it, unless the post shows one of `said`, which they confirmed: then the name
+        stays on that one."""
         await self._hide(conn, person_ids, sa.or_(
-            _C.trace == nearest_key(picture), _of_item(_shows(picture))))
+            _C.trace == nearest_key(picture), _of_item(_shows(picture))),
+            but=_of_item(holds_any(text_array(said))))
 
     async def erase_resting(
         self, conn: AsyncConnection, person_ids: tuple[str, ...], unit: str, reference: str,
@@ -105,54 +119,46 @@ class SightingErasure:
 
     async def rested_on(
         self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str,
-    ) -> frozenset[tuple[str, str]]:
-        """The unit and the nearest reference of each standing sighting of them in `picture`."""
-        rows = await conn.execute(sa.select(_C.unit, _C.trace).where(
+    ) -> frozenset[tuple[str, str, frozenset[str]]]:
+        """Of each sighting of them in a post that shows `picture`, standing or hidden since: the
+        unit, the picture of its nearest reference, and the post's pictures."""
+        rows = await conn.execute(_with_post(_C.unit, _C.trace).where(
             _C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
-            _C.state.in_(_STANDING), _of_item(_shows(picture))))
-        return frozenset((row.unit, nearest_picture(row.trace)) for row in rows)
+            _C.state.in_((*_STANDING, "hidden")), _shows(picture)))
+        return frozenset((row.unit, nearest_picture(row.trace), frozenset(row.media_ref.split(",")))
+                         for row in rows)
 
     async def taken_back(
-        self, conn: AsyncConnection, person_ids: tuple[str, ...],
-    ) -> frozenset[str]:
-        """The pictures of the posts where they disputed or forgot a sighting of themselves and
-        have not said since, in any post, that one of those pictures shows them."""
-        ids, edge, item = list(person_ids), EDGE.alias("sighting_cites"), SOCIAL_ITEM
-        d, f = DISPUTE.c, FORGET_REQUEST.c
-        disputed = sa.select(sa.func.max(d.asserted_at)).where(
-            d.unit == _C.unit, d.claim_id == _C.id, d.author.in_(ids)).scalar_subquery()
-        forgot = sa.select(sa.func.max(f.asserted_at)).where(
-            f.unit == _C.unit, f.targets.contains(array([_C.id])), f.author.in_(ids),
-        ).scalar_subquery()
-        said = sa.case(
-            (sa.and_(_C.reasoning == "told", _C.state.in_(_STANDING)), _C.asserted_at))
-        rows = (await conn.execute(sa.select(
-            item.c.media_ref, sa.func.greatest(disputed, forgot).label("back"),
-            said.label("said"),
-        ).select_from(CLAIM.join(edge, sa.and_(
-            edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites",
-        )).join(item, sa.and_(
-            item.c.unit == edge.c.unit, item.c.graph_id == edge.c.dst_id,
-        ))).where(_C.part == SIGHTING_PART, _C.identities.overlap(ids)))).all()
-        word: dict[str, datetime] = {}
-        back: dict[str, datetime] = {}
-        for row in rows:
-            for picture in (row.media_ref or "").split(","):
-                for at, latest in ((row.said, word), (row.back, back)):
-                    if at is not None and (picture not in latest or latest[picture] < at):
-                        latest[picture] = at
-        return frozenset(p for p, at in back.items() if p not in word or word[p] < at)
+        self, conn: AsyncConnection, person_ids: Collection[str],
+    ) -> tuple[TakenBack, ...]:
+        """Every sighting that one of them disputed or forgot, whomever it is about."""
+        d, f, ids = DISPUTE.c, FORGET_REQUEST.c, list(person_ids)
+        rows = (await conn.execute(sa.union_all(
+            _with_post(d.author, _C.identities, d.asserted_at).join(DISPUTE, sa.and_(
+                d.unit == _C.unit, d.claim_id == _C.id,
+            )).where(_C.part == SIGHTING_PART, d.author.in_(ids)),
+            _with_post(f.author, _C.identities, f.asserted_at).join(FORGET_REQUEST, sa.and_(
+                f.unit == _C.unit, f.targets.contains(array([_C.id])),
+            )).where(_C.part == SIGHTING_PART, f.author.in_(ids)),
+        ))).all()
+        return tuple(TakenBack(
+            row.author, tuple(row.identities), tuple((row.media_ref or "").split(",")),
+            row.asserted_at) for row in rows)
 
     @staticmethod
     async def _hide(
         conn: AsyncConnection, person_ids: tuple[str, ...], *which: sa.ColumnElement[bool],
+        but: sa.ColumnElement[bool] | None = None,
     ) -> None:
+        """Hide those that `which` selects, but not those that `but` does."""
         held = (_C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
                 _C.state.not_in(("superseded", "tombstoned", "hidden")), *which)
         for unit in sorted(await conn.scalars(sa.select(_C.unit).distinct().where(*held))):
             await lock_claim_unit(conn, unit)
+        # Told of the ones that stay too: the name is gone from one of the post's pictures.
         await tell_names_lost(conn, *held)
-        await conn.execute(sa.update(CLAIM).where(*held).values(state="hidden"))
+        await conn.execute(sa.update(CLAIM).where(
+            *held, *(() if but is None else (~but,))).values(state="hidden"))
 
 
 class SqlSightings:
