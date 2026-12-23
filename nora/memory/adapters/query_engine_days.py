@@ -348,8 +348,7 @@ def _joined(
     moments: sa.Select[Any], gap_ms: int,
     parts: Callable[[Any], sa.ColumnElement[bool]] = lambda _: sa.true(),
 ) -> sa.Select[Any]:
-    """The moments of each key as intervals, parted where more than `gap_ms` lies between two
-    and `parts` holds of that gap."""
+    """The moments of each key as intervals, parted by a gap over `gap_ms` of which `parts` holds."""
     given = moments.subquery().c
     key = (given.person_id, given.circle_id, given.unit)
     m = sa.select(*key, given.at, sa.func.lag(given.at).over(
