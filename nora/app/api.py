@@ -412,17 +412,11 @@ def public_routes(
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         graph = thread_graph(access)
-    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
-        if direct_access is None or primary_unit is None or transcript is None or screen is None:
-            raise ValueError(
-                "direct_access, primary_unit, transcript and screen must be provided together"
-            )
-        routes.append(messages_route(
-            access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
-            turns=owed_turns, about_names=door_names(
-                graph=graph, documents=documents, bindings=bindings, topology=topology,
-                authority=authority, primary_unit=primary_unit, screen=screen),
-        ))
+    routes += _message_routes(
+        direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
+        screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
+        bindings=bindings, topology=topology, authority=authority,
+    )
     if graph is not None and screen is not None:
         for route in (threads_route, holdings_route):
             routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
@@ -434,6 +428,27 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _message_routes(
+    *, direct_access: DirectAccess | None, primary_unit: Callable[[], str | None] | None,
+    transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
+    owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
+    bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """A person's own messages with Nora, or none where the door has no transcript."""
+    if direct_access is None and transcript is None and owed_turns is None:
+        return ()
+    if direct_access is None or primary_unit is None or transcript is None or screen is None:
+        raise ValueError(
+            "direct_access, primary_unit, transcript and screen must be provided together"
+        )
+    return (messages_route(
+        access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+        turns=owed_turns, about_names=door_names(
+            graph=graph, documents=documents, bindings=bindings, topology=topology,
+            authority=authority, primary_unit=primary_unit, screen=screen),
+    ),)
 
 
 def _management_routes(
