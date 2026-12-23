@@ -44,9 +44,11 @@ export const keepSeat = (recording: number) => { seat = recording; };
 export const giveSeat = (recording: number) => { if (seat === recording) seat = 0; };
 
 export const thumbOf = (key: string) => bytes.get(key)?.thumb;
+/** The same bytes as a sound, whatever they were called: an address of them can be played, and never opened as a page. */
+const asSound = (file: Blob) => new Blob([file], { type: /^audio\/[\w.+-]+$/.test(file.type) ? file.type : "audio/webm" });
 export function soundOf(key: string): string | undefined {
   const has = bytes.get(key);
-  return has && (has.sound ??= URL.createObjectURL(has.file));
+  return has && (has.sound ??= URL.createObjectURL(asSound(has.file)));
 }
 
 /** What is neither beside the words nor in a message that waits is let go of, with whatever of it is under way. */
@@ -87,13 +89,16 @@ const SOON = 5_000, SELDOM = 2 * 60_000;
 /** Sends one file until Nora has it or says that she will not. */
 async function bring(key: string) {
   const { file, left } = bytes.get(key)!;
-  let wait = SOON, seen = anew.get();
+  let wait = SOON;
   while (!left.signal.aborted) {
+    let seen = anew.get();
     const done = await inTurn(async () => {
       if (left.signal.aborted) return null;
       const { who } = unsent.get();
       if (who === null || !navigator.onLine || !(await certain()) || who !== unsent.get().who) return null;
       const whole = await file.arrayBuffer().catch(() => null);
+      // What happens from here on may be news that this try came too early for.
+      seen = anew.get();
       return whole ? upload(who, key, whole, left.signal) : { outcome: "unread" } as const;
     }).catch((e) => { if (e instanceof SignedOut && !left.signal.aborted) askAgain(); return { outcome: "unavailable" } as const; });
     if (left.signal.aborted) break;
@@ -102,11 +107,10 @@ async function bring(key: string) {
       break;
     }
     setTrying(key, true);
-    // Each try sends the whole file, so a Nora who is away is asked less and less often, until something changed.
+    // Each try sends the whole file, so a Nora who is away is asked less and less often, until something changed. That may be while her last answer was still on its way.
+    if (seen === anew.get()) await pause(done ? wait : SOON, left.signal);
     if (seen !== anew.get()) wait = SOON;
-    seen = anew.get();
-    await pause(done ? wait : SOON, left.signal);
-    if (done) wait = Math.min(wait * 2, SELDOM);
+    else if (done) wait = Math.min(wait * 2, SELDOM);
   }
   setTrying(key, false);
 }

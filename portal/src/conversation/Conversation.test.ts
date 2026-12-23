@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; files?: number | object[]; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
 type Op = { text: string; attachments?: { key: string; name: string | null; voice: boolean }[]; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
@@ -16,29 +16,6 @@ let more: Record<string, object[] | object | "ill" | "never"> = {}, asked: strin
 let puts: { key: string; digest: string; bytes: string }[] = [], holds: (nth: number) => [status: number, body: object] = () => [200, {}];
 /** A file of a line, as Nora reads it back. */
 
-test("a file that waits is tried at once when they or Nora are back, and on a press, and then soon again", async () => {
-  more = TAKES;
-  holds = (nth) => (nth < 6 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
-  const c = await page([]), { session } = await import("../shell/session"), { live } = await import("../api/changes");
-  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const seen: number[] = [];
-  const pass = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); for (let n = 0; n < 5; n++) await new Promise((go) => setImmediate(go)); }); seen.push(puts.length); };
-  await choose(c, file("a.txt"));
-  await pass();
-  await pass(5_100);
-  await act(async () => { session.set({ ...session.get(), sure: false }); session.set({ ...session.get(), sure: true }); });
-  await pass();
-  await pass(5_100);
-  await act(async () => live.set(true));
-  await pass();
-  expect(sends(c).disabled).toBe(true);
-  await c.press(c.el, "Send a.txt once more");
-  await pass();
-  vi.useRealTimers();
-  expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
-  await c.settled(() => expect([sends(c).disabled, c.buttons(c.el).includes("Send a.txt once more")]).toEqual([false, false]));
-});
 const attached = (kind: string, media_type = "image/png", name: string | null = "a.png", key = `k-${name}`) => ({ id: `f-${key}`, kind, name, sent_at: "2026-12-20T09:00:00Z", blob: { key, hash: key.padEnd(64, "0"), media_type, size: 1_000, width: null, height: null } });
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
@@ -794,6 +771,20 @@ test("a recording that cannot begin leaves no microphone on", async () => {
   expect([track.stop.mock.calls.length, c.el.querySelector(".speaking [role=alert]")!.textContent]).toEqual([1, "The microphone could not be used. Another app may have it."]);
 });
 
+test("the address that a voice note is played from is a sound's, whatever its bytes were called, and is given back", async () => {
+  const made: Blob[] = [], freed: string[] = [];
+  [URL.createObjectURL, URL.revokeObjectURL] = [(it) => `blob:${made.push(it as Blob)}`, (url) => void freed.push(url)];
+  more = TAKES;
+  await page([]);
+  const { bringFiles, soundOf } = await import("./files"), { takeOff, unsent } = await import("./unsent");
+  for (const type of ["audio/mp4", "text/html"]) await act(async () => bringFiles([new File(["<b>said</b>"], "", { type })], { size: 1_000, count: 10, media_types: null, voice_seconds: null }, true));
+  const keys = unsent.get().files.map((f) => f.key);
+  expect([...keys, ...keys].map(soundOf)).toEqual(["blob:1", "blob:2", "blob:1", "blob:2"]);
+  expect(made.map((b) => [b.type, b.size])).toEqual([["audio/mp4", 11], ["audio/webm", 11]]);
+  await act(async () => takeOff(...keys));
+  expect(freed).toEqual(["blob:1", "blob:2"]);
+});
+
 test("a name goes to Nora without the marks she refuses, and with a plain one where nothing is left", async () => {
   more = TAKES;
   const c = await page([]);
@@ -809,18 +800,78 @@ test("a name goes to Nora without the marks she refuses, and with a plain one wh
   expect([...named(`${"長".repeat(300)}.pdf`)]).toHaveLength(255);
 });
 
+/** Follows the tries of one file on a clock of its own. A try is over only once the next wait has begun: until then the file is read and hashed, or her answer is, and to move the clock on would do nothing. */
+function tries() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { setTimeout: clock } = globalThis, waits: number[] = [], end = () => { if (vi.isFakeTimers()) { globalThis.setTimeout = clock; vi.useRealTimers(); } };
+  onTestFinished(end);
+  globalThis.setTimeout = ((go: () => void, ms: number) => { if ([5_000, 10_000, 20_000, 40_000].includes(ms)) waits.push(ms); return clock(go, ms); }) as never;
+  const until = (is: () => boolean) => act(async () => { while (!is()) await new Promise((go) => setImmediate(go)); });
+  return {
+    pass: (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms))),
+    /** So many tries went out, and she is left alone for so long after each. */
+    over: async (...of: number[]) => { await until(() => waits.length >= of.length); expect([puts.length, waits]).toEqual([of.length, of]); },
+    sent: (count: number) => until(() => puts.length >= count),
+    end,
+  };
+}
+
 test("while Nora is away the whole file is not sent to her every few seconds", async () => {
   more = TAKES;
   holds = (nth) => (nth < 5 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
-  const c = await page([]);
+  const c = await page([]), waits: number[] = [];
   await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); for (let n = 0; n < 5; n++) await new Promise((go) => setImmediate(go)); });
+  const { pass, over, sent, end } = tries();
   await choose(c, file("a.txt"));
-  await pass(0);
-  const seen = [puts.length];
-  for (const ms of [5_100, 5_100, 5_100, 20_100, 40_100]) { await pass(ms); seen.push(puts.length); }
-  vi.useRealTimers();
-  expect(seen).toEqual([1, 2, 2, 3, 4, 5]);
+  for (const wait of [5_000, 10_000, 20_000, 40_000]) {
+    waits.push(wait);
+    await over(...waits);
+    await pass(wait - 1);
+    await over(...waits);
+    await pass(1);
+  }
+  await sent(5);
+  end();
   await c.settled(() => expect(sends(c).disabled).toBe(false));
+  expect(puts).toHaveLength(5);
+});
+
+test("a file that waits is tried at once when they or Nora are back, and on a press, and then soon again", async () => {
+  more = TAKES;
+  holds = (nth) => (nth < 6 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
+  const c = await page([]), { session } = await import("../shell/session"), { live } = await import("../api/changes");
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  const { pass, over, sent, end } = tries();
+  await choose(c, file("a.txt"));
+  await over(5_000);
+  await pass(5_000);
+  await over(5_000, 10_000);
+  await act(async () => { session.set({ ...session.get(), sure: false }); session.set({ ...session.get(), sure: true }); });
+  await over(5_000, 10_000, 5_000);
+  await pass(5_000);
+  await over(5_000, 10_000, 5_000, 10_000);
+  await act(async () => live.set(true));
+  await over(5_000, 10_000, 5_000, 10_000, 5_000);
+  expect(sends(c).disabled).toBe(true);
+  await c.press(c.el, "Send a.txt once more");
+  await sent(6);
+  end();
+  await c.settled(() => expect([sends(c).disabled, c.buttons(c.el).includes("Send a.txt once more")]).toEqual([false, false]));
+  expect(puts).toHaveLength(6);
+});
+
+test("Nora who is back while the answer that she is away is still being read is asked at once, without another wait", async () => {
+  more = TAKES;
+  let back = () => {};
+  // Notices come again when her answer is there and its words are not read yet.
+  holds = (nth) => { if (nth === 1) { back(); return [503, { outcome: "unavailable", payload: null }]; } return [200, {}]; };
+  const c = await page([]), { live } = await import("../api/changes");
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  back = () => live.set(true);
+  const { sent, end } = tries();
+  await choose(c, file("a.txt"));
+  await sent(2);
+  end();
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  expect(puts).toHaveLength(2);
 });
