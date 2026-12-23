@@ -109,13 +109,8 @@ def test_the_registry_exposes_every_declared_tool():
     }
 
 def test_non_discord_catalog_omits_music_tools():
-    """Where no group's list is served, a non-Discord room has no player, so its tools never
-    ship the music verbs: they would only ever answer unavailable, and cost prompt tokens.
-
-    The filter is `ToolScope`, applied by `ToolRegistry.surface()` — the one
-    builder every loop takes tools from. `build_tool_specs` builds every
-    closure; this asserts what a ROOM gets, which is the only place the cut
-    matters."""
+    """Where no group's list is served a non-Discord room has no player, so it is never shown
+    the music verbs, which would cost prompt tokens and only answer unavailable."""
     registry = ToolRegistry()
     signal_room = Room(
         platform="signal", conversation_id="g1", roster_source=None,

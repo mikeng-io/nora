@@ -22,7 +22,7 @@
 # ANCHOR: ROOM A of `injections.yaml` — a real Signal room at a measured
 # instant (its last real message + ~1s). Signal because a case that speaks
 # must anchor where the sandbox has an adapter (Discord's is off), which also
-# and no portal list is served, so it has no music verbs either.
+# means no music verbs: no portal is served there, so its rooms have no player.
 # `mention: true` because the deployment's text trigger is off; a structural
 # mention is how a message engages her.
 #

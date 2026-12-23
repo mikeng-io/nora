@@ -1,6 +1,5 @@
 """The music tools: which player the chat gives them, the wiring-gap and no-tagger refusals, and
-the delegation to that player. The players themselves are covered by
-`tests/unit/test_music_tool_bridge.py` and `tests/integration/music/test_group_music_chat.py`."""
+the delegation to that player. The players themselves have tests of their own."""
 
 from __future__ import annotations
 
