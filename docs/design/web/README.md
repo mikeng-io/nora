@@ -35,6 +35,7 @@ what a person does in it is that person's own recorded act. Its look is
 |---|---|
 | **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin |
 | **[Nora's API](../api/README.md)** | Nora's side, shared with every other caller: who is asking, every read and every act, and word that something changed ([below](#how-a-request-reaches-nora)) |
+| **the file server** (`deploy/portal/`) | sending the app's files and passing Nora's API on to her [public door](../api/callers.md#two-doors-one-api), so that both are one origin; it keeps other sites from showing a page inside theirs, decides nothing, and writes down nothing of who asked for what |
 | **sign-in** | proving which person this is ([sign-in](sign-in.md)) |
 
 ## Places
@@ -256,7 +257,7 @@ what to leave out, so a later version of it could send more.
   each time: her answer.
 - **No server between the browser and Nora.** Everything but fixed legal text is behind sign-in, so
   there is no page to render for strangers, and a middle server would be a second
-  place that decides who is asking.
+  place that decides who is asking. The file server only passes on what it is given.
 
 ## Subjects
 

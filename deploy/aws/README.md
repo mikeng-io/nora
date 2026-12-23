@@ -85,8 +85,8 @@ The stack's outputs say what is left to do:
    `SignInPolicy` opens `/kratos-public/` and `/keto-read/` alone, which is not enough for either.
 4. Put the lines of `SignInToml` into `config.toml`, in the table `[identity.managed]`, in place of
    the same keys there, and take out `kratos_admin_key_env` and `keto_key_env`.
-   [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and what is still missing
-   before a new installation can use them.
+   [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and how and from where a new
+   installation gets its first admin.
 
 When the database's address or its password changes, update the stack with the new address, and then
 choose *Force new deployment* on its service in the ECS console: a running task does not read it
