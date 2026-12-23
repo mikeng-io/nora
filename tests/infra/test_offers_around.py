@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -23,6 +24,7 @@ from nora.infra.sql.item_registration import emission_names
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import PLATFORM_OBJECT_STATE, PLATFORM_OBSERVATION
 from nora.memory import hold_open, remember_internal, remember_kept_here
+from nora.memory.app.offers import OFFER_BUDGET
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.wake import WakePolicy
 from tests.infra.test_graph_read_tools import specs
@@ -45,7 +47,7 @@ WAKE = WakePolicy(quiet_seconds=1, cue_quiet_seconds=1, batch_max=1, max_age_sec
     (KEPT, lambda: remember_internal(KEPT), KEPT, "refused"),
     (KEPT, lambda: remember_kept_here(KEPT, location=True), "", "refused"),
     (KEPT, lambda: remember_kept_here(KEPT, location=True), f"Ask them: {KEPT}", "ok"),
-    ("At 22.281912, 114.158911", lambda: None, "", "refused"),
+    ("At 10.123456, 20.123456", lambda: None, "", "refused"),
     (KEPT, lambda: None, "", "ok"),
 ], ids=["nobody's to hear", "a location, in a room without", "as the asker wrote it",
         "coordinates", "for anybody"])
@@ -165,6 +167,26 @@ async def test_an_offer_about_a_step_stands_on_the_thread_of_its_matter(offers):
     assert threads.pop("Plan the generated dinner") is None  # the step serves it no more
     ((matter_, offer),) = threads.items()
     assert matter_ == "Plan the generated trip" and offer["intention"] == made["intention"]
+
+
+async def test_a_step_with_too_many_links_leaves_the_threads_readable_and_says_so(
+    offers, monkeypatch,
+):
+    make = offers.world.intention
+    matter = await make(ROOM, content="Plan the generated trip")
+    step = await make(ROOM, content="Find a generated place", serves=[matter])
+    for n in range(5):
+        await make(ROOM, content=f"Generated errand {n}", serves=[step])
+    await offers.put([A], matter=step)
+    path = f"/v1/graph/threads?unit={UNIT}"
+    assert (await offers.ask("GET", path))[1]["payload"]["complete"] is True
+    monkeypatch.setattr("nora.memory.app.offers.OFFER_BUDGET", replace(
+        OFFER_BUDGET, anchors=4, candidates=4, edges=8))
+    body = (await offers.ask("GET", path))[1]
+    assert body["outcome"] == "ok" and body["payload"]["complete"] is False
+    (thread,) = body["payload"]["items"]
+    one = (await offers.ask("GET", f"/v1/graph/threads/{thread['id']}"))[1]
+    assert (one["outcome"], one["from"]["complete"]) == ("ok", False)
 
 
 async def test_no_pick_is_taken_while_cards_are_off(offers):

@@ -40,9 +40,10 @@ from nora.memory.domain.time_trigger import aware_instant
 
 _SOURCE = "graph.offers"
 _ORDER = "until,id"
-#: What one step of a read may reach. A read takes as many steps as it needs.
+#: What one step of a read may reach, with room for both ends of each link. A read takes as many
+#: steps as it needs.
 OFFER_BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=8, edges=200, rows=200, seconds=5.0)
+    anchors=200, candidates=200, revision_hops=8, edges=400, rows=200, seconds=5.0)
 #: Offers opened in one step, each with the intention that waits for it.
 _OPENED = 100
 #: Intentions climbed from in one step, which leaves each room for its links.
@@ -177,24 +178,30 @@ async def _replacement(read: MemberRead, holder: GraphRow, offer: str) -> str | 
     return None
 
 
-async def _served(read: MemberRead, steps: Sequence[str]) -> dict[str, list[str]]:
-    """The open intentions each of these serves, at their current revision."""
+async def _served(
+    read: MemberRead, steps: Sequence[str],
+) -> tuple[dict[str, list[str]], bool]:
+    """The open intentions each of these serves, at their current revision, and whether all."""
     served: dict[str, list[str]] = {}
+    whole = True
     for part in _steps(steps, _CLIMBED):
         edges, _ = await read.edge_batch(tuple(part), ("serves",))
-        links = [(row.edge.source, row.edge.target) for row in _whole(edges)
+        whole = whole and edges.status != "partial"
+        links = [(row.edge.source, row.edge.target)
+                 for row in (edges.values if edges.status == "partial" else _whole(edges))
                  if row.edge is not None and row.edge.source in part]
         current = dict(_whole(await read.current(tuple(dict.fromkeys(t for _, t in links)))))
         for source, target in links:
             if (row := current.get(target)) is not None and is_open_intention(row):
                 served.setdefault(source, []).append(row.graph_id)
-    return served
+    return served, whole
 
 
 async def _matters(
     read: MemberRead, intentions: Iterable[str], anchors: Collection[str],
-) -> dict[str, frozenset[str]]:
-    """Which of `anchors` each intention is or serves at any depth, as the viewer may see it."""
+) -> tuple[dict[str, frozenset[str]], bool]:
+    """Which of `anchors` each intention is or serves at any depth, and whether that is all."""
+    whole = True
     found: dict[str, set[str]] = {key: set() for key in intentions}
     reached = {(key, key) for key in found}
     rising = {key: {key} for key in found}
@@ -202,7 +209,8 @@ async def _matters(
         for step in rising.keys() & set(anchors):
             for start in rising.pop(step):
                 found[start].add(step)
-        served = await _served(read, tuple(rising))
+        served, every = await _served(read, tuple(rising))
+        whole = whole and every
         above: dict[str, set[str]] = {}
         for step, starts in rising.items():
             for parent in served.get(step, ()):
@@ -210,7 +218,7 @@ async def _matters(
                     reached.update((start, parent) for start in fresh)
                     above.setdefault(parent, set()).update(fresh)
         rising = above
-    return {key: frozenset(matters) for key, matters in found.items()}
+    return {key: frozenset(matters) for key, matters in found.items()}, whole
 
 
 #: The order of offers: the one that closes first, one with no such time after the others.
@@ -270,18 +278,21 @@ class OfferReads:
 
     async def on_threads(
         self, viewer: str, unit: str, anchors: Collection[str],
-    ) -> Mapping[str, ShownOffer]:
-        """The open offer of each thread by its anchor: one the viewer has still to answer before
-        any other, then the one that closes first. Raises when it cannot be told."""
+    ) -> tuple[Mapping[str, ShownOffer], bool]:
+        """The open offer of each thread by its anchor, one the viewer has still to answer before
+        any other, then the one that closes first; and whether every one was found, which a step
+        with very many links prevents. Raises when it cannot be told."""
         waiting = await self._holders.waiting(unit) if self._taken and anchors else ()
         if not waiting:
-            return {}
-        now = self._guard.read_clock()
+            return {}, True
+        now, whole = self._guard.read_clock(), True
 
         async def _work(read: MemberRead) -> list[_Found]:
+            nonlocal whole
             found = [offer for part in _steps(waiting, _OPENED)
                      for offer in await _admitted(read, part) if offer.is_open(now)]
-            matters = await _matters(read, (offer.holder.graph_id for offer in found), anchors)
+            matters, whole = await _matters(
+                read, (offer.holder.graph_id for offer in found), anchors)
             return [replace(offer, matters=on) for offer in found
                     if (on := matters[offer.holder.graph_id])]
 
@@ -290,7 +301,7 @@ class OfferReads:
                 not offer.can_pick or offer.mine is not None, *_place(offer.until, offer.id))):
             for anchor in offer.matters:
                 best.setdefault(anchor, offer)
-        return best
+        return best, whole
 
     async def list_offers(
         self, viewer: str, *, unit: str, cursor: str | None = None, limit: int = MAX_PAGE_LIMIT,

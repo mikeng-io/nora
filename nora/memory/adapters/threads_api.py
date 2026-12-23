@@ -176,16 +176,20 @@ def _to_detail(shown: ShownThread) -> ThreadDetail:
 async def _with_offers(
     offers: OfferReads | None, viewer: str, read: Read[Any], shown: Sequence[ShownThread],
 ) -> tuple[Read[Any], Mapping[str, OfferItem]]:
-    """The open offer of each thread by its id; a read that cannot tell them is unavailable."""
+    """The open offer of each thread by its id; the read says when it cannot tell every one."""
     if offers is None or not shown:
         return read, {}
     anchors = {address[1]: thread.id for thread in shown if (address := parse_address(thread.id))}
     try:
-        found = await offers.on_threads(viewer, shown[0].unit, anchors)
+        found, whole = await offers.on_threads(viewer, shown[0].unit, anchors)
     except Exception as exc:  # noqa: BLE001 — fail closed; never log unit, viewer or text
         log.error("thread offers failed: error=%s", type(exc).__name__)
         return replace(read, outcome=ReadOutcome.UNAVAILABLE, payload=None, complete=False,
                        failed_sources=("graph.offers",)), {}
+    if not whole:
+        page = read.payload
+        read = replace(read, complete=False, payload=replace(page, complete=False)
+                       if isinstance(page, Page) else page)
     return read, {anchors[anchor]: offer_item(offer) for anchor, offer in found.items()}
 
 
