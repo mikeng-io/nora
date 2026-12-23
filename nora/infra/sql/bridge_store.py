@@ -246,10 +246,11 @@ class SqlBridgeStore:
                          conversation_id: str | None = None,
                          kinds: frozenset[str] | tuple[str, ...] | None = None,
                          platforms: frozenset[str] | None = None,
+                         portal: bool | None = None,
                          ) -> BridgeWork | None:
-        """Claim the earliest unlocked due work. Carry its generation through completions and
-        actions because a reclaimed lease invalidates its prior owner.
-        """
+        """Claim the earliest unlocked due work, of the portal alone or without it as `portal`
+        says. Carry its generation through completions and actions because a reclaimed lease
+        invalidates its prior owner."""
         earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
@@ -269,6 +270,9 @@ class SqlBridgeStore:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
             # platform's work waits, pending, for its promotion.
             cond += [BRIDGE_WORK.c.platform.in_(tuple(sorted(platforms)))]
+        if portal is not None:
+            cond += [(BRIDGE_WORK.c.platform == PORTAL) if portal
+                     else (BRIDGE_WORK.c.platform != PORTAL)]
         if platform is not None:
             cond += [BRIDGE_WORK.c.platform == platform]
         if conversation_id is not None:

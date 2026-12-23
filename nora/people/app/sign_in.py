@@ -36,8 +36,9 @@ _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
 
 
 class CodeSignIn:
-    """Coordinate sign-in code requests (recorded in the background, bounded) and code redemption
-    (verify code -> open Kratos session -> record account binding, or end the session)."""
+    """Coordinate sign-in code requests (recorded in the background, bounded, through `requests`
+    when they have their own way to the database) and code redemption (verify code -> open Kratos
+    session -> record account binding, or end the session)."""
 
     def __init__(
         self,
@@ -46,17 +47,20 @@ class CodeSignIn:
         opener: SessionOpener,
         account_sessions: AccountSessions,
         max_in_flight: int = 32,
+        requests: SignInCodes | None = None,
     ) -> None:
-        if not codes.managed:
+        if not (codes.managed and (requests is None or requests.managed)):
             raise ValueError("sign-in with a code requires managed identity")
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be at least 1")
         self._codes = codes
+        self._requests = requests or codes
         self._opener = opener
         self._account_sessions = account_sessions
         self._max_in_flight = max_in_flight
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
+        self._full = False  # said once when requests fill the queue, and once when it is empty
 
     def request_code(self, *, platform: str, account: str) -> str:
         """Mint a challenge id immediately and record the request on a bounded background task."""
@@ -65,22 +69,33 @@ class CodeSignIn:
         if not account or not account.strip():
             raise ValueError("sign-in account must not be blank")
         challenge_id = uuid.uuid4()
-        if self._closed or len(self._tasks) >= self._max_in_flight:
-            log.warning("sign-in code request skipped: capacity or shutdown")
+        if self._closed:
+            return str(challenge_id)
+        if len(self._tasks) >= self._max_in_flight:
+            if not self._full:
+                log.warning("sign-in code requests skipped: %d are being recorded",
+                            self._max_in_flight)
+            self._full = True
             return str(challenge_id)
         task: asyncio.Task[None] = asyncio.create_task(
             self._record(challenge_id=challenge_id, identifier=account, platform=platform),
             context=contextvars.Context(),
         )
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._recorded)
         return str(challenge_id)
+
+    def _recorded(self, task: asyncio.Task[None]) -> None:
+        self._tasks.discard(task)
+        if self._full and not self._tasks and not self._closed:
+            self._full = False
+            log.info("sign-in code requests taken again")
 
     async def _record(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str,
     ) -> None:
         try:
-            await self._codes.record_request(
+            await self._requests.record_request(
                 challenge_id=challenge_id,
                 identifier=identifier,
                 platform=platform,

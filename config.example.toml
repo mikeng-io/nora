@@ -200,6 +200,12 @@ total_tokens = 10240000
 output_tokens = 120000
 timeout_seconds = 3600.0
 
+[dreamer.budgets.review]     # one scheduled attempt at grading due claims
+turns = 40
+total_tokens = 2048000
+output_tokens = 24000
+timeout_seconds = 900.0
+
 [dreamer.budgets.subagent]
 turns = 200
 total_tokens = 10240000
@@ -825,16 +831,16 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # Only enable methods whose provider authentication the gateway verifies.
 # This key authenticates account-exact requests; it grants no scoped permissions.
 
-# [api.public] — `nora public-door` serves the public API door on its own; off by default.
-# It needs [identity] backend = "managed" and portal_origin, and names what is missing.
-# Run exactly one. Files' bytes come only from [media.rustfs].
+# [api.public] — `nora public-door`, the public API door: one, beside a Nora with these same
+# settings, who sends its sign-in codes ([otp]) and answers its messages. Off by default. It needs
+# [identity] backend = "managed" and portal_origin. Files' bytes come only from [media.rustfs].
 
 # enabled = false
 # host = "127.0.0.1"
 # port = 9111
 
 # portal_origin = "https://portal.example"   # the portal's exact origin
-# pool_size = 4                    # requests' connections, no overflow; +2 beside them
+# pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.

@@ -148,6 +148,12 @@ class MediaObject:
         """
         return bool(self.title or self.description or self.content)
 
+    @property
+    def reading_given_up(self) -> bool:
+        """Whether reading it ended without a reading, unlike one nobody has read yet."""
+        mark = (self.provenance or {}).get("reading")
+        return isinstance(mark, dict) and mark.get("state") == "gave_up"
+
     # Generated-media accessors return null equivalents for objects that were not generated.
     @property
     def prompt(self) -> str:

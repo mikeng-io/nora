@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import redis.asyncio as aioredis
-import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import _link, _now_ms
 from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
@@ -102,24 +102,23 @@ class StreamReader:
         self._metrics = metrics
         self._consumer = consumer or f"nora-{uuid.uuid4().hex[:8]}"
         self._stop = asyncio.Event()
+        self.outage = Outage(f"stream reader {self.stream}")
 
     async def run(self) -> None:
         if self._wait_live is not None:
             await self._wait_live()
         while not self._stop.is_set():
-            async with self._store.advisory_lock(
-                    READER_NS, self.stream) as elected:
-                if not elected:
-                    await asyncio.sleep(2.0)
-                    continue
-                try:
+            try:
+                async with self._store.advisory_lock(
+                        READER_NS, self.stream) as elected:
+                    if not elected:
+                        self.outage.worked(self)
+                        await asyncio.sleep(2.0)
+                        continue
                     await ensure_group(self._redis, self.stream)
                     await self._read()
-                except (aioredis.RedisError, sa.exc.SQLAlchemyError) as exc:
-                    log.warning(
-                        "stream reader %s: transient failure (%s), retrying",
-                        self.stream, type(exc).__name__)
-                    await asyncio.sleep(2.0)
+            except Exception as exc:  # noqa: BLE001 — the reader ends only on stop; what it read and did not register is read again
+                await self.outage.wait(self, exc)
 
     async def _drain_pending(self) -> None:
         """Register every delivered unacknowledged entry in stream order before taking new ones."""
@@ -140,6 +139,7 @@ class StreamReader:
 
     async def _read(self) -> None:
         await self._drain_pending()
+        self.outage.worked(self)
         while not self._stop.is_set():
             claimed: Any = await self._redis.xautoclaim(
                 self.stream, CONSUMER_GROUP, self._consumer,

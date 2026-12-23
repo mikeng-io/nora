@@ -83,9 +83,12 @@ class SqlBindingStore:
 
     def __init__(
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
-        linked: Linked | None = None,
+        linked: Linked | None = None, lock_engine: AsyncEngine | None = None,
     ) -> None:
         self._engine = engine
+        # Holds the lock while the reads and writes under it use `engine`: a store whose engine
+        # is small is given another here, or the two would wait for each other.
+        self._lock_engine = lock_engine or engine
         self._mutation_lock = asyncio.Lock()
         self._membership_left = membership_left
         self._linked = linked
@@ -93,7 +96,7 @@ class SqlBindingStore:
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
         # ponytail: one store per engine; queue locally so lock waiters cannot exhaust its pool.
-        async with self._mutation_lock, self._engine.begin() as connection:
+        async with self._mutation_lock, self._lock_engine.begin() as connection:
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))

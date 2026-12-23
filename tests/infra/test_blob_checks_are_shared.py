@@ -154,6 +154,20 @@ async def test_everyone_who_asks_for_a_file_awaits_its_one_check_and_one_may_lea
     assert len(door.client.parts) == 4, "nothing is read for the client that left"
 
 
+async def test_a_caller_cancelled_in_the_shared_check_ends_it_for_nobody_else(door: Door) -> None:
+    _, sha = await door.show(picture(2 * PIECE_BYTES))
+    let_go = door.client.hold(sha)
+    first, second = (asyncio.ensure_future(door.store.open(key=sha)) for _ in range(2))
+    await until(lambda: door.there(sha) == 2)
+
+    first.cancel()
+    await asyncio.wait([first])
+    let_go.set()
+
+    assert first.cancelled() and (await second) is not None
+    assert door.client.whole == [sha]
+
+
 async def test_a_failed_check_fails_all_who_await_it_and_is_not_remembered(door: Door) -> None:
     data = picture(2 * PIECE_BYTES)
     path, sha = await door.show(data)
@@ -292,10 +306,31 @@ async def test_a_download_is_counted_once_as_what_became_of_it(door: Door) -> No
     left.leave()
     await until(lambda: door.counted("ok") == 1)
 
+    # One that leaves while its next piece waits for a thread was not broken off by the door.
+    leaves = await door.ask(path)
+    before = len(door.client.parts)
+    await until(lambda: len(door.client.parts) > before)
+    pieces, begun, let_go = door.pools[0], threading.Event(), threading.Event()
+
+    def _keeps_the_thread() -> None:
+        begun.set()
+        assert let_go.wait(60), "a guard against a hang, not a bar"
+
+    ahead = asyncio.ensure_future(pieces.run(_keeps_the_thread))
+    await until(begun.is_set)
+    taking = asyncio.ensure_future(leaves.reader.read())
+    await until(lambda: bool(pieces._free._waiters))
+    leaves.leave()
+    await asyncio.wait([taking])
+    let_go.set()
+    await ahead
+    await until(lambda: door.counted("ok") == 2)
+    assert door.counted("broken_off") == 1
+
     stopped = await door.ask(path)
     before = len(door.client.parts)
     await until(lambda: len(door.client.parts) > before + 1)
     await door.runner.shutdown()
     await until(lambda: door.counted("broken_off") == 2)
-    assert (door.counted("ok"), door.counted("unavailable")) == (1, 0)
+    assert (door.counted("ok"), door.counted("unavailable")) == (2, 0)
     stopped.leave()

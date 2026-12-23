@@ -115,10 +115,11 @@ class _FixedRevisions:
 
 def _registration(
     *, multiple: bool = False, clock=None, emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
+    also: tuple[str, ...] = (),
 ) -> SqlItemRegistration:
-    owner = PersonRef(_PERSON, "Generated")
     people = Persons(
-        {_PERSON: owner}, {("signal", _AUTHOR): _PERSON},
+        {known: PersonRef(known, "Generated") for known in (_PERSON, *also)},
+        {("signal", _AUTHOR): _PERSON},
         life360=(Life360Membership(_PERSON, "test-member", _CIRCLE),),
     )
     primary = Conversation("signal", frozenset({_ROOM}), frozenset({_PERSON}), unit=_UNIT)

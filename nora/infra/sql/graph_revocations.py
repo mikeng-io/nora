@@ -358,6 +358,8 @@ async def install_revocations_in(
         {"unit": unit, "key_kind": kind, "key_value": key}
         for unit, kind, key in (*overlay.keys, ("", _MARK, mark))
     ])
+    # The guard keeps one plan a session: made without these rows' counts, it reads them all.
+    await conn.execute(sa.text("ANALYZE graph_restore_revocation"))
     await conn.execute(sa.delete(GRAPH_SEARCH).where(sa.func.nora_graph_revoked(
         GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.graph_id,
     )))

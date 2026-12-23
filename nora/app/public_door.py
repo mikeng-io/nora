@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import aiohttp
 from aiohttp import web
 
+from nora.access import EmptyPersons
 from nora.app.api import (
     build_public_door,
     live_changes,
@@ -32,7 +33,7 @@ from nora.app.api import (
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
-from nora.app.composition_stores import build_doctrine, circle_observations
+from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -45,16 +46,21 @@ from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.people import (
+    AccountSessions,
+    CodeSignIn,
     KratosSessionAuthority,
+    KratosSessionOpener,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -63,9 +69,11 @@ from nora.people import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
+    from nora.app.otp import OtpService
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
     from nora.domain.blobs import CheckedBlobs
+    from nora.domain.managed_ports import BindingStore
     from nora.people import ManagedServices
     from nora.policy import Policy
 
@@ -74,7 +82,7 @@ log = logging.getLogger("nora.app.public_door")
 Close = Callable[[], Awaitable[None]]
 
 #: How many music searches run at once, how many reads of a piece of a file, and how many checks
-#: of a whole file before it is first sent.
+#: of a whole file.
 SEARCH_THREADS = 4
 FILE_THREADS = 8
 CHECK_THREADS = 4
@@ -106,6 +114,8 @@ class DoorParts:
     policy: Policy
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
+    #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
+    sign_in: CodeSignIn | None
     documents: SqlDocumentStore
     exports: SqlComputerExportStore
     claims: Any
@@ -138,16 +148,17 @@ class DoorParts:
 
 
 async def close_each(closes: Iterable[Close]) -> None:
-    """Run every close even when one fails, then raise the first failure."""
-    failures: list[BaseException] = []
+    """Run every close even when one fails, then raise in fixed words: a failure's own message
+    may name a host or a key, so only its class is logged."""
+    failed = False
     for close in closes:
         try:
             await close()
         except Exception as exc:  # noqa: BLE001 — the rest still close; raised below
             log.error("public door: a close failed (%s)", type(exc).__name__)
-            failures.append(exc)
-    if failures:
-        raise failures[0]
+            failed = True
+    if failed:
+        raise PublicDoorError("a part of the public door did not close")
 
 
 async def open_door_parts(
@@ -159,10 +170,8 @@ async def open_door_parts(
     owned: list[Close] = []
     try:
         if shared is None:
-            shared = await _own_shared(cfg, engine, policy, owned)
-        searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
-        owned.append(searches.aclose)
-        return _parts(cfg, engine, policy, database_url, shared, searches, tuple(owned))
+            shared = await _own_shared(cfg, engine, policy, database_url, owned)
+        return _parts(cfg, engine, policy, database_url, shared, owned)
     except BaseException:
         with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
             await close_each(reversed(owned))
@@ -170,7 +179,7 @@ async def open_door_parts(
 
 
 async def _own_shared(
-    cfg: Config, engine: AsyncEngine, policy: Policy, owned: list[Close],
+    cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, owned: list[Close],
 ) -> SharedParts:
     session = aiohttp.ClientSession()
     owned.append(session.close)
@@ -184,6 +193,7 @@ async def _own_shared(
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
             recognition_erasers=recognition_erasers(),
+            lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
         )
     except ValueError:
         raise PublicDoorError(
@@ -195,6 +205,45 @@ async def _own_shared(
     blobs = _blob_store(cfg, owned)
     return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
                        session=session)
+
+
+def _beside(
+    cfg: Config, database_url: str, name: str, connections: int, owned: list[Close],
+) -> AsyncEngine:
+    """Connections beside the requests' pool, for work that must not wait for that pool."""
+    seconds = cfg.api.public.statement_timeout_seconds
+    engine = create_sql_engine(
+        database_url, pool_size=connections, pool_timeout=seconds,
+        session_settings={"statement_timeout": str(int(seconds * 1000)), "application_name": name})
+    owned.append(engine.dispose)
+    return engine
+
+
+def _sign_in(
+    cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
+    database_url: str, owned: list[Close],
+) -> CodeSignIn | None:
+    """The sign-in steps while `[otp]` is on; the Nora that holds the platform makes the code."""
+    if not cfg.otp.enabled:
+        return None
+    secret = cfg.credentials.get(cfg.otp.secret_env, "").strip()
+    if not secret:
+        log.warning("public door: the sign-in steps are unavailable, [otp] secret_env is unset")
+        return None
+    managed = shared.managed
+
+    def _codes(engine: AsyncEngine, bindings: BindingStore) -> OtpService:
+        return code_service(
+            cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
+            doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
+            bindings=bindings, registry=managed.registry)
+
+    # Recording takes longer for a registered account, so it takes nothing a request waits for.
+    # Requests past a full queue are dropped: one connection loses real ones in a flood.
+    beside = _beside(cfg, database_url, "nora_public_door_codes", 4, owned)
+    return CodeSignIn(codes=_codes(engine, managed.bindings), opener=opener,
+                      requests=_codes(beside, SqlBindingStore(beside)),
+                      account_sessions=AccountSessions(managed.bindings, managed.registry))
 
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
@@ -241,10 +290,12 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
 
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
-    searches: BlockingPool, owned: tuple[Close, ...],
+    owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "music", "people")}
+    searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
+    owned.append(searches.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
@@ -264,6 +315,9 @@ def _parts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
         kratos_public=kratos_public,
+        sign_in=_sign_in(cfg, engine, shared,
+                         KratosSessionOpener(public=kratos_public, admin=kratos_admin),
+                         database_url, owned),
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -281,10 +335,11 @@ def _parts(
         statement_reads=SqlStatementReads(engine),
         roster_services={
             name: service.sources for name, service in cfg.identity.provisioning.items()},
-        # Until a runner answers, a message is never recorded here: the read-back's two reads
-        # use the engine alone, so the store gets nothing the audit store's writes need.
+        # Written as Nora's own store writes a person's line: owned, registered in the graph.
         portal_lines=SqlPortalLines(
-            records=SqlRecordStore(engine),
+            records=SqlRecordStore(
+                engine, metrics=shared.metrics, mention_persons=access.resolve_ref,
+                direct_owner=access.direct_owner, registration=registration),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
@@ -296,7 +351,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
-        owned=owned,
+        owned=tuple(owned),
     )
 
 
@@ -310,9 +365,9 @@ def _key(cfg: Config, name: str) -> str | None:
 
 
 def public_door(parts: DoorParts) -> web.Application:
-    """The public door over `parts`: every person route, the sign-in steps each unavailable since
-    no code can be sent from here, a portal message unavailable until a runner answers it, and
-    the change stream, whose listener opens and closes with the door."""
+    """The public door over `parts`: every person route, the sign-in steps, unavailable without
+    `sign_in`, and the change stream, whose listener opens and closes with the door. It records
+    a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     routes = public_routes(
@@ -332,7 +387,10 @@ def public_door(parts: DoorParts) -> web.Application:
         memory_operations=parts.memory_operations, claims=parts.claims,
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
-        direct_access=access, primary_unit=unit, portal_answered=False,
+        direct_access=access, primary_unit=unit,
+        # Every Nora runs the turns of the portal rooms her policy makes, and it makes them
+        # only with a primary unit: without one, a message is unavailable.
+        portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition,
     )
@@ -345,6 +403,7 @@ def public_door(parts: DoorParts) -> web.Application:
                            music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
-        sessions=parts.sessions, sign_in_unavailable=True, portal_origin=parts.portal_origin,
+        sessions=parts.sessions, sign_in=parts.sign_in,
+        sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
     )

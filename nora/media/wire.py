@@ -20,6 +20,7 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.video import VIDEO_KIND
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
@@ -169,6 +170,7 @@ def describers(
             spawn=_spawn,
             stickers_enabled=cfg.media.sticker_descriptions,
             max_concurrent=cfg.media.comprehension_max_concurrent,
+            owed=SqlOwedReadings(engine),
         )
     # Disabled transcription records bare handles. Enabled voice notes use local STT.
     transcriber = None
