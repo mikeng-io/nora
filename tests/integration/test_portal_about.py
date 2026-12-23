@@ -142,7 +142,7 @@ class About:
 
     async def name(self) -> str | None:
         """What Ada's one line says it was asked about is called."""
-        mine, = [m for m in (await self.page())["payload"]["items"] if m["said_by"] == "person"]
+        mine, = [m for m in (await self.page())["payload"]["items"] if m["author"] == "person"]
         return mine["about"]["name"]
 
     async def prompt(self, reader: Any = None) -> str:

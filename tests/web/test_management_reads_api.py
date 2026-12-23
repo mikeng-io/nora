@@ -212,7 +212,7 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     assert id_list["scope"] == {"kind": "self"}
     assert id_list["payload"]["complete"] is True
     assert id_list["payload"]["next_cursor"] is None
-    alice = {"id": "alice", "display_name": "Alice", "recognition": None}  # not wired: null
+    alice = {"id": "alice", "name": "Alice", "recognition": None}  # not wired: null
     assert id_list["payload"]["items"] == [alice]
 
     id_item = await (await client.get("/v1/management/identities/alice", headers=HEADERS_A)).json()
@@ -220,7 +220,7 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     assert id_item["payload"] == alice
 
     bob_list = await (await client.get("/v1/management/identities", headers=HEADERS_B)).json()
-    assert bob_list["payload"]["items"] == [{**alice, "id": "bob", "display_name": "Bob"}]
+    assert bob_list["payload"]["items"] == [{**alice, "id": "bob", "name": "Bob"}]
 
     acct_resp = await client.get("/v1/management/accounts", headers=HEADERS_A)
     assert acct_resp.status == 200

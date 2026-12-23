@@ -102,17 +102,19 @@ class SendMessageOperation(BaseModel):
 
 
 class MessageOperationItem(BaseModel):
-    """One recorded message: its operation, and the line `GET /v1/graph/messages` shows."""
+    """One recorded message: its operation, and as `subject` the line
+    `GET /v1/graph/messages` shows."""
 
     id: str
     kind: Literal["message"]
-    message_id: str
+    subject: str
+    outcome: Literal["complete"]
     recorded_at: datetime
 
 
 def _to_item(record: PortalMessageRecord) -> MessageOperationItem:
-    return MessageOperationItem(id=str(record.id), kind="message", message_id=record.message_id,
-                                recorded_at=record.recorded_at)
+    return MessageOperationItem(id=str(record.id), kind="message", subject=record.message_id,
+                                outcome="complete", recorded_at=record.recorded_at)
 
 
 def _person(caller: Any) -> str:

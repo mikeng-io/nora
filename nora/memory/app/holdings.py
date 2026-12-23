@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
-from nora.domain.api import InvalidCursorError, Page, Read
+from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read
 from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
@@ -87,12 +87,6 @@ Words = Literal["sent", "not_sent", "direct_room", "none"]
 
 
 @dataclass(frozen=True)
-class ShownRoom:
-    id: str
-    name: str | None
-
-
-@dataclass(frozen=True)
 class ShownLine:
     type: str
     to: str
@@ -108,7 +102,7 @@ class ShownHolding:
     at: datetime | None
     by: str | None
     people: tuple[ActivePerson, ...]
-    room: ShownRoom | None
+    room: NamedRoom | None
     state: HoldingState | None
     reasoning: str | None
     confidence: str | None
@@ -130,7 +124,7 @@ class _Found:
 
     rows: tuple[GraphRow, ...]
     lines: Mapping[str, tuple[GraphEdge, ...]]
-    rooms: Mapping[str, ShownRoom]
+    rooms: Mapping[str, NamedRoom]
     now: datetime
     complete: bool = True
     more: bool = False
@@ -348,15 +342,15 @@ class HoldingReads:
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
 
-    def _rooms(self, read: MemberRead, rows: Iterable[GraphRow]) -> dict[str, ShownRoom]:
+    def _rooms(self, read: MemberRead, rows: Iterable[GraphRow]) -> dict[str, NamedRoom]:
         # Only a shared room the viewer may view now is named, under the rooms list's id.
-        rooms: dict[str, ShownRoom] = {}
+        rooms: dict[str, NamedRoom] = {}
         for ref in {row.origin_room for row in rows if row.origin_room}:
             place = place_room(read.scope, ref)
             if place is None or place[1] is not None or place[0] not in read.scope.rooms:
                 continue
-            name = self._guard.room_name(ref, read.snapshot.rooms, self._room_label)
-            rooms[ref] = ShownRoom(room_handle(place[0]), name)
+            named = self._guard.room(ref, read.snapshot.rooms, self._room_label)
+            rooms[ref] = NamedRoom(room_handle(place[0]), named.name if named else None)
         return rooms
 
     def _render(

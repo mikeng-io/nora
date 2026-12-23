@@ -12,12 +12,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, TypeVar
 
-from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
+from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed_ports import BindingStore
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ActivePerson,
     NotVisible,
+    PrimaryRoom,
     ReleaseGuard,
     RoomKey,
     RoomLabel,
@@ -130,7 +131,7 @@ class ShownDeed:
 class ShownThread:
     id: str
     unit: str
-    room: str | None
+    room: NamedRoom | None
     kind: ThreadKind
     text: str | None
     state: ThreadState
@@ -200,6 +201,7 @@ class ThreadReads:
         viewer_access: MemberAccess,
         screen: TextScreen,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -208,6 +210,7 @@ class ThreadReads:
         self._graph = graph
         self._viewer_access = viewer_access
         self._room_label = room_label
+        self._primary_room = primary_room
         self._timeout = read_timeout
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
 
@@ -312,7 +315,8 @@ class ThreadReads:
         rests = draft.rests if detail else ()
         return ShownThread(
             id=draft.key.address, unit=draft.unit,
-            room=self._guard.room_name(anchor.origin_room, draft.rooms, self._room_label),
+            room=self._guard.room(anchor.origin_room, draft.rooms, self._room_label,
+                                  self._primary_room),
             kind="intention" if anchor.kind == "intention" else "situation",
             text=self._text(anchor), state="open" if is_open(anchor) else "settled",
             reasoning=None if account else reasoning(anchor),
