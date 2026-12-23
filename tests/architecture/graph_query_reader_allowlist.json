@@ -396,9 +396,9 @@
   {
     "module": "nora.conversation.adapters.drafts_store",
     "symbol": "_stands",
-    "fingerprint": "928aa3ab25dafc15da58",
+    "fingerprint": "4a07b6ad930da2c683ed",
     "count": 1,
-    "owner": "0384919fd13b357e5f04",
+    "owner": "bf5f03ca9943e0a3a0af",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Tests that the asking message, found by its id, is live, visible and not forgotten; one yes or no inside a draft's own statement."

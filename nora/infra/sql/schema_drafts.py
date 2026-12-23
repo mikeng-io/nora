@@ -41,7 +41,8 @@ DRAFTS = sa.Table(
     ),
     sa.CheckConstraint(
         "(approval_id IS NULL) = (approved_at IS NULL) "
-        "AND (approval_id IS NULL) = (state IN ('waiting', 'lapsed')) "
+        "AND (approval_id IS NULL OR state NOT IN ('waiting', 'lapsed')) "
+        "AND (approval_id IS NOT NULL OR state IN ('waiting', 'lapsed', 'uncertain')) "
         "AND (claimed_at IS NOT NULL OR state NOT IN ('sending', 'sent', 'uncertain'))",
         name="ck_drafts_approval",
     ),

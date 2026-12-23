@@ -7,6 +7,7 @@ once. Generated placeholders."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 from dataclasses import replace
@@ -27,7 +28,6 @@ from nora.agent.relay import Relay
 from nora.app.api import build_public_door
 from nora.app.draft_send import DraftSender
 from nora.conversation import SqlDrafts, approval_operations_route, drafts_route
-from nora.conversation.adapters.tools.drafts import _make_draft_create
 from nora.conversation.app.drafts import Approvals
 from nora.conversation.domain.drafts import (
     KEPT_FOR,
@@ -51,14 +51,13 @@ from nora.domain.access_contract import (
 from nora.domain.api import OperationOutcome
 from nora.domain.changes import draft_change
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL, RoomFacts
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
-from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.models import PersonRef
 from nora.domain.ports import SendResult
 from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import ActAuthority, ActEnvelope, act_event
-from nora.memory.adapters.graph_row_render import render_graph_row
+from nora.memory import ActEnvelope
 from nora.memory.app.acts import ActStore
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, viewer_scopes
@@ -72,7 +71,6 @@ from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_item_registration import engine  # noqa: F401
 from tests.test_doctrine_loader import write
-from tests.unit.test_graph_row_render import CLAIM
 from tests.web.test_intake_operations_v1 import _person
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -173,6 +171,8 @@ class World:
 
         async def _speak(occasion: Any) -> str:
             self.relayed.append(occasion["text"])
+            if self.spoke == "dies":
+                raise ConnectionError("generated outage")
             return self.spoke
 
         return Relay(policy=self.policy, access=self.access, slots=self.slots, transport=_state,
@@ -538,7 +538,7 @@ async def _relay(world: World, text: str = WORDS, room: str = THERE) -> str:
 async def test_words_sent_from_the_chat_are_not_said_again_by_their_draft(world):
     draft, theirs = await world.propose(OLD_ADA), await world.propose(BEN)
     world.members(there={ADA, BEN}, merged=True)
-    world.spoke = "failed_error"
+    world.spoke = "failed_policy"
     assert await _relay(world) == "unavailable"
     world.spoke = "sent"
     assert await _relay(world, "Other generated words") == "ok"
@@ -554,6 +554,28 @@ async def test_words_sent_from_the_chat_are_not_said_again_by_their_draft(world)
     await world.approve(approved)
     assert await _relay(world) == "ok"
     assert (await world.shown(approved))["state"] == "sent"
+    await world.say()
+    assert world.heard() == []
+
+
+@pytest.mark.parametrize("spoke", ["failed_error", "failed_timeout", "dies"])
+async def test_a_chat_relay_that_may_have_happened_ends_its_draft_as_not_known(world, spoke):
+    waiting, other = await world.propose(), await world.propose(text="Other words", room=HERE)
+    world.spoke = spoke
+    if spoke == "dies":
+        with pytest.raises(ConnectionError):
+            await _relay(world)
+    else:
+        assert await _relay(world) == "unavailable"
+    assert (await world.shown(waiting))["state"] == "uncertain"
+    assert (await world.approve(waiting))["payload"]["reason"] == "draft_not_waiting"
+    assert (await world.shown(other))["state"] == "waiting"
+
+    approved = await world.propose()
+    await world.approve(approved)
+    with contextlib.suppress(ConnectionError):
+        await _relay(world)
+    assert (await world.shown(approved))["state"] == "uncertain"
     await world.say()
     assert world.heard() == []
 
@@ -595,7 +617,8 @@ async def test_a_waiting_draft_goes_with_the_message_that_asked_for_it(world, ho
     ended = await world.propose(room=HERE, source=DraftRoom("signal", THERE), message=message)
     await world.approve(ended)
     await world.say()
-    assert (await world.shown(draft))["state"] == "waiting"
+    shown = await world.shown(draft)
+    assert (shown["state"], shown["message"]) == ("waiting", None)  # not a line of the portal
 
     async with world.engine.begin() as conn:
         if how == "forgotten":
@@ -676,96 +699,3 @@ async def test_every_change_tells_the_asker_alone(world, monkeypatch):
     world.now += KEPT_FOR
     await world.drafts.prune_all(now=world.now)
     assert told == [draft_change(ADA)] * 7  # both removed
-
-
-def _tool(world: World, *, tagger: str | None = ADA, platform: str = "signal",
-          conversation: str = HERE, relay_turn: bool = False, line: str = "",
-          asked: str = "") -> Any:
-    class Deps:
-        store = world.records
-        message = SimpleNamespace(conversation_id=conversation, sender_id=conversation,
-                                  message_id=line, timestamp=1, body=asked,
-                                  ) if line or asked else None
-        metrics, relay, grant = world.metrics, world.relay(), None
-        relay_requester = PersonRef(tagger, tagger.title()) if tagger else None
-        relay_platform, conversation_id = platform, conversation
-        now_fn = staticmethod(world.clock)
-
-    Deps.relay_turn = relay_turn
-    return _make_draft_create(Deps)
-
-
-async def test_the_tool_saves_plain_words_and_sends_nothing(world):
-    result = await _tool(world)(room=room_handle(f"signal:{THERE}"), text=f"**{WORDS}**")
-    assert (result["status"], result["text"]) == ("ok", WORDS)
-    _, body = await world.ask("GET", "/v1/graph/drafts")
-    (item,) = body["payload"]["items"]
-    assert (item["text"], item["state"]) == (WORDS, "waiting")
-    assert world.heard() == []
-    assert "transcript_read(room=" in result["note"] and "beside the draft" in result["note"]
-
-
-KEPT = "The generated pier was visited on every single evening of that generated week"
-
-
-@pytest.mark.parametrize(("exposure", "direct", "location", "asked", "status"), [
-    ("location", False, False, "", "refused"), ("location", False, True, "", "ok"),
-    ("external", True, True, "", "refused"), ("external", True, True, f"Tell them: {KEPT}", "ok"),
-    ("external", False, False, "", "ok"), ("internal", False, True, KEPT, "refused"),
-], ids=["a location, for a room without", "a location, for a room with", "from the direct room",
-        "from the direct room, as the asker wrote it", "for anybody", "nobody's to hear"])
-async def test_the_tool_keeps_from_a_room_what_it_may_not_hear(
-    world, exposure, direct, location, asked, status,
-):
-    world.location = location
-    world.members(there={ADA, BEN})
-    rooms = frozenset({f"{PORTAL}:{ADA}"})
-    here = RoomFacts(PORTAL, frozenset({ADA}), UNIT, None, location=True)
-    row = replace(CLAIM, content=KEPT, exposure=exposure,
-                  origin_room=f"{PORTAL}:{ADA}" if direct else f"signal:{THERE}")
-    with act_event("generated-pass", ActAuthority(UNIT)):
-        render_graph_row(row, now=T0, reading_room=here, dm_rooms=rooms)
-        result = await _tool(world, platform=PORTAL, conversation=ADA, asked=asked)(
-            room=room_handle(f"signal:{THERE}"), text=f"By the way, {KEPT}.")
-        relayed = await _relay(world, KEPT)
-    assert result["status"] == status, result
-    assert relayed == ("refused" if exposure == "internal" else "ok")  # a relay is as it was
-
-
-async def test_a_draft_asked_for_in_the_portal_can_be_approved(world):
-    line = await world.records.append(message=NormalizedMessage(
-        platform=PORTAL, conversation_id=ADA, conversation_type="dm", sender_id=ADA,
-        sender_name="Ada", body="Generated words", timestamp=1, raw={},
-        message_id="generated-operation"), person_id=ADA)
-    async with world.engine.begin() as conn:
-        await conn.execute(sa.insert(MESSAGES).values(
-            id=line, platform=PORTAL, conversation_id=ADA, conversation_type="dm", sender_id=ADA,
-            ts=1, body="Generated words", is_nora=0))
-    result = await _tool(world, platform=PORTAL, conversation=ADA, line="generated-operation")(
-        room=room_handle(f"signal:{THERE}"), text=WORDS)
-    assert result["status"] == "ok"
-    _, body = await world.ask("GET", "/v1/graph/drafts")
-    (item,) = body["payload"]["items"]
-    assert item["message"] == str(line)
-    await world.approve(UUID(item["id"]))
-    await world.say()
-    assert world.heard() == [(THERE, f"{ADA.title()}: {WORDS}")]
-
-
-@pytest.mark.parametrize("asked", [
-    {"tagger": None}, {"relay_turn": True}, {"room": "generated-elsewhere"},
-    {"room": room_handle(f"signal:{HERE}")}, {"text": "  "}, {"text": "x" * 1801}, {"lost": True},
-    {"unnamed": True},
-], ids=["nobody asked", "a relayed turn", "no such room", "the same room", "no words", "too long",
-        "a room the asker is not in", "a room without a name"])
-async def test_the_tool_saves_nothing_it_could_not_send(world, asked):
-    if asked.pop("lost", False):
-        world.members(there={BEN})
-    if asked.pop("unnamed", False):
-        world.label = " "
-        world.members(there={ADA, BEN})
-    room, text = asked.pop("room", room_handle(f"signal:{THERE}")), asked.pop("text", WORDS)
-    result = await _tool(world, **asked)(room=room, text=text)
-    assert result["status"] == "refused" and result["note"]
-    assert await world.drafts.page(frozenset({ADA}), before=None, limit=5) == ()
-

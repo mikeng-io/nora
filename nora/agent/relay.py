@@ -22,6 +22,8 @@ from .markdown import render_markdown
 log = logging.getLogger("nora.agent.relay")
 
 RELAY_METRIC = "nora_relay_total"
+#: The ends of a relay's turn that prove the room heard nothing; any other but `sent` is not known.
+_NOTHING_SAID = frozenset({"failed_policy", "silent"})
 
 
 def _key(name: str) -> str:
@@ -283,14 +285,18 @@ class Relay:
         self._count("ok" if outcome == "sent" else "failed")
         return outcome
 
-    async def _end_draft(self, room: Conversation, requester: PersonRef, text: str) -> None:
-        """These words went out, so a draft of them must not say them again."""
+    async def _end_draft(
+        self, room: Conversation, requester: PersonRef, text: str, outcome: str,
+    ) -> None:
+        """A draft of words that went out, or may have, must not say them again."""
+        if self.drafts is None or outcome in _NOTHING_SAID:
+            return
         try:
             person = requester.person_id
             await self.drafts.said(
                 frozenset({person, *await self._access.former_persons(person)}),
-                room.platform, room.primary_id, render_markdown(text).text)
-        except Exception as exc:  # noqa: BLE001 — the relay went; never log the words
+                room.platform, room.primary_id, render_markdown(text).text, known=outcome == "sent")
+        except Exception as exc:  # noqa: BLE001 — the relay is over; never log the words
             log.error("draft not ended after its relay: %s", type(exc).__name__)
 
     async def send(
@@ -332,8 +338,10 @@ class Relay:
                     from_platform=from_platform,
                 )
             )
-            if outcome == "sent" and self.drafts is not None:
-                await self._end_draft(destination, cleared.requester, text)
+            await self._end_draft(destination, cleared.requester, text, outcome)
+        except BaseException:
+            await self._end_draft(destination, cleared.requester, text, "")
+            raise
         finally:
             # One call in a `finally` (the tag path's and the tick's rule): a
             # turn that dies must not strand whatever queued behind it.

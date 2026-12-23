@@ -111,13 +111,15 @@ They see which room it is for, by name and network; a room without a name gets n
   said. Any change makes a new draft, and the one it replaces can no longer be
   approved. One person has at most one draft waiting for a room, wherever they asked.
 - What Nora read to write the words is known only to the pass that wrote them. So
-  when the draft is made, the words are held against every row that pass read, by
-  what the room they go to may hear: nothing internal, nothing from a direct room,
-  and nothing of a location where the room has none. What the asker wrote in the
+  when the draft is made, the words are held against the rows of memory that pass
+  read, quoted as written, by what the room they go to may hear: nothing internal,
+  nothing from a direct room, and nothing of a location where the room has none.
+  The asker reads the rest before approving it. What the asker wrote in the
   message that asked is theirs to pass on. Before they leave only what
   the words show by themselves is asked again: doctrine, identifiers and the room.
 - Saying the same words there another way, as when the asker tells Nora in chat to
-  send them, ends the draft.
+  send them, ends the draft. When it is not known whether they were said that way, the
+  draft reads as not known too, so that approving it later cannot say them twice.
 - An approval is used once and lapses with its draft. A draft lapses when it was not
   approved in time. An approved one that could not leave soon after is reported as not
   sent: words are never said long after they were meant.
