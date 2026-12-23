@@ -316,11 +316,15 @@ class EngagementPipeline:
                     verdict = admission.run(
                         message=message, identity=identity,
                         debounce=self._debounce, slots=self._slots,
-                        metrics=self._metrics, slot_key=slot_key,
+                        metrics=self._metrics, slot_key=slot_key, note=False,
                     )
                 annotate(**{"nora.admission": verdict.name})
                 if admission_sink is not None:
                     await admission_sink(verdict.name)
+                if verdict is not Admission.REJECTED:
+                    # Only now, because a try that stored no verdict is tried again at once and
+                    # is no repeat. The slot keeps another tag of the room out until here.
+                    self._debounce.note((message.platform, message.conversation_id))
             else:
                 verdict = Admission[persisted_admission["verdict"]]
                 annotate(**{"nora.admission": f"{verdict.name} (persisted)"})
