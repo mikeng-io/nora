@@ -155,7 +155,15 @@ async def _video_create__prepare(c):
     c.references: list[VideoReference] = []
     c.frame: VideoReference | None = None
     c.codes = [*c.wanted, *([c.first_frame] if c.first_frame is not None else [])]
-    return await _video_create__resolve_references(c)
+    try:
+        return await _video_create__resolve_references(c)
+    except _UnreadableReferenceError:
+        _record(c.metrics, c.tool, "unavailable", reason="reference_unread")
+        return True, None, {
+            "status": "unavailable",
+            "note": "I couldn't check that photo, clip or voice note just now, so I can't say "
+                    "whether I have it. Nothing was started.",
+        }
 
 
 async def _video_create__resolve_references(c):
@@ -177,16 +185,7 @@ async def _video_create__resolve_references(c):
                 },
             )
         c.marker = _handle_hex(c.code)
-        try:
-            c.held = (await c._held_media(c.marker, c.tool)
-                      if len(c.marker) >= HANDLE_CHARS else None)
-        except _UnreadableReferenceError:
-            _record(c.metrics, c.tool, "unavailable", reason="reference_unread")
-            return True, None, {
-                "status": "unavailable",
-                "note": "I couldn't check that photo, clip or voice note just now, so I can't say "
-                        "whether I have it. Nothing was started.",
-            }
+        c.held = await c._held_media(c.marker, c.tool) if len(c.marker) >= HANDLE_CHARS else None
         if c.held is None:
             _record(c.metrics, c.tool, "nothing_found", reason="reference_not_held")
             return (
