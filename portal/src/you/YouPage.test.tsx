@@ -745,6 +745,18 @@ test("their public posts are read until they say no, which needs no proof; a yes
   expect(sent.map((s) => s.kind)).toEqual(["turn_off_social_reading", "turn_on_social_reading"]);
 });
 
+test("while it is not known yet whether she reads them, and where it cannot be read, that is said and nothing is offered", async () => {
+  const { held, client } = await open(off), { api } = await import("../api/client");
+  await sees(() => expect(social()).toBeTruthy());
+  vi.mocked(api.GET).mockReturnValueOnce(new Promise(() => {}) as never);
+  await act(async () => void client.resetQueries({ queryKey: ["choices"] }));
+  await sees(() => expect([box.textContent!.includes("Still loading: Your choices"), !!social()]).toEqual([true, false]));
+  held.silent = true;
+  await act(async () => void client.resetQueries({ queryKey: ["choices"] }));
+  await sees(() => expect(box.textContent).toContain("Your choices can't be read right now."));
+  expect(social()).toBeFalsy();
+});
+
 test("where Nora cannot tell whether she reads them it is never shown as off, and can be turned off all the same", async () => {
   const { held, client, sent } = await open(off, [done]);
   held.social = null;
