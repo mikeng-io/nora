@@ -234,8 +234,8 @@ class BridgeRuntime:
             redis_ok = self.redis is None or bool(await self.redis.ping())
         except aioredis.RedisError:
             redis_ok = False
-        detail = ("redis unavailable" if not redis_ok
-                  else "not running" if self._ended
+        detail = ("not running" if self._ended
+                  else "redis unavailable" if not redis_ok
                   else "work unavailable" if self.runner.outage.lasts
                   else "reading unavailable" if any(r.outage.lasts for r in self.readers)
                   else "")
@@ -456,16 +456,18 @@ class WorkRunner:
             if not self._slots.try_acquire(key):
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
-            if not await self._db_locks.try_acquire(key):
-                self._slots.release_and_dispatch(key)
-                await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
-                return
             try:
-                if not await self._db_locks.lock_alive(key):
-                    raise RuntimeError("speaking lock lost before turn")
-                await self._run_turn(work, key)
+                if not await self._db_locks.try_acquire(key):
+                    await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
+                    return
+                try:
+                    if not await self._db_locks.lock_alive(key):
+                        raise RuntimeError("speaking lock lost before turn")
+                    await self._run_turn(work, key)
+                finally:
+                    await self._db_locks.release(key)
             finally:
-                await self._db_locks.release(key)
+                # Whatever raised above: a slot kept would silence the conversation for good.
                 self._slots.release_and_dispatch(key)
         elif work.kind == "stimulus":
             await self._run_stimulus(work)

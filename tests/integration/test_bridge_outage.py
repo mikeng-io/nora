@@ -4,12 +4,14 @@ and lets them in again, and nothing is restarted."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.engine import make_url
 
 from nora.app import bridge_outage
@@ -20,6 +22,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.inspection import QueueInspector
+from nora.testing import ScriptedTurn
 from tests.integration.test_bridge_queue import (
     PLATFORM,
     _envelope,
@@ -184,6 +187,32 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
         assert len(background) == 2
 
 
+async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_lock(
+    bridge, harness_factory, database, monkeypatch,
+):
+    harness = await harness_factory(script=[
+        ScriptedTurn(tool_calls=[("message_send", {"text": "answer"})], final_text="answer")])
+    store, redis, stream = bridge
+    message = _envelope("nora synthetic", 1000)
+    async with _running(bridge, harness, lease_seconds=1) as (runtime, _, _background):
+        locks = runtime.runner._db_locks
+        acquire, met = locks.try_acquire, asyncio.Event()
+
+        async def refused_once(key: tuple[str, str]) -> bool:
+            if not met.is_set():
+                await database.refuse()
+                met.set()
+            return await acquire(key)
+
+        monkeypatch.setattr(locks, "try_acquire", refused_once)
+        await _produce(redis, stream, message)
+        await met.wait()
+        await _until(lambda: _unwell(runtime), "health says so")
+        await database.admit()
+        await _until(lambda: _finished(store, message.event_id), "the held turn is answered")
+        assert harness.sink.texts == ["answer"]
+
+
 async def _stops(background: BackgroundTasks) -> None:
     """One cancel ends every worker; the limit only ends a test that hangs."""
     stopping = asyncio.ensure_future(background.cancel_all())
@@ -254,3 +283,38 @@ def test_a_platform_without_a_reading_has_no_backlog():
     QueueInspector(None, metrics=metrics).forget(PLATFORM)
     kept = {labels for name, labels in metrics.snapshot() if name == WAITING}
     assert kept == {(("platform", "discord"),)}
+
+
+async def test_a_capped_scan_leaves_the_last_whole_reading(bridge):
+    """The alerts on a backlog may not end where it is too large to count."""
+    store, redis, stream = bridge
+    metrics = Metrics()
+    inspector = QueueInspector(
+        redis, engine=store._engine, metrics=metrics, page_size=2, max_pages=2)
+    await redis.xadd(stream, {"e": "synthetic"})
+    await inspector.inspect([stream], platform=PLATFORM)
+    for _ in range(10):
+        await redis.xadd(stream, {"e": "synthetic"})
+    capped = await inspector.inspect([stream], platform=PLATFORM)
+    assert capped.truncated
+    assert [value for (name, _), value in metrics.snapshot().items() if name == WAITING] == [1]
+
+
+async def test_health_names_what_is_away(bridge, harness, monkeypatch, caplog):
+    _, redis, stream = bridge
+    async with _running(bridge, harness) as (runtime, _, _background):
+        await _until(lambda: _well(runtime), "it runs")
+        await redis.xadd(stream, {"e": "not an envelope"})
+        await _until(lambda: _unwell(runtime), "the reader cannot go on")
+        assert (await runtime.health())["detail"] == "reading unavailable"
+        [line] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert "JSONDecodeError in nora.app.bridge_reader._register" in line
+        assert "Expecting value" not in line  # a driver's message can name a host or an account
+
+        async def away() -> bool:
+            raise RedisConnectionError
+
+        monkeypatch.setattr(redis, "ping", away)
+        assert (await runtime.health())["detail"] == "redis unavailable"
+    # Only this one needs a restart, whatever else is away.
+    assert (await runtime.health())["detail"] == "not running"

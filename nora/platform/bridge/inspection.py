@@ -320,7 +320,10 @@ class QueueInspector:
         if self._metrics is None:
             return
         m, platform = self._metrics, inspection.platform
-        self.forget(platform)
+        # A scan that hit its cap found more than it can count: the last whole reading stands, or
+        # the alerts on a backlog would end where it is largest.
+        if not inspection.truncated or inspection.db_status == "unavailable":
+            self.forget(platform)
         if inspection.status != "unavailable":
             if inspection.waiting_entries is not None:
                 m.gauge("nora_bridge_queue_waiting_entries",

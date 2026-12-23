@@ -5,11 +5,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import traceback
 
 log = logging.getLogger("nora.app.bridge_queue")
 
 #: How long a worker waits before it tries again.
 RETRY_SECONDS = 2.0
+
+
+def _raised_in(error: Exception) -> str:
+    """The innermost function of Nora's own that `error` came through."""
+    own = [f"{frame.f_globals.get('__name__')}.{frame.f_code.co_name}:{line}"
+           for frame, line in traceback.walk_tb(error.__traceback__)
+           if str(frame.f_globals.get("__name__")).startswith("nora.")]
+    return own[-1] if own else "unknown"
 
 
 class Outage:
@@ -37,7 +46,8 @@ class Outage:
         if task is not None and task.cancelling():
             raise asyncio.CancelledError from error
         if not self._failing:
-            # The type alone: a driver's message can name a host or an account.
-            log.warning("%s: %s; tried again until it works", self._group, type(error).__name__)
+            # Not the message: a driver's can name a host or an account.
+            log.error("%s: %s in %s; tried again until it works", self._group,
+                      type(error).__name__, _raised_in(error))
         self._failing.add(worker)
         await asyncio.sleep(RETRY_SECONDS)
