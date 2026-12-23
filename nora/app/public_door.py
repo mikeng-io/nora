@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import aiohttp
 from aiohttp import web
 
+from nora.access import EmptyPersons
 from nora.app.api import (
     build_public_door,
     live_changes,
@@ -32,7 +33,7 @@ from nora.app.api import (
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
-from nora.app.composition_stores import build_doctrine, circle_observations
+from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -53,7 +54,10 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.people import (
+    AccountSessions,
+    CodeSignIn,
     KratosSessionAuthority,
+    KratosSessionOpener,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -97,6 +101,8 @@ class DoorParts:
     policy: Policy
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
+    #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
+    sign_in: CodeSignIn | None
     documents: SqlDocumentStore
     exports: SqlComputerExportStore
     claims: Any
@@ -187,6 +193,26 @@ async def _own_shared(
                        session=session)
 
 
+def _sign_in(
+    cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
+) -> CodeSignIn | None:
+    """The sign-in steps while `[otp]` is on, under the key and caps Nora uses. The door holds no
+    platform: a code is made and sent by the Nora that does."""
+    if not cfg.otp.enabled:
+        return None
+    secret = cfg.credentials.get(cfg.otp.secret_env, "").strip()
+    if not secret:
+        log.warning("public door: the sign-in steps are unavailable, [otp] secret_env is unset")
+        return None
+    managed = shared.managed
+    codes = code_service(
+        cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
+        doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
+        identity=managed)
+    return CodeSignIn(codes=codes, opener=opener,
+                      account_sessions=AccountSessions(managed.bindings, managed.registry))
+
+
 def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
     """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
     media = cfg.media
@@ -248,6 +274,8 @@ def _parts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
         kratos_public=kratos_public,
+        sign_in=_sign_in(cfg, engine, shared,
+                         KratosSessionOpener(public=kratos_public, admin=kratos_admin)),
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -265,10 +293,11 @@ def _parts(
         statement_reads=SqlStatementReads(engine),
         roster_services={
             name: service.sources for name, service in cfg.identity.provisioning.items()},
-        # Until a runner answers, a message is never recorded here: the read-back's two reads
-        # use the engine alone, so the store gets nothing the audit store's writes need.
+        # Written as Nora's own store writes a person's line: owned, registered in the graph.
         portal_lines=SqlPortalLines(
-            records=SqlRecordStore(engine),
+            records=SqlRecordStore(
+                engine, metrics=shared.metrics, mention_persons=access.resolve_ref,
+                direct_owner=access.direct_owner, registration=registration),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
@@ -294,9 +323,9 @@ def _key(cfg: Config, name: str) -> str | None:
 
 
 def public_door(parts: DoorParts) -> web.Application:
-    """The public door over `parts`: every person route, the sign-in steps each unavailable since
-    no code can be sent from here, a portal message unavailable until a runner answers it, and
-    the change stream, whose listener opens and closes with the door."""
+    """The public door over `parts`: every person route, the sign-in steps, unavailable without
+    `sign_in`, and the change stream, whose listener opens and closes with the door. It records
+    a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     routes = public_routes(
@@ -316,7 +345,10 @@ def public_door(parts: DoorParts) -> web.Application:
         memory_operations=parts.memory_operations, claims=parts.claims,
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
-        direct_access=access, primary_unit=unit, portal_answered=False,
+        direct_access=access, primary_unit=unit,
+        # Every Nora runs the turns of the portal rooms her policy makes, and it makes them
+        # only with a primary unit: without one, a message is unavailable.
+        portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition,
     )
@@ -329,6 +361,7 @@ def public_door(parts: DoorParts) -> web.Application:
                            music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
-        sessions=parts.sessions, sign_in_unavailable=True, portal_origin=parts.portal_origin,
+        sessions=parts.sessions, sign_in=parts.sign_in,
+        sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
     )

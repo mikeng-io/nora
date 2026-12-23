@@ -160,14 +160,27 @@ nothing; while it is not ready, every other request is unavailable. Policy and
 identity reload as they do in Nora. It records the circle audiences it serves,
 as Nora does. It keeps metrics but does not serve them.
 
+It works beside a running Nora that shares its database and loads the same
+settings. It records and she acts:
+
+- **Sign-in codes.** Both steps are served while `[otp]` is enabled and its
+  `secret_env` resolves, under Nora's key and caps, and are unavailable otherwise.
+  The door records that a code was asked for; the Nora that holds the account's
+  platform makes the code and sends it. While none runs, a request lapses unsent.
+- **Portal messages.** A message is recorded with the turn it is owed, and her work
+  runner answers it. Every Nora runs these turns; no setting turns them off. They
+  need a primary unit in the policy, and without one a message is unavailable and
+  is not recorded. While she is stopped a message is kept, its `answer` reads
+  `waiting`, and she answers it when she is back.
+
 What it does not do:
 
-- It cannot send a sign-in code, so both sign-in steps answer unavailable.
-- A new portal message is never recorded here: sending one answers unavailable.
+- It makes and sends no sign-in code, and answers no message.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder.
 - A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door says so once at start.
+  Reads that need rooms then answer unavailable, and the door logs it when the
+  policy first names a server, at start or on a reload.
 - It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the

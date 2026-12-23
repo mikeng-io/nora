@@ -827,7 +827,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # [api.public] — `nora public-door` serves the public API door on its own; off by default.
 # It needs [identity] backend = "managed" and portal_origin, and names what is missing.
-# Run exactly one. Files' bytes come only from [media.rustfs].
+# Run exactly one, beside a running Nora with these same settings: the door records code requests
+# ([otp]) and messages, and she sends and answers. Files' bytes come only from [media.rustfs].
 
 # enabled = false
 # host = "127.0.0.1"
