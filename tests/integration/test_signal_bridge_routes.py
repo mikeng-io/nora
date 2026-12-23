@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
@@ -979,6 +980,19 @@ async def test_renew_lease_is_fenced(bridge_app):
     assert await store.renew_lease(
         int(lapsed["id"][2:]), generation=1, owner="nora-test",
         lease_seconds=600) is False
+
+
+async def test_a_speaking_lock_in_another_database_keeps_no_lease(bridge_app, pg_admin):
+    """One server can hold two Noras; the other's live session says nothing about this row."""
+    store = bridge_app[0].store
+    owner = await _work_owner(bridge_app[0], lease_seconds=-60)
+    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))",
+                      ("nora-bridge-speak", f"signal:{ROOM}"))
+        assert await store.expire_leases() == 1
+    async with store._engine.begin() as conn:
+        assert await conn.scalar(sa.select(BRIDGE_WORK.c.state).where(
+            BRIDGE_WORK.c.id == int(owner["id"][2:]))) == "pending"
 
 
 async def test_expire_leases_respects_live_speaking_session(bridge_app):
