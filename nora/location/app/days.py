@@ -12,7 +12,13 @@ from typing import Any, TypeVar
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
 from nora.domain.mobility import DWELL_CAP_MS
-from nora.domain.past_days import EpisodeTarget, PastDayStore, RecordedAudiences, TripTime
+from nora.domain.past_days import (
+    AudienceSpan,
+    EpisodeTarget,
+    PastDayStore,
+    RecordedAudiences,
+    TripTime,
+)
 from nora.domain.presence import (
     MemberPositionData,
     PositionTarget,
@@ -22,7 +28,6 @@ from nora.domain.presence import (
 from nora.location.app.positions import LocationUnit, PositionReads
 from nora.location.domain.days import (
     MARGIN_MS,
-    MAX_WINDOW,
     Allowed,
     DayCursor,
     PastDays,
@@ -30,10 +35,12 @@ from nora.location.domain.days import (
     ShownStay,
     ShownTogether,
     ShownTrip,
+    Told,
     allowed_times,
     past_days,
     staying_now,
     together,
+    told,
 )
 from nora.location.domain.positions import AdmittedPerson, PersonPosition, StayingNow
 
@@ -47,6 +54,8 @@ _NOT_SHARED = frozenset({WireState.SHARING_OFF, WireState.UNAVAILABLE})
 ORDER = "since desc,id"
 #: A position older than this says nothing of where somebody is staying now.
 _NOW_WITHIN = timedelta(days=1)
+#: How far back it is told since when: an open map asks all the time.
+_SINCE_WITHIN = timedelta(days=7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +67,8 @@ class DaySources:
     timezone: str
     #: How long positions are kept: an older day cannot be shown through what its circle saw.
     kept: timedelta
+    #: The longest quiet between two readings of a circle that is read without a break.
+    poll_gap_ms: int
     together_radius_m: float
     together_min_ms: int
 
@@ -76,6 +87,15 @@ def _ms(at: datetime) -> int:
 
 def _target_order(target: EpisodeTarget) -> tuple[str, str, str]:
     return target.person_id, target.circle_id, target.unit
+
+
+def _targets(
+    people: Mapping[str, PastPerson], times: Mapping[str, Allowed] | Mapping[str, Told],
+) -> list[EpisodeTarget]:
+    return sorted({
+        EpisodeTarget(p.person_id, p.subject_ids, g.circle_id, g.unit)
+        for p in people.values() for g in times[p.person_id].grants
+    }, key=_target_order)
 
 
 class PastDayReads:
@@ -135,7 +155,7 @@ class PastDayReads:
             days = await self._days(people, viewer, {owner.person_id: owner}, start, end + 1, now)
             trip = next((t for t in days.trips if trip_id in t.ids), None)
             if trip is None:
-                if days.unread:
+                if days.unread or owner.person_id in unsure:
                     raise _Unsettled
                 return None, False
             (drawn,) = await self._drawn([trip])
@@ -148,36 +168,41 @@ class PastDayReads:
         self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
         targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
         placed: Sequence[PersonPosition],
-    ) -> dict[str, StayingNow]:
-        """The stay each newest position is in, through the audience of the stay's own time."""
+    ) -> tuple[dict[str, StayingNow], frozenset[str]]:
+        """The stay each newest position is in, by the rule of a past stay, and everyone of whom
+        that could not be told."""
         now = self._clock()
         recent = {p.person_id: p.position for p in placed if p.position is not None
                   and now - p.position.taken_at < _NOW_WITHIN}
-        everyone, _ = await self._sharing(admitted, names, targets, read)
+        everyone, unsure = await self._sharing(admitted, names, targets, read)
         people = {k: p for k, p in everyone.items() if k in recent}
         if not people:
-            return {}
-        oldest = min(_ms(position.taken_at) for position in recent.values())
-        found = await self._sources.episodes.episodes(sorted({
+            return {}, frozenset()
+        asked = sorted({
             EpisodeTarget(p.person_id, p.subject_ids, circle, unit)
             for p in people.values() for circle in p.circles for _, unit in p.rooms
-        }, key=_target_order), oldest, _ms(now), margin_ms=DWELL_CAP_MS + 1)
-        if not found.stays:
-            return {}
-        start = max(min(row.started_ms for row in found.stays), _ms(now - MAX_WINDOW))
+        }, key=_target_order)
+        oldest = min(_ms(position.taken_at) for position in recent.values()) - DWELL_CAP_MS
+        found = await self._sources.episodes.episodes(asked, oldest - 1, _ms(now), trips=False)
+        start = max(min((row.started_ms for row in found.stays), default=oldest),
+                    _ms(now - _SINCE_WITHIN))
         spans = await self._sources.audiences(
             sorted({room for p in people.values() for room, _ in p.rooms}), start, _ms(now) + 1)
         asker = everyone.get(viewer) or await self._asker(viewer)
+        times = await self._told(asker, people, spans, now, start, _ms(now) + 1)
         out: dict[str, StayingNow] = {}
+        unread: set[str] = set()
         for person_id, person in people.items():
             position = recent[person_id]
-            staying = staying_now(
+            staying, unknown = staying_now(
                 person, (row for row in found.stays if row.person_id == person_id),
-                allowed_times(asker, person, spans).grants,
-                (position.latitude, position.longitude), _ms(position.taken_at))
+                times[person_id], (position.latitude, position.longitude),
+                _ms(position.taken_at), reached=found.reached.get(person_id))
             if staying is not None:
                 out[person_id] = staying
-        return out
+            elif unknown or person_id in unsure:
+                unread.add(person_id)
+        return out, frozenset(unread)
 
     async def _drawn(self, trips: Sequence[ShownTrip]) -> list[ShownTrip]:
         """The trips with their lines, read together."""
@@ -222,9 +247,9 @@ class PastDayReads:
         return await self._answer(source, work)
 
     async def _people(self, viewer: str) -> tuple[dict[str, PastPerson], frozenset[str]]:
-        """Who may be seen and shares now, and of whom that cannot be told."""
+        """Who may be seen and shares now, and of whom a circle's sharing cannot be told."""
         admitted = await self._positions.snapshot_access(viewer)
-        names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
+        names, targets = await self._positions.position_targets(sorted(admitted), admitted)
         read = await self._store.read_positions(targets) if targets else {}
         return await self._sharing(admitted, names, targets, read)
 
@@ -234,24 +259,22 @@ class PastDayReads:
     ) -> tuple[dict[str, PastPerson], frozenset[str]]:
         people: dict[str, PastPerson] = {}
         unsure: set[str] = set()
+        accounts = await self._bindings.identifiers_of([t.person_id for t in targets])
         for target in targets:
             person_id = target.person_id
             states = {circle: read[person_id].states.get(circle, WireState.UNAVAILABLE)
                       for circle in target.circles}
             sharing = frozenset(c for c, state in states.items() if state not in _NOT_SHARED)
+            if WireState.UNAVAILABLE in states.values():
+                unsure.add(person_id)
             if not sharing:
-                if WireState.UNAVAILABLE in states.values():
-                    unsure.add(person_id)
                 continue
             rooms = tuple((room, unit) for room in sorted(admitted[person_id].rooms)
                           if (unit := self._location_unit(*room)))
             people[person_id] = PastPerson(
                 person_id=person_id, name=names[person_id], subject_ids=target.identity_ids,
                 circles=sharing, rooms=rooms,
-                accounts=frozenset(
-                    (account.platform, identifier.value)
-                    for account in await self._bindings.accounts_for(person_id)
-                    for identifier in account.identifiers),
+                accounts=accounts.get(person_id, frozenset()),
             )
         return people, frozenset(unsure)
 
@@ -263,29 +286,33 @@ class PastDayReads:
         if not chosen or start >= _ms(now):
             return PastDays((), (), frozenset())
         lo, hi = start - MARGIN_MS, min(end + MARGIN_MS, _ms(now) + 1)
-        kept = _ms(now - self._sources.kept)
         rooms = sorted({room for p in chosen.values() for room, _ in p.rooms})
         spans = await self._sources.audiences(rooms, lo, hi)
         # The viewer who does not share themselves is still who is asking.
         asker = people.get(viewer) or await self._asker(viewer)
-        allowed: dict[str, Allowed] = {}
-        for person_id, person in chosen.items():
-            allowed[person_id] = allowed_times(asker, person, spans).kept_from(kept)
-        targets = sorted({
-            EpisodeTarget(p.person_id, p.subject_ids, g.circle_id, g.unit)
-            for p in chosen.values() for g in allowed[p.person_id].grants
-        }, key=_target_order)
-        found = await self._sources.episodes.episodes(
-            targets, start, min(end, _ms(now)), margin_ms=MARGIN_MS)
-        return past_days(chosen, allowed, found, from_ms=start, to_ms=end, now_ms=_ms(now))
+        times = await self._told(asker, chosen, spans, now, lo, hi)
+        found = await self._sources.episodes.episodes(_targets(chosen, times), lo, hi)
+        return past_days(chosen, times, found, from_ms=start, to_ms=end, now_ms=_ms(now))
+
+    async def _told(
+        self, asker: PastPerson, people: Mapping[str, PastPerson],
+        spans: Sequence[AudienceSpan], now: datetime, from_ms: int, to_ms: int,
+    ) -> dict[str, Told]:
+        """Of each person, when all of it holds: granted, shared and read."""
+        kept = _ms(now - self._sources.kept)
+        allowed = {one: allowed_times(asker, person, spans).kept_from(kept)
+                   for one, person in people.items()}
+        readings = await self._sources.episodes.readings(
+            _targets(people, allowed), from_ms, to_ms, now_ms=_ms(now),
+            poll_gap_ms=self._sources.poll_gap_ms)
+        return {one: told(allowed[one], person, readings) for one, person in people.items()}
 
     async def _asker(self, viewer: str) -> PastPerson:
         family = await self._bindings.identity_ids(viewer)
         if not family:
             raise _Unsettled
-        accounts = await self._bindings.accounts_for(viewer)
-        return PastPerson(viewer, "", family, frozenset(), (), frozenset(
-            (a.platform, i.value) for a in accounts for i in a.identifiers))
+        accounts = await self._bindings.identifiers_of([viewer])
+        return PastPerson(viewer, "", family, frozenset(), (), accounts.get(viewer, frozenset()))
 
     async def _recheck(
         self, viewer: str, before: dict[str, PastPerson], chosen: set[str],

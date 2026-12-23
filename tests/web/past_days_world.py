@@ -13,7 +13,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door
-from nora.app.audience import audience_over
+from nora.app.audience import AudienceHistory
 from nora.domain.access_contract import (
     Action,
     Effect,
@@ -162,10 +162,27 @@ class World:
             "started_ts": ms(start), "ended_ts": ms(last), "lat": SPOT[0], "lng": SPOT[1],
             "radius_m": 50.0, "fix_count": 9, "address": None})
 
-    async def polled(self, at: datetime, circle: str = "c1") -> None:
+    async def polled(self, start: datetime, end: datetime, circle: str = "c1") -> None:
+        """The circle read every ten minutes from `start` to `end`."""
+        times = range(ms(start), ms(end) + 1, 600_000)
         async with self.engine.begin() as conn:
-            await conn.execute(sa.insert(SOURCE_HEALTH).values(
-                source="presence", scope=circle, event="poll", outcome="ok", at_ms=ms(at)))
+            await conn.execute(sa.insert(SOURCE_HEALTH), [{
+                "source": "presence", "scope": circle, "event": "poll", "outcome": "ok",
+                "at_ms": at} for at in times])
+
+    async def not_polled(self, start: datetime, end: datetime) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.delete(SOURCE_HEALTH).where(
+                SOURCE_HEALTH.c.at_ms > ms(start), SOURCE_HEALTH.c.at_ms < ms(end)))
+
+    async def computed_anew(self) -> None:
+        """What a person's forgetting leaves until the build is computed again."""
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.text(
+                "INSERT INTO graph_aggregate_revocation"
+                " (unit, family, native_key, build_id, revoked_at, restored)"
+                " VALUES ('', 'rollup_build', :build, 0, now(), false)"),
+                {"build": str(self.build)})
 
     async def fixes(self, person_id: str, start: datetime, end: datetime, *,
                     circle: str = "c1", spot: tuple[float, float] = SPOT) -> None:
@@ -249,7 +266,7 @@ async def build_world(
         await world.person(person_id)
         await world.shares(person_id)
         await world.computed(person_id)
-    await world.polled(hour(1))
+    await world.polled(BEGAN, NOW)
     world.sessions.mint(TOKEN, PersonSession(
         session_id="sess-alice", external_id="alice", authenticated_at=NOW,
         expires_at=NOW + timedelta(days=1), methods=("code",)))
@@ -264,9 +281,9 @@ async def build_world(
 
     world.routes = map_routes(
         past_days=DaySources(
-            episodes=episodes or SqlPastDays(engine), audiences=partial(audience_over, engine),
-            timezone="Asia/Hong_Kong", kept=timedelta(days=30), together_radius_m=150.0,
-            together_min_ms=600_000),
+            episodes=episodes or SqlPastDays(engine), audiences=AudienceHistory(engine),
+            timezone="Asia/Hong_Kong", kept=timedelta(days=30), poll_gap_ms=900_000,
+            together_radius_m=150.0, together_min_ms=600_000),
         store=world.presence, bindings=bindings, clock=clock,
         named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
         current_circles=circles_fn or circles,

@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.domain.past_days import Episodes, StayRow, TripRow
-from nora.location.domain.days import Allowed, Grant, PastDays, PastPerson, past_days
+from nora.location.domain.days import (
+    Allowed,
+    Grant,
+    PastDays,
+    PastPerson,
+    ShownStay,
+    Told,
+    past_days,
+    together,
+)
 
 MINUTE = 60_000
 END = 600 * MINUTE
@@ -29,8 +40,8 @@ def _trip(start: int, end: int) -> TripRow:
 
 def _read(stays: tuple[StayRow, ...], trips: tuple[TripRow, ...],
           allowed: Allowed = ALWAYS) -> PastDays:
-    return past_days({"bob": BOB}, {"bob": allowed},
-                     Episodes(stays, trips, {"bob": 2 * END}, frozenset({"bob"})),
+    return past_days({"bob": BOB}, {"bob": Told(allowed.grants, allowed.grants, ())},
+                     Episodes(stays, trips, {"bob": 2 * END}),
                      from_ms=0, to_ms=END, now_ms=2 * END)
 
 
@@ -65,3 +76,17 @@ def test_what_was_allowed_before_positions_were_kept_becomes_unknown() -> None:
     assert ALWAYS.kept_from(60 * MINUTE) == Allowed(
         (Grant("c1", "family", 60 * MINUTE, END),), ((0, 60 * MINUTE),))
     assert ALWAYS.kept_from(-1) == ALWAYS
+
+
+def test_whoever_is_near_only_one_of_two_is_not_with_both() -> None:
+    """Ann and Cid each stand 100 metres from Bob, on either side."""
+    def shown(who: str, start: int, end: int, lat: float) -> ShownStay:
+        row = replace(_stay(start, end, "Park"), lat=lat)
+        return ShownStay(who, replace(BOB, person_id=who), None, row.started_ms, row.ended_ms, row)
+
+    met = together(
+        [shown("ann", 0, 60, -0.0009), shown("bob", 0, 90, 0.0), shown("cid", 30, 90, 0.0009),
+         shown("dan", 55, 90, 0.0)], radius_m=150.0, min_overlap_ms=10 * MINUTE)
+    assert sorted((tuple(p.person_id for p in m.people), m.from_ms // MINUTE, m.to_ms // MINUTE)
+                  for m in met) == [
+        (("ann", "bob"), 0, 60), (("bob", "cid"), 30, 55), (("bob", "cid", "dan"), 55, 90)]

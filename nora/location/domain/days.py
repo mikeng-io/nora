@@ -7,15 +7,23 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
-from itertools import pairwise
+from itertools import combinations, pairwise
 from zoneinfo import ZoneInfo
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.domain.observations import object_handle
-from nora.domain.past_days import AudienceSpan, EpisodeRow, Episodes, RoomKey, StayRow, TripRow
-from nora.domain.presence import PresenceFix, haversine_distance_m
-from nora.domain.rollup import StaySpan, colocations
+from nora.domain.past_days import (
+    AudienceSpan,
+    EpisodeRow,
+    Episodes,
+    Interval,
+    Readings,
+    RoomKey,
+    StayRow,
+    TripRow,
+)
+from nora.domain.presence import PresenceFix, WireState, haversine_distance_m
 from nora.location.domain.places import place_handle
 from nora.location.domain.positions import PlaceName, StayingNow
 
@@ -29,8 +37,6 @@ MARGIN_MS = 24 * HOUR_MS
 
 #: How far from its centre a stay in progress still reaches a newer position, at the least.
 REACH_M = 150.0
-
-Interval = tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +76,17 @@ class Allowed:
             unknown=merged((*self.unknown, *(
                 (g.from_ms, min(g.to_ms, kept_ms)) for g in self.grants if g.from_ms < kept_ms))),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """When somebody's days may be told: `grants` are the times that were granted, shared and
+    read, and `shown` the parts of them that the circle's own positions cover. Of `unknown` it
+    cannot be said whether they were."""
+
+    grants: tuple[Grant, ...]
+    shown: tuple[Grant, ...]
+    unknown: tuple[Interval, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +150,21 @@ def merged(intervals: Iterable[Interval]) -> tuple[Interval, ...]:
     return tuple(out)
 
 
+def common(one: Iterable[Interval], other: Iterable[Interval]) -> tuple[Interval, ...]:
+    """The time in both."""
+    held = tuple(other)
+    return merged((max(a, c), min(b, d)) for a, b in one for c, d in held)
+
+
+def without(whole: Interval, parts: Iterable[Interval]) -> tuple[Interval, ...]:
+    """What `parts` leave of `whole`."""
+    out, at = [], whole[0]
+    for start, end in merged(parts):
+        out.append((at, min(start, whole[1])))
+        at = max(at, end)
+    return merged((*out, (at, whole[1])))
+
+
 def allowed_times(
     viewer: PastPerson, person: PastPerson, spans: Sequence[AudienceSpan],
 ) -> Allowed:
@@ -174,8 +206,40 @@ def allowed_times(
     )
 
 
+def told(allowed: Allowed, person: PastPerson, readings: Readings) -> Told:
+    """Nobody is said to have been anywhere outside what was granted, shared and read. That they
+    paused sharing is known; whether they shared, or the circle was read, may be unknown."""
+    grants: list[Grant] = []
+    unknown = list(allowed.unknown)
+    for grant in allowed.grants:
+        whole = (grant.from_ms, grant.to_ms)
+        shared, unsure = _shared(
+            readings.states.get((person.person_id, grant.circle_id), ()), whole)
+        polled = readings.polled.get(grant.circle_id, ())
+        unknown += [*unsure, *without(whole, polled)]
+        grants += [replace(grant, from_ms=a, to_ms=b) for a, b in common(shared, polled)]
+    return Told(tuple(grants), tuple(
+        replace(g, from_ms=a, to_ms=b) for g in grants for a, b in common(
+            ((g.from_ms, g.to_ms),),
+            readings.seen.get((person.person_id, g.circle_id, g.unit), ()))), merged(unknown))
+
+
+def _shared(
+    states: Sequence[tuple[int, WireState]], whole: Interval,
+) -> tuple[tuple[Interval, ...], tuple[Interval, ...]]:
+    """When a person shared with a circle, and when that is not known."""
+    shared: list[Interval] = []
+    unsure = [(whole[0], states[0][0] if states else whole[1])]
+    for (at, state), (end, _) in pairwise((*states, (whole[1], None))):
+        if state is WireState.UNAVAILABLE:
+            unsure.append((at, end))
+        elif state is not WireState.SHARING_OFF:
+            shared.append((at, end))
+    return common(shared, (whole,)), common(unsure, (whole,))
+
+
 def _through(row: EpisodeRow, grants: Iterable[Grant]) -> list[Interval]:
-    """The part of an episode that its own circle saw, at the times the viewer may see."""
+    """The part of an episode that its own circle saw, at the times that may be told."""
     if row.seen_from is None or row.seen_to is None:
         return []
     return [
@@ -254,11 +318,11 @@ def _person_trips(
 
 
 def past_days(
-    people: Mapping[str, PastPerson], allowed: Mapping[str, Allowed], found: Episodes, *,
+    people: Mapping[str, PastPerson], times: Mapping[str, Told], found: Episodes, *,
     from_ms: int, to_ms: int, now_ms: int,
 ) -> PastDays:
     """What the viewer may see of the window's stays and trips, and of whom part is unread:
-    no usable audience, days not computed so far, inputs that changed, or no reading at all."""
+    a time that is unknown, days not computed so far, or inputs that changed."""
     stays: list[ShownStay] = []
     trips: list[ShownTrip] = []
     unread: set[str] = set()
@@ -266,27 +330,29 @@ def past_days(
     for person_id, person in people.items():
         if until <= from_ms:
             break
-        grants = allowed[person_id].grants
+        grants, shown_in = times[person_id].grants, times[person_id].shown
         mine = [r for r in found.stays if r.person_id == person_id]
         moved = [r for r in found.trips if r.person_id == person_id]
-        around = _person_stays(person, mine, grants)
+        around = _person_stays(person, mine, shown_in)
         shown = [
             _cut(stay, from_ms, until) for stay in around
             if stay.from_ms < until and stay.to_ms > from_ms
         ]
-        ridden = [t for t in _person_trips(person, moved, grants, around)
+        ridden = [t for t in _person_trips(person, moved, shown_in, around)
                   if t.from_ms < until and t.to_ms > from_ms]
         stays += shown
         trips += ridden
         due = min(until, now_ms - SETTLING_MS)
         reached = found.reached.get(person_id)
         inside = [g for g in grants if g.from_ms < until and g.to_ms > from_ms]
-        blind = any(s < until and e > from_ms for s, e in allowed[person_id].unknown)
+        # A trip across the window's edge is hidden by what is unknown on its other side.
+        blind = any(s < b and e > a for s, e in times[person_id].unknown for a, b in (
+            (from_ms, until), *((r.started_ms, r.ended_ms) for r in moved
+                                if r.started_ms < until and r.ended_ms > from_ms)))
         behind = reached is None or any(
             max(g.from_ms, reached, from_ms) < min(g.to_ms, due) for g in inside)
         changed = any(row.held and _through(row, inside) for row in (*mine, *moved))
-        silent = not shown and not ridden and person_id not in found.polled
-        if blind or (inside and (behind or changed or silent)):
+        if blind or (inside and (behind or changed)):
             unread.add(person_id)
     return PastDays(tuple(stays), tuple(trips), frozenset(unread))
 
@@ -300,45 +366,80 @@ def _cut(stay: ShownStay, from_ms: int, to_ms: int) -> ShownStay:
 def together(
     stays: Sequence[ShownStay], *, radius_m: float, min_overlap_ms: int,
 ) -> tuple[ShownTogether, ...]:
-    """Time together worked out from what the viewer sees and from nothing else, so that
-    somebody hidden is neither named nor what joins two others."""
-    people = {stay.person.person_id: stay.person for stay in stays}
-    spans = {
-        stay.id: StaySpan(
-            person_id=stay.person.person_id, started_ts=stay.from_ms, ended_ts=stay.to_ms,
-            lat=stay.row.lat, lng=stay.row.lng, radius_m=stay.row.radius_m,
-            place_label=stay.id if stay.place is not None else None,
-            saved_place_id=stay.id if stay.place is not None and stay.place.id else None,
-        )
-        for stay in stays
-    }
-    places = {stay.id: stay.place for stay in stays}
-    return tuple(
-        ShownTogether(
-            id=object_handle("together", f"{'/'.join(found.persons)}/{found.valid_from_ms}"),
-            people=tuple(people[p] for p in found.persons),
-            place=places.get(found.saved_place_id or found.place_label or ""),
-            from_ms=found.valid_from_ms, to_ms=found.valid_to_ms,
-        )
-        for found in colocations("", tuple(spans.values()), homes={}, radius_m=radius_m,
-                                 min_overlap_ms=min_overlap_ms, as_of_ms=0)
-    )
+    """Time together, worked out from what the viewer sees and from nothing else. Time is cut
+    wherever a stay begins or ends, and one part names only people who are all there for the
+    whole of it and all within reach of one another. Passing by is not being together: two stays
+    count for each other from `min_overlap_ms` of common time."""
+    near: dict[str, set[str]] = {stay.id: set() for stay in stays}
+    for one, other in combinations(stays, 2):
+        if (one.person.person_id != other.person.person_id
+                and min(one.to_ms, other.to_ms) - max(one.from_ms, other.from_ms) >= min_overlap_ms
+                and haversine_distance_m(one.row.lat, one.row.lng, other.row.lat, other.row.lng)
+                <= radius_m):
+            near[one.id].add(other.id)
+            near[other.id].add(one.id)
+    met = [stay for stay in stays if near[stay.id]]
+    open_: dict[frozenset[str], int] = {}
+    out: list[tuple[frozenset[str], int, int]] = []
+    for at in sorted({t for stay in met for t in (stay.from_ms, stay.to_ms)}):
+        here = {stay.id for stay in met if stay.from_ms <= at < stay.to_ms}
+        groups = set(_groups(here, near))
+        out += [(ids, open_.pop(ids), at) for ids in [*open_] if ids not in groups]
+        for ids in groups:
+            open_.setdefault(ids, at)
+    by_id = {stay.id: stay for stay in met}
+    return tuple(_met([by_id[one] for one in sorted(ids)], start, end) for ids, start, end in out)
+
+
+def _groups(here: set[str], near: Mapping[str, set[str]]) -> Iterable[frozenset[str]]:
+    """Every largest group of two or more in which each is near each (Bron and Kerbosch)."""
+    def grow(group: set[str], more: set[str], done: set[str]) -> Iterable[frozenset[str]]:
+        if not more and not done and len(group) > 1:
+            yield frozenset(group)
+        # Those near the best connected are reached through it.
+        pivot = max(more | done, key=lambda one: len(near[one] & more), default="")
+        for one in more - near.get(pivot, set()):
+            yield from grow(group | {one}, more & near[one], done & near[one])
+            more, done = more - {one}, done | {one}
+
+    return grow(set(), here, set())
+
+
+def _met(stays: Sequence[ShownStay], start: int, end: int) -> ShownTogether:
+    people = sorted((stay.person for stay in stays), key=lambda p: p.person_id)
+    places = sorted((stay.place for stay in stays if stay.place is not None),
+                    key=lambda place: place.id is None)
+    return ShownTogether(
+        id=object_handle("together", f"{'/'.join(p.person_id for p in people)}/{start}"),
+        people=tuple(people), place=places[0] if places else None, from_ms=start, to_ms=end)
 
 
 def staying_now(
-    person: PastPerson, rows: Iterable[StayRow], grants: tuple[Grant, ...],
-    at: tuple[float, float], at_ms: int,
-) -> StayingNow | None:
-    """The newest stay that holds the position received at `at_ms`: it was computed with it, or
-    is still in progress and reaches it, with no longer gap than a stay may have."""
-    held = [row for row in rows if row.ended_ms >= at_ms or (
-        row.ongoing and at_ms - row.ended_ms <= DWELL_CAP_MS and (
-            haversine_distance_m(row.lat, row.lng, *at) <= max(row.radius_m, REACH_M)))]
-    stays = _person_stays(person, held, grants)
-    # Nothing is said of now by a part that access cut off before the stay's own end.
-    newest = next((s for s in reversed(stays) if s.to_ms == s.row.ended_ms), None)
-    return None if newest is None else StayingNow(
-        newest.place, datetime.fromtimestamp(newest.from_ms / 1000, tz=UTC))
+    person: PastPerson, rows: Iterable[StayRow], times: Told, at: tuple[float, float],
+    at_ms: int, *, reached: int | None,
+) -> tuple[StayingNow | None, bool]:
+    """The newest stay that holds the position received at `at_ms`, and whether that could not be
+    told. A stay holds it that was computed with it, or that is in progress and reaches it with
+    no longer gap than a stay may have; it goes back as far as it may be told without a break."""
+    held: dict[int, list[StayRow]] = {}
+    for row in rows:
+        if row.started_ms <= at_ms and (row.ended_ms >= at_ms or (
+            row.ongoing and at_ms - row.ended_ms <= DWELL_CAP_MS and (
+                haversine_distance_m(row.lat, row.lng, *at) <= max(row.radius_m, REACH_M)))):
+            held.setdefault(row.started_ms, []).append(row)
+    for started in sorted(held, reverse=True):
+        parts = [
+            (row, (max(g.from_ms, row.seen_from), min(g.to_ms, max(row.ended_ms, at_ms) + 1)))
+            for row in held[started] if row.seen_from is not None and not row.held
+            for g in times.shown if (g.circle_id, g.unit) == (row.circle_id, row.unit)
+            and g.from_ms <= row.ended_ms]
+        since = next((a for a, b in merged(part for _, part in parts) if a <= at_ms <= b), None)
+        if since is not None:
+            return StayingNow(_place(row for row, _ in parts),
+                              datetime.fromtimestamp(since / 1000, tz=UTC)), False
+    unsure = any(row.held for group in held.values() for row in group) or any(
+        a <= at_ms <= b for a, b in times.unknown)
+    return None, unsure or reached is None or reached < at_ms - SETTLING_MS
 
 
 @dataclass(frozen=True, slots=True)

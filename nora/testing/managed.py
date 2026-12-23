@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from urllib.parse import quote
@@ -117,6 +118,13 @@ class FakeBindingStore(BindingStore):
             for a in self.accounts.values()
             if a.person_id == pid and a.state is AccountState.BOUND
         )
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        return {one: frozenset(
+            (account.platform, identifier.value) for account in await self.accounts_for(one)
+            for identifier in account.identifiers) for one in person_ids}
 
     async def canonical_person(self, person_id: str) -> str | None:
         self._up()

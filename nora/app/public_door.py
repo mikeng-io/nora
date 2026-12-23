@@ -30,7 +30,7 @@ from nora.app.api import (
     public_routes,
     recognition,
 )
-from nora.app.audience import RecordingCircles, audience_over
+from nora.app.audience import AudienceHistory, RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
@@ -321,7 +321,7 @@ def _parts(
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
         presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
-            cfg, memory.SqlPastDays(engine), functools.partial(audience_over, engine)),
+            cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),

@@ -7,7 +7,7 @@ Ownership, lifecycle, aliases and recovery contracts are declared in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -258,6 +258,21 @@ class SqlBindingStore:
             for row in rows:
                 out.append((await self._account_from_row(conn, row)).bound_account())
             return tuple(out)
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        account, identifier = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(
+                account.person_id, account.platform, identifier.value,
+            ).join(MANAGED_IDENTIFIER, identifier.account_id == account.account_id).where(
+                account.person_id.in_(list(person_ids)),
+                account.state == AccountState.BOUND.value))
+        found: dict[str, set[tuple[str, str]]] = {}
+        for person_id, platform, value in rows:
+            found.setdefault(person_id, set()).add((platform, value))
+        return {person_id: frozenset(values) for person_id, values in found.items()}
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:

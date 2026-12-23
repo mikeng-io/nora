@@ -7,9 +7,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from nora.domain.presence import PresenceFix
+from nora.domain.presence import PresenceFix, WireState
 
 RoomKey = tuple[str, str]
+Interval = tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +49,18 @@ class EpisodeTarget:
     subject_ids: tuple[str, ...]
     circle_id: str
     unit: str
+
+
+@dataclass(frozen=True, slots=True)
+class Readings:
+    """What the collector recorded over an interval. `states`, by person and circle: each change
+    of that sharing with its time, from the one in force at the beginning. `polled`, by circle:
+    while it was read with no longer gap than a healthy source leaves. `seen`, by person, circle
+    and unit: while the circle's own positions of them followed one another."""
+
+    states: Mapping[tuple[str, str], tuple[tuple[int, WireState], ...]]
+    polled: Mapping[str, tuple[Interval, ...]]
+    seen: Mapping[tuple[str, str, str], tuple[Interval, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,21 +111,25 @@ class TripTime:
 
 @dataclass(frozen=True, slots=True)
 class Episodes:
-    """The stays and trips of one window. `reached` is how far each person's days are computed;
-    `polled` is everyone one of whose circles was read in the window."""
+    """The stays and trips of one window. `reached` is how far each person's days are computed."""
 
     stays: tuple[StayRow, ...]
     trips: tuple[TripRow, ...]
     reached: Mapping[str, int]
-    polled: frozenset[str]
 
 
 class PastDayStore(Protocol):
     async def episodes(
-        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, margin_ms: int,
+        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, trips: bool = True,
     ) -> Episodes:
-        """Every episode of `targets` that overlaps the window widened by `margin_ms` on either
-        side; `polled` is of the window alone."""
+        """Every stay of `targets` that overlaps the window, and every trip unless not asked."""
+        ...
+
+    async def readings(
+        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, now_ms: int,
+        poll_gap_ms: int,
+    ) -> Readings:
+        """What was recorded of the targets' people and circles over the interval."""
         ...
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:

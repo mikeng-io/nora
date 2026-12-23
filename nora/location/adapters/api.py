@@ -80,12 +80,13 @@ class PositionItem(BaseModel):
     sharing: SharingState
     position: PositionReading | None = None
     place: PlaceRef | None = Field(None, description=(
-        "The place of the stay that `position` is in, by the rule of `presence` `stays`. Null "
-        "where no name is known or may be told, and for somebody in no stay."))
+        "The place of the stay that `position` is in, by the rule of `presence` `stays`; null "
+        "where no name is known or may be told."))
     since: datetime | None = Field(None, description=(
-        "Since when they stay there, as far back as the signed-in person may see it, 31 days at "
-        "most; null for somebody in no stay. Where stays could not be read, `from` names them "
-        "as failed."))
+        "Since when they stay there without a break, as far back as the signed-in person may see "
+        "it, seven days at most. Null says that they are in no stay now, as does a position more "
+        "than a day old: wherever that could not be known, `from` names `presence.stays` as "
+        "failed."))
 
 
 def _to_item(entry: PersonPosition) -> PositionItem:

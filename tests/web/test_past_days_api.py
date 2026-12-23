@@ -28,6 +28,7 @@ from tests.web.past_days_world import (
     World,
     build_world,
     hour,
+    ms,
 )
 
 
@@ -108,7 +109,6 @@ async def test_without_a_window_it_is_today_in_the_installations_timezone(
 ) -> None:
     today = datetime.fromisoformat("2026-12-20T00:00:00+08:00")
     await world.stay("bob", today - timedelta(hours=2), today + timedelta(hours=3))
-    await world.polled(today + timedelta(hours=1))
     client = await aiohttp_client(world.app())
     _, body = await _get(client, "stays")
     assert _spans(body["payload"]) == [("bob", today, today + timedelta(hours=3))]
@@ -247,12 +247,40 @@ async def test_time_together_never_says_that_a_hidden_person_was_there(
     _, payload = await _ask(aiohttp_client, world, "times-together")
     assert payload is not None
     assert [[p["id"] for p in i["people"]] for i in payload["items"]] == [
-        ["alice", "bob", "carol"]]
-    # Bob joined the two others: without him nothing joins them, and nothing says that he did.
+        ["bob", "carol"], ["alice", "bob"]]
+    assert [(i["since"][11:16], i["until"][11:16]) for i in payload["items"]] == [
+        ("06:00", "07:00"), ("03:00", "04:00")]
+    # Without Bob nothing says that he was there, or that anybody was with him.
     await world.shares("bob", WireState.SHARING_OFF, at=NOW)
     outcome, payload = await _ask(aiohttp_client, world, "times-together")
     assert (outcome, payload) == (
         "ok", {"items": [], "order": "since desc,id", "next_cursor": None, "complete": True})
+
+
+async def test_time_together_names_only_who_is_there_the_whole_time(
+    aiohttp_client: Any, world: World,
+) -> None:
+    for who, start, end in (("alice", 1, 20), ("bob", 2, 3), ("carol", 18, 19)):
+        await world.stay(who, hour(start), hour(end))
+    _, payload = await _ask(aiohttp_client, world, "times-together")
+    assert payload is not None
+    assert [([p["id"] for p in i["people"]], i["since"][11:16], i["until"][11:16])
+            for i in payload["items"]] == [
+        (["alice", "carol"], "18:00", "19:00"), (["alice", "bob"], "02:00", "03:00")]
+
+
+async def test_time_together_ends_for_somebody_where_the_audience_did(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.record_circles(hour(3), {"c1": ["alice", "bob"]})
+    await world.record_circles(hour(30), {"c1": ["alice", "bob", "carol"]})
+    for who in ("alice", "bob", "carol"):
+        await world.stay(who, hour(1), hour(12))
+    _, payload = await _ask(aiohttp_client, world, "times-together")
+    assert payload is not None
+    assert [([p["id"] for p in i["people"]], i["since"][11:16], i["until"][11:16])
+            for i in payload["items"]] == [
+        (["alice", "bob"], "03:00", "12:00"), (["alice", "bob", "carol"], "01:00", "03:00")]
 
 
 async def test_time_together_names_only_those_who_may_be_seen(
@@ -280,6 +308,79 @@ async def test_a_place_only_another_circle_saved_is_not_named(
     assert "Grandma" not in str(payload)
 
 
+async def test_a_pause_of_sharing_is_no_part_of_a_day(aiohttp_client: Any, world: World) -> None:
+    """Bob paused from three to nine: what was computed across it is not told there."""
+    await world.shares("bob", WireState.SHARING_OFF, at=hour(3))
+    await world.shares("bob", WireState.LIVE, at=hour(9))
+    await world.stay("bob", hour(2), hour(10))
+    crossing = await world.trip("bob", hour(8.5), hour(9.5))
+    after = await world.trip("bob", hour(10.5), hour(11))
+    _, payload = await _ask(aiohttp_client, world)
+    assert _spans(payload) == [("bob", hour(9), hour(10)), ("bob", hour(2), hour(3))]
+    # He paused: that is known, and nothing is missing.
+    assert payload is not None and payload["complete"] is True
+    _, payload = await _ask(aiohttp_client, world, "trips")
+    assert payload is not None and [i["id"] for i in payload["items"]] == [after]
+    client = await aiohttp_client(world.app())
+    assert (await _get(client, f"trips/{crossing}"))[1]["outcome"] == "nothing_found"
+
+
+@pytest.mark.parametrize("why", ["not_polled", "not_known"])
+async def test_an_unread_stretch_parts_a_stay_and_is_said(
+    aiohttp_client: Any, world: World, why: str,
+) -> None:
+    if why == "not_polled":
+        await world.not_polled(hour(5), hour(5.5))
+    else:
+        await world.shares("bob", WireState.UNAVAILABLE, at=hour(5))
+        await world.shares("bob", WireState.LIVE, at=hour(5.5))
+    await world.stay("bob", hour(2), hour(8))
+    _, payload = await _ask(aiohttp_client, world)
+    assert _spans(payload) == [("bob", hour(5.5), hour(8)), ("bob", hour(2), hour(5))]
+    assert payload is not None and payload["complete"] is False
+
+
+async def test_a_trip_hidden_by_an_unread_time_past_the_window_is_said(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.not_polled(hour(24.1), hour(24.6))
+    await world.trip("bob", hour(23.8), hour(24.8))
+    assert (await _ask(aiohttp_client, world, "trips"))[0] == "unavailable"
+
+
+async def test_one_circle_that_cannot_be_read_now_leaves_the_day_incomplete(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.stay("bob", hour(2), hour(4))
+    world.circles["c2"] = frozenset({"alice", "bob"})
+    await world.shares("bob", WireState.UNAVAILABLE, circle="c2")
+    _, payload = await _ask(aiohttp_client, world, person="bob")
+    assert _spans(payload) == [("bob", hour(2), hour(4))]
+    assert payload is not None and payload["complete"] is False
+
+
+async def test_a_viewer_who_joined_the_circle_later_sees_nothing_before(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.record_circles(hour(-100), {"c1": ["bob", "carol"]})
+    await world.record_circles(hour(6), {"c1": ["alice", "bob", "carol"]})
+    await world.stay("bob", hour(2), hour(8))
+    assert _spans((await _ask(aiohttp_client, world))[1]) == [("bob", hour(6), hour(8))]
+
+
+@pytest.mark.parametrize("seen", ["middle", "beginning", "end"])
+async def test_a_trip_is_shown_to_a_circle_that_saw_both_its_ends(
+    aiohttp_client: Any, world: World, seen: str,
+) -> None:
+    await world.trip("bob", hour(9), hour(9.4), seen_by=("c2",))
+    await world.fixes("bob", hour(8.9), hour(8.9))
+    await world.fixes("bob", hour(9.5), hour(9.5))
+    spots = {"middle": (9.2,), "beginning": (9, 9.2), "end": (9.2, 9.4)}[seen]
+    for at in spots:
+        await world.fixes("bob", hour(at), hour(at))
+    assert (await _ask(aiohttp_client, world, "trips"))[1]["items"] == []
+
+
 async def test_what_only_another_circle_saw_is_not_shown(
     aiohttp_client: Any, world: World,
 ) -> None:
@@ -289,9 +390,14 @@ async def test_what_only_another_circle_saw_is_not_shown(
     await world.trip("bob", hour(9), hour(10), seen_by=("c2",))
     assert _spans((await _ask(aiohttp_client, world))[1]) == [("bob", hour(2), hour(5))]
     assert (await _ask(aiohttp_client, world, "trips"))[1]["items"] == []
+    # Nor what lies between two times that its own circle saw.
+    await world.fixes("bob", hour(7), hour(8))
+    assert _spans((await _ask(aiohttp_client, world))[1]) == [
+        ("bob", hour(7), hour(8)), ("bob", hour(2), hour(5))]
 
 
-@pytest.mark.parametrize("fault", ["behind", "never_computed", "not_polled", "held", "too_old"])
+@pytest.mark.parametrize("fault", [
+    "behind", "never_computed", "not_polled", "gap", "held", "too_old", "never_said"])
 async def test_an_unread_day_is_never_an_empty_one(
     aiohttp_client: Any, engine: Any, fault: str,
 ) -> None:
@@ -305,6 +411,10 @@ async def test_an_unread_day_is_never_an_empty_one(
         "never_computed": "DELETE FROM rollup_fold_state WHERE subject_id = 'bob'",
         "not_polled": "UPDATE source_health SET outcome = 'error'",
     }
+    if fault == "gap":  # between good readings
+        await world.not_polled(hour(5), hour(5.5))
+    if fault == "never_said":  # when they shared, before the first word of it
+        changes[fault] = "UPDATE presence_member_state SET at_ms = at_ms + :later"
     if fault == "held":
         await world.stay("bob", hour(2), hour(4))
         changes[fault] = (
@@ -313,7 +423,7 @@ async def test_an_unread_day_is_never_an_empty_one(
             " SELECT unit, 'presence_stays', id::text, build_id, now(), false FROM presence_stays")
     if fault in changes:
         async with engine.begin() as conn:
-            await conn.execute(sa.text(changes[fault]))
+            await conn.execute(sa.text(changes[fault]), {"later": ms(hour(12)) - ms(BEGAN)})
     assert await _ask(aiohttp_client, world, person="bob") == ("unavailable", None)
 
 
@@ -382,6 +492,7 @@ async def test_one_day_takes_as_many_statements_for_forty_stays_as_for_one(
         await world.trip("bob", hour(n / 2 + 0.3), hour(n / 2 + 0.4))
 
     await half_hour(0)
+    await ask("stays")  # reads what the recorded audience says, once
     one = [await ask(path) for path in ("stays", "trips")]
     for n in range(1, 40):
         await half_hour(n)
@@ -417,6 +528,11 @@ async def test_a_window_is_refused_when_it_is_too_long_or_ends_before_it_starts(
     for since, until in ((DAY, DAY), (DAY - timedelta(days=31, seconds=1), DAY)):
         assert (await _get(client, "stays", since=since.isoformat(),
                            until=until.isoformat()))[0] == 400
+    for past in ("0001-01-01", "1969-12-31", "9999-12-31"):
+        assert (await _get(client, "stays", date=past))[0] == 400
+    for since, until in (("0001-01-01T00:00:00+14:00", "0001-01-02T00:00:00+14:00"),
+                         ("9999-12-30T00:00:00-12:00", "9999-12-31T23:59:59-12:00")):
+        assert (await _get(client, "stays", since=since, until=until))[0] == 400
     for asked in ({"since": "yesterday"}, {"since": DAY.isoformat()},
                   {**WINDOW, "date": "2026-12-18"}, {"date": "18 December"}):
         assert (await _get(client, "stays", **asked))[0] == 400

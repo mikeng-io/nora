@@ -121,6 +121,7 @@ def past_days(cfg, episodes, audiences) -> DaySources:
     return DaySources(
         episodes=episodes, audiences=audiences, timezone=cfg.cognition.timezone,
         kept=timedelta(days=cfg.presence.retention_days),
+        poll_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000),
         together_radius_m=analytics.colocation_radius_m,
         together_min_ms=int(analytics.colocation_min_overlap_seconds * 1000),
     )

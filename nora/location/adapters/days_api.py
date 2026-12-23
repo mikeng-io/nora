@@ -43,6 +43,8 @@ from nora.location.domain.days import (
 from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
+#: Years in which a day, its margins and any timezone can be counted.
+_COUNTED = range(1971, 9999)
 _WINDOW = (
     " Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and "
     "`until`; with none of them it is today. A day is one in the installation's timezone, whose "
@@ -66,6 +68,9 @@ class DayParams(BaseModel):
     person: str | None = Field(None, min_length=1, max_length=128)
 
     def window(self, now: datetime, timezone: str) -> tuple[datetime, datetime]:
+        if any(at is not None and at.year not in _COUNTED
+               for at in (self.date, self.since, self.until)):
+            raise InvalidQueryError("a time that no record can reach")
         if self.since is None and self.until is None:
             return day_bounds(self.date or now.astimezone(ZoneInfo(timezone)).date(), timezone)
         if self.date is not None or self.since is None or self.until is None or not (

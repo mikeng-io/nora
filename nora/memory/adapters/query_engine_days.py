@@ -14,14 +14,23 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.mobility import Stay
-from nora.domain.past_days import Episodes, EpisodeTarget, StayRow, TripRow, TripTime
+from nora.domain.mobility import DWELL_CAP_MS, Stay
+from nora.domain.past_days import (
+    Episodes,
+    EpisodeTarget,
+    Interval,
+    Readings,
+    StayRow,
+    TripRow,
+    TripTime,
+)
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_from_json
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable, build_needs_rebuild
 from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
@@ -33,8 +42,6 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.source_coverage import collector_readings
 
-#: The longest quiet between two readings of a healthy circle.
-_POLL_GAP_MS = 900_000
 #: How far from a known place's centre a stay still in progress is at it, at the least.
 _AT_PLACE_M = 150.0
 #: More than any window's: past it the answer would be partial, so there is none.
@@ -50,34 +57,62 @@ class SqlPastDays:
         self._engine = engine
 
     async def episodes(
-        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, margin_ms: int,
+        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, trips: bool = True,
     ) -> Episodes:
         if not targets:
-            return Episodes((), (), {}, frozenset())
+            return Episodes((), (), {})
         async with self._engine.connect() as conn:
-            folds = await _folds(conn, targets, from_ms, to_ms)
+            folds = await _folds(conn, targets)
             reached: dict[str, int] = {}
             for fold in folds:
                 if fold.logical_now_ms is not None:
                     reached[fold.person_id] = max(
                         reached.get(fold.person_id, 0), fold.logical_now_ms)
             build = next((fold.build for fold in folds if fold.build is not None), None)
-            polled = frozenset(fold.person_id for fold in folds if fold.polled)
             if build is None:
-                return Episodes((), (), {}, polled)
-            lo, hi = from_ms - margin_ms, to_ms + margin_ms
+                return Episodes((), (), {})
             ongoing = [
                 (fold, stay) for fold in folds
                 if (stay := stay_from_json(fold.open_stay)) is not None
-                and stay.started_ts < hi and stay.ended_ts > lo
+                and stay.started_ts < to_ms and stay.ended_ts > from_ms
             ]
-            rows = (await conn.execute(_episodes(targets, build, lo, hi, ongoing))).all()
+            rows = (await conn.execute(_episodes(
+                targets, build, from_ms, to_ms, ongoing, trips=trips))).all()
         if len(rows) > _MOST_ROWS:
             raise RuntimeError("too many episodes in one window")
         return Episodes(
             stays=tuple(_stay(r) for r in rows if r.trip is None),
             trips=tuple(TripRow(**_common(r), id=r.trip) for r in rows if r.trip is not None),
-            reached=reached, polled=polled,
+            reached=reached,
+        )
+
+    async def readings(
+        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, now_ms: int,
+        poll_gap_ms: int,
+    ) -> Readings:
+        states: dict[tuple[str, str], list[tuple[int, int, WireState]]] = {}
+        polled: dict[str, list[Interval]] = {}
+        seen: dict[tuple[str, str, str], list[Interval]] = {}
+        if targets:
+            async with self._engine.connect() as conn:
+                rows = (await conn.execute(
+                    _recorded(targets, from_ms, to_ms, poll_gap_ms))).all()
+            for r in rows:
+                if r.state is not None:
+                    states.setdefault((r.person_id, r.circle_id), []).append(
+                        (r.from_ms, r.to_ms, WireState(r.state)))
+                elif r.person_id is not None:
+                    seen.setdefault((r.person_id, r.circle_id, r.unit), []).append(
+                        (r.from_ms, r.to_ms))
+                else:
+                    # A circle read just now is being read: the next reading is still to come.
+                    end = now_ms + 1 if now_ms - r.to_ms <= poll_gap_ms else r.to_ms
+                    polled.setdefault(r.circle_id, []).append((r.from_ms, end))
+        return Readings(
+            states={k: tuple((at, state) for at, _, state in sorted(v))
+                    for k, v in states.items()},
+            polled={k: tuple(sorted(v)) for k, v in polled.items()},
+            seen={k: tuple(sorted(v)) for k, v in seen.items()},
         )
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:
@@ -119,20 +154,14 @@ def _asked(name: str, targets: Sequence[EpisodeTarget]) -> Any:
     ])
 
 
-async def _folds(
-    conn: AsyncConnection, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int,
-) -> Sequence[Any]:
-    """Per target: its build, how far it is computed, any stay in progress, and if polled."""
-    asked, fold, health = _asked("asked", targets), ROLLUP_FOLD_STATE.c, SOURCE_HEALTH.c
-    polled = sa.exists().where(
-        health.source == "presence", health.scope == asked.c.circle_id, health.event == "poll",
-        health.outcome == "ok", health.at_ms.between(from_ms - _POLL_GAP_MS, to_ms),
-        collector_readings(),
-    )
+async def _folds(conn: AsyncConnection, targets: Sequence[EpisodeTarget]) -> Sequence[Any]:
+    """Per target: its build, how far it is computed, and any stay in progress, `held` while
+    the build waits to be computed anew: nothing marks such a stay alone."""
+    asked, fold = _asked("asked", targets), ROLLUP_FOLD_STATE.c
     return (await conn.execute(sa.select(
         asked.c.person_id, asked.c.subject_id, asked.c.circle_id, asked.c.unit,
         current_build_id().label("build"), fold.logical_now_ms, fold.open_stay,
-        polled.label("polled"),
+        build_needs_rebuild(current_build_id()).label("held"),
     ).select_from(asked.outerjoin(ROLLUP_FOLD_STATE, sa.and_(
         fold.build_id == current_build_id(), fold.subject_id == asked.c.subject_id,
     ))))).all()
@@ -142,6 +171,12 @@ def _computed(table: sa.Table, asked: Any, build: int, lo: int, hi: int) -> sa.S
     row = table.c
     stay = table is PRESENCE_STAYS
     nothing = sa.cast(sa.null(), sa.Float)
+    # The last to begin before the window may reach into it, and none before that one can.
+    earlier = table.alias("earlier")
+    first = sa.select(earlier.c.started_ts).where(
+        earlier.c.build_id == build, earlier.c.subject_id == asked.c.subject_id,
+        earlier.c.unit == asked.c.unit, earlier.c.state == "live", earlier.c.started_ts <= lo,
+    ).order_by(earlier.c.started_ts.desc()).limit(1).correlate(asked).scalar_subquery()
     return sa.select(
         asked.c.person_id, asked.c.subject_id, asked.c.circle_id, asked.c.unit,
         row.started_ts, row.ended_ts,
@@ -152,6 +187,7 @@ def _computed(table: sa.Table, asked: Any, build: int, lo: int, hi: int) -> sa.S
         aggregate_unavailable(table).label("held"), sa.false().label("ongoing"),
     ).select_from(asked.join(table, sa.and_(
         row.build_id == build, row.subject_id == asked.c.subject_id, row.unit == asked.c.unit,
+        row.started_ts >= sa.func.coalesce(first, lo),
     ))).where(
         row.state == "live", row.graph_id.is_not(None), row.started_ts < hi, row.ended_ts > lo,
         graph_visible(table),
@@ -166,22 +202,25 @@ def _ongoing(found: Sequence[tuple[Any, Stay]]) -> sa.Select[Any]:
           for column in ("started_ts", "ended_ts")),
         *((column, sa.Float, [getattr(stay, column) for _, stay in found])
           for column in ("lat", "lng", "radius_m")),
+        ("held", sa.Boolean, [bool(fold.held) for fold, _ in found]),
     ])
+    c = given.c
     return sa.select(
-        given, sa.cast(sa.null(), sa.Integer).label("place_id"),
-        sa.cast(sa.null(), sa.Text).label("trip"), sa.false().label("held"),
+        c.person_id, c.subject_id, c.circle_id, c.unit, c.started_ts, c.ended_ts, c.lat, c.lng,
+        c.radius_m, sa.cast(sa.null(), sa.Integer).label("place_id"),
+        sa.cast(sa.null(), sa.Text).label("trip"), c.held,
         sa.true().label("ongoing"),
     )
 
 
 def _episodes(
     targets: Sequence[EpisodeTarget], build: int, lo: int, hi: int,
-    ongoing: Sequence[tuple[Any, Stay]],
+    ongoing: Sequence[tuple[Any, Stay]], *, trips: bool,
 ) -> sa.Select[Any]:
     asked = _asked("asked", targets)
     found = sa.union_all(
         _computed(PRESENCE_STAYS, asked, build, lo, hi),
-        _computed(PRESENCE_TRIPS, asked, build, lo, hi),
+        *([_computed(PRESENCE_TRIPS, asked, build, lo, hi)] if trips else []),
         _ongoing(ongoing),
     ).cte("found")
     f, saved = found.c, PRESENCE_PLACES.c
@@ -232,6 +271,59 @@ def _place(found: Any, build: int) -> Any:
         sa.or_(place.id == row.place_id,
                sa.and_(row.ongoing, away <= sa.func.greatest(place.radius_m, _AT_PLACE_M))),
     ).order_by(away, place.id).limit(1).correlate(found).lateral("place")
+
+
+def _recorded(
+    targets: Sequence[EpisodeTarget], lo: int, hi: int, poll_gap_ms: int,
+) -> sa.CompoundSelect[Any]:
+    """Three things in one read: changes of sharing, with their order in `to_ms`; and, joined
+    where no gap parts them, the readings of each circle and its positions of each person."""
+    asked = _asked("asked", targets)
+    state, health, fix = PRESENCE_MEMBER_STATE.c, SOURCE_HEALTH.c, PRESENCE_FIXES.c
+    nobody = sa.cast(sa.null(), sa.Text)
+    who = sa.select(
+        asked.c.person_id, asked.c.subject_id, asked.c.circle_id).distinct().subquery("who")
+    before = PRESENCE_MEMBER_STATE.alias("before")
+    in_force = sa.select(sa.func.max(before.c.at_ms)).where(
+        before.c.circle_id == who.c.circle_id, before.c.person_id == who.c.subject_id,
+        before.c.at_ms <= lo).correlate(who).scalar_subquery()
+    changes = sa.select(
+        who.c.person_id, state.circle_id, nobody.label("unit"), state.state,
+        state.at_ms.label("from_ms"), state.id.label("to_ms"),
+    ).select_from(who.join(PRESENCE_MEMBER_STATE, sa.and_(
+        state.circle_id == who.c.circle_id, state.person_id == who.c.subject_id,
+        state.at_ms >= sa.func.coalesce(in_force, lo), state.at_ms < hi)))
+    polls = sa.select(
+        nobody.label("person_id"), health.scope.label("circle_id"), nobody.label("unit"),
+        health.at_ms.label("at"),
+    ).where(
+        health.source == "presence", health.scope.in_(sorted({t.circle_id for t in targets})),
+        health.event == "poll", health.outcome == "ok", collector_readings(),
+        health.at_ms.between(lo - poll_gap_ms, hi + poll_gap_ms),
+    )
+    positions = sa.select(
+        asked.c.person_id, asked.c.circle_id, asked.c.unit, fix.ts.label("at"),
+    ).select_from(asked.join(PRESENCE_FIXES, sa.and_(
+        fix.circle_id == asked.c.circle_id, fix.person_id == asked.c.subject_id,
+        fix.unit == asked.c.unit, fix.ts.between(lo - DWELL_CAP_MS, hi + DWELL_CAP_MS),
+    ))).where(admitted_fix(), graph_visible(PRESENCE_FIXES))
+    return sa.union_all(changes, _joined(polls, poll_gap_ms), _joined(positions, DWELL_CAP_MS))
+
+
+def _joined(moments: sa.Select[Any], gap_ms: int) -> sa.Select[Any]:
+    """The moments of each key as intervals, parted where more than `gap_ms` lies between."""
+    m = moments.subquery().c
+    key = (m.person_id, m.circle_id, m.unit)
+    parted = sa.case((m.at - sa.func.lag(m.at).over(
+        partition_by=key, order_by=m.at) <= gap_ms, 0), else_=1)
+    marked = sa.select(*key, m.at, parted.label("parted")).subquery().c
+    key = (marked.person_id, marked.circle_id, marked.unit)
+    numbered = sa.select(*key, marked.at, sa.func.sum(marked.parted).over(
+        partition_by=key, order_by=marked.at).label("part")).subquery().c
+    key = (numbered.person_id, numbered.circle_id, numbered.unit)
+    return sa.select(
+        *key, sa.cast(sa.null(), sa.Text).label("state"), sa.func.min(numbered.at),
+        sa.func.max(numbered.at)).group_by(*key, numbered.part)
 
 
 def _trip(trip_id: str) -> sa.Select[Any]:

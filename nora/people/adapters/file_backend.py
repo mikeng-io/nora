@@ -93,6 +93,13 @@ class FileBindingStore(BindingStore):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         return self._persons.accounts_for(person_id)
 
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        return {one: frozenset(
+            (account.platform, identifier.value) for account in await self.accounts_for(one)
+            for identifier in account.identifiers) for one in person_ids}
+
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
         # KNOWN person is `is_allowed`'s scoped question, so existence is

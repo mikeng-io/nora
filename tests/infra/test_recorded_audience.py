@@ -20,11 +20,11 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.audience import (
+    AudienceHistory,
     RecordedRosterAt,
     RecordingCircles,
     RecordingRoster,
     audience_at,
-    audience_over,
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
@@ -272,7 +272,8 @@ async def test_an_interval_answers_at_every_moment_what_a_single_moment_would(
     first, last = (int(at.timestamp() * 1000) for at in (
         T1 - timedelta(hours=1), t3 + timedelta(hours=1)))
 
-    spans = await audience_over(engine, [("signal", ROOM)], first, last)
+    history = AudienceHistory(engine)
+    spans = await history([("signal", ROOM)], first, last)
 
     assert spans[0].from_ms == first and spans[-1].to_ms == last
     assert all(a.to_ms == b.from_ms for a, b in pairwise(spans))
@@ -289,6 +290,12 @@ async def test_an_interval_answers_at_every_moment_what_a_single_moment_would(
         assert room.members == (
             frozenset().union(*one.roster.members) if one.roster.available else None)
         assert set(span.circles.values()) == set(one.circles)
+    # Asked again it says the same, and reads no content a second time.
+    said: list[str] = []
+    sa.event.listen(engine.sync_engine, "before_cursor_execute",
+                    lambda _conn, _cursor, statement, *_: said.append(statement))
+    assert await history([("signal", ROOM)], first, last) == spans
+    assert len(said) == 2 and not any("revision_blob" in one for one in said)
 
 
 async def test_before_the_first_record_the_audience_is_unavailable(engine: Any) -> None:
@@ -400,6 +407,19 @@ async def test_the_circles_are_recorded_once_per_change(engine: Any) -> None:
     await bindings.revoke_binding(account=Identifier("life360", "member_id", ADA_MEMBER))
     await accounts.current_memberships()
     assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
+
+
+async def test_a_change_the_other_process_saw_is_told_from_the_newest_record(engine: Any) -> None:
+    """Nora and her public door both record: one of them never saw Ada come."""
+    nora, door = _Circles(MILES_MEMBER), _Circles(MILES_MEMBER)
+    of_nora, *_ = await _managed(engine, nora)
+    of_door, *_ = await _managed(engine, door)
+    await of_door.current_circles()
+    nora.members = (MILES_MEMBER, ADA_MEMBER)
+    await of_nora.current_circles()
+    await of_door.current_circles()  # Ada has left again, and the door asks first
+    assert await _circle_rows(engine) == [
+        {CIRCLE: ["p-miles"]}, {CIRCLE: ["p-ada", "p-miles"]}, {CIRCLE: ["p-miles"]}]
 
 
 async def test_a_managed_audience_at_tau_is_the_circles_recorded_by_then(engine: Any) -> None:

@@ -8,6 +8,7 @@ named with why it cannot page, so a new route fails this test until someone plac
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -21,6 +22,8 @@ from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 from tests.unit.test_direct_transcript_reads import hit
+from tests.web.past_days_world import HEADERS as PAST_HEADERS
+from tests.web.past_days_world import build_world, hour
 from tests.web.test_computer_exports_api_v1 import PDF, _Files
 from tests.web.test_documents_api_v1 import SHA_1, SHA_2, _rev
 from tests.web.test_documents_blobs_api_v1 import HEADERS_A, ROOM_A, _setup_world
@@ -182,6 +185,20 @@ async def _songs(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+async def _past_day(env: dict[str, Any], collection: str) -> list[Page]:
+    past = env.get("past")
+    if past is None:
+        past = env["past"] = await build_world(env["scenario"].engine)
+        await past.record_audience()
+        for n in range(3):
+            for who in ("alice", "bob"):
+                await past.stay(who, hour(3 * n + 1), hour(3 * n + 2))
+                await past.trip(who, hour(3 * n + 2.1), hour(3 * n + 2.4))
+    client = await env["aiohttp_client"](past.app())
+    path = f"/v1/presence/{collection}?date=2026-12-18&limit=1"
+    return await _follow(_over_http(client, path, PAST_HEADERS))
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -190,6 +207,9 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("music", "songs"): _songs,
+    ("presence", "stays"): partial(_past_day, collection="stays"),
+    ("presence", "trips"): partial(_past_day, collection="trips"),
+    ("presence", "times-together"): partial(_past_day, collection="times-together"),
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,

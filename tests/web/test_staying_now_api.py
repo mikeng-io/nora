@@ -7,8 +7,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
 from nora.domain.mobility import DWELL_CAP_MS
+from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location.domain.places import place_handle
 from nora.memory.wire import SqlPastDays
@@ -99,8 +101,11 @@ async def test_without_an_audience_for_it_a_position_has_no_place(
         await world.record_roster(hour(21), available=False)
     else:
         await world.record_policy(hour(21), location=False)
-    bob, _ = await _bob(aiohttp_client, world)
+    bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], bob["since"]) == (None, None)
+    # Null says «in no stay» only where nothing is said to have failed. That somebody may not
+    # see it is not told here either.
+    assert source["failed"] == (["presence.stays"] if known == "unread" else [])
 
 
 async def test_a_place_another_circle_saved_is_not_named_now_either(
@@ -129,4 +134,29 @@ async def test_a_stay_not_read_or_no_longer_allowed_leaves_the_position_alone(
     await _bob_at_home(world)
     bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], bob["since"]) == (None, None)
-    assert source["failed"] == (["presence.stays"] if fault == "failed" else [])
+    assert source["failed"] == ["presence.stays"]
+
+
+@pytest.mark.parametrize("fault", ["computed_anew", "behind"])
+async def test_a_stay_in_progress_is_not_told_while_its_day_is_not_computed(
+    aiohttp_client: Any, engine: Any, fault: str,
+) -> None:
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    if fault == "computed_anew":
+        await world.computed_anew()
+    else:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE rollup_fold_state SET logical_now_ms = 1, open_stay = NULL"))
+    bob, source = await _bob(aiohttp_client, world)
+    assert (bob["place"], bob["since"], source["failed"]) == (None, None, ["presence.stays"])
+
+
+async def test_since_begins_after_a_pause(aiohttp_client: Any, engine: Any) -> None:
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    await world.shares("bob", WireState.SHARING_OFF, at=hour(40))
+    await world.shares("bob", WireState.LIVE, at=hour(50))
+    bob, source = await _bob(aiohttp_client, world)
+    assert (bob["place"], _since(bob), source["failed"]) == (HOME, hour(50), [])
