@@ -19,7 +19,7 @@ function Again() {
 export function ReadNotice({ error, what, shownAt }: { error: unknown; what: string; shownAt?: number | undefined }) {
   if (!error) return null;
   if (error instanceof SignedOut) return <p className="note bad" role="status">{t("read.signedOut")}</p>;
-  if (error instanceof Unserved) return <p className="unserved small soft">{t("read.notYet", { what })}</p>;
+  if (error instanceof Unserved) return <p className="unserved small soft">{t("read.unserved", { what })}</p>;
   const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
   const tail = shownAt && t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) });
   return (

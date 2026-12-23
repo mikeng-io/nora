@@ -57,7 +57,7 @@ export const hant: Catalogue = {
   "away.line": "Nora 的資料不會存放在這部裝置上，所以暫時沒有東西可以顯示。你仍然可以寫給她：訊息會先留在這裏，等她有回應便送出。",
   "read.cantRead": "暫時無法讀取{what}。",
   "read.couldNotShow": "{what}無法顯示。",
-  "read.notYet": "這裏還未能顯示{what}。",
+  "read.unserved": "這裏還未能顯示{what}。",
   "read.shownAt": "你看到的是{time}讀到的內容。",
   "lost.title": "這裏沒有頁面",
   "lost.line": "網址可能已經過時，或者打錯了一個字母。",

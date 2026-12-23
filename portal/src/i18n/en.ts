@@ -56,7 +56,7 @@ export const en = {
   "away.line": "Nothing of hers is kept on this device, so there is nothing to show yet. You can still write to her: it waits here and is sent once she answers.",
   "read.cantRead": "{what} can't be read right now.",
   "read.couldNotShow": "{what} could not be shown.",
-  "read.notYet": "{what} can't be shown here yet.",
+  "read.unserved": "{what} can't be shown here yet.",
   "read.shownAt": "What you see was read at {time}.",
   "lost.title": "There is no page here",
   "lost.line": "The address may be old, or have a letter wrong.",

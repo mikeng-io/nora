@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpToLine, Pause, Play, Plus, SkipForward, Volume2, X } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { live } from "../api/changes";
-import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
@@ -24,8 +23,7 @@ const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.playe
 type Say = (d: Do) => Promise<boolean>;
 
 export default function MusicPage({ unit: chosen }: { unit?: string }) {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units, again, answered, error } = useUnits();
   // The music that plays here is what they come back to.
   const wanted = chosen ?? here.use();
   const unit = units.find((u) => u.id === wanted) ?? units[0];
@@ -33,10 +31,10 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
     <div className="in wide"><div className="mus">
       <div className="mus-top">
         <h1>{t("music.title")}</h1>
-        {units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
-        <ReadNotice error={rooms.error} what={t("read.rooms")} />
-        {rooms.isPending && <Waiting what={t("read.music")} like="page" many={4} />}
-        {rooms.data && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
+        {!again && units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
+        <ReadNotice error={error} what={t("read.rooms")} />
+        {!answered && !again && !error && <Waiting what={t("read.music")} like="page" many={4} />}
+        {answered && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
       </div>
       {unit && <Group key={unit.id} unit={unit.id} />}
     </div></div>

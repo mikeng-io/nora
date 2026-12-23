@@ -280,7 +280,7 @@ p.danger { color: var(--bad); }
 .rail > * { flex: none; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
 .mark img { width: 32px; height: 32px; }
-.unit { padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unit { min-height: 20px; padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px 0 12px; margin-bottom: 8px; border-radius: 10px; background: var(--p4); color: var(--soft); font-size: 14px; transition: background-color .1s var(--in); }
 .find:hover { background: var(--p5); color: var(--ink); }
 .find svg.i { width: 17px; height: 17px; }

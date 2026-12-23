@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
@@ -21,7 +21,7 @@ import { Pane, Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
 import { Avatar, platformName } from "../shell/people";
 import { signedOut } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -41,17 +41,12 @@ const BELIEFS = 9;
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
-  const rooms = useQuery(q.rooms);
-  const read = useMemo(() => rooms.data && unitsOf(rooms.data.payload?.items ?? []), [rooms.data]);
-  // The rooms are let go of with anything that is lost. The beliefs go by a rule of their own, so meanwhile they stand without the rooms' names.
-  const last = useRef<string[]>([]);
-  if (read) last.current = read.map((u) => u.id);
-  const units = read ?? (rooms.isPending ? last.current.map((id) => ({ id, rooms: [] })) : []);
+  const { units, again, answered, error } = useUnits();
   return (
     <div className="in wide">
       <Portrait />
-      <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && !units.length && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      <ReadNotice error={error} what={t("read.beliefs")} />
+      {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />

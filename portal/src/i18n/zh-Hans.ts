@@ -57,7 +57,7 @@ export const hans: Catalogue = {
   "away.line": "Nora 的内容不会存在这台设备上，所以暂时没有东西可以显示。你仍然可以写给她：消息会先留在这里，等她有回应就发送。",
   "read.cantRead": "暂时无法读取{what}。",
   "read.couldNotShow": "{what}无法显示。",
-  "read.notYet": "这里还不能显示{what}。",
+  "read.unserved": "这里还不能显示{what}。",
   "read.shownAt": "你看到的是{time}读取的内容。",
   "lost.title": "这里没有页面",
   "lost.line": "网址可能已经过期，或者打错了一个字母。",
