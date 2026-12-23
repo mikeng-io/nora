@@ -384,7 +384,9 @@ Two stages, and only the first is in this repo.
 children inherit under `ParentBased`, so a child never re-decides. A root
 declares `nora.trace_kind` (`generation`, `plumbing` or `queue`) as a retention
 hint; an undeclared or unknown kind is still exported, with a warning for an
-unknown one.
+unknown one. A call out (a `CLIENT` span) that has no parent is the one exception:
+it is a poll and is not recorded. A call you expected and cannot find ran outside
+every root span.
 
 * **`nora.trace_kind` on a non-root does nothing.** It is not an error, it is
   inert, and it reads to the next person as though it were working.

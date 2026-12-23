@@ -1,6 +1,6 @@
 """What a library's span may hold when it leaves the process: which call it was, how long it took
-and how it ended, never a value that was in it. Nora's own spans and those of the model calls
-pass unchanged."""
+and how it ended, never a value that was in it. Nora's own spans lose only the values a database
+error quotes, and those of the model calls pass unchanged."""
 
 from __future__ import annotations
 
@@ -16,10 +16,12 @@ from opentelemetry.context import Context
 from opentelemetry.propagators.textmap import CarrierT, Setter, default_setter
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import Span, Status
+from opentelemetry.trace import Span, Status, get_current_span
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 _LIBRARIES = "opentelemetry.instrumentation."
+_OURS = "nora"
+_DATABASE_ERRORS = ("sqlalchemy.exc.", "asyncpg.exceptions.")
 
 #: The path segments of the services Nora calls that name a route. Any other one may be an
 #: account, a room or a credential, so it is masked.
@@ -66,7 +68,8 @@ def note_destination(_span: Span, params: aiohttp.TraceRequestStartParams) -> No
 
 
 class OwnServicesPropagator(TraceContextTextMapPropagator):
-    """The W3C trace context, kept from every request to a third party."""
+    """The W3C trace context, kept from every request to a third party. The context of a call that
+    is not recorded stays here too, because the service called would then record nothing."""
 
     def inject(
         self, carrier: CarrierT, context: Context | None = None,
@@ -74,28 +77,49 @@ class OwnServicesPropagator(TraceContextTextMapPropagator):
     ) -> None:
         withheld = _to_a_third_party.get()
         _to_a_third_party.set(False)
-        if not withheld:
+        calling = get_current_span(context).get_span_context()
+        if not withheld and calling.trace_flags.sampled:
             super().inject(carrier, context, setter)
 
 
+def _type_only(event: Event) -> Event:
+    """Keep an error's type: its text quotes the row, the key or the address it met."""
+    kept = {k: v for k, v in (event.attributes or {}).items() if k == "exception.type"}
+    return Event(event.name, kept, event.timestamp)
+
+
+def _without_the_row(event: Event) -> Event:
+    """Keep the type and first line of an error a database error is behind, up to what it quotes."""
+    told = dict(event.attributes or {})
+    if not any(name in f"{told.get('exception.type')} {told.get('exception.stacktrace')}"
+               for name in _DATABASE_ERRORS):
+        return event
+    first = str(told.get("exception.message", "")).partition("\n")[0]
+    told["exception.message"] = _LITERAL.sub("?", first.partition(": ")[0])
+    told.pop("exception.stacktrace", None)
+    return Event(event.name, told, event.timestamp)
+
+
 def _without_values(span: ReadableSpan) -> ReadableSpan:
-    """Keep an error's type only: its text quotes the row, the key or the address it met."""
+    """Answer the span as it may leave."""
     scope = span.instrumentation_scope
-    if scope is None or not scope.name.startswith(_LIBRARIES):
-        return span
+    name = scope.name if scope is not None else ""
     attributes: dict[str, Any] = dict(span.attributes or {})
-    for key in _STATEMENTS:
-        if key in attributes:
-            attributes[key] = _LITERAL.sub("?", str(attributes[key]))
-    events = [
-        Event(event.name, {k: v for k, v in (event.attributes or {}).items()
-                           if k == "exception.type"}, event.timestamp)
-        for event in span.events]
+    status = span.status
+    if name.startswith(_LIBRARIES):
+        for key in _STATEMENTS:
+            if key in attributes:
+                attributes[key] = _LITERAL.sub("?", str(attributes[key]))
+        events = [_type_only(event) for event in span.events]
+        status = Status(status.status_code)
+    elif name.startswith(_OURS) and span.events:
+        events = [_without_the_row(event) for event in span.events]
+    else:
+        return span
     return ReadableSpan(
         name=span.name, context=span.context, parent=span.parent, resource=span.resource,
-        attributes=attributes, events=events, links=span.links, kind=span.kind,
-        status=Status(span.status.status_code), start_time=span.start_time,
-        end_time=span.end_time, instrumentation_scope=scope)
+        attributes=attributes, events=events, links=span.links, kind=span.kind, status=status,
+        start_time=span.start_time, end_time=span.end_time, instrumentation_scope=scope)
 
 
 class ValueFreeExporter(SpanExporter):

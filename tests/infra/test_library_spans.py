@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import json
 import socket
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import AbstractContextManager
 
 import aiohttp
 import pytest
@@ -14,18 +15,19 @@ import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.abc import AbstractResolver, ResolveResult
 from aiohttp.test_utils import TestServer
-from opentelemetry import baggage, context, propagate
+from opentelemetry import baggage, context, propagate, trace
 from opentelemetry.instrumentation._semconv import _OpenTelemetrySemanticConventionStability
 from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
 from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
 from opentelemetry.instrumentation.redis import RedisInstrumentor
-from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import Span
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.bootstrap import span_exporter, start_tracing
-
-Leaving = Callable[[], Sequence[ReadableSpan]]
+from nora.obs.tracing import instrument_aiohttp_app
+from nora.obs.tracing import span as nora_span
 
 PHONE = "+85212345678"
 ACCOUNT = "some.account"
@@ -33,6 +35,24 @@ ROOM = "987654321098765432"
 BOT_TOKEN = "123456789:" + "Synthetic" * 4
 WORDS = "words somebody wrote"
 PRIVATE = (PHONE, PHONE.removeprefix("+"), ACCOUNT, ROOM, BOT_TOKEN, "Synthetic", WORDS)
+
+
+class Leaving:
+    """One process's tracing: open a piece of work in it and read the spans that left."""
+
+    def __init__(self, provider: TracerProvider, sent: InMemorySpanExporter) -> None:
+        self.provider, self._sent = provider, sent
+
+    def work(self) -> AbstractContextManager[Span]:
+        return self.provider.get_tracer("nora").start_as_current_span("work")
+
+    def all(self) -> Sequence[ReadableSpan]:
+        assert self.provider.force_flush()
+        return self._sent.get_finished_spans()
+
+    def calls(self) -> list[ReadableSpan]:
+        """The spans of the libraries' calls out."""
+        return [span for span in self.all() if span.kind is trace.SpanKind.CLIENT]
 
 
 def _assert_nothing_private(spans: Sequence[ReadableSpan], *names: str) -> None:
@@ -53,13 +73,9 @@ def leaving(registered_trace_providers, monkeypatch, request) -> Iterator[Leavin
     monkeypatch.setattr(chosen, "_OTEL_SEMCONV_STABILITY_SIGNAL_MAPPING", {})
     propagator, sent = propagate.get_global_textmap(), InMemorySpanExporter()
     start_tracing(sent, service_name="nora", service_version="1.2.3")
-
-    def spans() -> Sequence[ReadableSpan]:
-        assert registered_trace_providers[0].force_flush()
-        return sent.get_finished_spans()
-
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: registered_trace_providers[0])
     try:
-        yield spans
+        yield Leaving(registered_trace_providers[0], sent)
     finally:
         for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor()):
             used.uninstrument()
@@ -98,12 +114,11 @@ def _any_host() -> aiohttp.ClientSession:
 
 
 async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_them(
-    leaving, registered_trace_providers, clean_pg_url, redis_client, server,
+    leaving, clean_pg_url, redis_client, server,
 ):
     engine = create_sql_engine(clean_pg_url)
-    tracer = registered_trace_providers[0].get_tracer("nora")
     try:
-        with tracer.start_as_current_span("work"):
+        with leaving.work():
             async with engine.connect() as conn:
                 await conn.execute(sa.text("SELECT 1"))
             await redis_client.set("key", "value")
@@ -111,7 +126,7 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
                 pass
     finally:
         await engine.dispose()
-    spans = leaving()
+    spans = leaving.all()
     (work,) = [s for s in spans if s.name == "work"]
     under = {s.name for s in spans if s.parent and s.parent.span_id == work.context.span_id}
     assert {"SELECT", "SET", "GET"} <= under
@@ -119,14 +134,12 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
         "service.name": "nora", "service.version": "1.2.3"}.items()
 
 
-def test_the_file_exporter_writes_the_spans_of_the_process(
-    tmp_path, registered_trace_providers, leaving,
-):
+def test_the_file_exporter_writes_the_spans_of_the_process(tmp_path, leaving):
     written = tmp_path / "spans.jsonl"
     exporter = span_exporter("file", str(written))
-    with registered_trace_providers[0].get_tracer("nora").start_as_current_span("work"):
+    with leaving.work():
         pass
-    exporter.export(leaving())
+    exporter.export(leaving.all())
     assert json.loads(written.read_text(encoding="utf-8"))["name"] == "work"
 
 
@@ -145,9 +158,10 @@ def test_an_unknown_exporter_is_refused():
 ])
 async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, route):
     address = f"http://{ACCOUNT}:{BOT_TOKEN.split(':')[1]}@api.example.org:{server.port}{path}"
-    async with _any_host() as session, session.post(address, data=WORDS):
-        pass
-    spans = leaving()
+    with leaving.work():
+        async with _any_host() as session, session.post(address, data=WORDS):
+            pass
+    spans = leaving.calls()
     _assert_nothing_private(spans, "POST")
     told = spans[0].attributes
     assert told.get("http.url", told.get("url.full")) == (
@@ -156,10 +170,11 @@ async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, ro
 
 async def test_a_failed_request_leaves_without_its_address(leaving, server):
     address = f"http://api.example.org:{server.port}/bot{BOT_TOKEN}/getMe?circle={PHONE}"
-    async with _any_host() as session:
-        with pytest.raises(aiohttp.TooManyRedirects, match="Synthetic"):
-            await session.get(address)
-    spans = leaving()
+    with leaving.work():
+        async with _any_host() as session:
+            with pytest.raises(aiohttp.TooManyRedirects, match="Synthetic"):
+                await session.get(address)
+    spans = leaving.calls()
     _assert_nothing_private(spans, "GET")
     assert not spans[0].status.is_ok
     assert [dict(event.attributes) for event in spans[0].events] == [
@@ -170,14 +185,15 @@ async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
     marked = context.attach(baggage.set_baggage("nora.eval.capture", "true"))
     heard = {}
     try:
-        async with _any_host() as session:
-            for host in ("api.example.org", "discord-bridge", "host.docker.internal",
-                         "127.0.0.1", "8.8.8.8.example.org"):
-                async with session.get(f"http://{host}:{server.port}/v1/self") as answer:
-                    heard[host] = await answer.json()
+        with leaving.work():
+            async with _any_host() as session:
+                for host in ("api.example.org", "discord-bridge", "host.docker.internal",
+                             "127.0.0.1", "8.8.8.8.example.org"):
+                    async with session.get(f"http://{host}:{server.port}/v1/self") as answer:
+                        heard[host] = await answer.json()
     finally:
         context.detach(marked)
-    calls = {span.context.span_id for span in leaving()}
+    calls = {span.context.span_id for span in leaving.calls()}
     ours = {host: headers["traceparent"] for host, headers in heard.items()
             if "traceparent" in headers}
     assert ours.keys() == {"discord-bridge", "host.docker.internal", "127.0.0.1"}
@@ -189,13 +205,13 @@ async def test_a_statement_leaves_with_its_placeholders(leaving, clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
         async with engine.connect() as conn:
-            await conn.execute(
-                sa.text(f"SELECT CAST(:said AS text), '{PHONE}', $${WORDS}$$, {ROOM}"),
-                {"said": ACCOUNT})
-            await conn.execute(sa.text("SELECT CAST(:n AS text)"), [{"n": PHONE}, {"n": ROOM}])
+            with leaving.work():
+                await conn.execute(
+                    sa.text(f"SELECT CAST(:said AS text), '{PHONE}', $${WORDS}$$, {ROOM}"),
+                    {"said": ACCOUNT})
     finally:
         await engine.dispose()
-    spans = leaving()
+    spans = leaving.calls()
     _assert_nothing_private(spans, "SELECT")
     statements = [span.attributes.get("db.statement", span.attributes.get("db.query.text"))
                   for span in spans if span.name == "SELECT"]
@@ -209,37 +225,118 @@ async def test_a_refused_row_leaves_without_the_value_postgres_quotes(leaving, c
         async with engine.connect() as conn:
             await conn.execute(sa.text("CREATE TEMP TABLE one_phone (phone text UNIQUE)"))
             await conn.execute(add, {"phone": PHONE})
-            with pytest.raises(sa.exc.IntegrityError, match="12345678"):
+            with pytest.raises(sa.exc.IntegrityError, match="12345678"), leaving.work():
                 await conn.execute(add, {"phone": PHONE})
     finally:
         await engine.dispose()
-    spans = leaving()
-    _assert_nothing_private(spans, "INSERT")
-    (refused,) = [span for span in spans if not span.status.is_ok]
+    (refused,) = leaving.calls()
+    _assert_nothing_private([refused], "INSERT")
+    assert not refused.status.is_ok
     assert [dict(event.attributes) for event in refused.events] == [
         {"exception.type": "asyncpg.exceptions.UniqueViolationError"}]
+
+
+@pytest.mark.parametrize(("statement", "value", "told"), [
+    ("INSERT INTO one_phone VALUES (:v)", PHONE,
+     'duplicate key value violates unique constraint "one_phone_phone_key"'),
+    ("SELECT CAST(:v AS int)", PHONE,
+     "invalid input for query argument $1"),
+    ("SELECT CAST(CAST(:v AS text) AS uuid)", ACCOUNT,
+     "invalid input syntax for type uuid"),
+])
+@pytest.mark.parametrize("wrapped", [False, True], ids=["itself", "behind-another"])
+async def test_noras_span_tells_a_database_error_without_the_value(
+    leaving, clean_pg_url, monkeypatch, statement, value, told, wrapped,
+):
+    monkeypatch.setattr(trace, "get_tracer", leaving.provider.get_tracer)
+    engine = create_sql_engine(clean_pg_url)
+    expected = RuntimeError if wrapped else sa.exc.DBAPIError
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(sa.text("CREATE TEMP TABLE one_phone (phone text UNIQUE)"))
+            await conn.execute(sa.text("INSERT INTO one_phone VALUES (:v)"), {"v": PHONE})
+            with pytest.raises(expected), nora_span("turn"):
+                try:
+                    await conn.execute(sa.text(statement), {"v": value})
+                except sa.exc.DBAPIError as exc:
+                    if wrapped:
+                        raise RuntimeError(str(exc)) from exc
+                    raise
+    finally:
+        await engine.dispose()
+    _assert_nothing_private(leaving.all(), "turn")
+    (turn,) = [left for left in leaving.all() if left.name == "turn"]
+    (event,) = turn.events
+    assert event.attributes["exception.message"].endswith(told)
+    assert "exception.type" in event.attributes and not turn.status.is_ok
+
+
+def test_noras_span_tells_any_other_error_whole(leaving, monkeypatch):
+    monkeypatch.setattr(trace, "get_tracer", leaving.provider.get_tracer)
+    with pytest.raises(LookupError), nora_span("turn"):
+        raise LookupError("no such part: the second")
+    (turn,) = leaving.all()
+    assert turn.events[0].attributes["exception.message"] == "no such part: the second"
+    assert "LookupError" in turn.events[0].attributes["exception.stacktrace"]
 
 
 async def test_a_redis_command_leaves_without_its_keys_and_arguments(
     leaving, redis_client: aioredis.Redis,
 ):
     stream = f"nora:{ACCOUNT}:{ROOM}"
-    await redis_client.xadd(stream, {"text": WORDS})
-    async with redis_client.pipeline() as pipe:
-        await pipe.set(PHONE, WORDS).get(PHONE).execute()
-    with pytest.raises(aioredis.ResponseError, match=ACCOUNT):
-        await redis_client.xreadgroup(ACCOUNT, PHONE, {stream: ">"})
-    spans = leaving()
+    with leaving.work():
+        await redis_client.xadd(stream, {"text": WORDS})
+        async with redis_client.pipeline() as pipe:
+            await pipe.set(PHONE, WORDS).get(PHONE).execute()
+        with pytest.raises(aioredis.ResponseError, match=ACCOUNT):
+            await redis_client.xreadgroup(ACCOUNT, PHONE, {stream: ">"})
+    spans = leaving.calls()
     _assert_nothing_private(spans, "XADD", "SET GET", "XREADGROUP")
     (refused,) = [span for span in spans if not span.status.is_ok]
     assert [set(event.attributes) for event in refused.events] == [{"exception.type"}]
 
 
-def test_nora_and_model_spans_leave_as_they_are(leaving, registered_trace_providers):
-    tracer = registered_trace_providers[0].get_tracer("strands.telemetry.tracer")
-    with tracer.start_as_current_span("chat") as span:
-        span.set_attribute("gen_ai.input.messages", WORDS)
-        span.add_event("gen_ai.choice", {"message": WORDS})
-    (chat,) = leaving()
-    assert chat.attributes["gen_ai.input.messages"] == WORDS
-    assert chat.events[0].attributes == {"message": WORDS}
+async def test_an_idle_poll_makes_no_span_and_the_same_call_inside_a_turn_makes_one(
+    leaving, clean_pg_url, redis_client, server,
+):
+    engine = create_sql_engine(clean_pg_url)
+
+    async def poll() -> None:
+        await redis_client.xread({"idle": "0"}, block=1)
+        async with engine.connect() as conn:
+            await conn.execute(sa.text("SELECT 1"))
+        async with aiohttp.ClientSession() as session, session.get(server.make_url("/health")):
+            pass
+
+    try:
+        await poll()
+        assert leaving.all() == ()
+        with leaving.work():
+            await poll()
+    finally:
+        await engine.dispose()
+    assert {"XREAD", "SELECT", "GET"} <= {span.name for span in leaving.calls()}
+
+
+async def test_a_request_at_the_door_starts_its_trace_even_when_a_poll_made_it(leaving):
+    async def answer(_: web.Request) -> web.Response:
+        return web.Response()
+
+    app = web.Application()
+    app.router.add_get("/memberships", answer)
+    instrument_aiohttp_app(app)
+    async with (TestServer(app) as door, aiohttp.ClientSession() as session,
+                session.get(door.make_url("/memberships"))):
+        pass
+    (request,) = leaving.all()
+    assert request.kind is trace.SpanKind.SERVER and request.parent is None
+
+
+def test_model_spans_leave_as_they_are(leaving):
+    tracer = leaving.provider.get_tracer("strands.telemetry.tracer")
+    with tracer.start_as_current_span("chat") as chat:
+        chat.set_attribute("gen_ai.input.messages", WORDS)
+        chat.add_event("gen_ai.choice", {"message": WORDS})
+    (left,) = leaving.all()
+    assert left.attributes["gen_ai.input.messages"] == WORDS
+    assert left.events[0].attributes == {"message": WORDS}

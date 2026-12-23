@@ -48,6 +48,9 @@ A root declares what it holds. A root with a model call under it is kept as a
 trace; a root with none is counted, not kept. A job mislabelled as the second
 disappears from the evidence while its counters say it ran.
 
+A call out is never a root. One that no work made, such as an idle poll, leaves no
+span, so a poll that must be seen is counted or belongs to a root of its own.
+
 Every call to a database, a queue or another service is a child span that the
 library's own instrumentation opens. Nora opens a span by hand only for what no
 library can tell, such as the outcome of a turn. `nora.obs.bootstrap` starts all of
@@ -75,7 +78,8 @@ its trace is not evidence.
   reaches a room do not bound what reaches a trace.
 - A library's span says which call it was, how long it took and how it ended, never a
   value that was in it: an address is a host and a route, a statement has placeholders,
-  a queue command has no key, an error has a type and no text.
+  a queue command has no key, an error has a type and no text. On Nora's own spans a
+  database error keeps its first line, without the row or value it quotes.
 - The trace context goes only to Nora's own services. A third party gets none, and
   baggage crosses no process.
 - Withholding content is a decision about fields: transcript, tool results and

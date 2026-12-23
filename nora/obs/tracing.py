@@ -127,7 +127,8 @@ TraceCarrier = Context
 
 class _EveryRootIsRecorded(Sampler):
     """Export all roots because the collector decides retention. Children inherit the sampling
-    decision so queued turns can rejoin a trace after the root ends."""
+    decision so queued turns can rejoin a trace after the root ends. A call out that no work
+    made is no root: it is a poll, and polls would drown the store."""
 
     def should_sample(
         self,
@@ -139,6 +140,8 @@ class _EveryRootIsRecorded(Sampler):
         links: Sequence[Link] | None = None,
         trace_state: TraceState | None = None,
     ) -> SamplingResult:
+        if kind is SpanKind.CLIENT:
+            return SamplingResult(Decision.DROP, trace_state=trace_state)
         declared = (attributes or {}).get(TRACE_KIND)
         if declared is not None and declared not in _TRACE_KINDS:
             log.warning(
