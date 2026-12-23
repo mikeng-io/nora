@@ -63,6 +63,13 @@ def _own_person(document: Document) -> None:
     schemas["MusicPerson"] = copy.deepcopy(schemas["PersonRef"])
 
 
+def _more_of_a_person(document: Document) -> None:
+    schemas = document["components"]["schemas"]
+    schemas["Singer"] = copy.deepcopy(schemas["PersonRef"])
+    schemas["Singer"]["properties"]["picture"] = _TEXT
+    _fields(document, "MusicSongItem")["holder"] = {"$ref": "#/components/schemas/Singer"}
+
+
 def _notice(document: Document) -> None:
     _fields(document, "changes.graph_notice")["collection"]["enum"].append("beliefs")
 
@@ -70,6 +77,7 @@ def _notice(document: Document) -> None:
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "integer"}
 _INSTANT = {"type": "string", "format": "date-time"}
+_TEXTS = {"type": "array", "items": _TEXT}
 
 BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
     "a path outside the contracts": (
@@ -111,12 +119,25 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
         "the id `subject` has at most 128"),
     "another word for a name": (_rename("IdentityItem", "name", "display_name"), "call it `name`"),
     "a person of a route's own": (_own_person, "use `PersonRef` or `RoomRef`"),
+    "a person of a route's own that says more": (
+        _more_of_a_person, "Singer: use `PersonRef` or `RoomRef`"),
+    "a user's id": (_put("ThreadItem", "user_id", _TEXT), "call it `person`"),
+    "a sender's id": (_put("ThreadItem", "sender_id", _TEXT), "call it `person`"),
+    "an owner": (_put("ThreadItem", "owner", _TEXT), "call it `person`"),
+    "ids of people": (_put("ThreadItem", "person_ids", _TEXTS), "call it `people`"),
+    "ids of rooms": (_put("ThreadItem", "room_ids", _TEXTS), "call it `rooms`"),
+    "rooms by name alone": (_put("ThreadItem", "rooms", _TEXTS), "a list of `RoomRef`"),
+    "members by name alone": (_put("ThreadItem", "members", _TEXTS), "a list of `PersonRef`"),
+    "a day that is an instant": (
+        _parameter("/v1/graph/threads", "unit", name="date", schema=_INSTANT), "one whole day"),
+    "a standard's name in a shape that is not its object": (
+        _put("ThreadItem", "userHandle", _TEXT), "ThreadItem.userHandle: a field is in lower"),
     "a bare id of a person": (
         _rename("PositionItem", "person", "person_id"), "call it `person`"),
     "a person by name alone": (_put("PositionItem", "person", _TEXT), "is a `PersonRef`"),
     "whoever did it by name alone": (_put("DocumentItem", "created_by", _TEXT), "is a `PersonRef`"),
     "people by name alone": (
-        _put("ThreadItem", "people", {"type": "array", "items": _TEXT}), "a list of `PersonRef`"),
+        _put("ThreadItem", "people", _TEXTS), "a list of `PersonRef`"),
     "a room by name alone": (_put("ThreadItem", "room", _TEXT), "a room is a `RoomRef`"),
     "a person who is a room": (
         _put("PositionItem", "person", {"$ref": "#/components/schemas/RoomRef"}),
@@ -192,3 +213,54 @@ def test_an_exception_that_nothing_needs_is_removed(monkeypatch: pytest.MonkeyPa
 
     assert faults(served_document()) == [
         "filter graph/claims mood: nothing needs this exception any more: remove it"]
+
+
+def _place_with_a_name(document: Document) -> None:
+    schemas = document["components"]["schemas"]
+    schemas["EventPlace"] = copy.deepcopy(schemas["PersonRef"])
+    _fields(document, "ThreadItem")["place"] = {"$ref": "#/components/schemas/EventPlace"}
+
+
+def _passkey(document: Document) -> None:
+    document["components"]["schemas"] |= {
+        "Passkey": {"type": "object", "properties": {
+            "id": _TEXT, "rawId": _TEXT, "type": {"type": "string", "const": "public-key"},
+            "response": {"$ref": "#/components/schemas/PasskeyResponse"}}},
+        "PasskeyResponse": {"type": "object", "properties": {
+            "clientDataJSON": _TEXT, "attestationObject": _TEXT}},
+    }
+
+
+def _bytes_sent(document: Document) -> None:
+    methods = document["paths"]["/v1/files/blobs/{key}"]
+    methods["put"] = {**copy.deepcopy(methods["get"]), "x-nora-kind": "operation", "requestBody": {
+        "content": {"application/octet-stream": {"schema": {"type": "string"}}}}}
+    methods["put"]["x-nora-outcomes"] = ["complete"]
+
+
+@pytest.mark.parametrize("add", [
+    _place_with_a_name, _passkey, _bytes_sent,
+    _parameter("/v1/graph/threads", "unit", name="date",
+               schema={"type": "string", "format": "date"}),
+], ids=["a place's id and name", "WebAuthn's own names", "a body that is not JSON", "a day"])
+def test_what_the_vocabulary_allows_is_no_fault(add: Callable[[Document], None]) -> None:
+    document = served_document()
+    add(document)
+
+    assert faults(document) == []
+
+
+@pytest.mark.parametrize(("break_it", "key"), [
+    (_own_person, "shape MusicPerson"),
+    (_put("ThreadItem", "owner", _TEXT), "field ThreadItem.owner"),
+    (_put("ClaimItem", "tone", {"type": "string", "enum": ["Warm"]}), "field ClaimItem.tone"),
+], ids=["a shape", "a field", "a choice"])
+def test_an_exception_that_is_written_down_holds(
+    break_it: Callable[[Document], None], key: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = served_document()
+    break_it(document)
+    assert len(faults(document)) == 1
+
+    monkeypatch.setitem(EXCEPTIONS, key, "a reason")
+    assert faults(document) == []

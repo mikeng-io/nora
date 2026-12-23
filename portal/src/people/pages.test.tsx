@@ -161,6 +161,11 @@ test("a room's documents are its own by its id, and its files by its name only w
       vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
         const answer = await get(path, ...rest);
         const renamed = (r: { id: string }) => ({ ...r, name: rename(r.id) });
+        // One document more, which says no room: it is no room's, whatever this one is called.
+        if (path === "/v1/files/documents") {
+          const held = answer.data as { payload: { items: { id: string; title: string; room: object | null }[] } };
+          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "doc-roomless", title: "Of no room", room: null }] } } };
+        }
         if (path === "/v1/management/rooms") return { ...answer, data: { ...(answer.data as Rooms), payload: { ...(answer.data as Rooms).payload, items: (answer.data as Rooms).payload.items.map(renamed) } } };
         if (path === "/v1/management/rooms/{id}") return { ...answer, data: { ...(answer.data as object), payload: renamed((answer.data as { payload: { id: string } }).payload) } };
         return answer;

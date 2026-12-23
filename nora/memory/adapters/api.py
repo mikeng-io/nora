@@ -25,6 +25,7 @@ from nora.memory.app.subject_claims import (
     ClaimReasoning,
     ClaimState,
     ClaimVerdict,
+    PrimaryRoom,
     RoomLabel,
     ShownClaim,
     SubjectClaimReads,
@@ -145,6 +146,7 @@ def claims_route(
     viewer_access: ViewerAccess,
     screen: TextScreen,
     room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[ClaimItem]:
@@ -154,7 +156,7 @@ def claims_route(
         bindings=bindings,
         viewer_access=viewer_access,
         screen=screen,
-        room_label=room_label,
+        room_label=room_label, primary_room=primary_room,
         clock=clock,
         read_timeout=read_timeout,
     )

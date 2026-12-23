@@ -15,6 +15,7 @@ from nora.documents.app.operations import DocumentOperations
 from nora.documents.app.reads import (
     DocumentReads,
     NamedRooms,
+    PrimaryRoom,
     RevisionView,
     RoomLabel,
     Shown,
@@ -229,6 +230,7 @@ def documents_route(
     bindings: BindingStore,
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[DocumentItem]:
     """Declare the `files` contract's `documents` collection, its query endpoint and `revisions`."""
@@ -236,7 +238,7 @@ def documents_route(
         store=store,
         bindings=bindings,
         named_rooms=named_rooms,
-        room_label=room_label,
+        room_label=room_label, primary_room=primary_room,
         clock=clock,
     )
 

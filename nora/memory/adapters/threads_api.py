@@ -27,6 +27,7 @@ from nora.memory.adapters.api import (
 )
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
+    PrimaryRoom,
     RoomLabel,
     TextScreen,
     now_utc,
@@ -169,13 +170,14 @@ def threads_route(
     viewer_access: MemberAccess,
     screen: TextScreen,
     room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[ThreadItem]:
     """Declare the `graph` `threads` collection route for a signed-in person."""
     reads = ThreadReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
-        room_label=room_label, clock=clock, read_timeout=read_timeout,
+        room_label=room_label, primary_room=primary_room, clock=clock, read_timeout=read_timeout,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ThreadItem]]:

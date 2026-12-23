@@ -13,6 +13,7 @@ from nora.computer.app.export_reads import (
     ExportReads,
     ExportView,
     NamedRooms,
+    PrimaryRoom,
     RoomLabel,
     encode_export_key,
 )
@@ -117,11 +118,13 @@ def computer_exports_route(
     store: ComputerExportStore,
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ExportItem]:
     """Declare the `documents` `exports` collection."""
     reads = ExportReads(
-        store=store, named_rooms=named_rooms, room_label=room_label, clock=clock,
+        store=store, named_rooms=named_rooms, room_label=room_label,
+        primary_room=primary_room, clock=clock,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ExportItem]]:

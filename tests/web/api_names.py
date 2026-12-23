@@ -17,7 +17,8 @@ COPY = ROOT / "portal" / "contract" / "v1.json"
 DESIGN = ROOT / "docs" / "design" / "api"
 
 #: Every name that departs from the vocabulary, with the reason it must. One that nothing needs
-#: any more is a fault as well.
+#: any more is a fault as well. `field Shape.field` covers its name, its shape and its choices,
+#: and `shape Shape` the shape itself.
 EXCEPTIONS: dict[str, str] = {
     "filter graph/holdings open": "the design's one exception: thousands of rows, asked for whole",
     "filter graph/holdings ids": "the design's one exception: rows are named to get their words",
@@ -32,6 +33,16 @@ EXCEPTIONS: dict[str, str] = {
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
     "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
+}
+
+#: The names a published standard gives its own object, which passes through as it is. A shape is
+#: that object, or a part of it, when it has one of the first names; then all of them pass in it.
+STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "WebAuthn's credential: a browser makes it and the identity service reads it": (
+        frozenset({"rawId", "clientDataJSON"}),
+        frozenset({"rawId", "clientDataJSON", "attestationObject", "authenticatorData",
+                   "userHandle", "public-key"}),
+    ),
 }
 
 #: What the design's tables name and no route serves yet. It only shrinks: a name leaves it in the
@@ -57,16 +68,17 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind system/resume",
 })
 
-_FILTERS = frozenset({"unit", "room", "person", "resource", "within", "since", "until", "state",
-                      "cursor", "limit"})
+_FILTERS = frozenset({"unit", "room", "person", "resource", "within", "since", "until", "date",
+                      "state", "cursor", "limit"})
 _IDS = frozenset({"id", "subject", "unit", "room", "person", "resource", "within"})
 _LONGEST_ID = 128
 _NO_PLURAL = frozenset({"activity", "doctrine", "health", "media", "people"})
 #: Another word for something the vocabulary names already, and the word to use.
 _OTHER_WORDS: Mapping[str, str] = {
     "display_name": "name", "q": "words", "query": "words", "search": "words",
-    "person_id": "person", "person_name": "person", "user": "person",
-    "room_id": "room", "room_name": "room", "unit_id": "unit",
+    "person_id": "person", "person_name": "person", "user": "person", "user_id": "person",
+    "owner": "person", "sender_id": "person", "person_ids": "people", "user_ids": "people",
+    "room_id": "room", "room_name": "room", "room_ids": "rooms", "unit_id": "unit",
     "said_at": "sent_at", "updated_at": "changed_at", "modified_at": "changed_at",
     "said_by": "author` or `sent_by", "written_by": "author", "updated_by": "changed_by",
     "sha256": "hash", "mime_type": "media_type", "content_type": "media_type",
@@ -74,6 +86,10 @@ _OTHER_WORDS: Mapping[str, str] = {
 }
 _COLLECTION = re.compile(r"[a-z]+(-[a-z]+)*")
 _WORD = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+#: Said by a shape's name or by the field that holds it: what it stands for is a person or a room.
+_PERSON_OR_ROOM = re.compile(
+    r"by|(.*_)?(person|people|member|creator|author|holder|sender|speaker|user|owner|room)s?"
+    r"|.*_by")
 _OTHER_UNIT = re.compile(r".*_(ms|millis|minutes|hours|days|duration)")
 _OTHER_PATHS = re.compile(r"/v1/(changes|contract)|/v1/sign-in/[a-z]+(-[a-z]+)*|/\.well-known/.+")
 #: The shapes every answer has around its payload (conventions.md «Answers»), which are not a
@@ -122,8 +138,13 @@ class _Reading:
         self._asked = {
             ref for methods in self._paths.values() for operation in methods.values()
             if "requestBody" in operation
-            for ref in self._refs(operation["requestBody"]["content"]["application/json"]["schema"])
+            for body in self._json_body(operation) for ref in self._refs(body)
         }
+        self._held_by: dict[str, set[str]] = {}
+        for schema in self._schemas.values():
+            for field, value in schema.get("properties", {}).items():
+                for ref in self._refs(value.get("items", value)):
+                    self._held_by.setdefault(ref, set()).add(field)
         self._built: set[str] = set()
         self.faults: list[str] = []
         self.needed: set[str] = set()
@@ -136,6 +157,11 @@ class _Reading:
             self.needed.add(key)
             return True
         return False
+
+    def _unless_excepted(self, key: str, before: int) -> None:
+        """Drop what was found since `before` when `key` is written down as an exception."""
+        if len(self.faults) > before and self._excepted(key):
+            del self.faults[before:]
 
     # What a schema says, through its references and its nullable forms.
 
@@ -251,7 +277,13 @@ class _Reading:
             self._read_back(where, operation)
 
     def _bodies(self, operation: Mapping[str, Any]) -> list[Schema]:
-        return self._forms(operation["requestBody"]["content"]["application/json"]["schema"])
+        return [form for body in self._json_body(operation) for form in self._forms(body)]
+
+    @staticmethod
+    def _json_body(operation: Mapping[str, Any]) -> list[Schema]:
+        """The body's schema, or nothing for one that is not JSON, such as the bytes of a file."""
+        content = operation["requestBody"]["content"]
+        return [content["application/json"]["schema"]] if "application/json" in content else []
 
     def _filters(self, where: str, contract: str, operation: Mapping[str, Any],
                  parameters: Mapping[str, Schema]) -> None:
@@ -268,6 +300,8 @@ class _Reading:
                                    "the name of a field it filters")
             if name in ("since", "until") and not self._is(schema, format="date-time"):
                 self._fault(where, f"`{name}` is an instant with its offset")
+            if name == "date" and not self._is(schema, format="date"):
+                self._fault(where, "`date` is one whole day, without a time")
             self._short_id(where, name, schema)
 
     def _short_id(self, where: str, name: str, schema: Schema) -> None:
@@ -318,37 +352,66 @@ class _Reading:
 
     def _words(self, name: str, schema: Schema) -> None:
         """Every closed set, wherever it stands, and what a notice names."""
+        standard = self._standard(schema)
         for field, value in schema.get("properties", {}).items():
+            before = len(self.faults)
             pattern = _COLLECTION if field == "collection" else _WORD
             element = value.get("items", value) if value.get("type") == "array" else value
-            for word in self._choices(element):
+            for word in set(self._choices(element)) - standard:
                 if not isinstance(word, str) or not pattern.fullmatch(word):
                     self._fault(f"{name}.{field}", f"write the choice `{word}` in lower case, "
                                                    "its words joined by underscores")
+            self._unless_excepted(f"field {name}.{field}", before)
             if field == "collection" and "contract" in schema["properties"]:
                 contract = schema["properties"]["contract"]["const"]
                 for word in self._choices(value):
                     self._known(contract, "collection", word, name)
+        before = len(self.faults)
         if "enum" in schema and any(not _WORD.fullmatch(str(w)) for w in schema["enum"]):
             self._fault(name, "write its choices in lower case, joined by underscores")
+        self._unless_excepted(f"shape {name}", before)
+
+    @staticmethod
+    def _standard(schema: Schema) -> frozenset[str]:
+        """The names a standard allows in this shape: none unless it is that standard's object."""
+        fields = set(schema.get("properties", {}))
+        return frozenset().union(*(names for marks, names in STANDARDS.values() if marks & fields))
+
+    def _copies(self, name: str, fields: Mapping[str, Schema]) -> bool:
+        # A row of its own collection, an `Item`, is the person or the room itself.
+        if not {"id", "name"} <= set(fields) or name in ("PersonRef", "RoomRef") or (
+                name.endswith("Item") or name in self._asked):
+            return False
+        own = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+        called = {own, *own.split("_"), *self._held_by.get(name, ())}
+        return any(_PERSON_OR_ROOM.fullmatch(word) for word in called)
 
     def _shape(self, name: str, schema: Schema) -> None:
         fields = schema.get("properties", {})
-        if set(fields) == {"id", "name"} and name not in ("PersonRef", "RoomRef"):
-            self._fault(name, "use `PersonRef` or `RoomRef` of nora.web.v1, not a copy of it")
+        before = len(self.faults)
+        if self._copies(name, fields):
+            self._fault(name, "use `PersonRef` or `RoomRef` of nora.web.v1, not a copy of it; "
+                              "what else is said of them stands beside it")
+        self._unless_excepted(f"shape {name}", before)
+        standard = self._standard(schema)
         for field, value in fields.items():
-            where = f"{name}.{field}"
-            if not _WORD.fullmatch(field):
-                self._fault(where, "a field is in lower case, its words joined by underscores")
-            if field in _OTHER_WORDS:
-                self._fault(where, f"call it `{_OTHER_WORDS[field]}`")
-                continue
-            if _OTHER_UNIT.fullmatch(field) and self._forms(value)[0].get("type") in (
-                    "integer", "number"):
-                self._fault(where, "a length of time is a number of `seconds`")
-            self._instant(where, field, value)
-            if name not in self._asked:  # what a caller sends names a person or a room by id
-                self._reference(where, field, value)
+            before = len(self.faults)
+            self._field(name, field, value, standard)
+            self._unless_excepted(f"field {name}.{field}", before)
+
+    def _field(self, name: str, field: str, value: Schema, standard: frozenset[str]) -> None:
+        where = f"{name}.{field}"
+        if not _WORD.fullmatch(field) and field not in standard:
+            self._fault(where, "a field is in lower case, its words joined by underscores")
+        if field in _OTHER_WORDS:
+            self._fault(where, f"call it `{_OTHER_WORDS[field]}`")
+            return
+        if _OTHER_UNIT.fullmatch(field) and self._forms(value)[0].get("type") in (
+                "integer", "number"):
+            self._fault(where, "a length of time is a number of `seconds`")
+        self._instant(where, field, value)
+        if name not in self._asked:  # what a caller sends names a person or a room by id
+            self._reference(where, field, value)
 
     def _instant(self, where: str, field: str, value: Schema) -> None:
         named = field in ("at", "since", "until") or field.endswith("_at")
@@ -360,13 +423,14 @@ class _Reading:
             self._fault(where, "call an instant `<what happened>_at`, or `since` and `until`")
 
     def _reference(self, where: str, field: str, value: Schema) -> None:
-        if field == "people":
+        if field in ("people", "rooms", "members"):
+            wanted = "RoomRef" if field == "rooms" else "PersonRef"
             elements = [ref for form in self._forms(value) for ref in self._refs(
                 form.get("items", {}))]
-            if not elements or set(elements) != {"PersonRef"}:
-                self._fault(where, "`people` is a list of `PersonRef`")
+            if not elements or set(elements) != {wanted}:
+                self._fault(where, f"`{field}` is a list of `{wanted}`")
         elif field in ("person", "by") or field.endswith("_by"):
-            if set(self._refs(value)) != {"PersonRef"} and not self._excepted(f"field {where}"):
+            if set(self._refs(value)) != {"PersonRef"}:
                 self._fault(where, "a person is a `PersonRef`, an id with a name, or null")
         elif field == "room":
             if set(self._refs(value)) != {"RoomRef"}:

@@ -21,6 +21,7 @@ from nora.memory.app.api_reads import (
     now_utc,
     to_utc,
 )
+from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
 
@@ -118,6 +119,7 @@ class SubjectClaimReads:
         viewer_access: ViewerAccess,
         screen: TextScreen,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -126,6 +128,7 @@ class SubjectClaimReads:
         self._read = read
         self._viewer_access = viewer_access
         self._room_label = room_label
+        self._primary_room = primary_room
         self._read_timeout = read_timeout
         self._guard = ReleaseGuard(
             source=_CLAIMS_SOURCE, bindings=bindings, screen=screen, clock=clock,
@@ -206,7 +209,8 @@ class SubjectClaimReads:
             window_end=window_end,
             verdict=verdict,
             disputed_at=disputed_at,
-            room=self._guard.room(claim.get("origin_room"), rooms, self._room_label),
+            room=self._guard.room(claim.get("origin_room"), rooms, self._room_label,
+                                  self._primary_room),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
         )

@@ -37,9 +37,7 @@ from nora.domain.computer_exports import (
     sniff_export_type,
 )
 from nora.domain.documents import RoomKey
-from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
-from nora.domain.rollup import room_key
 
 log = logging.getLogger("nora.computer.exports")
 
@@ -56,6 +54,7 @@ _TYPES_REMEMBERED = 256
 LONGEST_TYPE_WAIT = 10.0
 
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
@@ -176,12 +175,14 @@ class ExportReads:
         named_rooms: NamedRooms,
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._store = store
         self._named_rooms = named_rooms
         self._blobs = blobs
         self._room_label = room_label
+        self._primary_room = primary_room
         self._clock = clock
         self._types: OrderedDict[tuple[str, str], str | None] = OrderedDict()
         self._typing = asyncio.Lock()
@@ -240,8 +241,7 @@ class ExportReads:
         room = _room_of(export)
         if room not in rooms:
             return ExportView(export, None)
-        name = self._room_label(*room) or None if self._room_label is not None else None
-        return ExportView(export, NamedRoom(room_handle(room_key(*room)), name))
+        return ExportView(export, NamedRoom.of(room, self._room_label, self._primary_room))
 
     async def list_exports(
         self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,

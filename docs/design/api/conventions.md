@@ -60,8 +60,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
   notice and a query. A word with no plural stays as it is. A single value is a field of the
   resource it belongs to, never a collection.
 - **Filters.** `unit`, `room`, `person`, `resource` (this one), `within` (this one and what lies
-  below it), `since` (included), `until` (not included), `state`, `cursor` and `limit`. Any other
-  filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
+  below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
+  and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
   has at most 128 characters. A direct room has no id, so its holder names it by the closed word
   for which of theirs it is.
 
@@ -88,8 +88,11 @@ One thing has one name in every contract, so what a caller learned in one is tru
   `resource`. One about the caller, or about the whole of a unit's one resource, names no subject.
   Read back it has `id`, `kind`, `subject`, `outcome`, `reason` and `recorded_at`. A refusal is
   `no_such_<thing>`, `operation_conflict`, `stale_revision` or the kind's own word.
-- **One exception.** [Holdings](contracts.md#reading) are thousands of rows, so whose a row is
-  points by id into the people of the row, and they are asked for by `open` or `ids`.
+- **Exceptions.** A test holds the contract document to these names. Each name that departs from
+  them is written there with its reason, and one that nothing needs any more is taken out. A
+  published standard's own object, such as a passkey's, keeps the names the standard gives it.
+  [Holdings](contracts.md#reading) are thousands of rows, so whose a row is points by id into the
+  people of the row, and they are asked for by `open` or `ids`.
 
 ## Answers
 

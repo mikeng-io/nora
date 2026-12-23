@@ -11,7 +11,6 @@ from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates
 from nora.domain.api import NamedRoom, Read, ReadOutcome, Scope, ScopeKind
-from nora.domain.identity import room_handle
 from nora.domain.lineage import split_room
 from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
@@ -26,6 +25,7 @@ SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 TextScreen = Callable[[str], str | None]
 RoomKey = tuple[str, str]
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 
 
 class NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
@@ -121,6 +121,7 @@ class ReleaseGuard:
 
     def room(
         self, origin_room: str | None, rooms: Collection[RoomKey], label: RoomLabel | None,
+        primary_room: PrimaryRoom | None = None,
     ) -> NamedRoom | None:
         """The room a row came from, only when it is one of the viewer's `rooms`."""
         if not origin_room:
@@ -128,8 +129,8 @@ class ReleaseGuard:
         platform, conversation_id = split_room(origin_room)
         if platform is None or (platform, conversation_id) not in rooms:
             return None
-        name = label(platform, conversation_id) if label is not None else ""
-        return NamedRoom(room_handle(origin_room), self.safe_text(name) if name else None)
+        named = NamedRoom.of((platform, conversation_id), label, primary_room)
+        return NamedRoom(named.id, self.safe_text(named.name) if named.name else None)
 
     async def active_people(self, raw_ids: Iterable[str]) -> dict[str, ActivePerson]:
         """Each raw id that resolves to an active, published person, under its canonical id."""

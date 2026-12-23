@@ -40,12 +40,10 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
-from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
-from nora.domain.rollup import room_key
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -59,6 +57,7 @@ _BLOBS_SOURCE = "documents.blobs"
 _MAX_REVISION = 2**31 - 1
 
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
@@ -196,6 +195,7 @@ class DocumentReads:
         named_rooms: NamedRooms,
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._store = store
@@ -203,6 +203,7 @@ class DocumentReads:
         self._named_rooms = named_rooms
         self._blobs = blobs
         self._room_label = room_label
+        self._primary_room = primary_room
         self._clock = clock
 
     async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
@@ -264,8 +265,7 @@ class DocumentReads:
         room = (summary.platform, summary.conversation_id)
         if room not in rooms:
             return None
-        name = self._room_label(*room) or None if self._room_label is not None else None
-        return NamedRoom(room_handle(room_key(*room)), name)
+        return NamedRoom.of(room, self._room_label, self._primary_room)
 
     async def _visible_creators(
         self,

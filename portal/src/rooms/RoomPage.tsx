@@ -39,7 +39,7 @@ export function RoomPage({ id }: { id: string }) {
   const members = people.data?.payload ?? [];
   // A file says its room by name only, which tells one room from another only where no other bears it.
   const told = !!r?.name && rooms.data?.payload?.items.every((o) => o.id === r.id || o.name !== r.name);
-  const docs = documents.data?.payload?.items.filter((d) => d.room?.id === id) ?? [];
+  const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
   const roomFiles = told ? files.data?.payload?.filter((f) => f.room === r!.name) ?? [] : [];
   const noPeople = people.error instanceof Unserved;
   return (
