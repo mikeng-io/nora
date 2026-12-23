@@ -191,7 +191,7 @@ class AdapterHealth:
     degraded: bool = False
     detail: str = ""
     #: Events Nora refused that the bridge keeps as evidence, and the oldest's age; None when
-    #: the bridge does not say, as a bridge on the queue does not.
+    #: the bridge does not say, as a bridge on the queue does not: Nora keeps those.
     set_aside: int | None = None
     set_aside_oldest_seconds: float | None = None
 
