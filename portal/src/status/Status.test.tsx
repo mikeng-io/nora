@@ -73,7 +73,8 @@ test("beside other pages a mark says what is wrong, and there is none while all 
     vi.mocked(healthList).mockReturnValueOnce(ok(page(parts, "id"), when));
     await act(async () => root.unmount());
     root = createRoot(box);
-    const client = new QueryClient();
+    // What was read once is what the mark shows; read again it would be the sample's own.
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
     await client.prefetchQuery(q.health);
     await act(async () => root.render(<QueryClientProvider client={client}><Lamp /></QueryClientProvider>));
     const mark = box.querySelector<HTMLElement>(".lamp");
