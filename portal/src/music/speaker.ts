@@ -111,10 +111,12 @@ async function fetchAhead(song: string) {
   if (ahead?.song === song && Date.now() < ahead.again) return;
   drop(ahead);
   ahead = null;
+  // Small, and needed at once if its turn comes early.
+  const known = listen(song);
   // On a slow line it would hold up the song that sounds now. Every report's answer brings it here again.
   if (!sounding && audio!.readyState < 4 && position() - start < PATIENT) return;
   const mine: Whole = (ahead = { song, url: null, again: Infinity, stop: new AbortController() });
-  const [whole] = await Promise.all([fetch(soundOf(song), { signal: mine.stop.signal }).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(song)]);
+  const [whole] = await Promise.all([fetch(soundOf(song), { signal: mine.stop.signal }).then((r) => (r.ok ? r.blob() : null)).catch(() => null), known]);
   if (ahead !== mine) return;
   if (!whole) { mine.again = Date.now() + 5_000; return; }
   mine.url = URL.createObjectURL(whole);

@@ -374,26 +374,76 @@ test("another group's list is not followed, and playing for another group stops 
   expect(speaker.here.get()).toBe("other");
 });
 
-test("on a slow line the next song waits for the one that sounds, and one whose turn comes early is not fetched twice at once", async () => {
+/** Downloads that never end by themselves, and the one element that sounds, reporting as its clock runs. */
+function slowLine() {
   const asked: { url: string; signal: AbortSignal }[] = [];
   vi.stubGlobal("fetch", (url: string, { signal }: { signal: AbortSignal }) => { asked.push({ url, signal }); return new Promise((_, no) => signal.addEventListener("abort", () => no(new DOMException("", "AbortError")))); });
-  const speaker = await import("./speaker");
-  const done = speaker.playHere("unit", list());
-  const one = Sound.all[0]!;
-  const report = async () => { vi.setSystemTime(Date.now() + 2_500); one.dispatchEvent(new Event("timeupdate")); await settle(); };
-  one.readyState = 2;
+  const report = async () => { vi.setSystemTime(Date.now() + 2_500); Sound.all[0]!.dispatchEvent(new Event("timeupdate")); await settle(); };
+  return { report, urls: () => asked.map((a) => a.url), stopped: () => asked.map((a) => a.signal.aborted) };
+}
+async function startedSlowly(at = 0) {
+  if (at) { held = step(held, { do: "play_here", device: "other" }, you, Date.now()); held = step(held, { do: "heard", device: "other", song: "a", at }, you, Date.now()); }
+  const speaker = await import("./speaker"), done = speaker.playHere("unit", list());
+  Sound.all[0]!.readyState = 3;
+  Sound.all[0]!.currentTime = at;
   await done;
+  return speaker;
+}
+
+test("on a slow line the next song waits until the one that sounds has enough, or for ten seconds of it", async () => {
+  const line = slowLine();
+  await startedSlowly(60);
+  await line.report();
+  Sound.all[0]!.currentTime = 69;
+  await line.report();
+  expect(line.urls()).toEqual([]);
+  Sound.all[0]!.currentTime = 71;
+  await line.report();
+  expect(line.urls()).toEqual(["/b"]);
+});
+
+test("a song whose turn comes before it is whole is not fetched twice at once, also before Nora has answered", async () => {
+  const line = slowLine();
+  await startedSlowly();
+  Sound.all[0]!.readyState = 4;
+  await line.report();
+  expect(line.stopped()).toEqual([false]);
+  let answer = () => {};
+  slow = new Promise((r) => { answer = r; });
+  Sound.all[0]!.end();
+  expect([Sound.all[0]!.src, line.stopped()]).toEqual(["/b", [true]]);
+  answer();
+});
+
+test("on a slow line the silence at the start of a song whose turn comes early is still not played", async () => {
+  ends = { b: { from: 1.5, to: 190 } };
+  const line = slowLine();
+  await startedSlowly();
+  await line.report();
+  Sound.all[0]!.end();
+  Sound.all[0]!.currentTime = 0;
+  Sound.all[0]!.dispatchEvent(new Event("loadedmetadata"));
+  expect([line.urls(), Sound.all[0]!.src, Sound.all[0]!.currentTime]).toEqual([[], "/b", 1.5]);
+});
+
+test("a song that was whole is fetched again when it is next once more, and after a whole one the next is fetched at once", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => (asked.push(url), new Response(url)));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:${asked.at(-1)}`, revokeObjectURL: () => {} }));
+  await started();
+  await settle();
+  const one = Sound.all[0]!, report = async () => { vi.setSystemTime(Date.now() + 2_500); one.dispatchEvent(new Event("timeupdate")); await settle(); };
+  one.readyState = 3;
+  held = step(held, { do: "sooner", song: "c" }, you, Date.now());
   await report();
-  expect(asked).toEqual([]);
+  held = step(held, { do: "sooner", song: "b" }, you, Date.now());
+  await report();
+  expect(asked).toEqual(["/b"]);
   one.readyState = 4;
   await report();
-  expect(asked.map((a) => a.url)).toEqual(["/b"]);
-  one.readyState = 2;
+  expect(asked).toEqual(["/b", "/b"]);
+  Sound.all[1]!.readyState = 1;
   one.end();
   await settle();
-  expect([one.src, asked.length, asked[0]!.signal.aborted]).toEqual(["/b", 1, true]);
-  // A line that never says it is fast enough still brings the next song in time.
-  one.currentTime = 11;
-  await report();
-  expect(asked.map((a) => a.url)).toEqual(["/b", "/c"]);
+  expect(asked).toEqual(["/b", "/b", "/c"]);
 });
