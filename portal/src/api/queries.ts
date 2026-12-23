@@ -22,6 +22,26 @@ async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
   return { outcome, when, payload: recognition };
 }
 
+/** Whether she reads what the one who asks posts in public. Null where she could not tell, which is never "off". */
+async function socialReading(): Promise<Read<{ state: "on" | "off" | null }>> {
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
+  if (payload?.items.length !== 1) throw new Unavailable(when);
+  return { outcome, when, payload: { state: payload.items[0]!.social_reading?.state ?? null } };
+}
+
+/** Which ways in there are here, the same for everybody. */
+async function ways(): Promise<Schemas["sign_in.ways.response"]> {
+  const { data } = await api.POST("/v1/sign-in/ways", { body: {} }).catch(() => ({ data: undefined }));
+  if (!data) throw new Unavailable();
+  return data;
+}
+
+/** How long until the first of the open requests lapses, which no notice tells. */
+function lapses(links: Schemas["links.list"] | undefined): number | false {
+  const until = (links?.payload?.items ?? []).map((l) => Date.parse(l.until));
+  return until.length > 0 && Math.min(Math.max((Math.min(...until) - nowMs()) / pace(), 5_000), 60 * 60_000);
+}
+
 /** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
 export async function own(): Promise<Read<Me>> {
   const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
@@ -117,8 +137,12 @@ export const q = {
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
-  passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
-  choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** Their passkeys and their authenticator app. */
+  proofs: queryOptions({ queryKey: ["proofs"], queryFn: () => read(api.GET("/v1/management/proofs")) }),
+  links: queryOptions({ queryKey: ["links"], queryFn: () => read(api.GET("/v1/management/links")), refetchInterval: ({ state }) => lapses(state.data) }),
+  choices: queryOptions({ queryKey: ["choices"], queryFn: socialReading }),
+  /** Asked before anybody is signed in, so it waits for nobody. */
+  ways: queryOptions({ queryKey: ["ways"], queryFn: ways, networkMode: "always", staleTime: Infinity }),
   /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */
   installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),

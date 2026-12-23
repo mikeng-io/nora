@@ -13,8 +13,8 @@ addEventListener("activate", (e) => e.waitUntil(
 addEventListener("fetch", (e) => {
   const { origin, pathname } = new URL(e.request.url);
   if (e.request.method !== "GET" || origin !== location.origin) return;
-  // What the API gives to be opened is no page of the app.
-  if (e.request.mode === "navigate") pathname.startsWith("/v1/") || e.respondWith(page(e.request));
+  // What the API gives to be opened is no page of the app, and the way back from a platform's sign-in holds its answer, so neither passes through here.
+  if (e.request.mode === "navigate") /^\/(v1|self-service)\//.test(pathname) || e.respondWith(page(e.request));
   else if (pathname.startsWith("/assets/")) e.respondWith(kept(e.request));
 });
 

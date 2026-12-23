@@ -17,10 +17,27 @@ export function identities(): S["identities.list"] {
 }
 
 export function accounts(): S["accounts.list"] {
-  return ok(page([
-    { id: "account-signal", platform: "signal", label: "Number ending 4821", can: ["link", "unlink"], reason: null },
+  return ok(page(([
+    { id: "account-signal", platform: "signal", label: "…4821", can: ["link", "unlink"], reason: null },
     { id: "account-discord", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" },
-  ]));
+  ] satisfies S["AccountItem"][]).filter((a) => !sampleState.unlinked.has(a.id))));
+}
+
+/** How they prove that it is them; the first is always there, so that the sample can ask for it. */
+export function proofs(now = clockNow()): S["proofs.list"] {
+  return ok(page(sampleState.proofs.map(({ daysAgo, ...proof }) => ({ ...proof, added_at: ago(24 * daysAgo, now), removable: true, reason: null })), "added_at,id"));
+}
+
+/** The open request between their Signal account and a second one. Theirs is the one she knew first. */
+export function links(): S["links.list"] {
+  const { link } = sampleState;
+  if (!link) return ok(page<S["LinkItem"]>([], "opened_at,id"));
+  const mine = { platform: "signal", label: "…4821", yours: true, approved: link.approved }, theirs = { platform: "whatsapp", label: "…0932", yours: false, approved: false };
+  return ok(page<S["LinkItem"]>([{
+    id: link.id, revision: "effect-1", state: "open", asked: link.from === "asked" ? mine : theirs, brought: link.from === "asked" ? theirs : mine,
+    effect: { survivor: link.from, joins_access: true, joins_private_conversation: true, ends_other_sign_ins: true },
+    opened_at: new Date(link.opened).toISOString(), until: new Date(link.opened + 3 * 3_600_000).toISOString(),
+  }], "opened_at,id"));
 }
 
 export function sessions(now = clockNow()): S["sessions.list"] {

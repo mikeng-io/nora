@@ -1286,6 +1286,19 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .row1 .tile:has(.brand) { background: color-mix(in oklab, var(--p4) 60%, var(--raised)); }
 .leave { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bad-w); }
 .leave > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Accounts that are being linked, and what somebody proves themselves with while it is added. */
+.ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.kindof > .ways { margin-top: 16px; } .kindof > .rows + p { margin-top: 12px; }
+.adding { display: grid; gap: 14px; justify-items: start; margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--p3); }
+.adding form { display: grid; gap: 12px; justify-items: start; }
+.adding :is(form, .field) { width: 100%; }
+.adding .note { margin: 0; }
+.adding .qr { width: 176px; height: 176px; padding: 8px; border-radius: 10px; background: #fff; }
+.adding .secret { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.linkcode { margin-bottom: 6px; padding: 12px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--p6); font-size: clamp(18px, 5.4vw, 22px); letter-spacing: .04em; user-select: all; -webkit-user-select: all; }
+.request { display: grid; gap: 12px; margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--copper-w); }
+.request h3 { display: flex; gap: 10px; font: 600 15px/1.4 var(--body); }
+.request ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
@@ -1795,7 +1808,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .thumb { grid-row: 1; width: 88px; height: 88px; }
   .steps { margin-inline: -16px; padding-left: 8px; scroll-padding-inline: 8px; }
   .steps::-webkit-scrollbar { display: none; }
-  .row1 > .lg-segmented, .row1 > .sel { margin-left: 52px; }
+  .row1 > .lg-segmented, .row1 > .sel, .row1 > .ways { margin-left: 52px; }
 }
 /* With a keyboard up or a phone on its side, what was said gets the room. */
 @media (max-width: 1099px) and (max-height: 600px) {
