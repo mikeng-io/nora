@@ -72,10 +72,10 @@ def _refused(answer: OperationAnswer[Done]) -> MusicToolOutcome:
 
 
 def _silence(music: GroupMusic, now: datetime) -> str:
-    """Why no sound is heard though a song is on; empty when one is. A device that has not been
-    heard from plays nothing, and one that was paused may be gone."""
+    """Why no sound is heard though a song is on; empty when one is."""
     if music.now is None:
         return ""
+    # A change starts the song's clock anew, so only the device's own word tells that it is there.
     if music.player is None or now - music.player.heard > PATIENCE:
         return _NO_DEVICE
     return _PAUSED if music.now.paused else ""
