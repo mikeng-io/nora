@@ -122,6 +122,10 @@ class AdmissionService:
         """What a delivery room may be shown now, read as admission reads it."""
         return self._identity
 
+    async def waits_on_offer(self, unit: str, intention: str) -> bool:
+        """Whether an open intention of the unit waits for an offer; raises when not to be told."""
+        return await self._store.waits_on_offer(unit, intention)
+
     async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
         witness = proposal.witness if isinstance(proposal, CloseIntention) else None
         return await self._store.confirmed(context, fields(proposal).id, witness)

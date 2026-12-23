@@ -20,7 +20,7 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
 function whole(thread: Open): ThreadDetail {
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
-  return { ending: null, ended_at: null, stoppable: false, stopped: false, event: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, stoppable: false, stopped: false, event: null, offer: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
@@ -28,7 +28,7 @@ export function sampleThreads(now = clockNow()): ThreadDetail[] {
   return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
-type Unsaid = "ending" | "ended_at" | "stoppable" | "stopped" | "event";
+type Unsaid = "ending" | "ended_at" | "stoppable" | "stopped" | "event" | "offer";
 type Open = Omit<ThreadDetail, Unsaid | "anchor" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, Unsaid>> & {
   rests_on: Row[];
   next: Omit<Schemas["ThreadNext"], "id">[];

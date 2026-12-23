@@ -2,13 +2,14 @@
 
 import re
 from collections.abc import Iterable, Mapping, Sequence, Set
-from datetime import datetime
+from datetime import UTC, datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.external_files import render_file_links
 from nora.domain.graph_registration import may_disclose
 from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.memory.app.act_scope import (
     graph_handles,
@@ -118,6 +119,9 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         }[row.source]
         return _sentences([label, *(f"{title} {render_graph_content(data[key], now)}".strip()
                                     for key, title in fields if data.get(key))])
+    if row.source == "platform_observation" and data.get("asked"):
+        said = offer_summary(OfferPayload.from_dict(data), str(data.get("by") or ""))
+        return _sentences([f"{'Answer to your offer:' if data.get('picked') else 'Choice'} {said}"])
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
@@ -181,6 +185,8 @@ def _condition(value: object, now: datetime) -> str:
             return start
         if set(value) == {"at"}:
             return render_graph_content(value["at"], now)
+        if value.get("path") == list(ANSWERED):
+            return "everyone asked has picked"
         if value.get("identity_id") and value.get("room"):
             reference = _room_reference(str(value["room"]), value.get("platform"))
             return f"{value['identity_id']} replies in {reference}"
@@ -285,6 +291,12 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
     if row.source == "intention_verdict":
         return _outcome(row, now)
     data = row.content if isinstance(row.content, Mapping) else {}
+    if row.source == "platform_object_state" and data.get("asked"):
+        closes = data.get("close_ms")
+        return _sentences([
+            offer_standing(data),
+            f"Closes at {when(datetime.fromtimestamp(closes / 1000, UTC), now)}" if closes else "",
+        ])
     if row.source == "lesson_tally":
         return (f"Lesson results at {when(row.asserted_at, now)}. "
                 f"Support {data.get('support')}, contradiction {data.get('contradiction')}")

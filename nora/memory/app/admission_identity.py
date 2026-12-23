@@ -15,7 +15,7 @@ from nora.domain.lineage import (
     split_room,
 )
 from nora.domain.live import LiveSequence
-from nora.domain.managed import PersonLifecycle
+from nora.domain.managed import PersonLifecycle, Verdict
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -104,6 +104,17 @@ class AdmissionIdentity:
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
+
+    async def may_speak(self, platform: str, conversation_id: str, person: str) -> bool:
+        """Whether this identity may speak in the room now; raises when it cannot be told."""
+        try:
+            verdict = (await self._access.permitted(
+                platform=platform, conversation_id=conversation_id, person_id=person)).verdict
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        if verdict is Verdict.UNAVAILABLE:
+            raise AdmissionUnavailableError(commit_uncertain=False)
+        return verdict is Verdict.ALLOWED
 
     async def audience(self, unit: str, room: str) -> ReadingRoom | None:
         """The delivery room read as admission reads it: its configured roster, for a

@@ -157,6 +157,7 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalU
 from nora.memory.domain.review_admission import grade_target as grade_target
 from nora.memory.domain.skill_admission import LEARNED_PARTS as LEARNED_PARTS
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
+from nora.memory.domain.threads import thread_address as thread_address
 from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
 from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
 from nora.memory.domain.wake import ReplayItem as ReplayItem
@@ -183,6 +184,12 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.threads_api", __name__), name)
     if name == "holdings_route":
         return getattr(import_module(".adapters.holdings_api", __name__), name)
+    if name == "offers_route":
+        return getattr(import_module(".adapters.offers_api", __name__), name)
+    if name in ("OfferReads", "OfferHolders"):
+        return getattr(import_module(".app.offers", __name__), name)
+    if name in ("SqlOfferHolders", "hold_open"):
+        return getattr(import_module(".adapters.offer_holder", __name__), name)
     if name in ("LearnedSkillReads", "ShownSkill"):
         return getattr(import_module(".app.skills_shown", __name__), name)
     if name == "HoldingChangeAudience":

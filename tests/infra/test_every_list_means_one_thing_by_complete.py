@@ -7,6 +7,7 @@ named with why it cannot page, so a new route fails this test until someone plac
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
@@ -15,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import build_public_door, private_routes, public_routes
+from nora.app.public_door import may_speak
 from nora.conversation.app.drafts import DraftReads
 from nora.conversation.domain.drafts import Draft, DraftRoom
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
@@ -24,6 +26,7 @@ from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
+from nora.memory import OfferReads, SqlOfferHolders
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from nora.obs.metrics import Metrics
@@ -34,9 +37,10 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
-from tests.infra.test_graph_threads import A, _Graph, _reads
+from tests.infra.test_graph_threads import A, _Bindings, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_offers import Offers
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 from tests.unit.test_direct_transcript_reads import FakeDirectAccess, hit
 from tests.web.past_days_world import HEADERS as PAST_HEADERS
@@ -344,6 +348,24 @@ async def _drafts(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+async def _offers(env: dict[str, Any]) -> list[Page]:
+    offers, graph = Offers(env["world"]), _Graph(env["scenario"])
+    matter = await env["world"].intention(env["room"], content="Plan the generated dinner")
+    for n in range(3):
+        made = await offers.put([A], matter=matter, question=f"Generated question {n}?")
+        assert made["status"] == "ok", made
+    reads = OfferReads(
+        graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+        screen=lambda _text: None, holders=SqlOfferHolders(offers.engine), clock=offers.clock,
+        taken=True, may_speak=functools.partial(may_speak, offers))
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_offers(A, unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -352,6 +374,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("graph", "drafts"): _drafts,
+    ("graph", "offers"): _offers,
     ("music", "songs"): _songs,
     ("presence", "stays"): partial(_past_day, collection="stays"),
     ("presence", "trips"): partial(_past_day, collection="trips"),

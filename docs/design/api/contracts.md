@@ -50,7 +50,7 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | `threads`, `claims`, `situations`, `holdings` | none | memory |
+| `graph` | `threads`, `claims`, `situations`, `holdings`, [`offers`](../web/cards.md#offers) | none | memory |
 | | `lessons`, read by the operator | none | memory |
 | | `messages`, `rooms` as a reader sees them, [`drafts`](../web/cards.md#drafts) | none | conversation |
 | `intake` | | `message`, `pick`, `approval` | conversation |

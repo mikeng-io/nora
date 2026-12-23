@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast
@@ -16,6 +17,7 @@ from nora.domain.api import (
     ContractName,
     Page,
     Read,
+    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
@@ -26,6 +28,7 @@ from nora.memory.adapters.api import (
     person_ref,
     room_ref,
 )
+from nora.memory.adapters.offers_api import OfferItem, offer_item
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     PrimaryRoom,
@@ -33,6 +36,7 @@ from nora.memory.app.api_reads import (
     TextScreen,
     now_utc,
 )
+from nora.memory.app.offers import OfferReads
 from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
@@ -48,7 +52,10 @@ from nora.memory.app.threads import (
     ThreadState,
 )
 from nora.memory.domain.events import PartOfDay
+from nora.memory.domain.threads import parse_address
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
+
+log = logging.getLogger("nora.memory.threads_api")
 
 ROOM_MAX_LENGTH = 128
 THREADS_DESCRIPTION = (
@@ -168,6 +175,9 @@ class ThreadItem(BaseModel):
     #: Whether a person's own `stop` ended it.
     stopped: bool
     event: ThreadEvent | None = None
+    #: The open offer about it or a step below it: one the caller has still to answer before any
+    #: other, then the one that closes first.
+    offer: OfferItem | None = None
 
 
 class ThreadDetail(ThreadItem):
@@ -231,6 +241,26 @@ def _to_detail(shown: ShownThread) -> ThreadDetail:
     )
 
 
+async def _with_offers(
+    offers: OfferReads | None, viewer: str, read: Read[Any], shown: Sequence[ShownThread],
+) -> tuple[Read[Any], Mapping[str, OfferItem]]:
+    """The open offer of each thread by its id; the read says when it cannot tell every one."""
+    if offers is None or not shown:
+        return read, {}
+    anchors = {address[1]: thread.id for thread in shown if (address := parse_address(thread.id))}
+    try:
+        found, whole = await offers.on_threads(viewer, shown[0].unit, anchors)
+    except Exception as exc:  # noqa: BLE001 — fail closed; never log unit, viewer or text
+        log.error("thread offers failed: error=%s", type(exc).__name__)
+        return replace(read, outcome=ReadOutcome.UNAVAILABLE, payload=None, complete=False,
+                       failed_sources=("graph.offers",)), {}
+    if not whole:
+        page = read.payload
+        read = replace(read, complete=False, payload=replace(page, complete=False)
+                       if isinstance(page, Page) else page)
+    return read, {anchors[anchor]: offer_item(offer) for anchor, offer in found.items()}
+
+
 def threads_route(
     *,
     graph: MemberGraph,
@@ -242,8 +272,10 @@ def threads_route(
     place_ids: PlaceIds | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+    offers: OfferReads | None = None,
 ) -> CollectionRoute[ThreadItem]:
-    """Declare the `graph` `threads` collection route for a signed-in person."""
+    """Declare the `graph` `threads` collection route for a signed-in person; with `offers`, each
+    thread carries its open one."""
     reads = ThreadReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
         room_label=room_label, primary_room=primary_room, place_ids=place_ids, clock=clock,
@@ -258,16 +290,22 @@ def threads_route(
             since=request.params.since, until=request.params.until, cursor=request.cursor,
             limit=request.limit or DEFAULT_PAGE_LIMIT,
         )
-        return _map_page_read(result, _to_item)
+        result, held = await _with_offers(
+            offers, _viewer_id(request), result, result.payload.items if result.payload else ())
+        return _map_page_read(result, lambda thread: _to_item(thread).model_copy(
+            update={"offer": held.get(thread.id)}))
 
     async def _item(request: ReadRequest) -> Read[ThreadDetail]:
         if request.item_id is None:
             raise TypeError("get_thread requires an item id")
         result = await reads.get_thread(_viewer_id(request), thread_id=request.item_id)
-        if result.payload is None:
+        thread = result.payload
+        result, held = await _with_offers(
+            offers, _viewer_id(request), result, (thread,) if thread is not None else ())
+        if thread is None or result.payload is None:
             return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=None))
-        return cast("Read[ThreadDetail]", replace(cast("Any", result),
-                                                  payload=_to_detail(result.payload)))
+        return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=_to_detail(
+            thread).model_copy(update={"offer": held.get(thread.id)})))
 
     return CollectionRoute(
         contract=ContractName.GRAPH,

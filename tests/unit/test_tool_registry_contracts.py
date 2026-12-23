@@ -4,6 +4,7 @@ from typing import Any
 
 from nora.agent import factory
 from nora.agent.catalog.groups import (
+    CARD_TOOLS,
     GRAPH_TOOLS,
     LOADER_TOOL,
     NATIVE_TOOL_BUDGETS,
@@ -253,13 +254,13 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-           "checkpoint_update", "draft_create", *GRAPH_TOOLS, "graph_commit",
+           "checkpoint_update", *CARD_TOOLS, *GRAPH_TOOLS, "graph_commit",
            "poll_list", "poll_read", "poll_vote", "observation_query",
            "document_list", "document_revise", "social_read", "recognition_cancel"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-        "checkpoint_update", "draft_create", *GRAPH_TOOLS, "graph_commit",
+        "checkpoint_update", *CARD_TOOLS, *GRAPH_TOOLS, "graph_commit",
         "poll_list", "poll_read", "poll_vote", "observation_query",
         "document_list", "document_revise", "social_read", "recognition_cancel",
     }

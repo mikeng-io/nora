@@ -28,6 +28,7 @@ from nora.conversation import (
     Drafts,
     LookedAt,
     OwedTurns,
+    Picks,
     PortalLines,
     SentFiles,
     TranscriptRows,
@@ -38,6 +39,7 @@ from nora.conversation import (
     messages_route,
     notified_device_operations_route,
     notified_devices_route,
+    pick_operations_route,
 )
 from nora.documents import (
     DocumentChangeAudience,
@@ -66,11 +68,13 @@ from nora.memory import (
     HoldingChangeAudience,
     LearnedSkillReads,
     MemoryOperations,
+    OfferReads,
     SubjectClaimsRead,
     ThreadStopping,
     claims_route,
     holdings_route,
     intake_operations_route,
+    offers_route,
     threads_route,
 )
 from nora.music import DoorMusic, music_operations_route, music_routes
@@ -383,6 +387,7 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None,
+    offers: OfferReads | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -446,7 +451,7 @@ def public_routes(
             graph=graph, access=access, bindings=bindings, screen=screen,
             room_label=room_label, primary_room=primary_room,
             place_ids=None if places is None else told_place_ids(places.reads),
-            herself=herself)
+            herself=herself, offers=offers)
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
@@ -521,17 +526,19 @@ def _member_graph_routes(
     *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
     room_label: Callable[[str, str], str] | None,
     primary_room: Callable[[str, str], str] | None, place_ids: PlaceIds | None,
-    herself: Herself | None,
+    herself: Herself | None, offers: OfferReads | None,
 ) -> list[CollectionRoute[Any]]:
     """What is read of the graph under the member authority, the skills Nora learned included."""
     routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
                     room_label=room_label) for route in (
-                        functools.partial(
-                            threads_route, primary_room=primary_room, place_ids=place_ids),
+                        functools.partial(threads_route, primary_room=primary_room,
+                                          place_ids=place_ids, offers=offers),
                         holdings_route)]
     if herself is not None:
         routes += herself_routes(herself, LearnedSkillReads(
             graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+    if offers is not None:
+        routes.append(offers_route(offers))
     return routes
 
 
@@ -618,12 +625,12 @@ def public_operations(
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
-    drafts: Drafts | None = None, drafts_sent: bool = False,
+    drafts: Drafts | None = None, cards_on: bool = False,
+    offers: OfferReads | None = None, picks: Picks | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
-    `statements` and `codes`; a portal message is unavailable until `portal_answered`, a reply
-    without `transcript` and `screen` too, one with files without `sent_files`, and an approval
-    until `drafts_sent`."""
+    `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
+    `transcript`, `screen`, one with files without `sent_files`, a pick until `cards_on`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if (bindings is None or sessions is None or statements is None
@@ -684,7 +691,13 @@ def public_operations(
         if direct_access is None or screen is None:
             raise ValueError("drafts, direct_access and screen go together")
         routes.append(approval_operations_route(
-            drafts=drafts, access=direct_access, screen=screen, sent=drafts_sent))
+            drafts=drafts, access=direct_access, screen=screen, sent=cards_on))
+    if picks is not None:
+        if offers is None or direct_access is None:
+            raise ValueError("picks, offers and direct_access go together")
+        routes.append(pick_operations_route(
+            picks=picks, access=direct_access, taken=cards_on,
+            see=lambda viewer, offer: offers.get_offer(viewer, offer_id=offer)))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(

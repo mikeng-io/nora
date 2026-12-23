@@ -5,7 +5,7 @@ disclosure checks and leave no audit row in the destination."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -233,9 +233,8 @@ class Relay:
 
         # Build attribution here so model instructions cannot suppress it.
         outbound = f"{requester.name}: {body}"
-        if kind := (internal_span(outbound)
-                    or (kept_from(outbound, location=destination.location, asked=asked)
-                        if draft else None)
+        if kind := (self._held_back(outbound, destination, asked) if draft else
+                    internal_span(outbound)
                     or scan_reply(outbound, content_checks=self._content_checks)):
             log.warning("relay blocked by egress scan (%s)", kind)
             return self._refuse(
@@ -243,6 +242,24 @@ class Relay:
                 "There's something in that I can't repeat into another room. Say so.",
             )
         return Cleared(source, destination, requester, outbound)
+
+    def _held_back(self, words: str, room: Conversation, asked: str) -> str | None:
+        """Why words Nora wrote may not be read by everyone in `room`, or None."""
+        return (internal_span(words)
+                or kept_from(words, location=room.location, asked=asked)
+                or scan_reply(words, content_checks=self._content_checks))
+
+    def may_show(
+        self, words: Iterable[str], *, platform: str, conversation_id: str, asked: str,
+    ) -> bool:
+        """Whether everyone in this room may read each of `words`, by the guards of a draft that
+        goes there. `asked` is the message in which somebody asked for them."""
+        room = self._policy.conversation(platform, conversation_id)
+        held = None if room is None else next(
+            filter(None, (self._held_back(text, room, asked) for text in words)), None)
+        if held is not None:
+            log.warning("offer blocked by egress scan (%s)", held)
+        return room is not None and held is None
 
     async def _down(self, destination: Conversation) -> dict | None:
         """What to say when the destination's platform is not up, else None."""

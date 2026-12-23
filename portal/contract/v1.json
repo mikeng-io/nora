@@ -571,6 +571,7 @@
           "intake.dispute",
           "intake.forget",
           "intake.message",
+          "intake.pick",
           "intake.remove_place",
           "intake.rename_place",
           "intake.save_place",
@@ -3418,6 +3419,152 @@
     "title": "NotifiedDeviceOperationItem",
     "type": "object"
    },
+   "OfferItem": {
+    "description": "A fixed set of options Nora put to `people` about one matter. Those of them who may speak\nin `room` pick one until it closes, and may change it until then: `mine` is the caller's.",
+    "properties": {
+     "can_pick": {
+      "title": "Can Pick",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "intention": {
+      "title": "Intention",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "choice",
+       "invitation"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "mine": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Mine"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/OfferOption"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "replacement": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Replacement"
+     },
+     "room": {
+      "$ref": "#/components/schemas/RoomRef"
+     },
+     "state": {
+      "enum": [
+       "open",
+       "closed",
+       "replaced"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Until"
+     }
+    },
+    "required": [
+     "id",
+     "intention",
+     "question",
+     "options",
+     "people",
+     "room",
+     "kind",
+     "state",
+     "can_pick"
+    ],
+    "title": "OfferItem",
+    "type": "object"
+   },
+   "OfferOption": {
+    "description": "One option and the `people` who picked it. `label` is null where Nora may not say it.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "people"
+    ],
+    "title": "OfferOption",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -4124,6 +4271,45 @@
      "complete"
     ],
     "title": "PagePayload[NotifiedDeviceItem]",
+    "type": "object"
+   },
+   "PagePayload_OfferItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OfferItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OfferItem]",
     "type": "object"
    },
    "PagePayload_PersonItem_": {
@@ -4925,6 +5111,70 @@
      "name"
     ],
     "title": "PersonRef",
+    "type": "object"
+   },
+   "PickOperationItem": {
+    "description": "One pick of the offer `subject`, or why it changed nothing.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pick",
+      "title": "Kind",
+      "type": "string"
+     },
+     "option": {
+      "title": "Option",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_offer",
+         "not_asked",
+         "offer_closed",
+         "no_such_option",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "option",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "PickOperationItem",
     "type": "object"
    },
    "PlaceCoordinate": {
@@ -6620,6 +6870,17 @@
       "default": null,
       "title": "Next Delivery At"
      },
+     "offer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -6901,6 +7162,17 @@
       ],
       "default": null,
       "title": "Next Delivery At"
+     },
+     "offer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "people": {
       "items": {
@@ -9342,6 +9614,9 @@
         "$ref": "#/components/schemas/ApprovalOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PickOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
@@ -9385,7 +9660,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PlaceOperationItem]]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -9408,6 +9683,9 @@
         "$ref": "#/components/schemas/ApprovalOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PickOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
@@ -9451,7 +9729,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PlaceOperationItem]]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.stop": {
@@ -11343,6 +11621,118 @@
     "title": "ReadEnvelope[PagePayload[NotifiedDeviceItem]]",
     "type": "object"
    },
+   "offers.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[OfferItem]",
+    "type": "object"
+   },
+   "offers.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OfferItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OfferItem]]",
+    "type": "object"
+   },
    "page_faults.report": {
     "additionalProperties": false,
     "description": "That a page broke, and where in the program. It has no room for an error's own words, an\naddress, a record's id or a person.",
@@ -11558,6 +11948,42 @@
      "within",
      "words"
     ],
+    "type": "object"
+   },
+   "pick_operations.pick": {
+    "additionalProperties": false,
+    "description": "Typed request body for `pick`: the caller chooses `option` of the offer `subject`. A later\npick takes the place of an earlier one while the offer is open.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pick",
+      "title": "Kind",
+      "type": "string"
+     },
+     "option": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Option",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "option"
+    ],
+    "title": "PickOptionOperation",
     "type": "object"
    },
    "place_operations.remove_place": {
@@ -16137,6 +16563,229 @@
     ]
    }
   },
+  "/v1/graph/offers": {
+   "get": {
+    "description": "A unit's open offers, for whoever may see the matter each is about. One that has closed stays readable by its id.",
+    "operationId": "list_offers",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/offers.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/offers.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "offers",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/offers/{id}": {
+   "get": {
+    "operationId": "get_offers",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/offers.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/offers.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "offers",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "item",
+    "x-nora-name": "offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/graph/threads": {
    "get": {
     "description": "The matters going on in a unit, as the signed-in person may see them, in the order they are owed. With `since` or `until`, only the open threads whose `event` lies in that span, in the order the events begin: `since` as now is what is coming. A thread without an event, or whose event has no time, is not among them.",
@@ -16441,6 +17090,7 @@
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
           "message": "#/components/schemas/message_operations.message",
+          "pick": "#/components/schemas/pick_operations.pick",
           "remove_place": "#/components/schemas/place_operations.remove_place",
           "rename_place": "#/components/schemas/place_operations.rename_place",
           "save_place": "#/components/schemas/place_operations.save_place",
@@ -16463,6 +17113,9 @@
          },
          {
           "$ref": "#/components/schemas/approval_operations.approval"
+         },
+         {
+          "$ref": "#/components/schemas/pick_operations.pick"
          },
          {
           "$ref": "#/components/schemas/place_operations.save_place"
@@ -16634,6 +17287,7 @@
      "stop",
      "message",
      "approval",
+     "pick",
      "save_place",
      "rename_place",
      "remove_place"

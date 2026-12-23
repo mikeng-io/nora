@@ -95,6 +95,7 @@ _KEY_ORDER = [
     "message_send",
     "gif_search",
     "draft_create",
+    "offer_create",
     "tool_load",
     "skills",
 ]

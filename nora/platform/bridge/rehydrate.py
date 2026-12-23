@@ -137,6 +137,8 @@ def observation_from_dict(
     contract = d.get("contract")
     if contract != OBSERVATION_CONTRACT:
         raise ValueError(f"unsupported observation contract {contract!r}")
+    if d.get("kind") == "offer":
+        raise ValueError("no platform reports an offer: only a person's own pick answers one")
     scope = d.get("scope") or {}
     if expect_scope is not None and (
         str(scope.get("platform") or "") != expect_scope.platform

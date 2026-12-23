@@ -33,6 +33,7 @@ _ITEM_LABELS: dict[StimulusKind, str] = {
 _CUE_LABELS = (
     ("addresses_nora", "new_record_addressed_to_you"),
     ("self_reference", "new_record_about_the_sender"),
+    ("answers_offer", "answer_to_your_offer"),
 )
 
 

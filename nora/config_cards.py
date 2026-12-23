@@ -1,5 +1,5 @@
-"""`[cards]`: whether Nora may put a card beside her words in the portal, and words to people to
-approve there, where the public API serves them (docs/design/web/cards.md)."""
+"""`[cards]`: whether Nora may put a card beside her words in the portal, and words to approve and
+choices to answer to people there, where the public API serves them (docs/design/web/cards.md)."""
 
 from __future__ import annotations
 
