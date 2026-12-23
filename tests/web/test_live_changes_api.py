@@ -320,9 +320,9 @@ async def _stream_span(client: Any, world: dict[str, Any], exporter: InMemorySpa
         await _flap(world)
     await fail(world)
     raw = await asyncio.wait_for(resp.content.read(), 5)  # returns only at the end of the stream
-    assert raw.count(b"data: ") == notices * len(WRITTEN_COLLECTIONS) + 2 * flaps * len(
-        CHANGE_SHAPES[ChangeFeed.FILES].collections)
-    assert raw.count(b'"access_changed"') == flaps * len(WRITTEN_COLLECTIONS)
+    told = len(CHANGE_SHAPES[ChangeFeed.FILES].collections)  # of a room lost, and one gained
+    assert raw.count(b"data: ") == notices * len(WRITTEN_COLLECTIONS) + 2 * flaps * told
+    assert raw.count(b'"access_changed"') == flaps * told
     await asyncio.sleep(0)
     spans = exporter.get_finished_spans()
     mine = [s for s in spans if (s.attributes or {}).get("http.route") == "/v1/changes"
