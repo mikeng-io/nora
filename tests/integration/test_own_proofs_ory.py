@@ -657,6 +657,21 @@ async def test_a_passkey_of_an_unlinked_account_is_refused_before_kratos_has_hea
     assert found is not None and found.passkeys == ()
 
 
+async def test_a_proof_is_not_added_through_an_account_that_was_unlinked_meanwhile(
+    world: _World,
+) -> None:
+    name, _ = await world.person()
+    second = await world.second_account(name)
+    browser = await world.through(name, second)
+    _, opened = await browser.step("new-proof", kind="passkey")
+    device = PasskeyDevice(ORIGIN)
+    await world.bindings.revoke_binding(account=Identifier("signal", "uuid", second))
+    _, body = await browser.do(
+        "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]))
+    assert (body["outcome"], body["payload"]["reason"]) == ("rejected", "proof_refused")
+    assert await browser.proofs() == []
+
+
 async def test_an_administrators_last_proof_outlives_the_account_and_still_signs_in(
     world: _World,
 ) -> None:

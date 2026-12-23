@@ -9,9 +9,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Effect, Identity
-from nora.domain.authentication import (
-    HeldProof,
-)
+from nora.domain.authentication import HeldProof
 from nora.domain.managed import (
     AccountState,
     OperationJournalState,
@@ -23,10 +21,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import SESSION_ISSUER, authentication_id
-from nora.people.domain.proofs import (
-    ALONE,
-    ProofAuthority,
-)
+from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.proof_records")

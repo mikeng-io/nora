@@ -22,12 +22,7 @@ from nora.domain.api import (
     OperationAnswer,
     OperationOutcome,
 )
-from nora.domain.authentication import (
-    HeldProof,
-    OpenedSession,
-    ProofCeremony,
-    ProofKind,
-)
+from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.changes import Change, own_change
 from nora.domain.managed import (
     OperationConflictError,

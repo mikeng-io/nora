@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from nora.domain.authentication import (
-    HeldProof,
-)
+from nora.domain.authentication import HeldProof
 from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
@@ -22,10 +20,7 @@ from nora.domain.managed import (
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.managed_ops import _fail, _finish, _pending, _step_done
 from nora.people.app.proof_records import account_counts, held_by, holds_management, last_used
-from nora.people.domain.proofs import (
-    ALONE,
-    ProofAuthority,
-)
+from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.unlinked_proofs")

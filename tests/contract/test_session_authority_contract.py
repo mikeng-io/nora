@@ -10,11 +10,7 @@ from datetime import UTC, datetime, timedelta
 import aiohttp
 import pytest
 
-from nora.domain.authentication import (
-    PersonSession,
-    SessionProof,
-    StrongProofs,
-)
+from nora.domain.authentication import PersonSession, SessionProof, StrongProofs
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.people import KratosSessionAuthority, SessionAuthority

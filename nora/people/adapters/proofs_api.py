@@ -21,10 +21,7 @@ from nora.domain.api import (
     ScopeKind,
     SignInStepName,
 )
-from nora.domain.authentication import (
-    OpenedSession,
-    ProofKind,
-)
+from nora.domain.authentication import OpenedSession, ProofKind
 from nora.domain.managed import Outcome, OutcomeStatus
 from nora.people.adapters.sign_in_api import ChallengeId, SentCode, SignInSessionResponse
 from nora.people.app.proofs import OwnProof, OwnProofs

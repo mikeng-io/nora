@@ -6,12 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from nora.domain.authentication import (
-    HeldProof,
-    OpenedSession,
-    ProofCeremony,
-    ProofKind,
-)
+from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.managed import Outcome, complete, denied, unavailable
 
 
