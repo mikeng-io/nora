@@ -3212,7 +3212,7 @@
         "type": "null"
        }
       ],
-      "description": "When this state began, at most 90 days ago; null while the part is `ok`, or without a record.",
+      "description": "When this state began. Null while the part is `ok`, without a record, and when it began more than a day ago: `interruptions` then tells since when.",
       "title": "Since"
      },
      "state": {

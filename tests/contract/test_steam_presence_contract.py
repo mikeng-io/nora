@@ -69,6 +69,8 @@ class _SteamAdapter:
             self.keys.append(request.query.get("key", ""))
             if self.mode == "unauth":
                 return web.Response(status=403, text="forbidden")
+            if self.mode in ("limited", "broken"):
+                return web.Response(status=429 if self.mode == "limited" else 502)
             if self.mode == "notjson":
                 return web.Response(text="<html>bad gateway</html>", content_type="text/html")
             if self.mode == "odd":

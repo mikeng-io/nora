@@ -7,6 +7,7 @@ import pytest
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
+from nora.domain.source_health import OUTCOME_STATES
 from nora.obs.metrics import Metrics
 from nora.testing.stimuli import InMemorySourceHealthLog
 from tests.fakes import FakeClock
@@ -21,7 +22,7 @@ def _recorder(log=None):
     AdapterHealth(platform="signal", connected=True),
     AdapterHealth(platform="signal", connected=True, last_event_age_seconds=30_000),
     AdapterHealth(platform="signal", connected=False),
-    AdapterHealth(platform="signal", connected=False, degraded=True),
+    AdapterHealth(platform="signal", connected=True, degraded=True),
 ], ids=["up", "stale", "down", "degraded"])
 async def test_a_steady_state_is_recorded_once_a_minute_whatever_it_is(health):
     """Silence in the record must mean that nothing was recorded, a fault's included."""
@@ -49,6 +50,14 @@ async def test_degraded_is_its_own_state_with_its_reason():
     await rec.sample(AdapterHealth(platform="instagram", connected=True,
                                     degraded=True, detail="checkpoint"))
     assert [(r.outcome, r.detail) for r in log.rows] == [("degraded", "checkpoint")]
+
+
+async def test_a_platform_that_is_not_connected_is_down_whatever_else_it_says():
+    """One whose account is not resolved reports both; it neither hears nor sends."""
+    rec, log = _recorder()
+    await rec.sample(AdapterHealth(platform="whatsapp", connected=False, degraded=True))
+    assert log.outcomes("whatsapp") == ["down"]
+    assert OUTCOME_STATES["down"] == "unavailable"
 
 
 async def test_a_health_read_that_raised_is_unknown_not_down():

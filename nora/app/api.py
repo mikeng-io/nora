@@ -342,9 +342,7 @@ def public_routes(
     ]
     if documents is not None:
         if topology is None or authority is None:
-            raise ValueError(
-                "documents, topology and authority must be provided together"
-            )
+            raise ValueError("documents, topology and authority must be provided together")
         routes.append(
             documents_route(
                 store=documents,

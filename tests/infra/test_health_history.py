@@ -15,7 +15,7 @@ from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.domain.source_health import HealthTrack, PartNow, RecordedPart, Stretch
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.health_history import HISTORY_MS, SqlHealthHistory
+from nora.infra.sql.health_history import HISTORY_MS, LOOK_BACK_MS, SqlHealthHistory
 from nora.infra.sql.item_retention import prune_sources
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -30,9 +30,9 @@ POSITIONS = RecordedPart(
     "positions", (HealthTrack("presence", "c1"), HealthTrack("presence", "c2")),
     20 * MINUTE, 80 * MINUTE)
 ACTIVITY = RecordedPart(
-    "activity", (HealthTrack("activity.steam", None), HealthTrack("activity.discord", None)),
-    5 * MINUTE, 5 * MINUTE, pooled=True)
-SOCIAL = RecordedPart("social", (HealthTrack("social.instagram", None),), 40 * MINUTE, 40 * MINUTE)
+    "activity", (HealthTrack("activity.steam"), HealthTrack("activity.discord")),
+    5 * MINUTE, 5 * MINUTE)
+SOCIAL = RecordedPart("social", (HealthTrack("social.instagram"),), 40 * MINUTE, 40 * MINUTE)
 
 Row = tuple[str, str, str, int]
 
@@ -121,11 +121,39 @@ async def test_a_few_missed_readings_are_no_silence(record: Record) -> None:
     assert (await record.now(BRIDGE)).state == "ok"
 
 
-async def test_a_fault_is_dated_from_its_beginning_however_long_ago(record: Record) -> None:
+async def test_a_state_older_than_the_look_back_has_no_date_and_its_interruption_has(
+    record: Record,
+) -> None:
     await record.write(("signal", "", "up", ago) for ago in range(20 * 1440 + 3, 20 * 1440, -1))
     await record.write(("signal", "", "down", ago) for ago in range(20 * 1440, -1, -4))
     now = await record.now(BRIDGE)
-    assert (now.state, now.since_ms) == ("unavailable", NOW - 20 * DAY)
+    assert (now.state, now.since_ms) == ("unavailable", None)
+    assert now.recorded_since_ms == NOW - 20 * DAY - 3 * MINUTE
+    assert (await record.past(BRIDGE)).stretches == (
+        Stretch("unavailable", None, NOW - 20 * DAY, None),)
+
+
+async def test_a_state_inside_the_look_back_is_dated_as_its_interruption_is(
+    record: Record,
+) -> None:
+    ago = LOOK_BACK_MS // MINUTE - 1
+    await record.bridge(("up", ago + 5, ago + 1), ("down", ago, 0))
+    now = await record.now(BRIDGE)
+    assert now.since_ms == NOW - ago * MINUTE == (await record.past(BRIDGE)).stretches[0].from_ms
+
+
+async def test_a_part_silent_for_longer_than_the_look_back_is_unknown(record: Record) -> None:
+    await record.write(("signal", "", "up", 5 * 1440 + ago) for ago in range(9))
+    now = await record.now(BRIDGE)
+    assert (now.state, now.since_ms) == ("unknown", None)
+    assert await record.told(BRIDGE) == [("unknown", 5 * 1440, None)]
+
+
+async def test_of_two_readings_at_one_moment_the_last_written_counts(record: Record) -> None:
+    await record.write([("signal", "", "up", 2), ("signal", "", "up", 1), ("signal", "", "down", 1),
+                        ("signal", "", "down", 0), ("signal", "", "up", 0)])
+    assert await record.told(BRIDGE) == [("unavailable", 1, 0)]
+    assert (await record.now(BRIDGE)).state == "ok"
 
 
 async def test_a_quiet_night_is_no_interruption_and_nine_hours_off_are_unknown(
@@ -192,64 +220,48 @@ async def test_a_circle_that_waits_out_a_refusal_is_still_down(record: Record) -
     assert (await record.now(POSITIONS)).state == "unavailable"
 
 
-def _accounts(source: str, outcomes: dict[str, str], begin: int = 60, end: int = 1) -> list[Row]:
-    return [(source, account, outcome, ago)
-            for account, outcome in outcomes.items() for ago in range(begin, end - 1, -1)]
+def _rounds(source: str, outcome: str, begin: int, end: int, scope: str = "") -> list[Row]:
+    return [(source, scope, outcome, ago) for ago in range(begin, end - 1, -1)]
 
 
-async def test_a_single_account_never_changes_the_activity_answer(record: Record) -> None:
-    async def answer(alices: str) -> tuple[Any, Any]:
-        async with record.engine.begin() as conn:
-            await conn.execute(sa.delete(SOURCE_HEALTH))
-        await record.write(_accounts("activity.steam", {"bob": "ok", "carol": "private_hidden"}))
-        await record.write(_accounts("activity.steam", {"alice": "ok"}, 60, 31))
-        await record.write(_accounts("activity.steam", {"alice": alices}, 30, 1))
-        return await record.now(ACTIVITY), await record.past(ACTIVITY)
-
-    seen = await answer("ok")
-    assert seen[0].state == "ok" and seen[1].stretches == ()
-    assert await answer("private_hidden") == seen
-    assert await answer("unavailable") == seen
-
-
-async def test_an_account_alone_that_is_not_answered_for_is_no_fault(record: Record) -> None:
-    await record.write(_accounts("activity.steam", {"alice": "ok"}, 60, 31))
-    await record.write(_accounts("activity.steam", {"alice": "unavailable"}, 30, 1))
-    assert await record.told(ACTIVITY) == [("unknown", 30, None)]
+@pytest.mark.parametrize("theirs", ["ok", "private_hidden", "unavailable"])
+async def test_the_rows_of_accounts_say_nothing_of_the_activity_part(
+    record: Record, theirs: str,
+) -> None:
+    await record.write(_rounds("activity.steam", theirs, 90, 0, "an-account"))
+    assert await record.now(ACTIVITY) == PartNow("unknown", None, None, None)
+    await record.write(_rounds("activity.steam", "ok", 60, 0))
+    now = await record.now(ACTIVITY)
+    assert (now.state, now.recorded_since_ms) == ("ok", NOW - 60 * MINUTE)
+    past = await record.past(ACTIVITY)
+    assert (past.stretches, past.since_ms) == ((), NOW - 60 * MINUTE)
 
 
 async def test_one_activity_source_failing_is_degraded_and_both_unavailable(
     record: Record,
 ) -> None:
-    both = {"alice": "ok", "bob": "ok"}
-    failing = dict.fromkeys(both, "unavailable")
-    await record.write(_accounts("activity.steam", both, 90, 61))
-    await record.write(_accounts("activity.steam", failing, 60, 1))
-    await record.write(_accounts("activity.discord", both, 90, 31))
-    await record.write(_accounts("activity.discord", failing, 30, 1))
-    assert await record.told(ACTIVITY) == [("unavailable", 30, None), ("degraded", 60, 30)]
+    for source, failed in (("activity.steam", 60), ("activity.discord", 30)):
+        await record.write(_rounds(source, "ok", 90, failed + 1))
+        await record.write(_rounds(source, "refused", failed, 1))
+    assert (await record.past(ACTIVITY)).stretches == (
+        Stretch("unavailable", "refused", NOW - 30 * MINUTE, None),
+        Stretch("degraded", "refused", NOW - 60 * MINUTE, NOW - 30 * MINUTE))
     now = await record.now(ACTIVITY)
     assert (now.state, now.since_ms) == ("unavailable", NOW - 30 * MINUTE)
 
 
-async def test_a_round_still_being_written_is_not_read(record: Record) -> None:
-    await record.write(_accounts("activity.steam", {"alice": "ok", "bob": "unavailable",
-                                                     "carol": "unavailable"}))
-    await record.write([("activity.steam", who, "unavailable", 0) for who in ("bob", "carol")])
-    assert (await record.now(ACTIVITY)).state == "ok"
-
-
-async def test_the_social_login_and_its_broken_reads(record: Record) -> None:
-    """Its scopes are one login. An operator's clearing and one read's recovery are no readings."""
+async def test_an_operators_clearing_is_no_reading_and_a_kind_of_read_no_login(
+    record: Record,
+) -> None:
     s = "social.instagram"
     await record.write([
         (s, "", "up", 200), (s, "", "halted", 190), (s, "", "cleared", 185), (s, "", "up", 180),
-        (s, "", "backed_off", 160), (s, "", "up", 140), (s, "story", "stale_query", 120),
-        (s, "", "stale_query", 118), (s, "items", "up", 110), (s, "", "stale_query", 100),
-        (s, "", "up", 80), (s, "", "up", 60), (s, "", "up", 40), (s, "", "up", 20),
+        (s, "story", "stale_query", 170), (s, "", "backed_off", 160), (s, "", "up", 140),
+        (s, "", "stale_query", 120), (s, "", "up", 110), (s, "", "up", 80), (s, "", "up", 50),
+        (s, "", "up", 20),
     ])
     assert await record.told(SOCIAL) == [
-        ("degraded", 120, 80), ("degraded", 160, 140), ("unavailable", 190, 180)]
+        ("degraded", 120, 110), ("degraded", 160, 140), ("unavailable", 190, 180)]
 
 
 async def test_a_part_without_a_record_is_unknown_since_nobody_knows_when(record: Record) -> None:
@@ -301,25 +313,58 @@ async def test_after_the_sweep_nothing_is_claimed_of_what_it_removed(record: Rec
     assert all(s.from_ms >= kept for s in past.stretches)
 
 
-async def test_the_reads_take_as_many_statements_however_much_is_recorded(
+async def _read_rows(record: Record, parts: tuple[RecordedPart, ...]) -> tuple[int, int]:
+    """How many statements the list takes, and how many rows of the record it reads."""
+    said: list[tuple[str, Any]] = []
+
+    def note(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
+        said.append((statement, parameters))
+
+    sa.event.listen(record.engine.sync_engine, "before_cursor_execute", note)
+    try:
+        await record.history.present(parts, now_ms=NOW)
+    finally:
+        sa.event.remove(record.engine.sync_engine, "before_cursor_execute", note)
+    async with record.engine.connect() as conn:
+        plans = [(await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {text}", values))
+                 .scalar_one() for text, values in said]
+
+    def scanned(node: dict[str, Any]) -> int:
+        own = (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"] \
+            if node.get("Relation Name") == "source_health" else 0
+        return int(own) + sum(scanned(child) for child in node.get("Plans", ()))
+
+    return len(said), sum(scanned(plan[0]["Plan"]) for plan in plans)
+
+
+async def test_the_list_costs_the_same_when_every_part_failed_for_ninety_days(
     record: Record,
 ) -> None:
+    parts = (BRIDGE, POSITIONS, SOCIAL, ACTIVITY)
+    tracks = [(track.source, track.scope) for part in parts for track in part.tracks]
+
+    async def cost(outcome: str, days: int) -> tuple[int, int]:
+        async with record.engine.begin() as conn:
+            await conn.execute(sa.delete(SOURCE_HEALTH))
+        await record.write((source, scope, outcome, ago) for source, scope in tracks
+                           for ago in range(0, days * 1440, 20))
+        async with record.engine.connect() as conn:
+            auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await auto.execute(sa.text("VACUUM ANALYZE source_health"))
+        return await _read_rows(record, parts)
+
+    well = await cost("stale", 2)
+    failed = await cost("unavailable", 90)
+    assert well[0] == failed[0] == 1
+    assert 0 < failed[1] <= well[1] * 1.1, "no more rows, and there are 45 times as many"
+    assert {(now.state, now.since_ms) for now in
+            (await record.history.present(parts, now_ms=NOW)).values()} == {("unavailable", None)}
+
+
+async def test_the_interruptions_take_one_statement_whatever_the_part(record: Record) -> None:
     said: list[str] = []
     sa.event.listen(record.engine.sync_engine, "before_cursor_execute",
                     lambda _c, _cur, statement, *_: said.append(statement))
-
-    async def count(*parts: RecordedPart) -> tuple[int, int]:
-        said.clear()
-        await record.history.present(parts, now_ms=NOW)
-        listed = len(said)
-        await record.past(parts[-1])
-        return listed, len(said) - listed
-
-    await record.write([("signal", "", "up", 1), ("activity.steam", "alice", "ok", 1)])
-    few = await count(BRIDGE)
-    await record.write(_accounts("activity.steam", {f"a{n}": "ok" for n in range(12)}, 900, 1))
-    await record.write(_accounts("activity.discord", {f"a{n}": "ok" for n in range(12)}, 900, 1))
-    await record.write(("presence", c, "unavailable", ago * 1440)
-                       for c in ("c1", "c2") for ago in range(89))
-    assert few == (1, 2)
-    assert await count(BRIDGE, POSITIONS, SOCIAL, ACTIVITY) == few
+    for part in (BRIDGE, POSITIONS, ACTIVITY):
+        await record.past(part)
+    assert len(said) == 3

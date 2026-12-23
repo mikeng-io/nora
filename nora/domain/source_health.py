@@ -16,14 +16,15 @@ OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
     # A location circle; `unavailable` is any source's own word for a read that failed.
     "ok": "ok", "unavailable": "unavailable", "empty_circle": "unavailable",
     "challenge": "unavailable", "banned": "unavailable",
-    # An activity account that hides itself was read.
-    "private_hidden": "ok",
+    # An activity source that turned Nora herself away.
+    "refused": "unavailable",
     # A social login; a stale query leaves one kind of read broken.
     "halted": "unavailable", "locked": "unavailable",
     "backed_off": "degraded", "stale_query": "degraded",
 })
 #: The outcomes that also say why. No other recorded outcome tells one reason from another.
-OUTCOME_REASONS: Mapping[str, FaultReason] = MappingProxyType({"banned": "refused"})
+OUTCOME_REASONS: Mapping[str, FaultReason] = MappingProxyType(
+    {"banned": "refused", "refused": "refused"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,11 +40,11 @@ class HealthTransition:
 
 @dataclass(frozen=True, slots=True)
 class HealthTrack:
-    """One thing a part's state is made of: a recorded source and its scope, or with None every
-    scope of the source together."""
+    """One thing a part's state is made of: a recorded source, and its scope where it has several.
+    Never a person's account."""
 
     source: str
-    scope: str | None = ""
+    scope: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,14 +56,12 @@ class RecordedPart:
     tracks: tuple[HealthTrack, ...]
     silence_ms: int
     stands_ms: int
-    #: The scopes are people's accounts, read in one round with one time. The round answered if any
-    #: account did, and failed if none of several did: one account alone is never the source.
-    pooled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class PartNow:
-    """A part's state now, since when if it is not well, and since when it is recorded."""
+    """A part's state now, and since when it is recorded. `since_ms` is None while the part is
+    well, and when its state began before the time that was looked back over."""
 
     state: PartState = "unknown"
     reason: FaultReason | None = None

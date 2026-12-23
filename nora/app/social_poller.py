@@ -116,8 +116,7 @@ class SocialPoller:
         self._blobs = blobs
         self._media_objects = media_objects
         self._clock = clock
-        self._login = SocialLoginHealth(
-            network=source.network, log=health, metrics=metrics, clock=clock)
+        self._login = SocialLoginHealth(reads=source, log=health, metrics=metrics, clock=clock)
         self._sleep = sleep
         self._rand = rand
         # None until the first tick has asked the source: a start is observed
@@ -162,7 +161,7 @@ class SocialPoller:
         await self._read_due()
         await self._login.end_tick(
             locked=self._locked_at_ms is not None, halted=self._halted is not False,
-            paused=self._stopped(), stale=bool(self._stale))
+            paused=self._stopped())
 
     async def _read_due(self) -> None:
         """Probe the members due, oldest first, until the budget, a halt or a back-off."""
@@ -303,6 +302,7 @@ class SocialPoller:
         halted = False
         for row in rows:
             if row.scope:
+                self._login.restore(row.scope, row.outcome)
                 continue
             at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
             if row.outcome == "cleared":
@@ -331,19 +331,21 @@ class SocialPoller:
         if self._halted is not False:
             if not await self._source.healthy():
                 if self._halted is None:
-                    await self._login.transition("", "halted", "session")
+                    await self._login.transition("halted", "session")
                 self._halted = True
                 self._skip("halted")
                 return False
             was_halted = self._halted is True
             self._halted = False
-            await self._login.transition("", "up", "session" if was_halted else "start")
+            # A restart ends neither a pause nor a stale query, so it says `up` of neither.
+            if was_halted or not (self._stopped() or self._login.stale):
+                await self._login.transition("up", "session" if was_halted else "start")
             if was_halted:
                 # A cleared checkpoint resumes on the ladder's top step.
                 self._back_off = self._back_off_max
                 self._back_off_until = now + self._back_off_max
                 await self._login.transition(
-                    "", "backed_off", f"after_halt {int(self._back_off_max.total_seconds())}s",
+                    "backed_off", f"after_halt {int(self._back_off_max.total_seconds())}s",
                 )
         if self._back_off_until is not None and now < self._back_off_until:
             self._skip("backed_off")
@@ -857,8 +859,7 @@ class SocialPoller:
         if failure.kind is FailureKind.STALE_QUERY and stage != "probe":
             await self._record(member, stage, "halted", ms, latest_reel_media=latest_reel_media)
             kind = "story" if stage == "story" else "items"
-            if kind not in self._stale:
-                await self._login.transition(kind, "stale_query", failure.detail)
+            await self._login.went_stale(kind, failure.detail)
             self._stale[kind] = self._clock()
             return None
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
@@ -868,11 +869,11 @@ class SocialPoller:
         now = self._clock()
         self._halted = True
         self._halts = [t for t in self._halts if now - t < _HALT_WINDOW] + [now]
-        await self._login.transition("", "halted", detail)
+        await self._login.transition("halted", detail)
         if len(self._halts) >= _HALTS_TO_LOCK and self._locked_at_ms is None:
             self._locked_at_ms = int(now.timestamp() * 1000)
             hours = int(_HALT_WINDOW.total_seconds() // 3600)
-            await self._login.transition("", "locked", f"{len(self._halts)} halts in {hours}h")
+            await self._login.transition("locked", f"{len(self._halts)} halts in {hours}h")
 
     async def _start_back_off(self, detail: str) -> SkipReason:
         step = (
@@ -881,17 +882,17 @@ class SocialPoller:
         )
         self._back_off = step
         self._back_off_until = self._clock() + step
-        await self._login.transition("", "backed_off", f"{detail} {int(step.total_seconds())}s")
+        await self._login.transition("backed_off", f"{detail} {int(step.total_seconds())}s")
         return "backed_off"
 
     async def _clean_probe(self) -> None:
         if self._back_off is not None:
             self._back_off = self._back_off_until = None
-            await self._login.transition("", "up", "clean_probe")
+            await self._login.transition("up", "clean_probe")
 
     async def _recovered(self, kind: str) -> None:
-        if self._stale.pop(kind, None) is not None:
-            await self._login.transition(kind, "up")
+        self._stale.pop(kind, None)
+        await self._login.recovered(kind)
 
     # -- the Record ------------------------------------------------------------
 

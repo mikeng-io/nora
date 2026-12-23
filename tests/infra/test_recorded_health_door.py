@@ -73,6 +73,7 @@ async def _recorded(door: Door) -> None:
     await door.write("signal", "", "up", *range(30, 12, -1))
     await door.write("signal", "", "down", *range(12, -1, -1))
     await door.write("presence", CIRCLE, "banned", 10, 5)
+    await door.write("activity.steam", "", "ok", *range(30, 0, -1))
     for account in (ACCOUNT, "another"):
         await door.write("activity.steam", account, "ok", *range(30, 0, -1))
 
@@ -160,25 +161,22 @@ async def test_interruptions_say_which_time_they_speak_for(door: Door) -> None:
     assert status == 400, "a time without a zone is refused"
 
 
-async def test_an_account_turning_private_changes_no_byte(door: Door) -> None:
+async def test_a_failed_read_has_the_shape_that_resources_gives(door: Door) -> None:
     await _recorded(door)
-    paths = (f"{HEALTH}/activity", f"{HEALTH}/activity/interruptions")
-    before = [await door.get(path, "spaceadmin") for path in paths]
-    async with door.engine.begin() as conn:
-        h = SOURCE_HEALTH.c
-        await conn.execute(sa.update(SOURCE_HEALTH).where(
-            h.scope == ACCOUNT, h.id % 2 == 0).values(outcome="private_hidden"))
-    assert [await door.get(path, "spaceadmin") for path in paths] == before
-
-
-async def test_a_store_that_cannot_be_read_is_unavailable(door: Door) -> None:
-    await _recorded(door)
+    door.world.grants.lose = _allow("unitadmin", Action.MANAGE_GRANTS, FAMILY)
+    status, body = await door.get("/v1/management/resources", "unitadmin")
+    expected = json.loads(body)
+    own = expected.pop("from")
+    assert status == 503 and expected["outcome"] == "unavailable"
     async with door.engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN outcome TO lost"))
     try:
         for path in (HEALTH, f"{HEALTH}/activity", PAST):
-            status, body = await door.get(path, "spaceadmin")
-            assert (status, json.loads(body)["payload"]) == (503, None)
+            got, body = await door.get(path, "spaceadmin")
+            answer = json.loads(body)
+            source = answer.pop("from")
+            assert (got, answer) == (503, expected)
+            assert source == {**own, "source": "system.health", "failed": ["system.health"]}
     finally:
         async with door.engine.begin() as conn:
             await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN lost TO outcome"))

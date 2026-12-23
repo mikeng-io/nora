@@ -149,7 +149,7 @@ async def test_flapping_and_mutable_status_stay_operational(world):
             for i in range(80)
         )
     )
-    receipts = await world.rows(SOURCE_HEALTH)
+    receipts = await world.rows(SOURCE_HEALTH, SOURCE_HEALTH.c.scope != "")
     assert len(receipts) == 80 and receipts[0].units == ["north", "south"]
     assert (await world.rows(HEAD))[0].activities[0]["title"] == "79"
     await world.feed(observation("a", 80, GAME))
@@ -321,7 +321,8 @@ async def test_two_accounts_keep_independent_sessions(world, monkeypatch, offset
     await server.start()
     try:
         source = server.provider
-        batch = [o async for o in source.observations(frozenset({"111", "alt"}))]
+        batch = [o async for o in source.observations(frozenset({"111", "alt"}))
+                 if isinstance(o, ActivityObservation)]
         assert len(batch) == 2 and batch[0].observed_at == batch[1].observed_at
         world.service.sources = (source,)
         for second in range(0, 601, 60):
@@ -468,7 +469,7 @@ async def test_voice_name_never_crosses_units(world):
         ),
     )
     world.service.sources = (source,)
-    (item,) = [o async for o in source.observations(frozenset({"a"}))]
+    (_, item) = [o async for o in source.observations(frozenset({"a"}))]
     for second in (0, 60):
         world.now = at(second)
         await world.store.record(replace(item, observed_at=world.now))

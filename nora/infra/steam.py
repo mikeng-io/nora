@@ -12,7 +12,7 @@ from typing import Any
 
 import aiohttp
 
-from nora.domain.activity import Activity, ActivityObservation, Availability
+from nora.domain.activity import Activity, ActivityObservation, Availability, SourceAnswer
 from nora.domain.ports import SteamPlayerState
 
 log = logging.getLogger("nora.steam")
@@ -20,6 +20,8 @@ log = logging.getLogger("nora.steam")
 STEAM_SUMMARIES_URL = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/"
 
 _MAX_IDS_PER_REQUEST = 100
+#: Steam turning Nora away: her key, or too many of her requests.
+_REFUSED = frozenset({401, 403, 429})
 
 
 class SteamPresenceClient:
@@ -38,16 +40,20 @@ class SteamPresenceClient:
 
     source = "steam"
 
-    async def observations(self, accounts: frozenset[str]) -> AsyncIterator[ActivityObservation]:
+    async def observations(
+        self, accounts: frozenset[str],
+    ) -> AsyncIterator[ActivityObservation | SourceAnswer]:
         states: dict[int, Availability] = {
             0: "offline", 1: "online", 2: "busy", 3: "away", 4: "snooze",
             5: "looking_to_trade", 6: "looking_to_play",
         }
         for batch in batched(sorted(accounts), _MAX_IDS_PER_REQUEST):
-            values = await self.summaries(steam_ids=frozenset(batch))
+            found = await self._ask(steam_ids=frozenset(batch))
+            values = {} if isinstance(found, SourceAnswer) else found
+            yield found if isinstance(found, SourceAnswer) else SourceAnswer("ok")
             at = datetime.now(UTC)
             for account in batch:
-                player = (values or {}).get(account)
+                player = values.get(account)
                 if player is None:
                     yield ActivityObservation(self.source, account, at, "unavailable")
                 elif not player.profile_public:
@@ -66,15 +72,22 @@ class SteamPresenceClient:
         itself failed; an id Steam did not answer for is simply absent."""
         if not steam_ids:
             return {}
+        found = await self._ask(steam_ids=steam_ids)
+        return None if isinstance(found, SourceAnswer) else found
+
+    async def _ask(
+        self, *, steam_ids: frozenset[str],
+    ) -> dict[str, SteamPlayerState] | SourceAnswer:
+        """What Steam said of the ids, or how it failed to answer."""
         try:
             return await self._summaries(steam_ids=steam_ids)
         except Exception:  # keep transport failures out of the caller
             log.exception("steam summaries failed")
-            return None
+            return SourceAnswer("unavailable")
 
     async def _summaries(
         self, *, steam_ids: frozenset[str],
-    ) -> dict[str, SteamPlayerState] | None:
+    ) -> dict[str, SteamPlayerState] | SourceAnswer:
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         params = {
             "key": self._api_key,
@@ -89,16 +102,16 @@ class SteamPresenceClient:
         ) as response:
             if response.status != 200:
                 log.warning("steam summaries answered %s", response.status)
-                return None
+                return SourceAnswer("refused" if response.status in _REFUSED else "unavailable")
             body: Any = await response.json(content_type=None)
         if not isinstance(body, dict):
-            return None
+            return SourceAnswer("unavailable")
         envelope = body.get("response")
         if not isinstance(envelope, dict):
-            return None
+            return SourceAnswer("unavailable")
         players = envelope.get("players")
         if not isinstance(players, list):
-            return None
+            return SourceAnswer("unavailable")
 
         out: dict[str, SteamPlayerState] = {}
         for entry in players:

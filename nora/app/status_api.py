@@ -6,6 +6,7 @@ Neither read asks a bridge, a collector or another process anything. The private
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from nora.config import Config
 
 T = TypeVar("T")
+log = logging.getLogger("nora.app.status_api")
 
 _SOURCE = "system.health"
 _INSTALLATION_SCOPE = Scope(kind=ScopeKind.INSTALLATION)
@@ -102,12 +104,12 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     if activity:
         silence = _silence(ACTIVITY_POLL_SECONDS)
         parts.append(RecordedPart(
-            "activity", tuple(HealthTrack(f"activity.{name}", None) for name in activity),
-            silence, silence, pooled=True))
+            "activity", tuple(HealthTrack(f"activity.{name}") for name in activity),
+            silence, silence))
     if cfg.social.poll.enabled:
         silence = _silence(cfg.social.poll.tick_seconds)
         parts.append(RecordedPart(
-            "social", (HealthTrack("social.instagram", None),), silence, silence))
+            "social", (HealthTrack("social.instagram"),), silence, silence))
     return tuple(sorted(parts, key=lambda part: part.id))
 
 
@@ -119,8 +121,8 @@ class RecordedHealthPart(BaseModel):
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")
     since: datetime | None = Field(
-        description="When this state began, at most 90 days ago; null while the part is `ok`, "
-        "or without a record.")
+        description="When this state began. Null while the part is `ok`, without a record, and "
+        "when it began more than a day ago: `interruptions` then tells since when.")
     last_event_at: datetime | None = Field(description="Not recorded yet: always null.")
     recorded_since: datetime | None = Field(
         description="The part's first record. Nothing is claimed of the time before it.")
@@ -176,12 +178,18 @@ def recorded_health_route(
     async def _released(
         request: ReadRequest, observed_at: datetime, read: Callable[[], Awaitable[Read[T]]],
     ) -> Read[T]:
-        outcome, found = await while_managing(request.caller, read)
+        try:
+            outcome, found = await while_managing(request.caller, read)
+        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+            log.error("health read unavailable: %s", type(exc).__name__)
+            return _unavailable(observed_at)
         if outcome.status is not OutcomeStatus.COMPLETE:
-            return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
-                        source=_SOURCE, scope=_SELF_SCOPE, failed_sources=(_SOURCE,),
-                        complete=False)
+            return _unavailable(observed_at)
         return found if found is not None else _nothing(observed_at, _SELF_SCOPE)
+
+    def _unavailable(observed_at: datetime) -> Read[Any]:
+        return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
+                    source=_SOURCE, scope=_SELF_SCOPE, failed_sources=(_SOURCE,), complete=False)
 
     def _nothing(observed_at: datetime, scope: Scope = _INSTALLATION_SCOPE) -> Read[Any]:
         return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=observed_at,

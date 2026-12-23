@@ -129,6 +129,14 @@ class SqlActivityStore:
         self._graph = SqlCognitiveGraph(engine)
         self._health = SqlSourceHealthLog(engine, registration=registration)
 
+    async def record_source(self, source: str, outcome: str) -> bool:
+        """What a round found of the source itself, under a scope that names no account."""
+        now = self.registration.semantic_now() or datetime.now(UTC)
+        return await self._health.record(
+            source="activity." + source, scope="", event="poll", outcome=outcome,
+            at_ms=epoch_millis(now),
+        )
+
     async def retire_unlinked(self, source: str, linked: set[str]) -> None:
         """Retire accounts missing from a complete poll roster, even when it is empty."""
         h = HEAD.c
