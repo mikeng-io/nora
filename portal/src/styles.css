@@ -1365,6 +1365,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gpast { position: absolute; right: 20px; bottom: calc(100% + 8px); padding: 4px 12px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); color: var(--soft); animation: near .24s var(--in); }
 .gwd { animation: near .32s var(--in); }
 .glist .search + .small { margin: 8px 4px 0; }
+.glist .b[aria-disabled=true] { cursor: progress; opacity: .55; }
 .graph:not([data-state=whole]) .gtime { opacity: 0; visibility: hidden; }
 /* One that is there at once is not said to be on its way. */
 .gcoming { animation: near .4s .5s var(--in) both; }
@@ -1372,6 +1373,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gnote { position: absolute; z-index: 4; left: calc(var(--west) + 26px); top: 76px; max-width: min(360px, calc(100cqw - 32px)); }
 .gnote > p:not(.note) { padding: 10px 16px; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); }
 .gnote > p + p { margin-top: 6px; }
+.gnote > p.gmiss { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
 /* Over a row that is read it stands under the last of its words, not over the first. */
 .graph[data-state=read] .gnote { top: auto; bottom: 24px; }
 /* The list would hide it: it stands beside that, or on it where there is nothing else. */
@@ -1380,9 +1382,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* What the list ends with can be scrolled clear of it. */
 .graph:is([data-listed], [data-gone])[data-state=whole]:has(.gnote > p) .glist { padding-bottom: 190px; }
 
-.ghover { position: absolute; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
+.ghover { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
 .ghover[data-flip] { translate: -100% -50%; padding: 0 22px 0 0; text-align: right; }
 .ghover p { font: 550 19px/1.25 var(--display); letter-spacing: calc(-.015em * var(--tight)); }
+/* A message may be pages long: only where it is read is all of it. */
+:is(.gto > span:not(.small), .glist .li div > span, .ghover p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.ghover p { -webkit-line-clamp: 5; }
 @keyframes near { from { opacity: 0; } }
 
 /* one row, with its threads led to the words of what it rests on and what came of it; all of them run in one gutter, so none crosses a word */
@@ -1414,9 +1419,23 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .gclose { position: absolute; right: 16px; top: 16px; background: var(--raised); }
 .frame.solo .gclose { right: 124px; }
+/* Where there is no room side by side, on a phone or beside the conversation, the row comes first and what it rests on under it. */
+.graph[data-slim] .gread { grid-template-columns: minmax(0, 1fr); padding: 68px 16px 110px; gap: 26px; }
+.graph[data-slim] .gread > .gside { text-align: left; order: 2; }
+.graph[data-slim] .gread > .gside.none { display: none; }
+.graph[data-slim] .gread > .gside :is(h3, .gto, p) { text-align: left; padding: 9px 8px 9px 46px; }
+.graph[data-slim] :is(.gread > .gside, .gmid .gside) .gpin { left: 14px; right: auto; }
+.graph[data-slim] .gmid { display: contents; }
+.graph[data-slim] .gmid .gside { margin: 0; order: 3; }
+.graph[data-slim] .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
+.graph[data-slim] .gself { padding-left: 46px; order: 1; }
+.graph[data-slim] .gself > .gpin { left: 14px; }
+.graph[data-slim] .gmore { margin-left: 46px; }
+.graph[data-slim] .gtop .word { display: none; }
 
 .glist { position: absolute; z-index: 5; left: calc(var(--west) + 10px); top: 10px; bottom: 10px; width: 340px; border-radius: 24px; padding: 12px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
 .glisth { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.glisth h2 { outline: 0; }
 .glist .gkinds { margin: 10px 0 6px; gap: 6px; }
 .glist .chip { min-height: 32px; padding: 2px 12px 2px 8px; font-size: 13px; }
 .glist .search { margin-top: 12px; }
@@ -1427,34 +1446,28 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .graph[data-listed] :is(.ghead, .gtop .word) { display: none; }
 .graph[data-gone] .legend, .graph[data-gone]:not([data-bare]) .ghead { display: none; }
 .graph[data-gone] .glist { width: auto; right: calc(var(--east) + 10px); padding-inline: clamp(16px, 4cqw, 48px); }
+/* Beside the list and the conversation there may be no room for the buttons: they wait until the list is closed, and a note stands on the list. */
+.graph[data-tight][data-listed] :is(.gtop, .gtime, .legend) { display: none; }
+.graph[data-tight][data-listed][data-state=whole] .gnote { z-index: 6; left: calc(var(--west) + 26px); top: auto; bottom: 24px; max-width: 308px; }
+.graph[data-tight][data-listed][data-state=whole]:has(.gnote > p) .glist { padding-bottom: 190px; }
 
 /* on a phone the words come first, then the picture under them, and what moves it is above the bar */
 @container (max-width: 759px) {
   .ghead { left: 16px; right: 16px; top: calc(68px + var(--off)); bottom: auto; }
   .ghead h1 { max-width: none; font-size: 34px; }
   .ghead p { margin-top: 8px; max-width: 42ch; font-size: 14px; line-height: 1.5; }
-  .legend { left: 0; right: 0; bottom: calc(138px + env(safe-area-inset-bottom)); flex-wrap: nowrap; overflow-x: auto; margin: 0; padding: 0 12px; scrollbar-width: none; white-space: nowrap; }
+  .legend { left: 0; right: 0; bottom: calc(138px + env(safe-area-inset-bottom)); margin: 0; padding: 0 12px; white-space: nowrap; }
   .gtop, .frame.solo .gtop { left: 12px; right: 12px; top: calc(12px + var(--off)); }
-  .gtop .word { display: none; }
   .gtime { left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 52px; }
   .gflag b { font-size: 14px; }
   .legend { pointer-events: auto; }
   .gnote { left: 16px; top: 68px; }
-  .graph[data-state=whole]:not([data-bare]) .gnote { top: auto; bottom: calc(190px + env(safe-area-inset-bottom)); }
+  .graph[data-state=whole]:not([data-bare]) .gnote { top: auto; bottom: calc(222px + env(safe-area-inset-bottom)); }
   .graph[data-bare] .gnote { top: calc(124px + var(--off)); }
   .graph:is([data-state=read], [data-state=whole]:is([data-listed], [data-gone])):not([data-bare]) .gnote { z-index: 6; left: 16px; right: 88px; bottom: calc(20px + env(safe-area-inset-bottom)); }
   /* What is read ends above the note, which would lie over its words. */
   .graph[data-state=read]:has(.gnote > p) .gread { bottom: calc(96px + env(safe-area-inset-bottom)); padding-bottom: 24px; }
   .graph[data-state=read]:has(.gnote > p + p) .gread { bottom: calc(170px + env(safe-area-inset-bottom)); }
-  .gread { grid-template-columns: minmax(0, 1fr); padding: 68px 16px 110px; gap: 26px; }
-  .gread > .gside :is(h3, .gto, p) { text-align: left; padding: 9px 8px 9px 46px; }
-  .gread > .gside .gpin, .gmid .gside .gpin { left: 14px; right: auto; }
-  .gmid .gside { margin-left: 0; }
-  .gread > .gside { text-align: left; }
-  .gmore { margin-left: 46px; }
-  .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
-  .gself { padding-left: 46px; }
-  .gself > .gpin { left: 14px; }
   .gclose, .frame.solo .gclose { position: fixed; right: 12px; top: 12px; }
   .glist, .graph[data-gone] .glist { left: 0; right: 0; top: 0; bottom: 0; width: auto; border-radius: 0; padding: 12px 16px 100px; --lg-glass: var(--surface); }
   .graph[data-listed] :is(.gtop, .gtime, .legend) { display: none; }
@@ -1467,8 +1480,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :root[data-telling] .world { position: fixed; z-index: 30; inset: 0; height: 100dvh; margin: 0; --west: 0px; --east: 0px; background: var(--canvas); }
 .gtell { position: absolute; z-index: 5; inset: 0; outline: 0; background: linear-gradient(transparent 48%, color-mix(in oklab, var(--canvas) 86%, transparent) 72%, var(--canvas)); }
 .gsay { position: absolute; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); bottom: clamp(104px, 15vh, 150px); }
+/* The words of each step are their own box, so the next one starts at its top. */
+/* The room below is for the large letters and the way they come in, or a bar shows beside one short line. */
+.gsay > div { max-height: calc(100dvh - 158px); margin-bottom: -22px; padding-bottom: 22px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
 .gwho { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; animation: told2 .5s var(--in) .55s both; }
 .gwords { margin-top: 10px; max-width: 24ch; font: 650 clamp(30px, 4.6vw, 72px)/1.04 var(--display); letter-spacing: calc(-.035em * var(--tight)); text-wrap: balance; animation: told2 .7s var(--in) .7s both; }
+.gwords[data-long] { max-width: 40ch; font-size: clamp(22px, 2.4vw, 28px); line-height: 1.25; letter-spacing: calc(-.015em * var(--tight)); text-wrap: pretty; overflow-wrap: break-word; }
+.gtell:has(.gwords[data-long]) { background: linear-gradient(transparent, color-mix(in oklab, var(--canvas) 86%, transparent) 30%, var(--canvas)); }
 @keyframes told2 { from { opacity: 0; translate: 0 14px; } }
 .greel { position: absolute; left: clamp(12px, 6vw, 108px); right: clamp(12px, 6vw, 108px); bottom: 28px; display: flex; align-items: center; gap: 4px; }
 .greel ol { flex: 1; display: flex; align-items: center; min-width: 0; padding: 0 8px; }
