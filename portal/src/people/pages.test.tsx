@@ -207,6 +207,8 @@ test("a person of today is read from Nora: their name, the rooms shared with the
 test("a room whose people were not all read says that not everybody can be shown, and one that is open to anyone that they are not told", async () => {
   await open("room", "room-hikers", { before: answers(MEMBERS, "ok", [{ id: "person-you", name: "Ines" }], false) });
   await sees(() => expect(section("People")!.textContent).toContain("Not everybody can be shown now."));
+  // Read out as who is here, they would seem to be alone.
+  expect([rows("People"), box.querySelector(".who-here")]).toEqual([["You"], null]);
   await act(async () => root.unmount());
   vi.resetModules();
   await open("room", "room-hikers", { before: answers(MEMBERS, "ok", [], false) });

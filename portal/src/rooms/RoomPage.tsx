@@ -55,7 +55,8 @@ export function RoomPage({ id }: { id: string }) {
             <div>
               <h1>{r.name ?? t("room.unnamed")}</h1>
               <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
-              {members.length > 0 && (
+              {/* A list that is not whole is not read out as who is here. */}
+              {members.length > 0 && people.data?.payload?.complete !== false && (
                 <button type="button" className="who-here" aria-label={t("room.who", { names: names(members) })} onClick={() => peopleHead.current?.focus()}>
                   <Avatars people={members} />
                 </button>

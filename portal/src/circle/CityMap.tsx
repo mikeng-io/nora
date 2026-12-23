@@ -12,7 +12,7 @@ import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { ADDS, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
+import { ADDS, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
 import { signal, usePeople } from "./signal";
 import { dayWords } from "./words";
@@ -80,6 +80,7 @@ export function CityMap() {
       setCity(null);
     };
   }, [waits]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { undrawn.set(!!failed); return () => undrawn.set(false); }, [failed]);
   useLayoutEffect(() => drawn.current?.reread());
   useEffect(() => city?.name(named), [city, named]);
 

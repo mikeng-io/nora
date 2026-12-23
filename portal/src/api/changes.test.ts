@@ -68,6 +68,12 @@ test("a notice about the rooms has them and who is in them read again, and one a
   expect(all.map(stale)).toEqual([true, true, true, true, false]);
 });
 
+test("the places go at once when Nora says that fewer may be seen, as she does when somebody is in a group no more", () => {
+  client.setQueryData(["map", "places"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"presence","collection":"places","kind":"access_changed"}' });
+  expect(client.getQueryData(["map", "places"])).toBeUndefined();
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });

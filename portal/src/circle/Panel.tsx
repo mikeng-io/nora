@@ -211,14 +211,15 @@ function NotYet({ week }: { week: Week }) {
 function usePlaceLine(): (p: MapPlace) => string {
   const names = useNames();
   const me = useMe()?.person.id;
+  const called = (all: MapPlace["people"]) => all.map((b) => ({ ...b, name: b.name ?? t("graph.somebodyInside") }));
   return (p) => {
     if (p.unit) {
-      const by = p.saved_by ? names([p.saved_by], true) : t("place.whoLeft");
+      const by = p.saved_by ? names(called([p.saved_by]), true) : t("place.whoLeft");
       return p.note ? t("place.savedWith", { names: by, note: p.note }) : t("place.savedBy", { names: by });
     }
     // Nobody saved a place that came with somebody's location, so it is told by the room that keeps it.
     if (p.kind === "saved") return t("place.keptIn", { circle: p.room?.name ?? t("room.unnamed") });
-    const others = p.people.filter((b) => b.id !== me);
+    const others = called(p.people.filter((b) => b.id !== me));
     if (others.length === p.people.length) return t("place.homeOf", { names: names(others) });
     return others.length ? t("place.yourHomeWith", { names: names(others) }) : t("place.yourHome");
   };

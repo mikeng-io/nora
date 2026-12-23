@@ -16,9 +16,10 @@ export const REFUSED = {
 } satisfies Record<string, MessageKey>;
 
 /** A group in words: it has no name of its own, so it goes by its rooms. */
+export const groupOf = (rooms: string[]) => (rooms.length ? t("place.group", { rooms: listed(rooms) }) : t("place.groupUnnamed"));
 export function useGroupName(): (unit: string | null) => string {
   const { units } = useUnits();
-  return (id) => { const rooms = listed(units.find((u) => u.id === id)?.rooms ?? []); return rooms ? t("place.group", { rooms }) : t("place.groupUnnamed"); };
+  return (id) => groupOf(units.find((u) => u.id === id)?.rooms ?? []);
 }
 
 const EVENT: Record<MapEvent["use"], LucideIcon> = { food: Utensils, sport: Trophy, repair: Wrench, gathering: PartyPopper };
