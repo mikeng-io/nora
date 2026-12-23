@@ -18,8 +18,9 @@ DESIGN = ROOT / "docs" / "design" / "api"
 
 #: Every name that departs from the vocabulary, with the reason it must. One that nothing needs
 #: any more is a fault as well. `field Shape.field` covers its name, its shape and its choices,
-#: and `shape Shape` the shape itself.
+#: `shape Shape` the shape itself, and `id Shape.field` the length of an id inside a body.
 EXCEPTIONS: dict[str, str] = {
+    "id About.id": "a thread's address holds its unit and its row: it is as long as a cursor",
     "filter graph/holdings open": "the design's one exception: thousands of rows, asked for whole",
     "filter graph/holdings ids": "the design's one exception: rows are named to get their words",
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
@@ -30,6 +31,8 @@ EXCEPTIONS: dict[str, str] = {
     "subject management/turn_on_recognition": "it is always about the caller",
     "subject music/pause": "it is about the unit's one list, which `unit` names",
     "subject music/resume": "it is about the unit's one list, which `unit` names",
+    "field page_faults.report.kind": "JavaScript's own names of its errors",
+    "field page_faults.report.language": "the web app's languages, by their standard tags",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
     "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
@@ -52,8 +55,7 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
     "collection management/admission-projections", "collection management/client-sign-ins",
-    "collection presence/activity", "collection presence/places", "collection presence/stays",
-    "collection presence/times-together", "collection presence/trips",
+    "collection presence/activity", "collection presence/places",
     "collection system/queues",
     "kind intake/approval", "kind intake/correction", "kind intake/event",
     "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
@@ -236,7 +238,8 @@ class _Reading:
             if rest not in fits[collection]:
                 self._fault(path, f"`{collection}` has no path like this below it")
             return
-        if set(methods) != {"get"}:
+        reported = not rest and [op.get("x-nora-kind") for op in methods.values()] == ["report"]
+        if set(methods) != ({"post"} if reported else {"get"}):
             self._fault(path, "a collection is only read: a change is an operation")
         named = [collection, *rest[1:2]]
         if len(rest) > 3 or any(not part.startswith("{") for part in rest[::2]) or any(
@@ -327,6 +330,11 @@ class _Reading:
             self._fault(where, f"what `{kind}` is about is its `subject`")
         for name, schema in fields.items():
             self._short_id(f"{where} {kind}", name, schema)
+            for shape in filter(None, self._refs(schema.get("items", schema))):
+                for inner, value in self._schemas[shape].get("properties", {}).items():
+                    before = len(self.faults)
+                    self._short_id(f"{shape}.{inner}", inner, value)
+                    self._unless_excepted(f"id {shape}.{inner}", before)
 
     def _read_back(self, where: str, operation: Mapping[str, Any]) -> None:
         envelope = operation["responses"]["200"]["content"]["application/json"]["schema"]

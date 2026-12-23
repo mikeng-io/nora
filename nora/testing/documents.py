@@ -410,6 +410,13 @@ class FakeDocumentStore:
             return None
         return stored
 
+    async def visible_among(
+        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+    ) -> tuple[DocumentSummary, ...]:
+        found = [await self.get_visible(document_id=key, person_id=person_id, rooms=rooms)
+                 for key in document_ids]
+        return tuple(stored.summary for stored in found if stored is not None)
+
     async def find_by_handle(self, *, handle: str, limit: int = 10) -> tuple[StoredDocument, ...]:
         if not is_handle(handle):
             return ()

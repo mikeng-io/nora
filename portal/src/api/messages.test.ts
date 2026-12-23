@@ -50,6 +50,22 @@ test("a message goes in its writer's name with nothing Nora would refuse, and co
   expect(asked[0]!.body).not.toHaveProperty("about");
 });
 
+test("what a message was asked about is shown by the name it has now, and by none when that is not told", async () => {
+  const about = (name: string | null) => ({ about: { kind: "thread", id: "t", name } });
+  const { portalLines } = await room([[200, { outcome: "ok", when: "w", from, payload: { items: [{ ...item("b", "person", "why?"), ...about(null) }, { ...item("a", "person", "why?"), ...about("Dinner on Wednesday") }], order: "", complete: true, next_cursor: null } }]]);
+  expect((await portalLines(null)).payload!.lines.map((l) => l.about)).toEqual([{ kind: "thread", id: "t", label: "Dinner on Wednesday" }, { kind: "thread", id: "t", label: "" }]);
+});
+
+test("the sample is sent only the kind and the id, and names the thing itself", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "sample");
+  const { portalLines, send } = await import("./messages");
+  const about = { kind: "person" as const, id: "person-theo", label: "not sent" };
+  const { line } = await send("person-you", { ...said, about });
+  const asked = (await portalLines(null)).payload!.lines.find((l) => l.id === line);
+  expect(asked!.about).toEqual({ ...about, label: "Theo" });
+});
+
 test("a message names the line of hers it answers and the words picked, and so does what is read back", async () => {
   const reply_to = { message_id: "7", part: "at nine" };
   const { portalLines, send, asked } = await room([

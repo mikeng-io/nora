@@ -29,17 +29,45 @@ the same answer whoever it belongs to.
 
 | way in | proves control of |
 |---|---|
-| **Discord**, **Telegram** | that account, at its provider |
+| **Discord** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
 | **a sign-in code** | a chat account Nora can write to privately, such as Signal or WhatsApp; she delivers the code there herself |
 | **a passkey** | a device the person added after signing in another way |
 
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
   holds. A binding that ends takes its way in with it, and ends the sessions it
   opened.
-- Nora records which account each session was opened with. Where an act needs proof
+- Nora records which account each session was opened with, where
+  [that can be told](#at-a-platforms-own-sign-in). Where an act needs proof
   of one exact account, as [linking](../identity/linking.md) does, a session opened
   another way is not that proof. The one exception is an
   [administrator's own side of a link](../identity/linking.md#carrying-a-code).
+
+## At a platform's own sign-in
+
+The browser goes to the platform's page and comes back to the portal. Kratos holds Nora's
+client there, makes the state and the proof key, and asks the platform which account it was.
+The browser never talks to Kratos: the door hands it what the browser brought back.
+
+- **It comes back to the portal's own origin only.** Where Kratos would have it sent anywhere
+  else, the way in is unavailable.
+- **An answer counts once, in the browser that asked.** That browser keeps the one ceremony the
+  answer fits, signed by the door, so another person's answer slipped into it opens nothing. The
+  proof key ties the platform's code to that ceremony, so a code taken from somebody else opens
+  nothing either; where a platform is asked without one, the way in is unavailable.
+- **Kratos matches the account; Nora decides.** She keeps the session only if her binding store
+  still gives every account it could have been to that person, unchanged since the sign-in.
+- **Kratos names the platform, not the account.** For a person with several accounts there,
+  Nora cannot tell which one it was, so she records none and the session proves no exact one.
+- An unknown account, somebody suspended and an old, used or foreign answer are refused in the
+  same words. A platform or a Kratos that does not answer is unavailable.
+- **It is a first way in, as a sign-in code is.** Signing in with it again is
+  [fresh proof](#fresh-proof) for a person without a second factor or a passkey, and never for
+  one who has either.
+- A sign-in that is refused or cut off leaves no session anybody holds.
+
+A platform can be a way in only if its sign-in names an account by its
+[permanent identifier](../identity/identity.md#identifiers). Telegram's names it by another
+number and gives the permanent one beside it, which Kratos does not read, so Telegram is none.
 
 ## A sign-in code
 

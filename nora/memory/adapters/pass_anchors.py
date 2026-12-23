@@ -313,7 +313,8 @@ class _AnchorQueries:
                 return await self.review(data, now)
 
     def called(self, data: CalledInput) -> _Seeds:
-        ids = tuple(ref for ref in (data.item.id, data.quotes) if ref is not None)
+        ids = tuple(ref for ref in (data.item.id, data.quotes, data.about)
+                    if ref is not None)
         return _Seeds(ids, (self._scope.room,), data.item.people, data.item.text)
 
     async def proactive(self, data: ProactiveInput) -> _Seeds:

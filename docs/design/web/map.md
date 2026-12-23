@@ -33,7 +33,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
-| **together** | computed co-locations and outings | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
+| **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads with a place and a time | a flag at the place, which opens who made it, when, and what each person answered; a place not settled yet has a flag at each candidate |
 | **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
@@ -59,7 +59,8 @@ it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
-Everyone's routes are never drawn together.
+Everyone's routes are never drawn together: that is a rule of the page, which is given
+the lines of the whole day.
 
 **The ground is drawn in one of two ways**, chosen on the device: from straight above,
 or standing up with its buildings and hills. What lies on it is the same in both. Around
@@ -81,15 +82,16 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   It is checked on every read, immediately before a position is released, and again for
   an open map whenever access, the roster or sharing changes.
 - A past day is read through the audience [recorded for that time](../presence/README.md#using-presence)
-  as well as the one now. Where no audience was recorded, the day is unavailable.
+  as well as the one now, in a room that admits both people at both times. Where no audience
+  was recorded, the day is unavailable.
 - Someone not sharing is listed as not sharing, without a last position. Someone
   who stops sharing leaves the open map at once, with their route: losing access is
   [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the
-  [map read](../location/README.md#the-map-read): the current position and the line of a
-  trip. The portal keeps it only while the page is open. Nora's words and her context
+  [map read](../location/README.md#the-map-read): the current position, the point
+  of a stay and the line of a trip. The portal keeps it only while the page is open. Nora's words and her context
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.

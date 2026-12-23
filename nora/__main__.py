@@ -448,13 +448,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _public_door(args: argparse.Namespace) -> int:
     """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
-    from .app.public_door_process import PublicDoorStartupError, public_door_process
+    from .app.public_door_process import (
+        PublicDoorStartupError,
+        public_door_process,
+        start_tracing,
+    )
 
     try:
         process = public_door_process(Path(args.config))
         logging_cfg = process.cfg.obs.logging
         setup_logging(level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
+        start_tracing(process.cfg)
         await run_until_stopped(process)
     except PublicDoorStartupError as exc:
         print(f"public door not started: {exc}", file=sys.stderr)

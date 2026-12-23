@@ -94,6 +94,7 @@ def _set(fields: dict[str, Any], path: str, value: Any) -> dict[str, Any]:
     (_message, "message.sender_id", "another-sender"),
     (_message, "message.sender_name", "Someone Else"),
     (_message, "message.quote", {"quoted_ts": 1, "author_id": "1", "text": "", "row_id": 7}),
+    (_message, "message.about", {"kind": "row", "id": "claim:fixture"}),
     (_observed, "observation.scope.platform", "signal"),
     (_observed, "observation.scope.account_key", "another-account"),
     (_observed, "observation.scope.conversation_id", "another-room"),

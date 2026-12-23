@@ -29,6 +29,7 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, whole or one part of it, under an opaque key and their hash; access is asked for every part |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
+| `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
 | `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
@@ -63,7 +64,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
   below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
   and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
   has at most 128 characters. A direct room has no id, so its holder names it by the closed word
-  for which of theirs it is.
+  for which of theirs it is. A thread's id is its address, which holds its unit: where a message
+  names what it is about, an id is as long as a cursor may be.
 
 | what | is called | shape |
 |---|---|---|

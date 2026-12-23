@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -88,7 +89,12 @@ async def _stopped_run(
         return None
 
     monkeypatch.setattr(public_door_process, "door_settings", lambda _cfg: (None, ""))
+    async def _no_providers() -> None:
+        return None
+
     monkeypatch.setattr(PublicDoorProcess, "start", _started)
+    monkeypatch.setattr(PublicDoorProcess, "parts", SimpleNamespace(
+        providers=SimpleNamespace(run=_no_providers)))
     process = PublicDoorProcess(None)  # type: ignore[arg-type]
     process.reload, process.readiness = object(), probing  # type: ignore[assignment]
     running = asyncio.ensure_future(process.run())
