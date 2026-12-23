@@ -46,7 +46,7 @@ export const hans: Catalogue = {
 
   "tag.guess": "猜测",
   "tag.settled": "已结束",
-  "tag.disputed": "你说过这不对",
+  "tag.disputed": "有人说这不对",
   "act.refused": "未能完成，一切保持原样。",
   "act.unreached": "Nora 没有回应，请再试一次。",
   "act.unfinished": "只完成了一部分。再试之前，请先看看现在的情况。",
@@ -625,6 +625,7 @@ export const hans: Catalogue = {
   "you.guessesNote": "她会看你之后怎么做来验证，不对的就放弃。",
   "you.privately": "私下告诉 Nora 的",
   "you.disputed": "你说过这不对，Nora 不会再用。",
+  "you.questioned": "有其他人说这不对，Nora 还没有权衡清楚。",
   "you.why": "为什么？",
   "you.hideWhy": "收起原因",
   "you.askWhy": "问问 Nora",
