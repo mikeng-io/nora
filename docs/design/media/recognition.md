@@ -165,10 +165,10 @@ The operator turning recognition on lets Nora ask. It teaches her nobody's face.
 
 **What is measured of everybody else.** To find those who said yes in the pictures and videos she
 holds, Nora measures every face in them and compares it with *their* references. Of every other face
-nothing is kept. Where no unit that holds a post knows anybody's face, she does not look at it by
-herself; the faces of a picture that somebody opens are found for them, and forgotten. Whatever anybody
-answered, the whole picture still goes to the model that [reads](comprehension.md) it, wherever that
-model runs.
+nothing is kept, unless somebody who said yes marks it as their own. Where no unit that holds a post
+knows anybody's face, she does not look at it by herself; the faces of a picture that somebody opens
+are found for them, and forgotten. Whatever anybody answered, the whole picture still goes to the
+model that [reads](comprehension.md) it, wherever that model runs.
 
 ## In the graph
 
