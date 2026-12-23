@@ -7,6 +7,7 @@ of them. The read-only engine's guarantee is enforced by Postgres, not by its ca
 
 from __future__ import annotations
 
+import os
 import ssl
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -22,6 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 #: No query is compiled before it runs. The graph's reads branch over every source table, so
 #: Postgres costs a large one high enough to compile it, which takes seconds and ignores a cancel.
 _SESSION = {"jit": "off"}
+
+#: The system's list on Debian, Ubuntu and Alpine, and on Red Hat. A Python that was not built for
+#: the system may look for it elsewhere.
+_SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
 
 
 class DatabaseRefusedError(ValueError):
@@ -53,6 +58,14 @@ def _parsed(url: str) -> tuple[URL, dict[str, Any]]:
     return address, {name.lower(): value for name, value in named.items()}
 
 
+def _system_authorities() -> str | None:
+    """The file of the system's authorities. One the environment names is never replaced."""
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile or os.environ.get(paths.openssl_cafile_env):
+        return paths.cafile
+    return next((path for path in _SYSTEM_AUTHORITIES if os.path.exists(path)), None)
+
+
 def database_address(url: str) -> URL:
     """Parse a database address. One that names `sslmode` must say `verify-full`; its authorities
     are the `sslrootcert` file, else the system's. Anything weaker is refused, never used."""
@@ -70,7 +83,7 @@ def database_address(url: str) -> URL:
     authorities = named.get("sslrootcert", "system")
     if authorities == "system":
         # Resolved here because the libpq that psycopg bundles looks in a folder of its own.
-        authorities = ssl.get_default_verify_paths().cafile
+        authorities = _system_authorities()
     if not isinstance(authorities, str) or not authorities:
         raise DatabaseRefusedError("no certificate authorities found; name one file in sslrootcert")
     return address.update_query_dict({"sslrootcert": authorities})

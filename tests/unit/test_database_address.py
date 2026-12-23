@@ -3,11 +3,13 @@ repeating any of it."""
 
 from __future__ import annotations
 
+import ssl
 import traceback
 
 import pytest
 
 from nora.app import cli
+from nora.infra.sql import engine
 from nora.infra.sql.engine import (
     DatabaseRefusedError,
     create_readonly_sql_engine,
@@ -81,3 +83,18 @@ def test_the_synchronous_engine_takes_no_option_that_could_replace_the_check():
     with pytest.raises(TypeError, match="connect_args"):
         create_sync_engine("postgresql+asyncpg://nora:generated@db/nora",
                            connect_args={"sslmode": "disable"})
+
+
+def test_the_systems_authorities_are_found_by_a_python_built_elsewhere(monkeypatch, tmp_path):
+    found = tmp_path / "ca-certificates.crt"
+    found.write_text("generated")
+    paths = ssl.get_default_verify_paths()._replace(cafile=None)
+    monkeypatch.setattr(ssl, "get_default_verify_paths", lambda: paths)
+    monkeypatch.setattr(engine, "_SYSTEM_AUTHORITIES", (str(tmp_path / "absent"), str(found)))
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    address = f"{START}hunter2@db/nora?sslmode=verify-full"
+    assert database_address(address).query["sslrootcert"] == str(found)
+
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "gone.pem"))
+    with pytest.raises(DatabaseRefusedError, match="no certificate authorities found"):
+        database_address(address)
