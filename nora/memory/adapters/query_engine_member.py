@@ -310,7 +310,7 @@ class _MemberSession(SqlGraphRead):
         return _capped(GraphReadResult("ok", tuple(accounts)), len(heads) > cap, "range")
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
-        """Whether a verdict or a deed may count in what the member is told: a deed's limits."""
+        """Whether a verdict, deed or answer may count in what the member is told."""
         for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
             self._place(ref)
         return deed_account_permits(

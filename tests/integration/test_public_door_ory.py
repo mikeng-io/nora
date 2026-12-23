@@ -74,6 +74,10 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
                                            headers=world.headers)
         assert (status, [s["action"] for s in standing["payload"]["items"]]) == (200, ["view"])
 
+        for collection in ("tools", "skills"):
+            status, herself = await world.get(f"/v1/system/{collection}", headers=world.headers)
+            assert (status, herself["outcome"]) == (200, "ok") and herself["payload"]["items"]
+
         # The test stack runs no presence collector, so whose position may be shown is unknown.
         status, positions = await world.get("/v1/presence/positions", headers=world.headers)
         assert (status, positions["outcome"]) == (503, "unavailable")

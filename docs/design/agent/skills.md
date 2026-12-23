@@ -71,17 +71,19 @@ Everyone signed in may read which tools she has here and which skills, through
   settings are never shown, and neither is anything that tells whether a credential is there.
 - **Her own plumbing is not told**: a tool that carries no such words, such as the one that opens a
   skill, helps her work and says nothing of what she can do for somebody.
-- **What is switched on, from the settings.** A tool that is off or whose plugin is not enabled is
-  not listed, and a skill that needs one is not either. What the settings cannot tell is left out:
-  a tool that a key alone switches on, and the tools of a tool server.
+- **What is switched on, from the settings alone.** A tool that is off or whose plugin is not
+  enabled is not listed, and a skill that needs one is not either. A key is never looked at, so a
+  listed tool may still lack its own. A tool with no setting, only a key, and the tools of a tool
+  server are left out.
 - **A learned skill is read where it could be used.** Its reader must be allowed to see it and
   everything it was learned from, as [the member authority](../cognition/query-engine.md#authority)
-  decides. They read its name, when it is used, when she learned it, on how much it rests and how
+  decides. They read its title, when it is used, when she learned it, on how much it rests and how
   it stands, never its steps.
 - **How it stands is counted from what its reader may see.** A use in a room they may not see
-  changes nothing they read, so it cannot tell them that there was one.
+  changes nothing they read, and neither does a reply there to what she answered.
 - **A line of her doctrine is never told**, whoever wrote the words that hold it, and there is no
-  read of the doctrine itself.
+  read of the doctrine itself. The check refuses 40 characters or more as they stand there, in any
+  case; a shorter piece or a paraphrase it cannot tell. A skill whose title it refuses is left out.
 
 ## Why
 

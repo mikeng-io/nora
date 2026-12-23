@@ -22,11 +22,14 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION_VERDICT,
     REGISTRY,
 )
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MESSAGES, TAG_TRACE
 from nora.memory import LearnedSkillReads
+from nora.memory.adapters.lesson_tally import resting_verdict_paths
+from nora.memory.adapters.skill_reads import loaded_answers
 from nora.memory.app.admission import Stored
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
+from nora.policy import Policy
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -151,6 +154,39 @@ async def test_a_unit_that_is_not_theirs_and_one_that_is_not_there_are_nothing_f
     assert not_theirs.payload is absent.payload is None
 
 
+async def _moved(scenario, unit: str) -> None:
+    """OTHER_ROOM and everything recorded so far belong to `unit`: the fixtures write one alone."""
+    rooms = tuple(replace(room, unit=unit) if room.primary_id == OTHER_ROOM else room
+                  for room in scenario.policy.rooms())
+    scenario.policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+    async with scenario.engine.begin() as conn:
+        # Keys between tables hold the unit too, so they are looked at again after the move.
+        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+        for table in REGISTRY.metadata.sorted_tables:
+            if "unit" in table.c:
+                await conn.execute(sa.update(table).where(table.c.unit == UNIT).values(unit=unit))
+
+
+async def test_two_units_that_both_hold_a_skill_each_tell_only_their_own(
+    scenario, checker, told,  # `told` wrote the rooms' first lines, which say what each room is
+):
+    await _learned(scenario, checker, await three_deeds(scenario, room=OTHER_ROOM, prefix="o"),
+                   name="sea-report")
+    await _moved(scenario, "second-unit")
+    await scenario.entity("nora-here", pointer_kind="nora", pointer_ref="nora")
+    await _learned(scenario, checker, await three_deeds(scenario), target="nora-here",
+                   shown=("nora-here",))
+    told, both = _Told(scenario), _scopes(ROOM, OTHER_ROOM)
+    told.scopes[PERSON] = replace(
+        both, units=frozenset({UNIT, "second-unit"}), room_units=MappingProxyType(
+            {**both.room_units, ("signal", OTHER_ROOM): "second-unit"}))
+    names = {unit: [skill.name for skill in (await told.read(PERSON, unit)).payload.items]
+             for unit in (UNIT, "second-unit")}
+    assert names == {UNIT: ["rain-report"], "second-unit": ["sea-report"]}
+    told.scopes[PERSON] = _scopes(ROOM)
+    assert (await told.read(PERSON, "second-unit")).outcome is ReadOutcome.NOTHING_FOUND
+
+
 async def test_a_skill_goes_with_the_evidence_somebody_asked_to_forget(scenario, checker, told):
     await teaching(scenario)
     deed = await achieved_deed(scenario, "d0")
@@ -195,6 +231,49 @@ async def test_an_intention_resting_on_it_counts_only_where_the_reader_may_look(
     await achieved_deed(scenario, "kept", room=ROOM, rest_on=skill.id)
     await _rooms_in_full(scenario)
     assert (await told.read(PERSON)).payload.items[0].state == "holding"
+
+
+async def test_a_tool_that_was_down_for_a_hidden_intention_is_not_counted(
+    scenario, checker, told,
+):
+    """The intention has no ending, so only the deed that served it could weaken the skill."""
+    skill = await _learned(scenario, checker, await three_deeds(scenario))
+    for key, room, state in (("hidden", OTHER_ROOM, "new"), ("seen", ROOM, "weakened")):
+        await achieved_deed(scenario, key, room=room, rest_on=skill.id, status="unavailable")
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.delete(INTENTION_VERDICT).where(
+                INTENTION_VERDICT.c.intention_id == f"want:{key}"))
+        await _rooms_in_full(scenario)
+        assert (await told.read(PERSON)).payload.items[0].state == state
+
+
+@pytest.mark.parametrize(("room", "seen"), [(OTHER_ROOM, "holding"), (ROOM, "new")])
+async def test_a_reply_in_a_room_the_reader_may_not_see_takes_nothing_back(
+    scenario, checker, told, room, seen,
+):
+    """She answered in ROOM and said it in `room` too, where a member replied to it. Nora herself
+    counts that reply wherever it was sent."""
+    skill = await written_before_its_loads(
+        scenario, await _learned(scenario, checker, await three_deeds(scenario)))
+    await answered_deed(scenario, "used", calls=LOADED)
+    await scenario.item("said:again", "3mm so far.", room=room, person=OTHER, at=AT, is_nora=1)
+    async with scenario.engine.begin() as conn:
+        again = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.graph_id == "said:again"))
+        await conn.execute(sa.update(TAG_TRACE).where(TAG_TRACE.c.tag_id == "pass:used").values(
+            sent_message_ids=TAG_TRACE.c.sent_message_ids.op("||")(
+                sa.func.jsonb_build_array(again))))
+    await _rooms_in_full(scenario)
+    assert (await told.read(PERSON)).payload.items[0].state == "holding"
+    await scenario.item("reply:again", "That is wrong.", room=room, person=OTHER,
+                        at=AT + timedelta(hours=2), quoted_ts=int(AT.timestamp() * 1000))
+    await _rooms_in_full(scenario)
+    assert (await told.read(PERSON)).payload.items[0].state == seen
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(CLAIM).where(CLAIM.c.id == skill.id))).mappings().one()
+        hers = await loaded_answers(
+            conn, UNIT, row, resting_verdict_paths(UNIT, skill.id), LATER)
+    assert hers == (0, 0)
 
 
 async def test_access_that_ended_while_reading_or_cannot_be_told_is_unavailable(

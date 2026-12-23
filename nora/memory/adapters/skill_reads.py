@@ -39,6 +39,8 @@ STANDING = timedelta(days=1)
 RECOUNT = 2 * STANDING
 
 Standing = Literal["none", "replied", "young", "stood"]
+#: Whether a stored row may count for whoever asks; Nora herself counts every one.
+Admits = Callable[[sa.RowMapping], bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +53,11 @@ class Answer:
 
 async def answer_standings(
     conn: AsyncConnection, unit: str, asks: Mapping[str, tuple[str, str | None]], now: datetime,
+    admits: Admits = lambda message: True,
 ) -> dict[str, Answer]:
-    """For each key's (pass, request item): `none` (no person's message or no answer of Nora's),
-    `replied` (someone quoted an answer within a day of it; code cannot tell thanks from a
-    correction), `young` (a day has not passed since the last answer) or `stood`."""
+    """For each key's (pass, request item): `none` (no person's message or no answer `admits`),
+    `replied` (someone quoted such an answer within a day; code cannot tell thanks from a
+    correction), `young` (a day has not passed since the last one) or `stood`."""
     m, t = MESSAGES.c, TAG_TRACE.c
     items = {item for _, item in asks.values() if item is not None}
     requesters: dict[str, str] = dict((await conn.execute(sa.select(m.graph_id, m.person_id).where(
@@ -70,8 +73,9 @@ async def answer_standings(
     ids = {i for each in sent.values() for i in each}
     said = {row.id: row for row in (await conn.execute(sa.select(
         m.id, m.platform, m.conversation_id, m.ts,
+        m.origin_room, m.lineage, m.exposure, m.conversation_type,
     ).where(m.unit == unit, m.id.in_(ids), m.is_nora == 1, visible_to_reads(MESSAGES)))).all()
-    } if ids else {}
+        if admits(row._mapping)} if ids else {}
     now_ms, window = int(now.timestamp() * 1000), int(STANDING.total_seconds() * 1000)
     quoted: set[tuple[str, str, int]] = set()
     if said:
@@ -199,11 +203,11 @@ async def skill_deeds(
 
 async def loaded_answers(
     conn: AsyncConnection, unit: str, skill: sa.RowMapping, resting: sa.Subquery,
-    now: datetime, admits: Callable[[sa.RowMapping], bool] = lambda deed: True,
+    now: datetime, admits: Admits = lambda row: True,
 ) -> tuple[int, int]:
-    """Support (an answer that stood a day) and contradiction (one of its tools unavailable) from
-    passes that loaded the skill since it was written; a reply counts for neither, and a pass whose
-    decision rests on the skill is graded by its verdict instead. Only deeds `admits` count."""
+    """Support (an answer that stood a day) and contradiction (one of its tools unavailable) in the
+    deeds and answers `admits`, from passes that loaded the skill since it was written. A reply
+    counts for neither, and a pass whose decision rests on the skill is graded by its verdict."""
     content = skill_content(skill["content"])
     if content is None:
         return 0, 0
@@ -243,5 +247,5 @@ async def loaded_answers(
     standings = await answer_standings(conn, unit, {
         key: (row.pass_id, row.started_by) for key, row in loaded.items()
         if key not in down and row.outcome == "answered" and not row.incomplete
-    }, now)
+    }, now, admits)
     return sum(a.standing == "stood" for a in standings.values()), len(down)

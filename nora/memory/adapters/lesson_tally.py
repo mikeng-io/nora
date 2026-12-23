@@ -1,6 +1,6 @@
 """Rebuild a lesson or learned skill head's tally from the verdicts on its dependencies."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
 import sqlalchemy as sa
@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, vis
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory.adapters.skill_reads import (
     RECOUNT,
+    Admits,
     deed_revoked,
     loaded_answers,
     loads_a_skill,
@@ -128,7 +129,7 @@ async def rebuild_lesson_tally(
 
 async def skill_tally_within(
     conn: AsyncConnection, unit: str, skill: RowData, now: datetime,
-    admits: Callable[[sa.RowMapping], bool],
+    admits: Admits,
 ) -> tuple[int, int]:
     """A skill's support and contradiction from the verdicts and deeds `admits` alone, for a
     reader who may not be told of the rest; the stored tally counts them all, unmarked."""
@@ -155,7 +156,7 @@ def _counts(
 
 async def _source_down(
     conn: AsyncConnection, unit: str, skill: RowData, resting: sa.Subquery,
-    admits: Callable[[sa.RowMapping], bool] = lambda deed: True,
+    admits: Admits = lambda deed: True,
 ) -> set[str]:
     """Intentions resting on the skill whose deeds found one of its tools unavailable."""
     content = skill_content(skill["content"])

@@ -2,13 +2,15 @@
 everyone signed in (docs/design/agent/skills.md «What people read of her»).
 
 The public door holds nothing of a running Nora, so what is on is read from the settings and files
-both processes have. A tool only a key switches on, and a tool server's tools, are left out."""
+both processes have, and never from a key: a listed tool may still lack its own."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -31,6 +33,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.prompt import undash
 from nora.skills.loader import Skill, SkillStore
 from nora.web.v1 import CollectionRoute
 
@@ -45,7 +48,7 @@ _TOOLS, _SKILLS = "system.tools", "system.skills"
 _INSTALLATION = Scope(kind=ScopeKind.INSTALLATION)
 _SELF = Scope(kind=ScopeKind.SELF)
 
-#: A key alone switches this one on, and a credential's presence is told to nobody.
+#: No setting switches this one, only its key, and a credential's presence is told to nobody.
 ONLY_A_KEY = frozenset({"gif_search"})
 _SCOPED_COMPUTER = frozenset({"computer_capture", "computer_cancel"})
 
@@ -69,7 +72,7 @@ _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
      lambda c: c.presence.enabled),
     (frozenset({"activity_read", "activity_query"}),
      lambda c: c.online.enabled or c.platforms.discord.enabled),
-    (frozenset({"social_fetch", "social_search", "social_read"}),
+    (frozenset({"social_fetch", "social_search"}),
      lambda c: c.social.enabled or c.social.instagram.enabled),
     (frozenset({"social_engage"}), lambda c: _acts_socially(c) and c.social.actions.tier1_enabled),
     (frozenset({"social_relation"}),
@@ -98,7 +101,37 @@ def tools_switched_on(cfg: Config) -> dict[str, NativeTool]:
 LearnedShown = Callable[[str, str], Awaitable[Read[Page["ShownSkill"]]]]
 
 
+#: The words as they may be told: None for none, and for any the doctrine check refuses.
+Screen = Callable[[str], str | None]
+
+
+def _folded(text: str) -> str:
+    """One form for the doctrine and the words told: no case, no styled letters, no em dash."""
+    return undash(unicodedata.normalize("NFKD", text)).casefold()
+
+
+def doctrine_screen(doctrines: tuple[Doctrine, ...], canary: str) -> Screen:
+    """Refuse words that hold 40 characters or more of any audience's doctrine as they stand there,
+    whatever their case, or the canary. A shorter run or a paraphrase passes."""
+    sections = {section.name: section for doctrine in doctrines for section in doctrine.sections}
+    text = _folded("\n".join(render_section(
+        kind=s.kind, name=s.name, description=s.description, body=s.body,
+    ) for s in sections.values()))
+    guard = LeakGuard(Doctrine((), text, text, "", "", 0), _folded(canary))
+    return lambda words: words if words and guard.check(_folded(words)) is None else None
+
+
 @dataclass(frozen=True)
+class Told:
+    """The fixed words, screened against one state of the doctrine, and the screen itself."""
+
+    doctrine: tuple[str, ...]
+    screen: Screen
+    tools: tuple[SystemTool, ...]
+    authored: tuple[SystemSkill, ...]
+
+
+@dataclass
 class Herself:
     """What this installation switched on and wrote, and the reads and guards it is told under."""
 
@@ -108,6 +141,8 @@ class Herself:
     canary: str
     #: Whether a unit's learned skills are listed at all (`[skills] learned_per_unit`).
     learns: bool
+    _told: Told | None = field(default=None, init=False, repr=False)
+    _telling: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     @classmethod
     def from_config(cls, cfg: Config, doctrine: DoctrineStore) -> Herself:
@@ -124,21 +159,48 @@ class Herself:
         """Whether an authored skill holds this name, which a learned one then cannot."""
         return any(skill.name == name for skill in self.authored)
 
-    def screen(self) -> Callable[[str], str | None]:
-        """The words as they may be told: None for none, and for any that hold a line of the
-        doctrine, whichever audience it is written for, or its canary."""
-        sections = {section.name: section for audience in AUDIENCES
-                    for section in self.doctrine.get(applies_to=audience).sections}
-        text = "\n".join(render_section(kind=s.kind, name=s.name, description=s.description,
-                                        body=s.body) for s in sections.values())
-        guard = LeakGuard(Doctrine((), text, text, "", "", 0), self.canary)
-        return lambda words: words if words and guard.check(words) is None else None
+    async def told(self) -> Told:
+        """What is told of her, screened once for each state of the doctrine and off the event
+        loop: comparing with the whole of it takes longer than a request may hold the others."""
+        doctrines = tuple(self.doctrine.get(applies_to=audience) for audience in AUDIENCES)
+        state = tuple(doctrine.sha256 for doctrine in doctrines)
+        async with self._telling:
+            if self._told is None or self._told.doctrine != state:
+                self._told = await asyncio.to_thread(self._tell, doctrines, state)
+            return self._told
+
+    def _tell(self, doctrines: tuple[Doctrine, ...], state: tuple[str, ...]) -> Told:
+        screen = doctrine_screen(doctrines, self.canary)
+        tools = tuple(
+            SystemTool(id=name, group=words.group, description=screen(words.does),
+                       title=screen(words.title) or _spoken(name))
+            for name, tool in self.tools.items() if (words := tool.for_people) is not None)
+        authored = tuple(
+            SystemSkill(id=skill.name, kind="authored", title=title,
+                        when=screen(skill.for_people.get("when", "")),
+                        unit=None, learned_at=None, rests_on=None, state=None)
+            for skill in self.authored if self.can_use(skill)
+            and (title := screen(skill.for_people.get("title") or _spoken(skill.name))))
+        return Told(state, screen, tools, authored)
+
+    def learned(
+        self, skills: tuple[ShownSkill, ...], unit: str, screen: Screen,
+    ) -> tuple[SystemSkill, ...]:
+        """The learned skills as they may be told, by id. One whose title, its id in words, may
+        not be told is left out whole."""
+        return tuple(
+            SystemSkill(id=skill.name, kind="learned", title=title, when=screen(skill.when),
+                        unit=unit, learned_at=skill.learned_at, rests_on=skill.rests_on,
+                        state=skill.state)
+            for skill in sorted(skills, key=lambda skill: skill.name)
+            if self.learns and self.can_use(skill) and not self.wrote(skill.name)
+            and (title := screen(_spoken(skill.name))))
 
 
 class SystemTool(BaseModel):
     """One tool that is switched on. Never its instruction, its settings or its limits."""
 
-    name: str = Field(description="Its own name, such as `web_search`: what the list orders by.")
+    id: str = Field(description="Such as `web_search`: what the list orders by.")
     title: str = Field(description="What people call it, in a few plain English words.")
     group: ToolGroup = Field(description="What it is about; `other` for what fits no group.")
     description: str | None = Field(
@@ -148,10 +210,10 @@ class SystemTool(BaseModel):
 class SystemSkill(BaseModel):
     """One skill she can use: one written for her, or one she learned in a unit."""
 
-    name: str = Field(description="Its own name, such as `rain-report`; unique in the answer.")
+    id: str = Field(description="Such as `rain-report`; unique in the answer.")
     title: str = Field(description=(
         "What people call it: for an authored skill a few plain English words, for a learned one "
-        "its name with its hyphens as spaces."))
+        "its id with its hyphens as spaces."))
     kind: Literal["authored", "learned"]
     when: str | None = Field(description=(
         "When it is used: one plain English sentence, or for a learned skill Nora's own words, in "
@@ -208,23 +270,19 @@ def system_tools_route(
     async def _list(_request: ReadRequest) -> Read[Page[SystemTool]]:
         observed_at = clock()
         try:
-            told = herself.screen()
-            items = tuple(
-                SystemTool(name=name, group=words.group, description=told(words.does),
-                           title=told(words.title) or _spoken(name))
-                for name, tool in herself.tools.items()
-                if (words := tool.for_people) is not None)
+            items = (await herself.told()).tools
         except Exception as exc:  # noqa: BLE001 — unscreened words are never sent
             return _unavailable(_TOOLS, observed_at, exc)
-        return Read(outcome=ReadOutcome.OK, payload=Page(items=items, order="name"),
+        return Read(outcome=ReadOutcome.OK, payload=Page(items=items, order="id"),
                     observed_at=observed_at, source=_TOOLS, scope=_INSTALLATION)
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="tools", stable_name="tools",
         item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
-        description="Every tool this installation's settings switch on, whole and in one page. Not "
-        "listed: her own plumbing, a tool that only a key switches on, and the tools of an outside "
-        "tool server.",
+        description="Every tool this installation's settings switch on, whole and in one page. "
+        "Whether a tool has the key it needs is never said, so a listed one may still not work "
+        "here. Not listed: her own plumbing, `gif_search`, which has no setting, and the tools of "
+        "an outside tool server.",
     )
 
 
@@ -233,39 +291,28 @@ def system_skills_route(
 ) -> CollectionRoute[SystemSkill]:
     """Declare `system` `skills`: the authored ones for everyone signed in, and with a unit the
     ones learned there that this person may see. One needing a tool that is off is not listed, as
-    she cannot use it, and an authored name wins over a learned one."""
+    she cannot use it, and an authored one wins over a learned one of the same id."""
 
     async def _list(request: ReadRequest) -> Read[Page[SystemSkill]]:
         observed_at = clock()
         unit = request.params.unit if isinstance(request.params, SkillsQuery) else None
         try:
-            told = herself.screen()
-            items = [
-                SystemSkill(name=skill.name, kind="authored",
-                            title=told(skill.for_people.get("title", "")) or _spoken(skill.name),
-                            when=told(skill.for_people.get("when", "")),
-                            unit=None, learned_at=None, rests_on=None, state=None)
-                for skill in herself.authored if herself.can_use(skill)]
+            told = await herself.told()
             if unit is None:
                 return Read(outcome=ReadOutcome.OK, observed_at=observed_at, source=_SKILLS,
-                            payload=Page(items=tuple(items), order="kind,name"),
+                            payload=Page(items=told.authored, order="kind,id"),
                             scope=_INSTALLATION)
             if request.caller.person_id is None:
                 raise TypeError("learned skills are read by a person")
             found = await learned(request.caller.person_id, unit)
+            if found.payload is None:
+                return replace(found, payload=None)
+            here = await asyncio.to_thread(
+                herself.learned, tuple(found.payload.items), unit, told.screen)
         except Exception as exc:  # noqa: BLE001 — fail closed
             return _unavailable(_SKILLS, observed_at, exc)
-        if found.payload is None:
-            return replace(found, payload=None)
-        items += [
-            SystemSkill(name=skill.name, kind="learned", title=_spoken(skill.name),
-                        when=told(skill.when),
-                        unit=unit, learned_at=skill.learned_at, rests_on=skill.rests_on,
-                        state=skill.state)
-            for skill in sorted(found.payload.items, key=lambda skill: skill.name)
-            if herself.learns and herself.can_use(skill) and not herself.wrote(skill.name)
-        ]
-        page = Page(items=tuple(items), order="kind,name", complete=found.payload.complete)
+        page = Page(items=(*told.authored, *here), order="kind,id",
+                    complete=found.payload.complete)
         return Read(outcome=ReadOutcome.OK, payload=page, observed_at=observed_at,
                     source=_SKILLS, scope=_SELF)
 

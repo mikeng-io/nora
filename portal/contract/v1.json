@@ -3759,6 +3759,11 @@
    "SystemSkill": {
     "description": "One skill she can use: one written for her, or one she learned in a unit.",
     "properties": {
+     "id": {
+      "description": "Such as `rain-report`; unique in the answer.",
+      "title": "Id",
+      "type": "string"
+     },
      "kind": {
       "enum": [
        "authored",
@@ -3779,11 +3784,6 @@
       ],
       "description": "When she wrote a learned skill as it now reads. Null for an authored one.",
       "title": "Learned At"
-     },
-     "name": {
-      "description": "Its own name, such as `rain-report`; unique in the answer.",
-      "title": "Name",
-      "type": "string"
      },
      "rests_on": {
       "anyOf": [
@@ -3815,7 +3815,7 @@
       "title": "State"
      },
      "title": {
-      "description": "What people call it: for an authored skill a few plain English words, for a learned one its name with its hyphens as spaces.",
+      "description": "What people call it: for an authored skill a few plain English words, for a learned one its id with its hyphens as spaces.",
       "title": "Title",
       "type": "string"
      },
@@ -3845,7 +3845,7 @@
      }
     },
     "required": [
-     "name",
+     "id",
      "title",
      "kind",
      "when",
@@ -3891,9 +3891,9 @@
       "title": "Group",
       "type": "string"
      },
-     "name": {
-      "description": "Its own name, such as `web_search`: what the list orders by.",
-      "title": "Name",
+     "id": {
+      "description": "Such as `web_search`: what the list orders by.",
+      "title": "Id",
       "type": "string"
      },
      "title": {
@@ -3903,7 +3903,7 @@
      }
     },
     "required": [
-     "name",
+     "id",
      "title",
      "group",
      "description"
@@ -14168,7 +14168,7 @@
   },
   "/v1/system/tools": {
    "get": {
-    "description": "Every tool this installation's settings switch on, whole and in one page. Not listed: her own plumbing, a tool that only a key switches on, and the tools of an outside tool server.",
+    "description": "Every tool this installation's settings switch on, whole and in one page. Whether a tool has the key it needs is never said, so a listed one may still not work here. Not listed: her own plumbing, `gif_search`, which has no setting, and the tools of an outside tool server.",
     "operationId": "list_tools",
     "responses": {
      "200": {
