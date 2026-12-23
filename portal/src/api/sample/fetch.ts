@@ -8,6 +8,8 @@ import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
+import { sampleWeek } from "./days";
+import type { components } from "../contract.gen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -18,6 +20,17 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
+/** What a thing somebody asks about is called now, as Nora reads it back. */
+async function named({ kind, id }: components["schemas"]["About"]): Promise<string | null> {
+  switch (kind) {
+    case "thread": return sampleThreads().find((th) => th.id === id)?.text ?? null;
+    case "person": return Object.values(people).find((p) => p.id === id)?.name ?? null;
+    case "place": return sampleWeek().places.find((p) => p.id === id)?.name ?? null;
+    case "document": return merged.documentItem(id)?.payload?.title ?? null;
+    case "row": return (await told()).holding(id)?.text ?? null;
+  }
+}
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
@@ -73,8 +86,8 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as Parameters<typeof sampleSay>[0] & { kind: string };
-    const { line, at } = sampleSay(said);
+    const { kind, about, ...said } = (await r.json()) as components["schemas"]["message_operations.message"];
+    const { line, at } = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
     return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],

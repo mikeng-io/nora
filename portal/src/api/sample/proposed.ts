@@ -10,12 +10,10 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
-import { holding } from "./graph";
 import { sampleManage } from "./manage";
-import { documentItem } from "./merged";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
-import { sampleThreads, threadRoom } from "./threads";
+import { threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
@@ -141,23 +139,12 @@ export function sampleLines(cursor: string | null) {
   return { ...page(lines.slice(from, end).reverse(), "said_newest"), next_cursor: from > 0 ? lines[from]!.id : null };
 }
 
-/** What a thing somebody asks about is called now, as Nora reads it back. */
-function named({ kind, id }: Pick<NonNullable<Said["about"]>, "kind" | "id">): string | null {
-  switch (kind) {
-    case "thread": return sampleThreads().find((th) => th.id === id)?.text ?? null;
-    case "person": return Object.values(people).find((p) => p.id === id)?.name ?? null;
-    case "place": return sampleWeek().places.find((p) => p.id === id)?.name ?? null;
-    case "document": return documentItem(id)?.payload?.title ?? null;
-    case "row": return holding(id)?.text ?? null;
-  }
-}
-
 /** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
-export function sampleSay({ id, text, about: asked = null, reply_to = null }: { id: string; text: string; about?: Parameters<typeof named>[0] | null } & Partial<Pick<Said, "reply_to">>): { line: string; at: string } {
+export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.said_at };
-  const at = clockNow().toISOString(), about = asked && { ...asked, name: named(asked) };
+  const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
   void answer({ text, about, reply_to }, own);
