@@ -151,6 +151,21 @@ async def test_anything_else_is_refused_without_repeating_it(
     assert sender.sent == [] and WORDS not in caplog.text
 
 
+@pytest.mark.parametrize(("query", "sent"), [
+    ("?words=planted", {"json": FAULT}),
+    ("", {"data": b"no gzip at all", "headers": {"Content-Encoding": "gzip"}}),
+], ids=["a query", "a corrupt gzip"])
+async def test_a_query_or_a_body_that_cannot_be_read_is_a_bad_request(
+    door: Any, sender: _Sender, query: str, sent: dict[str, Any],
+) -> None:
+    headers = {**_h("carol"), **sent.get("headers", {})}
+
+    response = await door.post(PATH + query, **{**sent, "headers": headers})
+
+    assert (response.status, await response.json()) == (400, {"error": "bad_request"})
+    assert sender.sent == []
+
+
 async def test_a_body_past_the_bound_is_refused_unread(door: Any, sender: _Sender) -> None:
     response = await door.post(PATH, data=b" " * 8193, headers=_h("carol"))
 
