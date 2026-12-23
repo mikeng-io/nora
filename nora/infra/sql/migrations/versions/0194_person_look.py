@@ -14,10 +14,7 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "person_look",
-        sa.Column("person_id", sa.Text,
-                  sa.ForeignKey("managed_person.person_id", ondelete="CASCADE",
-                                name="person_look_person_fkey"),
-                  primary_key=True),
+        sa.Column("person_id", sa.Text, primary_key=True),
         sa.Column("hue", sa.Double),
         sa.Column("shape", sa.Text),
         sa.Column("eyes", sa.Text),

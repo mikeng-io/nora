@@ -13,7 +13,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -54,7 +53,6 @@ from nora.domain.resource_registry import Conversation, room_address
 from nora.domain.rollup import room_key
 from nora.infra.sql.engine import connect_listener, create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.schema_managed import PERSON_LOOK
 from nora.obs.metrics import Metrics
 from nora.people import (
     AuthorityService,
@@ -474,9 +472,9 @@ async def test_nobody_suspended_or_unknown_is_drawn_and_a_merge_keeps_the_surviv
     for who, shape in (("person-ada", "blob"), ("person-ben", "bean")):
         await world.looks.submit(_caller(who), operation_id=uuid4(), look=Look(shape=shape))
     await world.bindings.consolidate(survivor="person-ada", former="person-ben")
-    async with world.engine.connect() as conn:
-        rows = (await conn.execute(sa.select(PERSON_LOOK.c.person_id, PERSON_LOOK.c.shape))).all()
-    assert [tuple(row) for row in rows] == [("person-ada", "blob")]
+    _, body = await world.get(PEOPLE)
+    assert {i["id"]: i["look"] and i["look"]["shape"] for i in body["payload"]["items"]} == {
+        VIEWER: None, "person-ada": "blob"}
 
 
 async def test_a_new_look_is_told_with_its_write_and_a_repeat_tells_nothing(

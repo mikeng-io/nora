@@ -709,7 +709,6 @@ ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT otp_claim_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT pending_pass_stimulus_pkey PRIMARY KEY (unit, pass_id);
-ADD CONSTRAINT person_look_person_fkey FOREIGN KEY (person_id) REFERENCES public.managed_person(person_id) ON DELETE CASCADE;
 ADD CONSTRAINT person_look_pkey PRIMARY KEY (person_id);
 ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
@@ -1164,7 +1163,6 @@ ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.otp_claim
 ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.person_consent
-ALTER TABLE ONLY public.person_look
 ALTER TABLE ONLY public.person_look
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state

@@ -338,14 +338,11 @@ MANAGED_SCOPED_NAME = sa.Table(
 )
 
 
-# How a person chose to be drawn; what they left open is NULL. It ends with the person's record,
-# so a merge keeps the survivor's own.
+# How a person chose to be drawn; what they left open is NULL. It is read only with a live
+# person's record, so a merge keeps the survivor's own.
 PERSON_LOOK = sa.Table(
     "person_look", METADATA,
-    sa.Column("person_id", sa.Text,
-              sa.ForeignKey("managed_person.person_id", ondelete="CASCADE",
-                            name="person_look_person_fkey"),
-              primary_key=True),
+    sa.Column("person_id", sa.Text, primary_key=True),
     sa.Column("hue", sa.Double),
     sa.Column("shape", sa.Text),
     sa.Column("eyes", sa.Text),
