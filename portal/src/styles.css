@@ -1946,6 +1946,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .reach th { font-weight: 500; color: var(--soft); }
 .reach thead :is(th, td) { position: sticky; top: -6px; z-index: 3; background: var(--hole); }
 .reach thead tr:first-child > :first-child, .reach thead tr:last-child > :first-child { left: -10px; z-index: 4; }
+.reach thead tr > :first-child { box-shadow: -10px 0 var(--hole); }
+.reach thead tr > :last-child { box-shadow: 10px 0 var(--hole); }
 .reach .servers + tr > th { top: calc(var(--band) - 6px); }
 .reach .servers > * { height: var(--band); }
 .reach thead th { text-align: center; font-size: 12px; line-height: 1.3; }

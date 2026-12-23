@@ -117,7 +117,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,
     whole: { late: [["What you manage"], ["What you manage"]], nothing: ["You look after nothing here."], unread: ["What you manage"] },
-    parts: { late: [["What you manage"]], nothing: [], unread: ["Who looks after it", "What you manage", "People"] },
+    // That nobody is there is also said to whoever lost it all, so what is theirs is asked for again.
+    parts: { late: [["What you manage"]], nothing: ["You look after nothing here."], unread: ["Who looks after it", "What you manage", "People"] },
   },
   {
     page: "status", draw: () => <Beside><StatusPage /></Beside>, main: /^(health,parts|managed,)/,
@@ -165,7 +166,7 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
   for (let more = 0; seen().late.length && more < 10; more++) await pass(100);
   expect(seen()).toEqual({ late: [], nothing: [], unread: [] });
   if (!parts) return;
-  for (const how of ["late", "nothing", "unread"] as const) {
+  for (const how of ["late", "unread", "nothing"] as const) {
     demo.answers.set(how);
     await act(async () => void client.resetQueries({ predicate: (q) => !main!.test(q.queryKey.join()) }));
     await pass(100);
