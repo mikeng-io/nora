@@ -44,7 +44,7 @@ class LinkCodes:
         self._lifetime = lifetime
         self._clock = clock
 
-    async def issue(self, account: ManagedAccount) -> tuple[str, datetime]:
+    async def make(self, account: ManagedAccount) -> tuple[str, datetime]:
         """A new code for `account` and when it lapses; raises when it cannot be recorded."""
         code, until = new_code(), self._clock() + self._lifetime
         written = await self._bindings.record_operation(OperationRecord(

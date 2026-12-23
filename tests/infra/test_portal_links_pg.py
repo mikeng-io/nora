@@ -45,7 +45,7 @@ async def test_two_processes_spend_one_code_once(processes, world):
     held = [LinkCodes(bindings, lifetime=timedelta(minutes=15),
                       clock=lambda: datetime.now(UTC)) for bindings, _ in processes]
     account = await world.bindings.record_for(account=BEN)
-    code, _ = await held[0].issue(account)
+    code, _ = await held[0].make(account)
     spent = await asyncio.gather(*(codes.spend(code) for codes in held * 3))
     assert sum(live is not None for live in spent) == 1
     assert await held[1].find(code) is None

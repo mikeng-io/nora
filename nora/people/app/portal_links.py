@@ -120,7 +120,6 @@ def _rejected(reason: ManagementRejection) -> _Ended:
     return _Ended(OperationOutcome.REJECTED, reason)
 
 
-_UNAVAILABLE = _Ended(OperationOutcome.UNAVAILABLE)
 #: The link service's refusals in the contract's words; any other is `stale_revision`.
 _REFUSALS: dict[str, ManagementRejection] = {
     "no-such-code": "no_such_code", "own-code": "own_code", "not-a-party": "no_such_link",
@@ -136,7 +135,7 @@ def _ended(outcome: Outcome) -> _Ended:
         return _rejected(_REFUSALS.get(outcome.detail, "stale_revision"))
     if outcome.status is OutcomeStatus.INCOMPLETE:
         return _Ended(OperationOutcome.INCOMPLETE)
-    return _UNAVAILABLE
+    return _Ended(OperationOutcome.UNAVAILABLE)
 
 
 def _now_utc() -> datetime:

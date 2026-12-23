@@ -177,7 +177,7 @@ class HolderLinkService:
 
     async def issue_code(self, account: ManagedAccount) -> tuple[str, datetime]:
         """A link code for an account whose holder proved it, and when the code lapses."""
-        return await self._codes.issue(account)
+        return await self._codes.make(account)
 
     async def link_with_code(
         self, holder: HolderProof, *, code: str, request_id: str,
