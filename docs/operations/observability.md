@@ -797,7 +797,7 @@ the span's own trace/span id. Proven in-memory in
 ### A broken page of the web app
 
 The [portal](../design/web/README.md#when-a-page-breaks) tells Nora that a page broke, and she passes it on to the
-same Sentry if that is switched on. Sentry meets Nora and never the browser, so a caller's address, headers
+same Sentry if that is [switched on](configuration.md#the-public-api-door). Sentry meets Nora and never the browser, so a caller's address, headers
 and location are not in it. A place in a report is a line and column of a built file. The portal's build writes a
 source map beside each file, but no release hands them to Sentry yet; until one does, a place is read by hand
 with the map of the same build.

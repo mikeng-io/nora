@@ -1,5 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+import contract from "../contract/v1.json";
 
 const at = (file: string, row = 1, column = 200) => `${location.origin}/assets/${file}:${row}:${column}`;
 /** What one page must never tell: a name, a number, an address with an id and words of Nora's. */
@@ -29,18 +31,22 @@ class Files {
 }
 
 /** The app opened anew at a person's page. */
-async function open(data = "api") {
+async function open(data = "api", router?: Parameters<typeof import("./reports").watched>[0]) {
   vi.resetModules();
   vi.stubEnv("VITE_NORA_DATA", data);
   const { watched } = await import("./reports");
   const top = createRootRoute({ staticData: { called: "lost.title" } });
   const person = createRoute({ getParentRoute: () => top, path: "/people/$id", staticData: { called: "nav.circle" } });
   const listen = vi.spyOn(window, "addEventListener");
-  boundaries = watched(createRouter({ routeTree: top.addChildren([person]) }));
+  boundaries = watched(router ?? createRouter({ routeTree: top.addChildren([person]) }));
   // The next opening must not hear this one's.
   for (const [type, on] of listen.mock.calls) if (LISTENED.includes(type)) undo.push(() => window.removeEventListener(type, on as EventListener));
   listen.mockRestore();
 }
+
+/** The contract's own word on the body, which the route holds every report to. */
+const { "page_faults.report": report, PageFaultFrame: frame } = contract.components.schemas;
+const taken = z.fromJSONSchema({ ...report, properties: { ...report.properties, frames: { ...report.properties.frames, items: frame } } } as never);
 
 const heard = () => {};
 beforeEach(async () => {
@@ -97,6 +103,37 @@ test("Firefox and Safari write a place in another way, and code that did not arr
   ]);
 });
 
+test("the longest and the shortest report are what the route takes, and one that is not would be seen", () => {
+  const long = `${"a".repeat(80)}.js`, longer = `b${long}`;
+  vi.spyOn(Files.prototype, "takeRecords").mockReturnValue([long, longer].map((name) => ({ name: `${location.origin}/assets/${name}` })));
+  uncaught(broken("x", [at(longer), at(long, 1_000_000, 1), at(long, 1, 10_000_000), ...Array.from({ length: 40 }, () => at(long, 999_999, 9_999_999))]));
+  rejected(undefined);
+  expect(sent.map(({ body }) => [body.frames.length, taken.safeParse(body).error])).toEqual([[30, undefined], [0, undefined]]);
+  expect(sent[0]!.init.body!.toString().length).toBeLessThan(8192);
+  for (const wrong of [{ page: "/$" }, { kind: "Astrid" }, { message: "x" }, { frames: [{ file: `/assets/${longer}`, line: 1, column: 1 }] }]) expect(taken.safeParse({ ...sent[0]!.body, ...wrong }).success).toBe(false);
+});
+
+test("every kind of error that the route knows is told by its name", async () => {
+  const kinds = report.properties.kind.enum;
+  for (const [i, name] of kinds.entries()) {
+    if (i % 10 === 0) { undo.forEach((off) => off()); await open(); }
+    rejected(Object.assign(broken(), { name }));
+  }
+  expect(sent.map(({ body }) => body.kind)).toEqual(kinds);
+});
+
+test("every page of the app has a pattern that the route takes, and an address that is none has none", async () => {
+  undo.forEach((off) => off());
+  const { router } = await import("./router");
+  await open("api", router);
+  history.replaceState(null, "", "/no/such/page");
+  rejected(broken());
+  expect(sent.map(({ body }) => body.page)).toEqual([""]);
+  const pages = Object.keys(router.routesByPath).filter((path) => path !== "/$");
+  expect(pages).toContain("/people/$id");
+  expect(pages.filter((page) => !taken.safeParse({ ...sent[0]!.body, page }).success)).toEqual([]);
+});
+
 test("a browser is told by its name in a list and its number, and nothing else of what it says", () => {
   const says = [CHROME, `${CHROME} Edg/143.0.1`, `${CHROME} OPR/120.0`, "X SamsungBrowser/29.0 Chrome/136.0 Safari/537", "X Gecko/1 Firefox/146.0", "X Version/26.1 Mobile/15E148 Safari/604.1", "Astrid/5550 1234"];
   says.forEach((agent, i) => {
@@ -104,6 +141,8 @@ test("a browser is told by its name in a list and its number, and nothing else o
     rejected(broken("x", [at("index-Z9y8X7w6.js", 1, i)]));
   });
   expect(sent.map(({ body }) => [body.browser, body.browser_version])).toEqual([["chrome", 143], ["edge", 143], ["opera", 120], ["samsung_internet", 29], ["firefox", 146], ["safari", 26], ["another", null]]);
+  expect(new Set(sent.map(({ body }) => body.browser))).toEqual(new Set(report.properties.browser.enum));
+  for (const { body } of sent) expect(taken.safeParse(body).error).toBeUndefined();
 });
 
 test("the same error is told once and ten in all, and what is not the app's is not told", () => {

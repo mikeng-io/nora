@@ -206,9 +206,10 @@ forget who that was, and a change on one open page reaches the others.
 
 ## When a page breaks
 
-The portal tells Nora of a **page fault**, at once and always, whether or not anybody is signed in. She
-passes it on to the error service that her own errors go to, Sentry, only if whoever runs her has switched
-that on, and lets it go otherwise. The browser never meets that service.
+The portal tells Nora of a **page fault**, at once and always. She takes it only from somebody signed in and
+from the portal's own pages, so what breaks before signing in is not known of. She keeps none. If whoever
+runs her has switched that on, she passes it to the error service that her own errors go to, Sentry, and
+otherwise lets it go; it is off by default. The browser never meets that service.
 
 - **Why through her.** Sent straight from the browser, a report would show the service where it comes from,
   which names a person better than anything in it. This way the service sees Nora alone, the
