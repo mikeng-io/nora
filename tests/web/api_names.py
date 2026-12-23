@@ -31,7 +31,6 @@ EXCEPTIONS: dict[str, str] = {
     "subject music/pause": "it is about the unit's one list, which `unit` names",
     "subject music/resume": "it is about the unit's one list, which `unit` names",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
-    "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
 }
 
@@ -60,9 +59,9 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
     "kind intake/roster_observation", "kind intake/stop", "kind intake/woken_utterance",
-    "kind management/grant", "kind management/link", "kind management/profile",
+    "kind management/link", "kind management/profile",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
-    "kind management/rename_room", "kind management/retract", "kind management/suspend",
+    "kind management/rename_room", "kind management/suspend",
     "kind management/unlink",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
