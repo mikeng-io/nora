@@ -10,14 +10,17 @@ const READS: Record<string, string[][]> = {
   "graph/messages": [LINES],
   // A skill she learned goes with what it was learned from.
   "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
-  "graph/threads": [["threads"], ["thread"]],
+  "graph/threads": [["threads"], ["thread"], ["room-threads"], ["offer"], ["map", "events"]],
+  "graph/drafts": [["draft"]],
   "files/documents": [["documents"]],
   "presence/positions": [["positions"]],
   "presence/places": [["map", "places"]],
   "management/accounts": [["accounts"]],
   "management/links": [["links"]],
   "management/proofs": [["proofs"]],
-  "management/identities": [["people"], ["looks"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/identities": [["people"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/rooms": [["rooms"], ["room-people"], ["room-threads"]],
+  "management/notified-devices": [["notified-devices"]],
   "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],
@@ -74,6 +77,8 @@ function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>,
   else {
     // No notice names the rooms or the days of the map, though they go with whatever else was lost.
     for (const queryKey of [...named, ROOMS, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // Nor what they look after, which may have been taken from them. The page says so itself once it is read again.
+    void client.invalidateQueries({ queryKey: ["managed"] });
     // The words it rested on may be gone from the conversation too, which no notice says.
     if (!named.includes(LINES)) void client.invalidateQueries({ queryKey: LINES });
     doubted(client);

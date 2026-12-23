@@ -2,8 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, FileText, MapPin, Paperclip } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Unserved } from "../api/client";
-import type { Person, Read } from "../api/proposed";
+import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
@@ -15,7 +14,6 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { failing, noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
-import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
@@ -25,23 +23,20 @@ import { clock } from "../time";
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));
-  const inRoom = useQuery(q.roomThreads(id));
-  const threads = useThreads();
-  // Until a route gives a room's threads, they are those that name it.
-  const named = inRoom.error instanceof Unserved;
-  const threadIds = inRoom.data?.payload ?? (named ? threads.items.filter((th) => th.room?.id === id).map((th) => th.id) : []);
   const coming = useQuery(q.mapEvents);
   const week = useWeek();
-  const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
   const documents = useQuery(q.documents);
   const files = useQuery(q.files);
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
-  const members = people.data?.payload ?? [];
+  // The menu's rooms say it sooner than the room's own read.
+  const unit = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id)?.unit ?? r?.unit;
+  const inRoom = useQuery({ ...q.roomThreads(unit ?? "", id), enabled: !!unit }), threads = inRoom.data?.payload?.items ?? [];
+  const events = week.events.filter((c) => threads.some((th) => th.id === c.event.thread));
+  const members = people.data?.payload?.items ?? [];
   const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
   const roomFiles = (r && files.data?.payload?.items.filter((f) => f.room?.id === r.id)) ?? [];
-  const noPeople = people.error instanceof Unserved;
   return (
     <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
@@ -57,25 +52,26 @@ export function RoomPage({ id }: { id: string }) {
             <div>
               <h1>{r.name ?? t("room.unnamed")}</h1>
               <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
-              {members.length > 0 && (
+              {/* A list that is not whole is not read out as who is here. */}
+              {members.length > 0 && people.data?.payload?.complete !== false && (
                 <button type="button" className="who-here" aria-label={t("room.who", { names: names(members) })} onClick={() => peopleHead.current?.focus()}>
                   <Avatars people={members} />
                 </button>
               )}
             </div>
           </div>
-          <div className={noPeople ? "cols one" : "cols of-room"}>
+          <div className="cols of-room">
             <div>
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
-                <ReadNotice error={failing(inRoom.error) ?? threads.error} what={t("read.threads")} />
-                {(inRoom.isPending || ((named ? !threadIds.length : threadIds.length > 0) && !threads.all && !threads.error)) && <Waiting what={t("read.threads")} />}
-                {(named ? threads.all && !threads.partly : inRoom.data) && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
-                <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
-                {named && threads.partly && <p className="small soft">{t("read.partly")}</p>}
+                <ReadNotice error={inRoom.error} what={t("read.threads")} />
+                {inRoom.isPending && <Waiting what={t("read.threads")} />}
+                {inRoom.data && inRoom.data.payload?.complete !== false && threads.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
+                <ThreadLinks threads={threads} />
+                {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
               <Unread week={week} days={[]} />
-              {week && events.length > 0 && (
+              {events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} linked />)}</ul>
@@ -113,9 +109,9 @@ export function RoomPage({ id }: { id: string }) {
                 </ul>
               </section>
             </div>
-            {!noPeople && <div className="side"><Where key={id} people={people} head={peopleHead} /></div>}
+            <div className="side"><Where key={id} people={people} head={peopleHead} /></div>
           </div>
-          <NotYet parts={[[people.error, "room.people"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
+          <NotYet parts={[[coming.error, "circle.coming"], [files.error, "read.files"]]} />
         </>
       )}
     </div>
@@ -126,7 +122,7 @@ export function RoomPage({ id }: { id: string }) {
 const FIRST = 8;
 
 /** The room's people, and the map of those who share where they are. */
-function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head: RefObject<HTMLHeadingElement | null> }) {
+function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.list"]>; head: RefObject<HTMLHeadingElement | null> }) {
   const week = useWeek();
   const now = useNow();
   const names = useNames();
@@ -136,7 +132,7 @@ function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head:
   // The button goes with its press, so the keyboard is put on the first of those it opened.
   useEffect(() => { if (whole) rows.current?.querySelectorAll("a")[FIRST]?.focus(); }, [whole]);
   signal.use();
-  const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.some((p) => p.id === tr.person.id)) ?? [];
+  const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.items.some((p) => p.id === tr.person.id)) ?? [];
   const marks = tracks.flatMap((tr) => {
     const l = whereNow(tr, now);
     return l ? [{ key: tr.person.id, at: l.at, person: tr.person }] : [];
@@ -151,8 +147,8 @@ function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head:
       )}
       <section className="blk">
         <h2 ref={head} tabIndex={-1}>{t("room.people")}</h2>
-        <Held read={people} what={t("read.people")}>
-          {(all) => (
+        <Held read={people} what={t("read.people")} short={t("read.notEverybody")} none={people.data?.outcome === "nothing_found" ? t("room.peopleHidden") : undefined}>
+          {({ items: all }) => (
             <>
               <ul className="list" ref={rows}>
                 {(whole ? all : all.slice(0, FIRST)).map((p) => (

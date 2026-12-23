@@ -52,6 +52,20 @@ test("when it turns out to be somebody else, what the last person chose and wrot
   expect(p.writer()).toBe("b");
 });
 
+test("what one person did not get done is not told to whoever comes next, by whichever way they left", async () => {
+  const p = await page(), { undone } = await import("../gate/returned"), stop = p.onOthers();
+  for (const leave of [() => p.signedOut(), () => elsewhere("b")]) {
+    p.present(me("a"));
+    undone.set(true);
+    p.doubt();
+    p.present(me("a"));
+    expect(undone.get()).toBe(true);
+    leave();
+    expect(undone.get()).toBe(false);
+  }
+  stop();
+});
+
 test("in doubt the same person stays, and nothing is read or sent until she has said it again", async () => {
   const p = await page();
   p.present(me("a"));

@@ -52,7 +52,7 @@ statements.
 - **What a member list holds cannot be taken back.** The page says so and offers a deny in its
   place. It never shows an access as ended that still stands.
 - **Taking something back does not always end it.** Where something else still allows it, Nora
-  answers so, and the page says that much and not what or where.
+  answers so, and the page says what is still allowed, and not by what or where.
 - **What cannot be read is said to be so**, and never shown as nothing. Who may read what is
   [access](../identity/access.md)'s to say: whoever may only add people sees who is there and
   that the rest is not theirs to read.
@@ -75,22 +75,25 @@ statements.
 
 ## What can be changed
 
-| act | needs | asks first when |
+| act | needs | says besides, when |
 |---|---|---|
-| give talking or looking in a place, or take it back | manage grants | a member list holds it |
-| let *anyone* look in a place, or no longer | manage grants | it is allowed |
-| shut somebody out of a place, or let them back in | manage grants | it is a whole unit or server |
+| give talking or looking in a place, or take it back | manage grants | what ends it instead, when a member list holds it |
+| let *anyone* look in a place, or no longer | manage grants | what everybody will see, when it is allowed |
+| shut somebody out of a place, or let them back in | manage grants | what Nora stops doing, when it is a whole unit or server |
 | allow or end private messages, in the primary unit | manage grants | |
-| give or take a management action | delegate | given to somebody, or one's own |
+| give or take a management action | delegate | what it lets them do, when it is given; that others must give it back, when it is one's own |
 
+- **Nothing is done by choosing it.** What was chosen is first said as the statements it writes and
+  takes back: who gets or loses what, and where, with whatever goes along with it. It is done by
+  the press after that. Until Nora has answered the page shows what stood before.
 - A control stands only where Nora says that the viewer holds the action it needs. Whoever may
   read it and not change it has the same in words. What stands on a place around the unit is in
   words for everyone, for it is not changed here.
-- Moving along the choices with the keyboard changes nothing. Only choosing one does.
+- Moving along the choices with the keyboard chooses nothing.
 - On the way to what was chosen nothing is allowed that was not before and will not be after:
   denies are written first and lifted last.
-- What is chosen is changed only if it still stands as the page showed it. Where somebody else
-  changed it meanwhile, the page says so and shows how it is now.
+- What is chosen is changed only if it still stands as the page showed it when it was chosen. Where
+  somebody else changed it meanwhile, the page says so, shows how it is now, and it has to be chosen anew.
 - [Nobody is locked out](../identity/access.md#nobody-is-locked-out): the page says why it cannot be
   done, and asks again before somebody gives up their own last management action.
 - Where somebody cannot be given a management action yet, because they have no
@@ -113,10 +116,11 @@ statements.
 - After every answer the page reads again what stands, whatever the answer was. While something is
   not in force yet it goes on asking, until it is.
 - Where Nora refuses, the page says why: somebody else was first, nobody else could choose who looks
-  after it, or a proof that is missing. What she has begun and finishes by herself is not sent again.
+  after it, or a proof that is missing. What she has begun and finishes by herself is not sent again,
+  and nothing more is offered for that person in that place until they are opened anew.
 - Nobody gives themselves a management action, not even one they gave up a moment ago.
-- While nothing can be changed in the portal, the page says so once, at the end of an opened person,
-  and draws no control. It leads to the words that do it in a room, and those stand once on the page.
+- To somebody who has no proof strong enough for a change the page says so once, at the end of an opened
+  person, and draws no control. It leads to the words that do it in a room, and those stand once on the page.
 
 How a new person and a new room join is [administration](../identity/administration.md)'s to say; the
 page shows the words that Nora acts on, and only those the viewer may use. She keeps an account

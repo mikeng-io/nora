@@ -86,6 +86,8 @@ p.danger { color: var(--bad); }
 :root {
   --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p9); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
+  /* What a window lies on, where glisse has a grey of its own. */
+  --lg-surface: color-mix(in oklab, var(--raised) 88%, transparent);
   --lg-segment-label: var(--ink); --lg-segment-thumb: light-dark(var(--p1), var(--p6)); --lg-segment-track: light-dark(var(--p4), var(--p2));
 }
 .lg-button.lg-button[data-variant=filled] { color: var(--on-copper); }
@@ -646,15 +648,15 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .opt[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .ol { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .ol > span:first-child { flex: 1; min-width: 0; }
-.opts.seen { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-.opts.seen .opt { flex-direction: column; align-items: stretch; gap: 0; padding: 0; border-radius: 16px; overflow: hidden; }
-.opts.seen .picture { height: 168px; }
-.opts.seen .ol { padding: 12px 16px; min-height: 68px; }
 .opt b { font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .opt b .i { width: 16px; height: 16px; }
 .opts + p { margin-top: 8px; }
 .opt .av { box-shadow: 0 0 0 2px var(--raised); }
+.drafts { max-width: 560px; margin-bottom: 32px; }
 .quickopts { display: flex; gap: 8px; flex-wrap: wrap; }
+:is(.list .ans, .takes, .panel .blk) > .quickopts + p { margin-top: 8px; }
+.takes > .quickopts { margin-top: 12px; }
+.takes > .list { margin-top: 8px; }
 .chip { min-height: 40px; max-width: 100%; padding: 4px 16px; border-radius: 24px; border: 1px solid var(--p7); background: var(--raised); font-weight: 500; line-height: 1.35; display: inline-flex; align-items: center; gap: 8px; transition: background-color .1s var(--in), border-color .16s var(--in); }
 .chip:hover { background: var(--p4); }
 .chip .i { width: 16px; height: 16px; }
@@ -773,7 +775,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card .to { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -8px -4px; padding: 0 8px; border-radius: 10px; }
 .card .to:hover { background: var(--p4); }
 .card .to > span:nth-child(2) { flex: 1; min-width: 0; }
-.card .to > .i { color: var(--soft); }
+.card .to > .i { color: var(--soft); } .card .to small { display: block; font-size: 12px; }
 /* With nothing beside it the way to a record needs no frame, and a card with nothing at all is not there. */
 .card:has(> .to:only-child) { padding: 0; border: 0; border-radius: 10px; background: none; } .card:has(> .to:only-child) > .to { margin: 0 -8px; }
 .card:empty { display: none; }
@@ -788,7 +790,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .m.fresh .bub { animation: arrives 1.1s var(--in) both; mask-image: linear-gradient(100deg, #000 calc(var(--come) - 30%), transparent var(--come)); }
 .m.fresh > :not(.bub) { animation: swap .4s .5s var(--in) both; }
 @keyframes arrives { from { --come: 0%; } }
-.comp { position: relative; padding: 8px 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--p6); display: grid; gap: 8px; }
+.comp { position: relative; padding: 8px 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--p6); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sug { display: flex; flex-wrap: wrap; gap: 6px; }
 .sug button { min-height: 32px; font-size: 13px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--p7); }
 .sug button:hover { background: var(--p4); }
@@ -798,6 +800,38 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .ctx.picked .about { color: inherit; }
 .ctx.picked .about > svg { margin-left: 6px; }
 @keyframes picked { from { opacity: 0; transform: translateY(-14px) scale(.9); } }
+/* Files: those beside the words being typed, and those of a line. */
+.chosen { display: grid; gap: 6px; min-width: 0; }
+.chosen ul { display: flex; flex-wrap: wrap; gap: 8px; max-height: 232px; margin: 0 -12px; padding: 2px 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.chosen li { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 100%; min-width: 0; padding: 6px 2px 6px 6px; border: 1px solid var(--p6); border-radius: 16px; background: var(--raised); animation: picked .42s cubic-bezier(.3, 1.5, .5, 1) both; overflow: hidden; }
+.chosen li > span:not(.tile) { flex: 1; } .chosen li .ib { width: 40px; height: 40px; flex: none; color: var(--soft); } .chosen li > .ib + .ib { margin-left: -8px; }
+/* A picture is known by its looks. */
+.chosen li[data-seen] { flex: none; width: 72px; height: 72px; padding: 0; } .chosen li[data-seen] img { width: 100%; height: 100%; border-radius: 0; } .chosen li[data-seen] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.chosen li[data-seen] .ib { position: absolute; right: 0; top: 0; color: #FEFDFA; } .chosen li[data-seen] .ib:not(:last-child) { inset: auto auto 0 0; } .chosen li[data-seen] .ib::before { content: ""; position: absolute; z-index: -1; inset: 8px; border-radius: 99px; background: rgb(13 14 16 / .66); } .chosen li[data-seen] .ib { isolation: isolate; background: none; } .chosen li[data-seen] .ib .i { width: 14px; height: 14px; }
+.chosen li[data-how=bad] { border-color: color-mix(in oklab, var(--bad) 45%, transparent); background: var(--bad-w); } .chosen li[data-how=bad] small { color: var(--bad); }
+/* A thread runs under a file until Nora has it. */
+.chosen li:is([data-how=coming], [data-how=trying])::after { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; border-radius: 2px; background: var(--copper); animation: runs 1.3s ease-in-out infinite alternate; }
+@keyframes runs { to { left: 60%; } }
+.chosen > p { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .chosen > p > span { min-width: 0; overflow-wrap: anywhere; }
+:is(.chosen li, .filed) > span:not(.tile) { display: grid; min-width: 0; line-height: 1.35; } :is(.chosen li, .filed) small { font-size: 12px; color: var(--soft); }
+:is(.chosen li, .filed) b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+:is(.chosen, .linefiles) img.tile { object-fit: cover; }
+.linefiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; width: min(300px, 100%); min-width: min(230px, 70vw); --hole: var(--surface); }
+.linefiles video { display: block; width: 100%; max-height: 360px; border-radius: 16px; background: #0D0E10; }
+.linefiles .bk-gallery { gap: 4px; } .linefiles .bk-gallery button { border-radius: 16px; }
+.filed { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 7px 14px 7px 8px; border: 1px solid var(--p6); border-radius: 16px; background: var(--raised); }
+.filed > span:not(.tile) { flex: 1; } .filed > .i { color: var(--soft); } a.filed:hover { background: var(--p4); }
+.heard { display: grid; gap: 2px; padding: 5px 14px 5px 5px; border-radius: 24px; background: var(--p4); } .heard > .cut { padding: 2px 0 0 10px; }
+.m.hers .heard { background: var(--petal-w); }
+.sound { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sound .ib { width: 40px; height: 40px; flex: none; background: var(--copper); color: var(--on-copper); } .sound .ib:hover { background: var(--copper-h); }
+.sound input { flex: 1; min-width: 0; height: 24px; accent-color: var(--copper); cursor: pointer; } .sound .mono { flex: none; color: var(--soft); }
+.chosen .sound { gap: 6px; } .chosen .sound .ib { width: 28px; height: 28px; color: var(--on-copper); position: relative; } .chosen .sound .ib::after { content: ""; position: absolute; inset: -6px; } .chosen .sound .ib .i { width: 14px; height: 14px; }
+.speaking { animation: swap .24s var(--in); } .speaking > span:not(.sr) { flex: 1; padding: 8px 0; line-height: 1.45; } .speaking[data-on] { color: var(--ink); font-variant-numeric: tabular-nums; }
+.speaking > i { width: 10px; height: 10px; flex: none; border-radius: 99px; background: var(--bad); animation: fades 1.4s ease-in-out infinite; }
+.say .ib[data-on] { background: var(--bad); color: var(--raised); } .say .ib[data-on] .i { width: 16px; height: 16px; fill: currentColor; }
+.droppable { position: absolute; z-index: 4; inset: 8px; display: none; place-content: center; justify-items: center; gap: 8px; border: 2px dashed var(--copper); border-radius: 18px; background: color-mix(in oklab, var(--raised) 92%, transparent); color: var(--copper-t); font-weight: 500; pointer-events: none; }
+.droppable[data-over] { display: grid; }
 .points { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: calc(100% - 4px); isolation: isolate; box-shadow: var(--shadow); }
 /* Solid: glass that lies in the conversation's own glass would not blur the words beneath it. */
 .points { max-height: calc(100dvh - 190px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border-radius: 22px; background: var(--raised); outline: 1px solid var(--p6); }
@@ -1046,7 +1080,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-compare { display: grid; grid-template-columns: repeat(var(--many), minmax(0, 1fr)); grid-template-rows: auto 1fr auto; gap: 0 12px; }
 .bk-compare > li { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--p6); border-radius: 16px; background: var(--surface); overflow: clip; }
 .bk-compare > li[data-best] { border-color: var(--copper); box-shadow: 0 0 0 1px var(--copper); }
-.bk-compare > li > :is(img, .bk-gone) { display: block; width: 100%; height: 104px; min-height: 0; object-fit: cover; border: 0; border-radius: 0; }
+.bk-compare > li > :is(img, .bk-gone) { width: 100%; height: 104px; min-height: 0; object-fit: cover; border: 0; border-radius: 0; } .bk-compare > li > img { display: block; }
 .bk-compare > li > div { display: grid; align-content: start; gap: 6px; padding: 12px 14px 12px; min-width: 0; }
 .bk-compare .bk-top { padding: 0; gap: 6px; } .bk-compare .bk-top b { font: 600 18px/1.25 var(--display); }
 .bk-compare > li > .b { margin: 0 14px 14px; min-height: 44px; }
@@ -1160,7 +1194,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   @page { margin: 14mm; }
   :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12; }
   html, body { background: none; }
-  :is(.rail, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
+  :is(.rail, .faceask, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
   body:has(.docsheet) :is(.clocks, .back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides) { display: none !important; }
   :is(.frame, .main), body:has(.docsheet) :is(.in, .reading, .reading > div) { display: block !important; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: visible; view-transition-name: none !important; }
   .docsheet { max-width: none; border: 0; border-radius: 0; box-shadow: none; background: none; overflow: visible; print-color-adjust: exact; }
@@ -1233,6 +1267,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .slip .whence { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .slip .whence svg.i { width: 14px; height: 14px; }
 .slip .whence .ago { margin-left: auto; white-space: nowrap; }
+.slip .forgets { margin-top: 10px; }
 .slip .r { display: flex; flex-wrap: wrap; align-items: center; margin: 10px -12px 0; }
 .slip .r .sp { flex: 1; }
 .slip .r .b { color: var(--soft); }
@@ -1272,7 +1307,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :is(.pane, .kindof) > :is(.note, .unserved) { margin: 12px 0 0; }
 .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .row1:first-child { margin-top: 0; }
-.panes.one .row1 + .row1 { padding-top: 16px; border-top: 1px solid var(--p6); }
+.panes.one .pane > div:has(> .row1) { margin-top: 16px; }
+.panes.one :is(.row1, div:has(> .row1)) + :is(.row1, div:has(> .row1)) { padding-top: 16px; border-top: 1px solid var(--p6); }
 .row1 > .tile + div { flex: 1 1 140px; min-width: 0; }
 .row1 .lg-segmented { --lg-tab-width: min(76px, calc((100vw - 134px) / 3)); }
 .rail .lg-segmented { --lg-tab-width: calc((var(--rail) - 34px) / 3); }
@@ -1283,9 +1319,17 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @container (max-width: 759px) { .addf .lg-segmented { --lg-tab-width: calc((100cqw - 40px) / 2); } .mtop .word { display: none; } }
 .row1 a:not(.b) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
 .row1 b { font-weight: 550; }
+/* What a device is told, under it. */
+.rings { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 2px 0 0 52px; color: var(--soft); } .rings > .i { width: 16px; height: 16px; } .rings > .small { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; } .rings > .b { margin: 0 -12px 0 11px; }
 .row1 .tile:has(.brand) { background: color-mix(in oklab, var(--p4) 60%, var(--raised)); }
 .leave { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bad-w); }
 .leave > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.leave[data-gives] { background: var(--p4); }
+.will { display: grid; gap: 2px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
+.will + p { margin-top: 4px; }
+.maybe-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+.maybe-off p { flex: 1 1 220px; }
+.row1 strong { color: var(--ink); font-weight: 550; }
 /* Accounts that are being linked, and what somebody proves themselves with while it is added. */
 .ways { display: flex; flex-wrap: wrap; gap: 8px; }
 .kindof > .ways { margin-top: 16px; } .kindof > .rows + p { margin-top: 12px; }
@@ -1299,6 +1343,31 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .request { display: grid; gap: 12px; margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--copper-w); }
 .request h3 { display: flex; gap: 10px; font: 600 15px/1.4 var(--body); }
 .request ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
+
+/* whether Nora may learn a face: over the foot of a page, or in its place under You */
+.faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
+:root:has(dialog[open]) .faceask { visibility: hidden; }
+.faceask header { display: flex; align-items: center; gap: 10px; }
+.faceask header > .i { color: var(--soft); }
+.faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }
+.faceask .ib { margin: -8px -10px -8px 0; }
+:is(.faceask, .faceq) p { margin-top: 8px; font-size: 14px; line-height: 1.5; }
+:is(.faceask, .faceq) p.small { font-size: 13px; }
+:is(.faceask, .faceq) p a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.faceq { margin-top: 14px; }
+.pane .faceq h3 { font-weight: 600; }
+.yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.yesno .b { min-height: 44px; }
+@media (max-width: 639px) { .faceask { bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 16px calc(84px + env(safe-area-inset-bottom)); } }
+/* What the keyboard comes to is brought above it. */
+:root:has(.faceask) { scroll-padding-bottom: 340px; }
+@media (max-width: 639px) { :root:has(.faceask) { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
+/* On a short screen, or one drawn very large, it takes the lower half at most and is scrolled in itself. */
+@media (max-height: 600px) {
+  .faceask { bottom: 8px; max-height: 50dvh; margin-bottom: 8px; }
+  :root:has(.faceask) { scroll-padding-bottom: calc(50dvh + 16px); }
+}
+@media (max-height: 600px) and (max-width: 639px) { .faceask { width: auto; margin: 0 88px 8px 8px; padding: 12px 14px 14px; } }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
@@ -1453,7 +1522,6 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .panel .li b { display: block; line-height: 1.4; }
 .pm { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--p4); color: var(--indigo); flex: none; }
 .pm svg.i { width: 15px; height: 15px; }
-.pm.public { color: var(--soft); }
 .pm.home { background: var(--indigo); color: var(--raised); }
 .pm.ev { background: var(--copper-w); color: var(--copper-t); }
 .list .ans { padding: 0 0 12px 40px; }
@@ -2198,6 +2266,10 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .weft .stub { position: absolute; left: calc(100% + 6px); top: 14px; display: block; width: 36px; height: 22px; }
 }
 
+.undone { max-width: 960px; margin: 0 auto; padding: calc(24px + var(--off)) 16px 0; }
+.frame .main > .undone + .in { padding-top: 28px; }
+/* Clear of the button that opens the conversation. */
+@media (min-width: 760px) { .undone { padding-inline: 32px; } .frame.solo .undone .note { margin-right: 96px; } }
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
 /* A step of security, and not one more setting. */

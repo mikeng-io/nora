@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { en } from "../i18n/en";
-import { COLOURS, DRAWN, EYES, face, hue, HUES, looks, MOUTHS, SHAPES } from "./looks";
+import { COLOURS, DRAWN, EYES, face, hue, HUES, looks, MOUTHS, SHAPES, type Look } from "./looks";
 
 afterEach(() => looks.set(new Map()));
 
@@ -19,7 +19,7 @@ test("what someone chose is what everyone sees, the line on the map too", () => 
 });
 
 test("a choice this version does not know leaves their own face", () => {
-  const strange = { hue: null, shape: "<script>", eyes: "laser", mouth: "beak" };
+  const strange = { hue: null, shape: "<script>", eyes: "laser", mouth: "beak" } as unknown as Look;
   expect(face("person-a", strange, "x")).toBe(face("person-a", undefined, "x"));
 });
 

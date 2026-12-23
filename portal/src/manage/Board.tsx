@@ -4,7 +4,7 @@ import { readable, type Place, type Somebody, type Statement } from "../api/mana
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
-import { above, allows, denied, given, looksAfter, states, type Given, type Stands, type Who } from "./access";
+import { above, allows, denied, effective, given, looksAfter, states, type Given, type Stands, type Who } from "./access";
 
 export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
@@ -181,11 +181,13 @@ function groups(rooms: Place[], places: Place[]) {
 
 /** Where something was given to somebody: the widest place with how many more there are, and all of them by name. */
 function sum(stands: Stands, who: Who, places: Place[]) {
-  const where = places.filter((p) => !p.retired).map((p) => ({ p, g: given(stands(who, p.id)) }));
+  const there = places.filter((p) => !p.retired).map((p) => ({ p, own: effective(stands, who, places, p).own }));
+  // What is not in force yet has no effect, so it is not counted among what they have.
+  const where = there.map(({ p, own }) => ({ p, g: given(own.filter((s) => s.in_force)) }));
   const out = where.find(({ p, g }) => p.kind !== "room" && g === "shut"), some = where.filter(({ g }) => allows(g)).map(({ p }) => p);
   const [first, ...more] = [...some.filter((p) => p.kind !== "room"), ...some.filter((p) => p.kind === "room")].map((p) => told(places, p));
   if (out) return { short: t("manage.shutFrom", { place: nameOf(out.p) }) };
   // Where some of it is not theirs to read, it is not said that there is nothing.
-  if (!first) return { short: places.every(readable) ? t("manage.nowhere") : "" };
+  if (!first) return { short: there.some(({ own }) => waits(own)) ? t("manage.notYet") : places.every(readable) ? t("manage.nowhere") : "" };
   return more.length ? { short: t("manage.andMore", { place: first, count: more.length }), all: listed([first, ...more]) } : { short: first };
 }

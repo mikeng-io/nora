@@ -16,35 +16,24 @@ import { Avatar, platformName, useNames } from "./people";
 export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search">; /** Whether Nora can be asked about it. */ asks: boolean };
 
 /** Everything the person may see, by name, for whoever looks for one: what the jump box goes to and `@` points at. Of the kinds asked for: whether some are still to come, and why others cannot be read. Of a list that no route gives yet nothing is said. */
-export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown; /** Nora gave some of them and said that there are more. */ partly: boolean } {
-  const { known, reads } = useAll(), all = kinds.map((kind) => reads[kind]), errors = all.map((r) => r.error).filter(Boolean);
-  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)), partly: all.some((r) => r.partly) };
-}
-
-/** The short form of a document's id, by which Nora's links and cards name it. */
-const handleOf = (id: string) => id.replaceAll("-", "").slice(0, 12);
-
-/** One record by its kind and id, and whether Nora answered at all when it is not there. */
-export function useRecord(kind: Known["kind"], id: string): { record: Known | undefined; error: unknown; answered: boolean } {
-  const { known, reads } = useAll();
-  return { record: known.find((r) => r.kind === kind && (r.id === id || (kind === "document" && handleOf(r.id) === id))), ...reads[kind] };
+export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown; /** That there are more than Nora gave, in words. */ partly: string | null } {
+  const { known, reads } = useAll(), all = kinds.map((kind) => reads[kind]), errors = all.map((r) => r.error).filter(Boolean), short = kinds.filter((kind) => reads[kind].partly);
+  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)), partly: short.length ? t(short.every((kind) => kind === "person") ? "read.notEverybody" : "read.partly") : null };
 }
 
 function useAll() {
   const names = useNames();
   const spoken = useQuery(q.rooms);
   const rooms = spoken.data?.payload?.items;
-  const people = useQuery(q.people), around = useQuery(q.positions);
+  const people = useQuery(q.people);
+  const persons = people.data?.payload?.items;
   const written = useQuery(q.documents);
   const documents = written.data?.payload?.items;
   const map = useQuery(q.mapPlaces);
   const { items: threads, error, all, partly } = useThreads();
   const week = useWeek();
-  // Until a route gives the people, they are those that the threads and the map show this person already.
-  const unserved = people.error instanceof Unserved, given = people.data?.payload, near = around.data?.payload?.items;
-  const persons = useMemo(() => (unserved ? [...new Map([...threads.flatMap((th) => th.people), ...(near ?? []).map((p) => p.person)].filter((p) => p.name).map((p) => [p.id, p])).values()] : given ?? []), [unserved, threads, near, given]);
   const known = useMemo((): Known[] => [
-    ...persons.map((p): Known => ({
+    ...(persons ?? []).map((p): Known => ({
       kind: "person", asks: refers("person"), id: p.id, name: names([p]), note: t("jump.person"), mark: <Avatar person={p} />,
       to: week?.tracks(0).some((tr) => tr.person.id === p.id) ? { to: "/circle", search: { who: p.id } } : { to: "/people/$id", params: { id: p.id } },
     })),
@@ -54,9 +43,7 @@ function useAll() {
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } }, asks: askable.document(d) })),
   ], [threads, persons, week, rooms, documents, names]);
   const read = (r: { error: unknown; data?: { payload: unknown } | undefined }) => ({ error: r.error, answered: !!r.data, partly: (r.data?.payload as { complete?: boolean } | null | undefined)?.complete === false });
-  const met = read(around), both = met.answered && all;
-  const person = !unserved ? read(people) : { error: met.error ?? error ?? (both ? people.error : null), answered: both, partly: met.partly || partly };
-  return { known, reads: { thread: { error, answered: all, partly }, person, place: read(map), room: read(spoken), document: read(written) } };
+  return { known, reads: { thread: { error, answered: all, partly }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
 }
 
 /** Those whose name or kind holds every word typed: first what is called just that, then what begins so, then what has a word that does. */

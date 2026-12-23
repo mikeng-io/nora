@@ -1,10 +1,12 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronRight, Copy, Reply, X } from "lucide-react";
-import { LONGEST, type PortalLine } from "../api/messages";
+import { Check, ChevronRight, Copy, Paperclip, Reply, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { LONGEST, type Carried, type LineFile, type PortalLine } from "../api/messages";
 import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
+import { DraftsFor, DraftsUnread } from "../cards/Drafts";
 import { parts, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { useOffline } from "../shell/online";
@@ -13,6 +15,8 @@ import { Talked } from "../shell/drawings";
 import { Nothing, Waiting } from "../shell/states";
 import { atPresent, faults } from "../status/vitals";
 import { About, Composer } from "./Composer";
+import { bringFiles, takeBack, useLimits } from "./files";
+import { Going, LineFiles } from "./LineFiles";
 import { addresses } from "./lines";
 import { still } from "../thread/pace";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -20,7 +24,7 @@ import { Rosette } from "../thread/Rosette";
 import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
 import { Seen } from "./seen";
-import { drop, say, unsent } from "./unsent";
+import { add, drop, point, say, unsent } from "./unsent";
 import { Working } from "./Working";
 
 /** Where one is, or why an answer may take its time, as far as that is known. `away`: there is no way to her. */
@@ -35,6 +39,7 @@ function Whether({ away }: { away: boolean }) {
 export default function Conversation({ onClose, away = false }: { onClose: () => void; away?: boolean }) {
   const { sure } = session.use();
   const doing = useProgress();
+  const limits = useLimits();
   const { runtime, room, over, lines, arrived } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -56,6 +61,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
+          {!room.error && <DraftsUnread lines={lines} />}
           {doing && <Working {...doing} />}
         </ThreadPrimitive.Viewport>
         <SelectionToolbarPrimitive.Root className="onsel">
@@ -66,10 +72,11 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
         </SelectionToolbarPrimitive.Root>
         <Seen lines={lines} />
         {/* Read out as it comes, and nothing else is: neither what was read before nor what the person said. */}
-        <p className="sr" role="status">{arrived && <span key={arrived.id}>{t("talk.byHer")} {arrived.text || (arrived.files > 0 && tn("talk.files", arrived.files))}</span>}</p>
+        <p className="sr" role="status">{arrived && <span key={arrived.id}>{t("talk.byHer")} {arrived.text || (arrived.files.length > 0 && tn("talk.sentFiles", arrived.files.length))}</span>}</p>
         <ReadNotice error={room.error} what={t("read.talk")} shownAt={room.data ? room.dataUpdatedAt : undefined} />
         {over > 0 && <p className="small danger" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
-        <Composer />
+        <Composer over={over > 0} />
+        {limits && <Drop take={(files) => bringFiles(files, limits)} />}
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   );
@@ -105,7 +112,8 @@ function Line() {
         <span className="sr" data-aui-quote-selectable="false">{t(hers ? "talk.byHer" : "talk.byYou")}</span>
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
-        <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached, files: Files } } }} />
+        <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached, files: Files, going: Carries } } }} />
+        <Drafted />
         <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{ended ? parts([when, t("talk.ended")]) : when}{hers && <Doing />}</span>
         {refused && <Refused />}
         {held && <Held />}
@@ -123,10 +131,20 @@ function Hers({ text }: { text: string }) {
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}><Linked text={text} /></div>;
 }
-const Files = ({ data }: { data: number }) => <div className="bub soft" data-aui-quote-selectable="false">{tn("talk.files", data)}</div>;
+const Files = ({ data }: { data: LineFile[] }) => <LineFiles of={data} />;
+const Carries = ({ data }: { data: Carried[] }) => <Going of={data} />;
 function Attached({ data }: { data: NonNullable<PortalLine["card"]> }) {
   const message = useAuiState((s) => s.message.id);
   return <CardView {...data} message={message} />;
+}
+
+/** The words that a message asked her to say elsewhere, under the last thing said on it. */
+function Drafted() {
+  const line = useAuiState(({ message: { id }, thread: { messages } }) => {
+    const at = messages.findIndex((m) => m.id === id), last = messages[at + 1]?.role !== "assistant";
+    return last ? messages.slice(0, at + 1).findLast((m) => m.role === "user")?.id : undefined;
+  });
+  return line && <DraftsFor line={line} />;
 }
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
@@ -143,18 +161,44 @@ function Answered({ text, messageId }: { text: string; messageId: string }) {
   return here ? <button type="button" className="about back" onClick={back} aria-label={t("talk.toLine", { text })}>{said}</button> : <span className="about"><span className="sr">{t("talk.inReply")}</span>{said}</span>;
 }
 
-/** She would not take a line: its writer says it again, or lets it go. One that answered hers goes without that, since her line is not there to answer. */
+/** Files that are dragged over the conversation go with the message. */
+function Drop({ take }: { take: (files: File[]) => void }) {
+  const [over, setOver] = useState(false), mark = useRef<HTMLDivElement>(null), takes = useRef(take);
+  takes.current = take;
+  useEffect(() => {
+    const room = mark.current!.parentElement!, left = new AbortController(), { signal } = left;
+    const on = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setOver(e.type !== "drop"); if (e.type === "drop") takes.current([...e.dataTransfer.files]); } };
+    for (const name of ["dragenter", "dragover", "drop"] as const) room.addEventListener(name, on, { signal });
+    room.addEventListener("dragleave", (e) => { if (!room.contains(e.relatedTarget as Node | null)) setOver(false); }, { signal });
+    return () => left.abort();
+  }, []);
+  return <div ref={mark} className="droppable" data-over={over || undefined} aria-hidden="true"><Paperclip className="i" /><span>{t("talk.dropHere")}</span></div>;
+}
+
+/** She would not take a line: its writer says it again, or lets it go. One that answered hers goes without that, since her line is not there to answer.
+    One with files goes back to where it was written, for she takes no file twice. */
 function Refused() {
-  const id = useAuiState((s) => s.message.id);
+  const id = useAuiState((s) => s.message.id), limits = useLimits();
   const said = unsent.use().waiting.find((w) => w.id === id);
   const alone = !!said?.answers && said.refused === "rejected";
   const again = () => {
     drop(id);
-    if (said) say(said.text, said.about, alone ? null : said.answers);
+    if (said) say(said.text, said.about, alone ? null : said.answers, said.files);
   };
+  const back = () => {
+    if (!said) return;
+    takeBack(said.files ?? [], limits);
+    const { about, answers } = unsent.get();
+    // It is about what it was about, unless other words are being written about something else.
+    if (!about && !answers) point({ about: said.about, answers: said.answers });
+    if (said.text) add(said.text);
+    drop(id);
+    document.getElementById("say")?.focus({ preventScroll: true });
+  };
+  const files = said?.refused === "rejected" && said.files;
   return (
     <div className="quickopts">
-      <button type="button" className="b sm" onClick={again}>{t(alone ? "talk.againAlone" : "talk.again")}</button>
+      {files ? <button type="button" className="b sm" onClick={back}>{t("talk.backToBox")}</button> : <button type="button" className="b sm" onClick={again}>{t(alone ? "talk.againAlone" : "talk.again")}</button>}
       <button type="button" className="b q sm" onClick={() => drop(id)}>{t("talk.drop")}</button>
     </div>
   );
