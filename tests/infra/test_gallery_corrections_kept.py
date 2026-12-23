@@ -100,22 +100,22 @@ async def test_nobody_else_can_tell_a_confirmed_name_from_a_recognised_one(
     assert await _where_she_cannot_look() == unlooked
 
 
-async def _known(world: GalleryWorld) -> None:
+async def _known(world: GalleryWorld, key: str) -> None:
     await world.learn("bea", "b" * 64)
 
 
-async def _known_and_off(world: GalleryWorld) -> None:
+async def _known_and_off(world: GalleryWorld, key: str) -> None:
     await world.learn("bea", "b" * 64)
     await _off(world)
 
 
-async def _refused_it(world: GalleryWorld) -> None:
+async def _refused_it(world: GalleryWorld, key: str) -> None:
     await world.name("dinner", "bea")
-    await done(world.say("bea", "refuse_name", (await world.items())[0]["id"]))
+    await done(world.say("bea", "refuse_name", key))
     await world.learn("bea", "b" * 64)
 
 
-async def _a_stranger(world: GalleryWorld) -> None:
+async def _a_stranger(world: GalleryWorld, key: str) -> None:
     """Nobody Nora knows has a face like it."""
 
 
@@ -126,7 +126,7 @@ async def test_no_answer_tells_whether_an_unnamed_face_is_known(
     for n, why in enumerate((_a_stranger, _known, _known_and_off, _refused_it)):
         await world.world.choices.turn_on(("bea",), set_by="bea")
         key = await dinner(world, BEA, STRANGER, item="dinner" if why is _refused_it else f"d{n}")
-        await why(world)
+        await why(world, key)
         for face in (0, 1):
             said = await thats_me(world, key, face=face)
             answers.add(alike(said).replace("name_own_face", "said"))
@@ -266,6 +266,12 @@ async def test_the_same_id_answers_its_first_record_and_another_body_is_a_confli
             "rejected", "operation_conflict")
     assert (await world.said("cy", operation))["payload"] == first
     await done(world.say("ada", "refuse_name", key, again=operation))
+    world.world.finder.down = True
+    assert await done(world.say("cy", "name_own_face", mark, again=operation)) == first, (
+        "whether or not she can look now")
+    await ENDS[0](world)
+    assert await done(world.say("cy", "name_own_face", mark, again=operation)) == first, (
+        "whatever became of the picture since")
 
 
 async def test_two_sent_at_once_are_applied_one_after_the_other(world: GalleryWorld) -> None:
@@ -280,6 +286,31 @@ async def test_two_sent_at_once_are_applied_one_after_the_other(world: GalleryWo
                          world.say("cy", "name_own_face", mark))
     refused, named = await rows(world, FACE_REFUSAL), await sightings(world)
     assert (len(refused), len(named)) in ((1, 0), (0, 1)), "one word stands, whichever was later"
+
+
+async def test_two_bodies_sent_at_once_under_one_id_leave_the_effect_of_one(
+    world: GalleryWorld,
+) -> None:
+    key, operation = await dinner(world), str(uuid4())
+    mark = (await world.marks(key))["payload"]["items"][0]["id"]
+    operations, both = world.gallery.own._operations, asyncio.Barrier(2)
+    find = operations.operation
+
+    async def _together(*asked: Any) -> Any:
+        found = await find(*asked)
+        await both.wait()  # Neither saw the other's record.
+        return found
+
+    operations.operation = _together
+    async with asyncio.timeout(20):
+        said = await asyncio.gather(world.say("cy", "name_own_face", mark, again=operation),
+                                    world.say("cy", "refuse_name", key, again=operation))
+    assert sorted(body["outcome"] for body in said) == ["complete", "rejected"]
+    named = said[0]["outcome"] == "complete"
+    [record] = await rows(world, FACE_OPERATION)
+    assert record["kind"] == ("name_own_face" if named else "refuse_name")
+    assert len(await sightings(world)) == len(await rows(world, FACE_REFERENCE)) == named
+    assert len(await rows(world, FACE_REFUSAL)) == (not named)
 
 
 async def test_two_people_never_both_get_one_face(world: GalleryWorld) -> None:
@@ -403,6 +434,8 @@ async def test_what_ends_before_the_write_leaves_nothing_behind(
         world.gallery.own._operations.name_own_face = _ends_first
     said = await world.say("cy", "name_own_face", mark)
     assert said["outcome"] in ("rejected", "unavailable"), said
+    if when == "during the look" and change in (_loses_the_room, *ENDS):
+        assert said["payload"]["reason"] == "no_such_mark", "as if it had never been there"
     assert await rows(world, FACE_REFERENCE) == [] == await sightings(world)
     assert await rows(world, CLAIM, CLAIM.c.part == "sighting") == []
 
@@ -422,6 +455,25 @@ async def test_not_me_to_a_picture_that_ends_while_it_is_asked_about_refuses_not
     world.on_ask = _at_the_first_question
     assert (await world.say("cy", "refuse_name", key))["outcome"] in ("rejected", "unavailable")
     assert await rows(world, FACE_REFUSAL) == []
+
+
+@pytest.mark.parametrize("kind", ["refuse_name", "remove_reference"])
+async def test_somebody_linked_while_they_say_it_says_it_again_as_all_they_are(
+    world: GalleryWorld, kind: str,
+) -> None:
+    key, operation = await dinner(world), str(uuid4())
+    await world.learn("cy", "c" * 64)
+    [reference] = await rows(world, FACE_REFERENCE)
+    subject = key if kind == "refuse_name" else str(reference["id"])
+    known = [("cy",), ("cy", "former-cy")]
+
+    async def _linked_since(person_id: str) -> tuple[str, ...]:
+        return known.pop(0) if len(known) > 1 else known[0]
+
+    world.gallery.own._operations._identity_ids = _linked_since
+    assert (await world.say("cy", kind, subject, again=operation))["outcome"] == "unavailable"
+    assert await rows(world, FACE_REFUSAL) == [] and await rows(world, FACE_REFERENCE)
+    await done(world.say("cy", kind, subject, again=operation))
 
 
 async def test_not_me_writes_nothing_once_the_room_is_lost(world: GalleryWorld) -> None:

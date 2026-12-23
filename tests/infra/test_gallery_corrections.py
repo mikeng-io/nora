@@ -54,8 +54,10 @@ async def dinner(world: GalleryWorld, *faces: Any, item: str = "dinner") -> str:
     """A post of ada's whose one picture shows `faces`, else a face of cy and a stranger's."""
     faces = faces or (CY, STRANGER)
     places = (LEFT, RIGHT, (100, 500, 200, 160))
+    before = {held["id"] for held in await world.items()}
     await world.post(item, "ada", world.pictured(*zip(places, faces, strict=False)))
-    return (await world.items())[0]["id"]
+    [new] = {held["id"] for held in await world.items()} - before
+    return str(new)
 
 
 async def marks(world: GalleryWorld, key: str, viewer: str = "cy") -> list[tuple[str, Any]]:
@@ -377,6 +379,20 @@ async def test_a_name_its_person_took_back_is_not_offered_or_learned_again(
     await take_back(world, "cy")
     await world.learn("cy", "c" * 64)
     assert await marks(world, key) == [("unnamed", None)]
+
+
+async def test_a_later_not_me_of_the_same_picture_elsewhere_stands_over_thats_me(
+    world: GalleryWorld,
+) -> None:
+    await done(thats_me(world, await dinner(world)))
+    [picture] = [d for d in world.world.finder.faces if len(world.world.finder.faces[d]) == 2]
+    await world.post("again", "ada", picture)
+    await name_again(world, "again")
+    [found] = await rows(world, CLAIM, CLAIM.c.part == "sighting", CLAIM.c.reasoning == "abduced")
+    await wire.memory_intake(world.engine).dispute(
+        unit=FRIENDS, author="cy", claim_id=found["id"], at=await world.world.clock())
+    [again] = [i for i in await world.items() if not i["people"]]
+    assert await marks(world, again["id"]) == [("unnamed", None), ("unnamed", None)]
 
 
 async def test_somebody_elses_dispute_does_not_bring_an_earlier_not_me_back(

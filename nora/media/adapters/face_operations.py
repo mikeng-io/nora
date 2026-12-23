@@ -152,15 +152,11 @@ class SqlFaceOperations:
                 await lock_people(conn, ids)
                 if await self._identity_ids(operation.actor) != ids:
                     raise FaceChangedError  # Linked meanwhile: the lock is not all of theirs.
-                first = await _find(conn, operation.actor, operation.id)
-                if first is not None:
-                    return (FaceWrite("repeat", first) if first.operation == operation
-                            else FaceWrite("conflict"))
                 came_to = await effect(conn, ids)
                 reason = came_to if isinstance(came_to, str) else None
                 written = await _write(conn, operation, reason, turned_off=came_to is True)
                 if written.status != "written":
-                    return written  # A lost race for the id: the effect is rolled back below.
+                    return written  # Another was first with this id: the effect is undone below.
                 try:
                     await transaction.commit()
                 except Exception as exc:
