@@ -148,7 +148,7 @@ def _rejected(reason: ManagementRejection) -> _Ended:
 _REFUSALS: dict[str, ManagementRejection] = {
     "no-such-code": "no_such_code", "own-code": "own_code", "not-a-party": "no_such_link",
     "unknown-request": "no_such_link", "second-factor-needed": "second_factor_needed",
-    "codes-not-set-up": "linking_not_set_up",
+    "codes-not-set-up": "linking_not_set_up", "account-brought-in": "account_brought_in",
 }
 
 

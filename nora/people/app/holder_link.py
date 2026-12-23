@@ -200,9 +200,11 @@ class HolderLinkService:
             observation = await self._publication.observe(
                 initiating=holder.account, receiving=receiving)
             if isinstance(observation, CheckResult):
+                if observation.verdict is not Verdict.DENIED:
+                    return unavailable("link-unavailable")
                 # Whatever is wrong with the other side is not this holder's to know.
-                return (denied("no-such-code") if observation.verdict is Verdict.DENIED
-                        else unavailable("link-unavailable"))
+                own = observation.detail == "account-brought-in"
+                return denied(observation.detail if own else "no-such-code")
             if await self._codes.spend(code) is None:
                 return denied("no-such-code")
         except Exception as error:  # noqa: BLE001 — an unreadable store is unavailable

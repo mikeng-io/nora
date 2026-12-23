@@ -47,6 +47,36 @@ async def test_a_borrowed_phone_joins_no_stranger_for_good(world, asks):
     assert await world.holder_of(BEN) is None and await world.holder_of(ADA) == "ada"
 
 
+async def test_an_account_brought_in_does_not_hand_its_identity_to_somebody_older(aiohttp_client):
+    """Sam joined Vera with her borrowed phone; now his own account alone would give her side."""
+    w = await LinkWorld().open(aiohttp_client)
+    older = Identifier("discord", "user_id", "1001")
+    tom_account = await w.account("tom", older)
+    vera_account, sam_account = await w.account("vera", ADA), await w.account("sam", BEN)
+    vera, sam = await w.sign_in("vera", ADA), await w.sign_in("sam", BEN)
+    await w.bring(sam, sam_account, vera, vera_account)
+    await w.approve(vera)
+    assert (await w.approve(sam))["state"] == "linked"
+
+    tom, lent = await w.sign_in("tom", older), await w.sign_in("vera", BEN)
+    own = await w.bring(tom, tom_account, lent, sam_account)
+    assert (own["outcome"], own["reason"]) == ("rejected", "account_brought_in")
+    other = await w.bring(lent, sam_account, tom, tom_account)  # Tom learns nothing of Vera
+    assert (other["outcome"], other["reason"]) == ("rejected", "no_such_code")
+    assert (await w.read(lent, LINKS))["payload"]["items"] == []
+
+    owner = await w.sign_in("vera", ADA)
+    opened = await w.bring(tom, tom_account, owner, vera_account)
+    assert opened["outcome"] == "complete"
+    shown = await w.open_link(owner)
+    await w.do(owner, "refuse_link", shown["id"], revision=shown["revision"])
+
+    # Once nobody is left who could take it out, it stands for itself.
+    assert (await w.do(owner, "unlink", vera_account))["outcome"] == "complete"
+    alone = await w.sign_in("vera", BEN)
+    assert (await w.bring(tom, tom_account, alone, sam_account))["outcome"] == "complete"
+
+
 async def test_who_manages_access_can_take_the_other_out_though_registered_later(world):
     await world.manage("ben")
     ben = await world.sign_in("ben", BEN, passkey=True)

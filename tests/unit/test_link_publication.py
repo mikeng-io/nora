@@ -258,7 +258,7 @@ async def test_observe_binds_real_owners_and_revisions():
     assert unnamed == observation and observation.surviving_person == PERSON_A
     refused = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
-    assert refused.detail == "another-identity-survives"
+    assert refused.detail == "link-refused"
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
@@ -325,6 +325,17 @@ async def test_changed_authority_between_approval_and_commit_denies():
     record = await store.operation(_journal_id("synthetic-request"))
     assert record is not None and record.state is OperationJournalState.COMPLETE
     assert record.outcome == "denied"
+
+
+async def test_a_link_whose_survivor_is_no_longer_the_one_who_stays_is_refused_for_good():
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
+    await _approved(svc, links)
+    store.people[PERSON_B] = replace(
+        store.people[PERSON_B], registered_at=NOW - timedelta(days=3650))
+    outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
+    assert (outcome.status, outcome.detail) == (OutcomeStatus.DENIED, "survivor-changed")
+    assert not store.aliases
+    assert (await links.get("synthetic-request")).state is LinkState.CANCELLED
 
 
 async def test_suspended_holder_denies_and_suspension_mid_commit_stays_held():

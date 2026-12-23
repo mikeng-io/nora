@@ -211,7 +211,7 @@ async def test_request_denied_for_an_unbound_pair_another_survivor_or_an_unsuppo
     chosen = await w.holder.request_link(
         _discord_auth(), request_id="r4", receiving=ACCT_R, surviving_person=PERSON_B)
     assert isinstance(chosen, Outcome)
-    assert (chosen.status, chosen.detail) == (OutcomeStatus.DENIED, "another-identity-survives")
+    assert (chosen.status, chosen.detail) == (OutcomeStatus.DENIED, "link-refused")
 
     unsupported = await w.holder.request_link(
         _discord_auth(), request_id="r3",

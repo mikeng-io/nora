@@ -66,6 +66,8 @@ chat of an account they hold:
   action always survives one that does not. The survivor keeps its own passkeys and second
   factors and the other's end, because the sign-in service cannot move them; the holder
   who loses them is told before approving.
+- **An account brought in does not hand its identity on.** While an account the identity held
+  before that link is still there, only such an account can give the side that would end.
 - An unregistered account is answered only when it brings a live code, so a stranger
   learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
@@ -97,8 +99,11 @@ same link service that a private chat uses.
 - **What is owed in a private chat is recorded**: that a code was brought, to both accounts,
   and that the link is done. The portal's [door](../api/callers.md#two-doors-one-api) records it,
   and the Nora that holds the account sends it. It says whose identity would remain and
-  nothing that approves. It waits while the platform is away. One the platform did not take is
-  sent again; one that may have arrived is not.
+  nothing that approves. Signal and WhatsApp holders are told; a
+  Discord or Telegram account has no private delivery yet, so its holder sees the request in
+  the portal alone. A message waits while its platform is away. It is sent again only when the
+  platform says it took nothing, for a rate limit or a connection that is down; one that timed
+  out may have arrived and is not.
 - **What can never be carried out is closed**, so nobody is shown two approvals that wait
   for nothing. Approvals Nora could not carry out while something was away are carried out
   once it is back, unless the request lapsed first.

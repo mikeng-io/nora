@@ -105,7 +105,8 @@ class LinkCodeOperation(_OwnAccount):
 
 class LinkOperation(_OwnAccount):
     """Typed request body for `link`: opens a link request between `subject` and
-    the account the code was made for. It approves nothing."""
+    the account the code was made for. It approves nothing. `account_brought_in`: another link
+    brought `subject` in and its identity would end, so an account held before must bring it."""
 
     kind: Literal["link"]
     code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]

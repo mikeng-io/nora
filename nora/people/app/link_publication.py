@@ -23,6 +23,7 @@ from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
     CheckResult,
+    ManagedAccount,
     ManagedError,
     OperationConflictError,
     OperationJournalState,
@@ -162,7 +163,12 @@ class LinkPublicationService:
             return people
         survivor = await self.first_survivor(frozenset(owners.values()))
         if proposed not in (None, survivor):
-            return check_denied("another-identity-survives")
+            return check_denied("link-refused")  # not why: who came first is not theirs to know
+        ends = next(side for side in LinkSide if owners[side] != survivor)
+        if await self._brought_in(bound[ends]):
+            # Only the asking side is told so, and only of its own account.
+            return check_denied(
+                "account-brought-in" if ends is LinkSide.INITIATING else "link-refused")
         revisions = await self._link_revisions(bound, people)
         if isinstance(revisions, CheckResult):
             return revisions
@@ -172,6 +178,12 @@ class LinkPublicationService:
             surviving_person=survivor,
             revisions=revisions,
         )
+
+    async def _brought_in(self, account: ManagedAccount) -> bool:
+        """Whether an account its identity held before a link that brought it in is still there."""
+        links = await self._links.that_brought((account.account_id,))
+        held = {a.account_id for a in await self._bindings.bound_accounts((account.person_id,))}
+        return any(link.kept & held for link in links)
 
     async def _bound(
         self, accounts: Mapping[LinkSide, Identifier]
@@ -382,6 +394,8 @@ class LinkPublicationService:
             if people.verdict is Verdict.UNAVAILABLE:
                 return unavailable(people.detail)
             return denied(people.detail)
+        if link.surviving_person != await self.first_survivor(person_ids):
+            return denied("survivor-changed")
         revisions = await self._link_revisions(bound, people)
         if isinstance(revisions, CheckResult):
             return unavailable(revisions.detail)
