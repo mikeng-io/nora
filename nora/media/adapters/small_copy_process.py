@@ -83,7 +83,9 @@ def _still(video: bytes, *, most_pixels: int) -> tuple[bytes, float | None]:
     # Video containers need a file that can be sought in; whoever started this deletes the folder.
     with open("original", "wb") as file:
         file.write(video)
-    quiet = ("-hide_banner", "-loglevel", "error", "-threads", "1", "-max_pixels", str(most_pixels))
+    # Read as MP4 whatever it looks like: a playlist would have another file of this machine opened.
+    quiet = ("-hide_banner", "-loglevel", "error", "-threads", "1", "-max_pixels", str(most_pixels),
+             "-f", "mov")
     seconds = None
     with contextlib.suppress(ValueError, subprocess.CalledProcessError):
         told = float(_tool("ffprobe", *quiet, "-show_entries", "format=duration", "-of",
