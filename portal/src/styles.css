@@ -452,10 +452,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 /* It fades where there is more of it. */
 @property --more-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --more-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.steps {
-  mask: linear-gradient(#000 0 0) bottom / 100% 18px no-repeat,
-    linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent) top / 100% calc(100% - 18px) no-repeat;
-  animation: more linear both; animation-timeline: scroll(self x);
+@supports (animation-timeline: scroll()) {
+  .steps {
+    mask: linear-gradient(#000 0 0) bottom / 100% 18px no-repeat,
+      linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent) top / 100% calc(100% - 18px) no-repeat;
+    animation: more linear both; animation-timeline: scroll(self x);
+  }
 }
 @keyframes more { from { --more-l: 0px; --more-r: 56px; } 8%, 92% { --more-l: 56px; --more-r: 56px; } to { --more-l: 56px; --more-r: 0px; } }
 .steps li { position: relative; scroll-snap-align: start; display: grid; grid-template-rows: 20px 28px 1fr; }
@@ -638,7 +640,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .toend:disabled { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .onsel { border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); animation: swap .16s var(--in); }
 .onsel .b { min-height: 44px; }
-.card { display: grid; gap: 12px; border: 1px solid var(--p6); border-radius: 16px; background: var(--raised); overflow: hidden; width: 100%; margin-top: 4px; padding: 12px 16px; }
+.card { container-type: inline-size; display: grid; gap: 12px; border: 1px solid var(--p6); border-radius: 16px; background: var(--raised); overflow: hidden; width: 100%; margin-top: 4px; padding: 12px 16px; }
 .card > * { min-width: 0; }
 .card > .b { justify-self: start; }
 .card > b { font-weight: 600; }
@@ -647,9 +649,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card .picture { height: 144px; }
 .card .moment .both { padding: 12px 16px 0; font-size: 13px; }
 .card .bk-table table { font-size: 13px; } .card .bk-table tr:last-child td { border-bottom: 0; }
-/* Options stand on panels of their own, so a card that holds them has none. */
-.card:has(> .bk-compare) { padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
-.card:has(> .bk-compare) .bleed { margin: 0; border: 1px solid var(--p6); border-radius: 16px; overflow: clip; }
+/* Options stand on panels of their own, so a card that holds them and a way onward has none. One that holds more keeps it. */
+.card:has(> .bk-compare):not(:has(> :is(.bk-grid, .bk-figure, .bk-facts, .bk-list, .bk-table, .bk-captioned, .bk-chart, .bk-schedule, .bk-plan, .bk-note, .bk-more, .bk-pictures, .bk-diagram, .words))) { padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
+.card:has(> .bk-compare):not(:has(> :is(.bk-grid, .bk-figure, .bk-facts, .bk-list, .bk-table, .bk-captioned, .bk-chart, .bk-schedule, .bk-plan, .bk-note, .bk-more, .bk-pictures, .bk-diagram, .words))) .bleed { margin: 0; border: 1px solid var(--p6); border-radius: 16px; overflow: clip; }
 .card .bk-compare > li { background: var(--raised); } .card .bk-compare > li > :is(img, .bk-gone) { height: 78px; } .card .bk-compare > li > div { padding: 10px 12px; } .card .bk-compare .bk-facts > div { font-size: 13px; padding: 4px 0; gap: 0 8px; } .card .bk-compare > li > .b { margin: 0 12px 12px; padding: 0 10px; }
 .card blockquote { margin: 0; }
 .card blockquote b { font-weight: 600; }
@@ -744,14 +746,16 @@ a.ev:hover { background: var(--p4); }
 }
 
 /* a document, and the blocks that a card shares with it (src/blocks) */
+.doc, .card { overflow-wrap: break-word; }
 .doc { --pad: clamp(18px, 5.4cqi, 44px); --hole: var(--raised); display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding: var(--pad); font-size: 16px; }
 .bk-head > p { margin-top: 12px; font-size: 18px; line-height: 1.45; color: var(--soft); }
-.doc h1 { font-size: clamp(34px, 7.4cqi, 56px); line-height: 1.02; letter-spacing: calc(-.035em * var(--tight)); }
+.doc h1 { font-size: clamp(34px, 7.4cqi, 56px); line-height: 1.12; letter-spacing: calc(-.035em * var(--tight)); }
 .bk-head.covered { position: relative; isolation: isolate; display: flow-root; min-height: clamp(250px, 40cqi, 330px); margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0; padding: var(--pad); }
 .covered > :is(img, .bk-gone) { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; }
 /* The picture fades into the paper behind the title, so that the words are read on any picture. */
 .covered::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, var(--wash) 66%, transparent); mask: linear-gradient(#000 34%, transparent 82%); --wash: color-mix(in oklab, var(--raised) 78%, transparent); }
-.covered > :is(h1, p) { max-width: 70cqi; }
+/* A title long enough to run past the wash still stands on paper of its own. */
+.covered > :is(h1, p) { max-width: 70cqi; text-shadow: 0 0 4px var(--raised), 0 0 14px var(--raised); }
 .covered > p { color: var(--ink); }
 .bk-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
 .doc > .bk-section { padding-top: 26px; border-top: 1px solid var(--p6); }
@@ -770,9 +774,13 @@ a.ev:hover { background: var(--p4); }
 .bk-panel .bk-section > :is(h2, h3, h4) { font-size: 17px; letter-spacing: 0; }
 .bk-panel .bk-section > :is(h2, h3, h4) + p.soft { margin-top: -10px; font-size: 14px; }
 /* Figures alone are one line of them, not a row of boxes. */
-.bk-grid:not(:has(> .bk-panel > :not(.bk-figure))) { gap: 0; clip-path: inset(0 0 0 1px); border-block: 1px solid var(--p6); grid-template-columns: repeat(auto-fit, minmax(min(100%, max(140px, 100% / var(--cols))), 1fr)); }
-.bk-grid:not(:has(> .bk-panel > :not(.bk-figure))) > .bk-panel { padding: 14px 16px; border: 0; border-radius: 0; background: none; box-shadow: -1px -1px 0 var(--p6); }
-.bk-grid:not(:has(> .bk-panel > :not(.bk-figure))) > .bk-panel:first-child { padding-left: 0; }
+.bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))) { gap: 0; clip-path: inset(0 0 0 1px); border-block: 1px solid var(--p6); grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, 100% / var(--cols))), 1fr)); }
+/* The line is drawn out to the left by one cell's padding, so that the first of every row starts where the words do. */
+.bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))) { margin-left: -16px; clip-path: inset(0 0 0 16px); }
+.bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))) > .bk-panel { padding: 14px 16px; border: 0; border-radius: 0; background: none; box-shadow: -1px -1px 0 var(--p6); }
+/* Four go two by two where four do not fit, never three and one. */
+.bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))):has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 660px) { .bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))):has(> :nth-child(4):last-child) { grid-template-columns: repeat(min(var(--cols), 4), minmax(0, 1fr)); } }
 
 .words { display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
 .doc > .words, .bk-section > .words { max-width: 66ch; }
@@ -798,7 +806,10 @@ b > .bk-mark { margin-inline: 7px 0; }
 
 .bk-figure { display: grid; align-content: start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .bk-figure > .soft { font-size: 14px; line-height: 1.45; }
-.bk-figure > b { justify-self: start; font: 600 27px/1.25 var(--display); letter-spacing: calc(-.02em * var(--tight)); font-variant-numeric: tabular-nums; }
+.bk-figure > b { justify-self: start; max-width: 100%; font: 600 20px/1.4 var(--display); letter-spacing: calc(-.02em * var(--tight)); font-variant-numeric: tabular-nums; }
+.bk-figure > b[data-whole] { font-size: clamp(18px, 14cqi, 27px); line-height: 1.25; white-space: nowrap; } .bk-figure > b[data-whole] .digits > span:last-child { flex-wrap: nowrap; }
+/* The runs of a figure keep their spaces and may wrap at them; a whole one may not, since Firefox breaks "HK$" before its sign. */
+.bk-figure > b[data-whole] :is(.digits > span:last-child, [dir]) { white-space: pre; }
 .bk-meter { height: 7px; margin: 5px 0 3px; border-radius: 99px; background: var(--p5); overflow: hidden; }
 .bk-meter i { display: block; height: 100%; border-radius: 99px; background: var(--hue); transform-origin: 0 0; animation: grown .9s .15s var(--in) backwards; }
 
@@ -806,7 +817,7 @@ b > .bk-mark { margin-inline: 7px 0; }
 .bk-facts dt { color: var(--soft); } .bk-facts dd { margin: 0; }
 .doc > .bk-facts > :last-child, .bk-section > .bk-facts > :last-child { border-bottom: 1px solid var(--p6); }
 :is(.bk-panel, .bk-cell, .card, .bk-compare) .bk-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 6px 0; font-size: 14px; }
-:is(.bk-panel, .bk-cell, .card, .bk-compare) .bk-facts dd { margin-inline-start: auto; text-align: end; }
+:is(.bk-panel, .bk-cell, .card, .bk-compare) .bk-facts dd { margin-inline-start: auto; }
 :is(.bk-panel, .bk-cell, .card) .bk-facts > :first-child { border-top: 0; }
 .bk-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .bk-tags .tag { height: auto; min-height: 24px; padding: 3px 9px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
@@ -816,10 +827,11 @@ b > .bk-mark { margin-inline: 7px 0; }
 .bk-top b { font-weight: 600; } .bk-top .ring { margin-left: -4px; } .bk-top > .small { flex: 1 1 auto; text-align: right; }
 .bk-top > .small:first-child { flex: 0 1 auto; text-align: start; }
 :is(.bk-panel, .bk-cell, .card) .bk-top .long, :not(.bk-panel, .bk-cell, .card) > .bk-list > .bk-top .short { display: none; }
-.bk-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 0; line-height: 1.4; }
+/* What a row holds beside its words goes under them where there is no room, and never squeezes them to a letter a line. */
+.bk-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px; min-height: 48px; padding: 7px 0; line-height: 1.4; }
 .bk-list { min-width: 0; } .bk-list li + li, .bk-top + ul > li { border-top: 1px solid var(--p6); }
-.bk-row > span:not(.tag, .bk-thumb, .bk-answer) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.bk-row .small { display: block; } .bk-row .tag { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.bk-row > span:not(.tag, .bk-thumb, .bk-answer) { flex: 1 1 0; min-width: min(9em, 45%); overflow-wrap: anywhere; }
+.bk-row .small { display: block; } .bk-row .tag { height: auto; min-height: 22px; max-width: 100%; padding-block: 3px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .bk-row > .i { width: 18px; height: 18px; } .bk-row .b .i { width: 15px; height: 15px; }
 label.bk-row { cursor: pointer; }
 .bk-row input { appearance: none; position: relative; width: 24px; height: 24px; margin: 0; border: 2px solid var(--p8); border-radius: 8px; flex: none; cursor: pointer; transition: background-color .16s var(--in), border-color .16s var(--in), scale .3s cubic-bezier(.3, 1.8, .5, 1); }
@@ -875,10 +887,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-gallery img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale .5s var(--in); }
 .bk-gallery[data-many="1"] img { height: auto; max-height: 560px; aspect-ratio: auto 3 / 2; object-fit: contain; background: var(--p4); }
 .bk-gallery[data-many="2"] { grid-template-columns: 1fr 1fr; } .bk-gallery[data-many="2"] img { aspect-ratio: 4 / 3; }
-.bk-gallery:is([data-many="3"], [data-many="4"]) { grid-template-columns: 2fr 1fr; grid-auto-rows: minmax(104px, 17cqi); }
-.bk-gallery:is([data-many="3"], [data-many="4"]) figure { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; }
-.bk-gallery[data-many="3"] figure:first-child { grid-row: span 2; }
-.bk-gallery[data-many="4"] { grid-template-columns: repeat(3, 1fr); } .bk-gallery[data-many="4"] figure:first-child { grid-area: span 2 / span 2; }
+.bk-gallery figcaption { min-width: 0; overflow-wrap: anywhere; }
+.bk-gallery:is([data-many="3"], [data-many="4"]) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+/* The picture has its height and the caption what it needs below, so that neither lies on the other. */
+.bk-gallery:is([data-many="3"], [data-many="4"]) figure { grid-template-rows: minmax(104px, 17cqi) auto; align-content: start; }
+.bk-gallery:is([data-many="3"], [data-many="4"]) button { position: relative; } .bk-gallery:is([data-many="3"], [data-many="4"]) img { position: absolute; inset: 0; }
+.bk-gallery[data-many="3"] figure:first-child { grid-row: span 2; grid-template-rows: minmax(216px, 1fr) auto; align-content: stretch; }
+.bk-gallery[data-many="4"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } .bk-gallery[data-many="4"] figure:first-child { grid-area: span 2 / span 2; grid-template-rows: minmax(216px, 1fr) auto; align-content: stretch; }
 .bk-gone { display: grid; place-content: center; justify-items: center; gap: 2px; min-height: 120px; padding: 12px 16px; border: 1px dashed var(--p7); border-radius: 14px; background: var(--surface); color: var(--soft); font-size: 13px; line-height: 1.4; text-align: center; }
 .bk-gone small { font-size: 12px; }
 .covered > .bk-gone { place-content: end center; }
@@ -893,7 +908,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-large .shut { top: 16px; right: 16px; } .bk-large .prev { left: 16px; top: calc(50% - 22px); } .bk-large .next { right: 16px; top: calc(50% - 22px); }
 
 .bk-compare { display: grid; grid-template-columns: repeat(var(--many), minmax(0, 1fr)); grid-template-rows: auto 1fr auto; gap: 0 12px; }
-.bk-compare > li { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; border: 1px solid var(--p6); border-radius: 16px; background: var(--surface); overflow: clip; }
+.bk-compare > li { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--p6); border-radius: 16px; background: var(--surface); overflow: clip; }
 .bk-compare > li[data-best] { border-color: var(--copper); box-shadow: 0 0 0 1px var(--copper); }
 .bk-compare > li > :is(img, .bk-gone) { display: block; width: 100%; height: 104px; min-height: 0; object-fit: cover; border: 0; border-radius: 0; }
 .bk-compare > li > div { display: grid; align-content: start; gap: 6px; padding: 12px 14px 12px; min-width: 0; }
@@ -903,11 +918,14 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-panel .bk-compare { column-gap: 0; } .bk-panel .bk-compare > li { border-width: 0 0 0 1px; border-radius: 0; background: none; box-shadow: none; } .bk-panel .bk-compare > li:first-child { border-left: 0; }
 
 .bk-table { overflow-x: auto; min-width: 0; }
+.bk-captioned { min-width: 0; } .bk-captioned > p { padding-bottom: 6px; font-size: 14px; line-height: 1.45; color: var(--soft); }
+/* Chinese may break between any two characters, so a column would be squeezed to one: short cells stay whole, and long ones keep a width to be read in. */
+.bk-table :is(th, td) { white-space: nowrap; }
+.bk-table :is(th, td).long { min-width: 11em; white-space: normal; overflow-wrap: anywhere; }
 .bk-table table, .bk-chart table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .bk-table :is(th, td), .bk-chart :is(th, td) { text-align: start; vertical-align: top; padding: 9px 0; padding-inline-end: 16px; border-bottom: 1px solid var(--p6); font-weight: 400; }
 .bk-table thead th { color: var(--soft); font-weight: 500; } .bk-table tbody td:first-child, .bk-table tfoot td { font-weight: 600; } .bk-table tbody tr:last-child td { border-bottom-color: var(--p7); }
 .bk-table :is(th, td):last-child, .bk-chart td:last-child { padding-inline-end: 0; }
-.bk-table caption { padding-bottom: 6px; text-align: start; font-size: 14px; line-height: 1.45; color: var(--soft); }
 .right { text-align: right !important; font-variant-numeric: tabular-nums; } .center { text-align: center !important; }
 
 .bk-schedule > div { display: grid; grid-template-columns: auto repeat(var(--lanes), minmax(128px, 1fr)); grid-template-rows: auto var(--rows); column-gap: 10px; overflow-x: auto; }
@@ -919,8 +937,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 .bk-chart > b { font-weight: 600; } .bk-chart > b + figcaption { margin-top: -8px; }
 .bk-chart summary { display: inline-flex; align-items: center; min-height: 32px; font-size: 13px; color: var(--soft); cursor: pointer; }
-.bk-bars { display: grid; gap: 10px; } .bk-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font-size: 14px; }
-.bk-bars i { grid-column: 1 / -1; height: 8px; margin-left: var(--from); width: max(2px, var(--long)); border-radius: 0 4px 4px 0; background: var(--indigo); transform-origin: 0 50%; animation: grown .8s calc(sibling-index() * 90ms) var(--in) backwards; }
+.bk-bars { display: grid; gap: 10px; } .bk-bars li { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px 12px; font-size: 14px; } .bk-bars span, .bk-chart th, .bk-plot .xs span { min-width: 0; overflow-wrap: anywhere; }
+/* A number is never broken: where it has no room beside its label it goes under it. The bar is always on a line of its own. */
+.bk-bars li > span:first-child { flex: 1 1 7em; } .bk-bars li > .right { white-space: nowrap; } .bk-bars li::before { content: ""; order: 1; flex-basis: 100%; }
+.bk-bars i { order: 2; flex: none; margin-right: auto; height: 8px; margin-left: var(--from); width: max(2px, var(--long)); border-radius: 0 4px 4px 0; background: var(--indigo); transform-origin: 0 50%; animation: grown .8s calc(sibling-index() * 90ms) var(--in) backwards; }
 @keyframes enters { from { opacity: 0; } }
 @keyframes grown { from { transform: scaleX(0); } }
 .bk-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 10px; }
@@ -933,9 +953,16 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-plot .under { fill: color-mix(in oklab, var(--indigo) 10%, transparent); }
 .bk-plot s { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--p8); }
 .bk-plot .field > i { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 99px; background: var(--copper); border: 2.5px solid var(--raised); transition: left .12s var(--in), top .12s var(--in); }
-.bk-plot .xs { grid-column: 2; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--soft); }
+.bk-plot .xs { grid-column: 2; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--soft); } .bk-plot .xs span:last-child { text-align: end; }
 @keyframes along { from { clip-path: inset(-10px 100% -10px -10px); } to { clip-path: inset(-10px -10px -10px -10px); } }
 .bk-drawn { overflow-x: auto; min-height: 60px; }
+/* What is wider than its place fades where there is more of it. */
+@supports (animation-timeline: scroll()) {
+  :is(.bk-table, .bk-drawn) { mask: linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
+  /* The times of a schedule stay at its left edge, so only the right fades. */
+  .bk-schedule > div { mask: linear-gradient(90deg, #000 calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
+  :is(.bk-table, .bk-drawn, .bk-schedule > div):focus-visible { mask: none; }
+}
 
 .bk-note { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 14px 16px; border-radius: 16px; background: var(--p4); overflow-wrap: anywhere; }
 .bk-note[data-mark] { background: color-mix(in oklab, var(--hue) 10%, var(--raised)); } .bk-note:is([data-mark=care], [data-mark=late]) { background: var(--copper-w); } .bk-note[data-mark=risk] { background: var(--bad-w); }
@@ -949,13 +976,19 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-more details::details-content { height: 0; overflow: clip; transition: height .28s var(--in), content-visibility .28s allow-discrete; } .bk-more details[open]::details-content { height: auto; }
 .both { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .both .small { display: block; }
 
+@container (min-width: 561px) and (max-width: 719px) { .doc .bk-compare:has(> li:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; } }
 @container (max-width: 560px) {
   .covered > :is(h1, p) { max-width: none; } .covered::after { background: var(--wash); }
   .doc { gap: 24px; }
   .bk-plan.mapped { grid-template-columns: minmax(0, 1fr); } .bk-plan.mapped .bk-ground { order: -1; min-height: 0; height: 240px; } .bk-plan.mapped .bk-near { position: static; height: 100%; }
   .bk-plan.timed > ol { grid-template-columns: 0 12px minmax(0, 1fr); column-gap: 7px; } .bk-plan.timed > ol > li { gap: 0 7px; } .bk-when { grid-area: 1 / 3; padding: 2px 0 0 6px; } .bk-plan.timed > ol > li > div { padding-left: 6px; } .bk-plan.timed > ol > li:has(.bk-when) > div { grid-area: 2 / 3; padding-top: 0; } .bk-knot { grid-row: 1 / span 2; }
   .doc .bk-compare { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 12px; } .doc .bk-compare > li { grid-row: auto; grid-template-rows: none; }
-  .bk-grid:not(:has(> .bk-panel > :not(.bk-figure))) { grid-template-columns: minmax(0, 1fr); } .bk-grid:not(:has(> .bk-panel > :not(.bk-figure))) > .bk-panel { padding-inline: 0; }
+  .doc .bk-panel .bk-compare > li { border-left: 0; border-top: 1px solid var(--p6); } .doc .bk-panel .bk-compare > li:first-child { border-top: 0; }
+  /* A card holds two options side by side; three or four go two by two. */
+  .card .bk-compare:has(> li:nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+  .bk-gallery:is([data-many="3"], [data-many="4"]):has(figcaption) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bk-gallery:is([data-many="3"], [data-many="4"]):has(figcaption) > figure:first-child { grid-area: auto; grid-column: 1 / -1; grid-template-rows: minmax(160px, 44cqi) auto; }
+  .bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))), .bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))):has(> :nth-child(4):last-child) { grid-template-columns: minmax(0, 1fr); }
   .bk-facts > div { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .bk-top .long { display: none; } .bk-top .short { display: inline !important; } .bk-top > .small:not(:has(+ .ring)) { flex: 0 1 auto; text-align: start; }
   /* No room for an axis: each lane's blocks one under the other, their times in words. */
@@ -965,7 +998,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 /* a document over the whole screen, one section at a time */
 .slides { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; background: none; color: var(--ink); }
-.stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; background: var(--raised); }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100%; background: var(--raised); }
 .slide { container: sheet / inline-size; overflow-y: auto; overscroll-behavior: contain; outline: 0; }
 .slide > div { min-height: 100%; animation: vt-in .24s var(--in); }
 .slide > .doc { max-width: 1040px; margin: 0 auto; align-content: safe center; }
@@ -997,17 +1030,22 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .docsheet *, .docsheet *::before, .docsheet *::after { animation: none !important; transition: none !important; }
   .doc { padding: 0; font-size: 11pt; } .doc .covered { margin: 0; border-radius: 16px; overflow: hidden; }
   .doc, .bk-section { display: block; } .doc > * + *, .bk-section > * + * { margin-top: 18px; }
+  /* There is no gap on paper for a heading's line to be drawn up into. */
+  .bk-section > :is(h2, h3, h4, h5, h6) + p.soft { margin-top: 4px; }
   .digit i { transform: translateY(calc(var(--d) * -1.3em)); }
   .bk-panel, .bk-plan.mapped, .bk-compare, .bk-compare > li, .bk-row, .bk-facts > div, .bk-plan li, .bk-lane, .bk-span, .bk-note, .bk-figure, .bk-map, .bk-gallery, .bk-diagram, .bk-chart, .bk-more summary, tr { break-inside: avoid; }
-  :is(h1, h2, h3, h4, h5, h6), .bk-top, figcaption, summary { break-after: avoid; } thead { display: table-header-group; }
-  .bk-table, .bk-drawn, .bk-code pre, .bk-schedule > div { overflow: visible; } .bk-code pre, .bk-diagram pre { white-space: pre-wrap; overflow-wrap: anywhere; } .bk-table :is(th, td) { overflow-wrap: anywhere; font-size: 9.5pt; } .bk-table .right { overflow-wrap: normal; }
+  :is(h1, h2, h3, h4, h5, h6), .bk-top, .bk-captioned > p, figcaption, summary { break-after: avoid; } thead { display: table-header-group; }
+  .bk-table, .bk-drawn, .bk-code pre, .bk-schedule > div { overflow: visible; } .bk-code pre, .bk-diagram pre { white-space: pre-wrap; overflow-wrap: anywhere; } .bk-table :is(th, td) { font-size: 9.5pt; white-space: normal; word-break: keep-all; } .bk-table :is(th, td).long { min-width: 0; word-break: normal; }
+  /* Paper does not scroll: nothing fades, and a table of many columns breaks its words to fit. */
+  .bk-table, .bk-drawn, .bk-schedule > div { mask: none; }
+  .bk-table table:has(tr > :nth-child(7)) :is(th, td) { word-break: normal; }
   .bk-drawn { --least: 0px; } .bk-drawn[data-dark], .docsheet .picture > img[data-dark] { filter: invert(1) hue-rotate(180deg); }
   /* The browser's own print waits for nothing: where a map is not drawn yet there are its words, and no frame for it. */
   .bk-plan.mapped:not(:has(.picture > img)) { grid-template-columns: minmax(0, 1fr); } .bk-plan .bk-ground:not(:has(.picture > img)) { padding: 0 14px 12px; order: 1; }
   .bk-ground:not(:has(.picture > img)) { height: auto !important; min-height: 0 !important; background: none; border: 0; border-radius: 0; } .bk-ground:not(:has(.picture > img)) :is(.bk-near, .picture, .bk-lost) { position: static; height: auto; min-height: 0; padding: 0; background: none; text-align: start; place-items: start; }
   .bk-more details::details-content { height: auto; content-visibility: visible; } .bk-more summary .i, .bk-row .ring, .bk-pictures .ib { display: none; }
   .bk-row .tag, .bk-tags .tag { max-width: none; }
-  .bk-compare { display: flex; } .bk-compare > li { flex: 1; grid-template-rows: none; align-content: start; } .bk-compare > li[data-best] { box-shadow: none; }
+  .bk-compare { display: flex; flex-wrap: wrap; row-gap: 12px; } .bk-compare > li { flex: 1 1 140px; grid-template-rows: none; align-content: start; } .bk-compare > li[data-best] { box-shadow: none; }
   /* Paper has no width to spare for an axis with many lanes, so each is one under the other with its times in words. */
   .bk-schedule > div { display: grid; grid-template: none; gap: 8px; } .bk-schedule time, .bk-lane > i { display: none; } .bk-lane { display: grid; gap: 5px; padding: 10px; border: 1px solid var(--p6); border-radius: 12px; } .bk-lane > b { grid-area: auto; padding: 0; } .bk-lane > .bk-span { grid-area: auto !important; margin: 0; }
   .docsheet a[data-print-href]::after { content: " (" attr(data-print-href) ")"; font-size: .85em; color: var(--soft); overflow-wrap: anywhere; }

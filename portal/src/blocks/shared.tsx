@@ -9,8 +9,10 @@ import type { Mark } from "./blocks";
 import { whenCalm } from "./calm";
 
 export type Blob = Schemas["DocumentBlobRef"];
-/** What is being read: the document its ticks are kept for, and where its pictures are fetched. */
-export const Reading = createContext<{ id: string | null; blobs: Blob[] }>({ id: null, blobs: [] });
+/** What is being read: the document, or the message a card came in, whose ticks these are, and where its pictures are fetched. */
+export const Reading = createContext<{ id: string | null; blobs: Blob[]; ticks?: string }>({ id: null, blobs: [] });
+/** Whether it is an earlier version of a document that is being read. */
+export const Past = createContext(false);
 /** Whether a block already stands on a panel, so that nothing draws another inside it. */
 export const Inside = createContext(false);
 /** How deep the next heading is. */

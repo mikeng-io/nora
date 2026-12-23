@@ -152,8 +152,49 @@ const STORED: Record<string, { props: object; children: object[] }> = {
   },
 };
 
+/** A group's own matters in Traditional Chinese: its text may break between any two characters, which tables, figures and names must survive. */
+const dinner = (): Root => ({
+  type: "Page",
+  props: { title: "年廿八大掃除同團年飯安排：分工、座位同預算", subtitle: "朝早掃除，夜晚食飯，有改動喺群組講一聲" },
+  children: [
+    { type: "Grid", props: { columns: 4 }, children: [
+      { type: "Figure", props: { label: "預算", value: "HK$12,800" } },
+      { type: "Figure", props: { label: "已經使咗", value: "HK$9,460", detail: "訂金同乾貨" } },
+      { type: "Figure", props: { label: "每人分擔", value: "HK$1,066" } },
+      { type: "Figure", props: { label: "上次結餘", value: "−HK$1,200", mark: "care" } },
+    ] },
+    { type: "Section", props: { title: "邊個做乜" }, children: [
+      { type: "Table", props: { caption: "大掃除輪值表", columns: ["日期", "負責人", "工作", "開始時間", "要買嘅嘢", "費用"], align: ["left", "left", "left", "left", "left", "right"], rows: [
+        ["2月14日（星期六）", "陳樂兒", "抹窗同洗窗簾", "上午九點", "玻璃水、舊報紙", "HK$120"],
+        ["2月15日（星期日）", "黃子軒", "清雪櫃、丟過期食物", "上午十點半", "垃圾袋", "HK$45"],
+        ["2月16日（星期一）", "李詠琳同阿謙", "廚房油污", "下晝兩點", "除油劑、百潔布", "HK$230"],
+      ], footer: ["合計", "", "", "", "", "HK$395"] } },
+      { type: "Schedule", props: { caption: "年廿八當日", start: "09:00", end: "22:00", lanes: [
+        { name: "樂兒", blocks: [{ from: "09:00", to: "12:00", title: "抹窗同洗窗簾", note: "記得開窗吹乾" }, { from: "18:00", to: "22:00", title: "團年飯" }] },
+        { name: "子軒", blocks: [{ from: "10:30", to: "13:00", title: "清雪櫃" }, { from: "15:00", to: "17:00", title: "攞盆菜", mark: "late", note: "五點前要攞" }] },
+        { name: "詠琳", blocks: [{ from: "14:00", to: "17:30", title: "廚房油污" }, { from: "18:00", to: "22:00", title: "團年飯" }] },
+      ] } },
+    ] },
+    { type: "Section", props: { title: "使咗幾多" }, children: [
+      { type: "Chart", props: { kind: "donut", unit: "HK$", caption: "團年飯嘅錢去咗邊", data: [{ label: "盆菜連配菜", value: 6200 }, { label: "飲品同生果", value: 1480 }, { label: "年花同揮春", value: 980 }, { label: "清潔用品", value: 800 }] } },
+      { type: "Chart", props: { kind: "bar", unit: "HK$", caption: "各人代支之後嘅找數", data: [{ label: "樂兒", value: 1340 }, { label: "子軒", value: -420 }, { label: "詠琳", value: -920 }] } },
+      { type: "Facts", props: { items: [{ label: "盆菜訂金", value: "HK$2,000，已經畀咗", mark: "good" }, { label: "尾數", value: "攞嗰日付現金，唔收支票", mark: "care" }, { label: "取消限期", value: "2月11日之前", mark: "late" }] } },
+    ] },
+    { type: "Section", props: { title: "座位同清單" }, children: [
+      { type: "List", props: { title: "團年飯座位", seats: 4, groups: [
+        { title: "大枱", note: "近窗口", rows: [{ title: "樂兒", answer: "yes" }, { title: "子軒", answer: "yes", note: "唔食牛" }, { title: "詠琳", answer: "maybe" }, { title: "阿謙", answer: "none" }, { title: "嘉怡姨姨", answer: "no", note: "返咗鄉下" }] },
+        { title: "細枱", rows: [{ title: "婆婆", answer: "yes" }, { title: "表妹", answer: "no" }] },
+      ] } },
+      { type: "List", props: { title: "出發前要買齊", rows: [{ title: "盆菜爐同石油氣罐", who: "子軒", tick: true }, { title: "紙碗、紙杯、公筷同廚房紙", who: "詠琳", tick: true }, { title: "利是封", tick: true }] } },
+      { type: "Note", props: { title: "大廈電梯年廿八下晝維修", text: "兩點至四點只得一部電梯，搬嘢要預早。", mark: "care" } },
+      { type: "More", props: { items: [{ title: "落雨點算？", text: "照舊喺屋企食，年花改為年廿九先去買。" }] } },
+    ] },
+  ] satisfies Node[],
+});
+
 /** What a version of a document holds, as Nora's store would give it. */
 export function written(id: string, revision: number, now: Date): { [key: string]: unknown } {
+  if (id === "doc-dinner") return { blocks: 1, root: dinner() };
   if (id !== "doc-hill") return { version: 1, root: { type: "Page", ...STORED[id]! } };
   if (revision > 2) return { blocks: 1, root: walk(now) };
   return { version: 1, root: { type: "Page", ...walkBefore, children: revision === 2 ? walkBefore.children : walkBefore.children.slice(0, 2) } };
