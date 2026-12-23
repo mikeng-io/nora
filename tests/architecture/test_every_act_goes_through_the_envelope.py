@@ -228,12 +228,17 @@ ORY_OWN_RECORDS = {
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.set_state request": 1,
-        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient._set_trait request": 1, "KratosClient.list_sessions request": 1,
         "KratosClient.drop_sessions request": 1, "KratosClient.drop_session request": 1,
         "KratosClient.create_recovery_code request": 1,
         "KratosPublicClient.whoami request": 1,
         "KratosPublicClient.complete_recovery_code request": 1,
         "KratosPublicClient.logout request": 1,
+    },
+    "infra/ory/kratos_proofs.py": {
+        "KratosProofClient.proofs request": 1, "KratosProofClient.set_labels request": 1,
+        "KratosProofClient.remove_totp request": 1, "KratosProofClient._begin request": 1,
+        "KratosProofClient._submit request": 1,
     },
 }
 
@@ -360,6 +365,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
+ 'infra/sql/changes.py': {'publish_alone publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,

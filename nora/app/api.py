@@ -366,15 +366,10 @@ def public_routes(
     if exports is not None:
         if topology is None or authority is None:
             raise ValueError("exports, topology and authority must be provided together")
-        routes.append(
-            computer_exports_route(
-                store=exports,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-                room_label=room_label,
-            )
-        )
+        routes.append(computer_exports_route(
+            store=exports, room_label=room_label, named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority),
+        ))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
         if (
             presence is None
