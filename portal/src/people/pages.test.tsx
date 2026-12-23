@@ -1,0 +1,206 @@
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, params, className }: { children: ReactNode; to: string; params?: { id: string }; className?: string }) => <a className={className} href={to.replace("$id", params?.id ?? "")}>{children}</a>,
+  useNavigate: () => () => {},
+}));
+
+let root: Root, box: HTMLElement, client: QueryClient;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  document.body.append((box = document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+/** The page's modules, afresh, over the sample or over Nora as she answers on master; `before` changes what they answer. */
+async function open(page: "person" | "room", id: string, { real = false, waits = true, before }: { real?: boolean; waits?: boolean; before?: (m: Awaited<ReturnType<typeof modules>>) => void } = {}) {
+  if (real) vi.stubEnv("VITE_NORA_DATA", "api");
+  const m = await modules();
+  if (real) vi.stubGlobal("fetch", (asked: Request) => m.sampleFetch(asked));
+  before?.(m);
+  m.session.set({ ...m.session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  client = m.newCache();
+  root = createRoot(box);
+  /** The frame's read of where people are, without which nobody is anywhere. */
+  const Beside = () => (m.useSignalRead(), null);
+  await act(async () => root.render(<QueryClientProvider client={client}><Beside />{page === "person" ? <m.PersonPage id={id} /> : <m.RoomPage id={id} />}</QueryClientProvider>));
+  if (!waits) return m;
+  await sees(() => expect([client.isFetching(), !!box.querySelector("h1, .nothing")]).toEqual([0, true]));
+  // What one read found may set another off, and an answer is told a moment after it came.
+  await act(async () => { await new Promise((told) => setTimeout(told)); });
+  await sees(() => expect(client.isFetching()).toBe(0));
+  return m;
+}
+async function modules() {
+  return {
+    PersonPage: (await import("./PersonPage")).PersonPage,
+    RoomPage: (await import("../rooms/RoomPage")).RoomPage,
+    newCache: (await import("../api/cache")).newCache,
+    session: (await import("../shell/session")).session,
+    proposed: (await import("../api/proposed")).proposed,
+    demo: (await import("../api/demo")).demo,
+    sampleFetch: (await import("../api/sample/fetch")).sampleFetch,
+    useSignalRead: (await import("../circle/signal")).useSignalRead,
+    client: await import("../api/client"),
+  };
+}
+const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const all = (what: string, within: ParentNode = box) => [...within.querySelectorAll(what)].map((e) => e.textContent!);
+const section = (name: string) => [...box.querySelectorAll(".blk")].find((b) => b.querySelector("h2")?.textContent === name);
+const rows = (name: string) => [...(section(name)?.querySelectorAll(".li > div > b") ?? [])].map((b) => b.textContent);
+const now = async () => new Date().toISOString();
+
+test("on another's page a row says what they answered, leaves out what they will miss, and asks the viewer nothing", async () => {
+  await open("person", "person-mei");
+  await sees(() => expect(rows("Coming up")).toEqual(["Print night", "Dinner for eight"]));
+  expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei", "Going"]);
+  await act(async () => root.unmount());
+  // Theo made the football, which the viewer has yet to answer.
+  await open("person", "person-theo");
+  await sees(() => expect(rows("Coming up")).toContain("Football"));
+  expect(box.querySelector("[role=group]")).toBeNull();
+});
+
+test("on one's own page the answer is still asked for, the page has one's name and offers to ask nothing about them", async () => {
+  await open("person", "person-you");
+  await sees(() => expect(box.querySelector("[role=group]")).not.toBeNull());
+  expect([all("h1"), all(".top button")]).toEqual([["Ines"], []]);
+});
+
+test("a person is read by themselves, so one missing from a list that came short is not called not there", async () => {
+  await open("person", "person-theo", { before: (m) => vi.spyOn(m.proposed, "people").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: [{ id: "person-you", name: "Ines" }] })) });
+  expect([all("h1"), all(".nothing")]).toEqual([["Theo"], []]);
+});
+
+test("a person Nora does not have for the viewer is not there, and one she cannot read is not called that", async () => {
+  await open("person", "person-nobody");
+  expect(all(".nothing")).toEqual(["This person is not there for you."]);
+  await act(async () => root.unmount());
+  await open("person", "person-theo", { before: (m) => vi.spyOn(m.proposed, "person").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null })) }).catch(() => {});
+  await sees(() => expect(box.querySelector(".note.bad")).not.toBeNull());
+  expect(all(".nothing")).toEqual([]);
+});
+
+test("where no route gives a person, their page is their name, the threads that name them and one quiet line", async () => {
+  for (const [id, name] of [["person-you", "Ines"], ["person-theo", "Theo"]] as const) {
+    await open("person", id, { real: true });
+    await sees(() => expect(rows("Threads")).toContain("Find a place for Wednesday's dinner"));
+    expect([all("h1"), all(".blk h2"), all(".in > p"), all(".note"), all(".cols, .top button, .scene, .top p")]).toEqual([[name], ["Threads"], ["Nothing more can be shown here yet."], [], []]);
+    await act(async () => root.unmount());
+    vi.resetModules();
+  }
+  root = createRoot(box);
+});
+
+/** The threads' own answer, changed or held back before the page has it. */
+const threadsAnswer = (change: (payload: object) => object, held?: Promise<void>) => (m: Awaited<ReturnType<typeof modules>>) => {
+  const get = m.client.api.GET.bind(m.client.api) as (...a: unknown[]) => Promise<{ data: { payload: object }; response: Response }>;
+  vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
+    const answer = await get(path, ...rest);
+    if (path !== "/v1/graph/threads") return answer;
+    await held;
+    return { ...answer, data: { ...answer.data, payload: change(answer.data.payload) } };
+  }) as never);
+};
+
+test("threads that were not all read are not called none", async () => {
+  await open("person", "person-you", { before: threadsAnswer((payload) => ({ ...payload, items: [], complete: false })) });
+  expect(all("p", section("Threads")!)).toEqual(["There is more than could be shown here."]);
+});
+
+test("that nothing more can be shown is said only once the threads have answered", async () => {
+  let answer!: () => void;
+  const held = new Promise<void>((now) => { answer = now; });
+  await open("person", "person-you", { real: true, waits: false, before: threadsAnswer((payload) => payload, held) });
+  await sees(() => expect([all("h1"), section("Threads")?.querySelector(".tacked") != null]).toEqual([["Ines"], true]));
+  expect(all(".in > p")).toEqual([]);
+  await act(async () => answer());
+  await sees(() => expect(all(".in > p")).toEqual(["Nothing more can be shown here yet."]));
+});
+
+test("a large room shows its first eight people, and the rest on request with the keyboard on the first of them", async () => {
+  const forty = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, name: `Member ${i + 1}` }));
+  await open("room", "room-hikers", { before: (m) => vi.spyOn(m.proposed, "roomPeople").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: forty })) });
+  await sees(() => expect(rows("People")).toHaveLength(8));
+  const more = box.querySelector<HTMLButtonElement>(".show-all")!;
+  expect(more.textContent).toBe("Show all 40");
+  await act(async () => more.click());
+  expect([rows("People").length, box.querySelector(".show-all"), document.activeElement?.querySelector("b")?.textContent]).toEqual([40, null, "Member 9"]);
+});
+
+test("a map picture that cannot be drawn says so", async () => {
+  const m = await open("person", "person-theo");
+  await sees(() => expect(box.querySelector(".scene .picture")).not.toBeNull());
+  await act(async () => m.demo.offline.set(true));
+  expect(all(".scene .no-picture")).toEqual(["The map can't be drawn right now."]);
+  await act(async () => m.demo.offline.set(false));
+});
+
+test("in a room of today what is served is shown, and the rest is named once", async () => {
+  await open("room", "room-hikers", { real: true });
+  await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday"]));
+  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, Coming up, and Files."], [], ["Documents"], []]);
+});
+
+test("a room's papers are matched by its name only where the name tells which room, so never another's", async () => {
+  type Rooms = { payload: { items: { id: string; name: string | null }[] } };
+  for (const rename of [(n: string) => (n === "room-hikers" ? null : "Flat 12"), () => "Sunday hikers"]) {
+    await open("room", "room-hikers", { before: (m) => {
+      const get = m.client.api.GET.bind(m.client.api) as (...a: unknown[]) => Promise<{ data: unknown; response: Response }>;
+      vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
+        const answer = await get(path, ...rest);
+        const renamed = (r: { id: string }) => ({ ...r, name: rename(r.id) });
+        if (path === "/v1/management/rooms") return { ...answer, data: { ...(answer.data as Rooms), payload: { ...(answer.data as Rooms).payload, items: (answer.data as Rooms).payload.items.map(renamed) } } };
+        if (path === "/v1/management/rooms/{id}") return { ...answer, data: { ...(answer.data as object), payload: renamed((answer.data as { payload: { id: string } }).payload) } };
+        return answer;
+      }) as never);
+    } });
+    await sees(() => expect(all("p", section("Documents")!)).toEqual(["It can't be told yet which documents belong to this room."]));
+    expect(rows("Documents")).toEqual([]);
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    vi.resetModules();
+  }
+  root = createRoot(box);
+});
+
+test("a file leads to the document it came from, and one with none is not drawn as a link", async () => {
+  await open("room", "room-hikers", { before: (m) => vi.spyOn(m.proposed, "files").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: [
+    { id: "a", name: "of-a-document.pdf", kind: "export", size: 1, room: "Sunday hikers", at: await now(), document: "doc-hill" },
+    { id: "b", name: "on-its-own.jpg", kind: "attachment", size: 1, room: "Sunday hikers", at: await now(), document: null },
+  ] })) });
+  await sees(() => expect(rows("Documents")).toContain("on-its-own.jpg"));
+  const row = (name: string) => [...section("Documents")!.querySelectorAll(".li")].find((l) => l.querySelector("b")!.textContent === name)!;
+  expect([row("of-a-document.pdf").getAttribute("href"), row("on-its-own.jpg").tagName]).toEqual(["/documents/doc-hill", "DIV"]);
+});
+
+test("a week that cannot be read says so where what is coming would stand, on a room's page and a person's", async () => {
+  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapWeek").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
+  for (const [page, id] of [["room", "room-hikers"], ["person", "person-theo"]] as const) {
+    await open(page, id, { before: unread });
+    await sees(() => expect(all(".note.bad span")).toEqual(["The map can't be read right now."]));
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    vi.resetModules();
+  }
+  root = createRoot(box);
+});
+
+test("who is in a room shows under its name, and leads to the list of them", async () => {
+  await open("room", "room-hikers");
+  await sees(() => expect(box.querySelector(".who-here")).not.toBeNull());
+  expect(box.querySelector(".who-here")!.getAttribute("aria-label")).toBe("Who is here: You, Theo, Mei, and Ravi");
+  await act(async () => box.querySelector<HTMLButtonElement>(".who-here")!.click());
+  expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["H2", "People"]);
+});
