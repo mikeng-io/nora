@@ -92,7 +92,7 @@ test("what is not there, cannot be read or is refused is said, each in its own w
   await act(async () => root.unmount());
   demo.offline.set(true);
   await open("/documents/doc-hill");
-  await shows(() => expect(box.querySelector(".note.bad")?.textContent).toBe(t("read.cantRead", { what: t("read.document") })));
+  await shows(() => expect(box.querySelector(".note.bad p")?.textContent).toBe(t("read.cantRead", { what: t("read.document") })));
   await act(async () => { root.unmount(); demo.offline.set(false); });
   const item = merged.documentItem("doc-hill")!;
   vi.spyOn(merged, "documentItem").mockReturnValue({ ...item, payload: { ...item.payload!, spec: { version: 1, root: { type: "Script" } } } } as never);

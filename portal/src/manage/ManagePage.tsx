@@ -9,6 +9,7 @@ import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
 import { ProofAsked } from "../shell/proof";
+import { Nothing } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, type Who } from "./access";
 import { Board, called, nameOf } from "./Board";
@@ -51,9 +52,9 @@ export function ManagePage({ view }: { view: View }) {
         ))}
       </nav>
       {view === "status"
-        ? <Held read={health} what={t("read.health")} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
+        ? <Held read={health} what={t("read.health")} many={6} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
         : (
-          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
+          <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
         )}
       <ProofAsked />
     </div>

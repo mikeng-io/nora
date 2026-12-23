@@ -1,7 +1,18 @@
-import type { ReactNode } from "react";
-import { SignedOut, Unavailable } from "../api/client";
+import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/react-query";
+import type { ComponentProps, ReactNode } from "react";
+import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { t } from "../i18n";
+import { Nothing, Waiting } from "../shell/states";
 import { clock } from "../time";
+
+/** A read on the page that failed, and may do better when it is made again. */
+const failed: QueryFilters = { type: "active", predicate: ({ state: { error } }) => !!error && !(error instanceof Unserved) };
+
+/** Asks again for everything on the page that cannot be read, for one reason mostly keeps all of it. */
+function Again() {
+  const client = useQueryClient(), asking = useIsFetching(failed) > 0;
+  return <button className="b sm" disabled={asking} onClick={() => void client.refetchQueries(failed)}>{t("lost.again")}</button>;
+}
 
 /** Says why a read is missing, and how old what is still shown is. */
 export function ReadNotice({ error, what, shownAt }: { error: unknown; what: string; shownAt?: number | undefined }) {
@@ -9,20 +20,26 @@ export function ReadNotice({ error, what, shownAt }: { error: unknown; what: str
   if (error instanceof SignedOut) return <p className="note bad" role="status">{t("read.signedOut")}</p>;
   const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
   const tail = shownAt && t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) });
-  return <p className="note bad" role="status">{tail ? lead + t("join.sentences") + tail : lead}</p>;
+  return (
+    <div className="note bad" role="status">
+      <p>{tail ? lead + t("join.sentences") + tail : lead}</p>
+      {!(error instanceof Unserved) && <Again />}
+    </div>
+  );
 }
 
 type Reading<T> = { data?: { payload: T | null } | undefined; error: unknown; dataUpdatedAt: number };
 const listed = (payload: unknown) => (Array.isArray(payload) ? payload : (payload as { items?: unknown[] } | null)?.items);
 
-/** What a read holds, or why it cannot be shown. That there is nothing is said only once Nora has answered so. */
-export function Held<T>({ read, what, none, children }: { read: Reading<T>; what: string; none?: string; children: (payload: T) => ReactNode }) {
+/** What a read holds, or why it cannot be shown, and until then its shape. That there is nothing is said only once Nora has answered so. */
+export function Held<T>({ read, what, none, like, many, children }: { read: Reading<T>; what: string; none?: string; children: (payload: T) => ReactNode } & Pick<ComponentProps<typeof Waiting>, "like" | "many">) {
   const payload = read.data?.payload;
   const empty = payload === null || listed(payload)?.length === 0;
   return (
     <>
       <ReadNotice error={read.error} what={what} shownAt={read.data ? read.dataUpdatedAt : undefined} />
-      {empty ? none && <p className="soft">{none}</p> : payload && children(payload)}
+      {!read.data && !read.error && <Waiting what={what} like={like} many={many} />}
+      {empty ? <Nothing>{none ?? t("read.nothing")}</Nothing> : payload && children(payload)}
       {(payload as { complete?: boolean } | null | undefined)?.complete === false && <p className="small soft">{t("read.partly")}</p>}
     </>
   );

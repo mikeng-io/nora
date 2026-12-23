@@ -18,6 +18,7 @@ import { Pane, Row } from "../shell/panes";
 import { Avatar, platformName } from "../shell/people";
 import { signedOut } from "../shell/session";
 import { unitsOf } from "../threads/data";
+import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { Portrait } from "./Portrait";
@@ -39,6 +40,7 @@ export function YouPage() {
     <div className="in wide">
       <Portrait />
       <ReadNotice error={rooms.error} what={t("read.beliefs")} />
+      {rooms.isPending && <Waiting what={t("read.beliefs")} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />
@@ -154,6 +156,7 @@ function Accounts() {
   return (
     <Pane title={t("you.accounts")} note={t("you.accountsNote")}>
       <ReadNotice error={accounts.error} what={t("read.accounts")} />
+      {accounts.isPending && <Waiting what={t("read.accounts")} />}
       {accounts.data?.payload?.items.map((a) => <Row key={a.id} mark={<Brand of={a.platform} />} name={platformName(a.platform)} line={a.label ?? ""} />)}
     </Pane>
   );
@@ -179,6 +182,7 @@ function Devices() {
   return (
     <Pane title={t("you.devices")}>
       <ReadNotice error={sessions.error} what={t("read.devices")} />
+      {sessions.isPending && <Waiting what={t("read.devices")} />}
       {failure}
       {sessions.data?.payload?.items.map((s) => (
         <div key={s.id}>

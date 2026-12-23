@@ -337,7 +337,7 @@ test("that no more of those with a name can be read is said once, where the butt
 
 test("where it cannot be read who looks after the unit, that is said", async () => {
   await real({}, (url) => (url.searchParams.has("action") ? new Response("", { status: 503 }) : null));
-  await sees(() => expect(box.querySelector(".top .note.bad")!.textContent).toBe("Who looks after it can't be read right now."));
+  await sees(() => expect(box.querySelector(".top .note.bad p")!.textContent).toBe("Who looks after it can't be read right now."));
   expect(box.querySelector(".top")!.textContent).not.toContain("Looked after by");
   expect(knots("Lin")[1]).toBe("talk");
 });
@@ -668,6 +668,6 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
 
 test("the page's own tab shows whether all of Nora works, in words as well", async () => {
   await open("rooms");
-  await sees(() => expect(box.querySelector(".tabs .lamp")!.getAttribute("aria-label")).toBe("Social reading is slow."));
+  await sees(() => expect(box.querySelector(".tabs .lamp")!.getAttribute("aria-label")).toBe("File storage is slow."));
   expect(box.querySelector<HTMLElement>(".tabs .lamp")!.dataset.state).toBe("degraded");
 });

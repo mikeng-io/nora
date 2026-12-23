@@ -8,6 +8,7 @@ import { t, tn } from "../i18n";
 import { useMe } from "../shell/session";
 import { Rosette } from "../thread/Rosette";
 import { Held, ReadNotice } from "../threads/ReadNotice";
+import { Waiting } from "../shell/states";
 import { age, clock } from "../time";
 import { Knots } from "./Knots";
 
@@ -26,8 +27,9 @@ export function NoraPage() {
         <Rosette size={260} />
         <div>
           <h1>Nora</h1>
-          <p className="swap" key={s?.state ?? "none"}>{s ? t(`nora.state.${s.state}`) : t("nora.state.unknown")}</p>
+          <p className="swap" key={s?.state ?? "none"}>{s ? t(`nora.state.${s.state}`) : !state.isPending && t("nora.state.unknown")}</p>
           {s?.next_step && s.next_step_at && <p className="soft"><span className="will-t">{clock(s.next_step_at)}</span> {s.next_step}</p>}
+          {state.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
           <button className="b pri" onClick={() => askAbout(null)}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("nora.talk")}
@@ -38,7 +40,7 @@ export function NoraPage() {
 
       <section className="creed">
         <h2 className="sr">{t("nora.doctrine")}</h2>
-        <Held read={doctrine} what={t("read.doctrine")}>{({ sections }) => sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</Held>
+        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</Held>
       </section>
 
       <section className="blk rise">

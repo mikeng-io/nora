@@ -4,12 +4,13 @@ import { q } from "../api/queries";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { useAct } from "../shell/act";
+import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 
-/** In place of a record: that it cannot be read now, or that the reader may not see it. The rest of its card stands. */
+/** In place of a record: its shape until it is read, that it cannot be read now, or that the reader may not see it. The rest of its card stands. */
 export function Missing({ error, answered, what }: { error: unknown; answered: boolean; what: string }) {
   if (error) return <ReadNotice error={error} what={what} />;
-  return answered && <p className="small soft">{t("card.gone")}</p>;
+  return answered ? <p className="small soft">{t("card.gone")}</p> : <Waiting what={what} many={1} />;
 }
 
 /** Whether an offer still takes a pick. */

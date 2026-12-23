@@ -8,6 +8,7 @@ import { useAct } from "../shell/act";
 import { Avatar, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { unitsOf } from "../threads/data";
+import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
 import { Along } from "./Along";
@@ -34,7 +35,8 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
         <h1>{t("music.title")}</h1>
         {units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
         <ReadNotice error={rooms.error} what={t("read.rooms")} />
-        {rooms.data && !unit && <p className="soft">{t("threads.noRooms")}</p>}
+        {rooms.isPending && <Waiting what={t("read.music")} like="page" many={4} />}
+        {rooms.data && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
       </div>
       {unit && <Group key={unit.id} unit={unit.id} />}
     </div></div>
@@ -57,6 +59,8 @@ function Group({ unit }: { unit: string }) {
     <>
       <div className="mus-said">
         <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
+        {read.isPending && <Waiting what={t("read.music")} like="page" many={4} />}
+        {read.data && !list && <Nothing>{t("music.nothing")}</Nothing>}
         {failure}
       </div>
       {/* Adding is what most people come for, so on a phone it is what they meet first. */}

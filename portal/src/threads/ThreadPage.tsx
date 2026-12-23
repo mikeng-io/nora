@@ -17,6 +17,7 @@ import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { listedThread, threadQuery, titleName } from "./data";
 import { useThreadPlaces } from "./places";
+import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
 
 const step = { "--k": "14px" } as CSSProperties;
@@ -48,20 +49,24 @@ export function ThreadPage({ id }: { id: string }) {
         {t("threads.title")}
       </Link>
       {missing ? (
-        <p className="soft">{t("thread.notThere")}</p>
+        <NotThere>{t("thread.notThere")}</NotThere>
+      ) : !head ? (
+        // It has no name until it is read.
+        <>
+          <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
+          {thread.isPending && <Waiting what={t("read.thread")} like="page" many={4} />}
+        </>
       ) : (
         <>
           <h1 style={{ viewTransitionName: titleName(id) }}>{title}</h1>
-          {head && (
-            <div className="meta" style={{ margin: "12px 0 28px" }}>
-              <Avatars people={head.people} />
-              <span>{names(head.people)}</span>
-              {head.room && <span className="tag">{head.room}</span>}
-              {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
-              {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
-              {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
-            </div>
-          )}
+          <div className="meta" style={{ margin: "12px 0 28px" }}>
+            <Avatars people={head.people} />
+            <span>{names(head.people)}</span>
+            {head.room && <span className="tag">{head.room}</span>}
+            {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
+            {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
+            {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
+          </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           <ReadNotice error={thread.error ? null : beside.error} what={t("read.extra")} />
           <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
@@ -81,6 +86,7 @@ export function ThreadPage({ id }: { id: string }) {
                 </div>
               </div>
             )}
+            {thread.isPending && <Waiting what={t("read.thread")} />}
             {(invite || places.length > 0) && (
               <div className="side">
                 {places.length > 0 && (

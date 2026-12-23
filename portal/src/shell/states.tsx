@@ -1,0 +1,28 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { t } from "../i18n";
+
+/** Since when something on the page is still to come. What takes the place of another goes on in its beat, instead of beginning anew. */
+let began = 0, there = 0;
+
+/** The shape of what Nora is still asked for, tacked where it will be. It shows itself only after a moment, so an answer that is quick is not announced. */
+export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }: { what: string; like?: "list" | "rows" | "leaves" | "words" | "talk" | "page"; many?: number }) {
+  const [since] = useState(() => {
+    if (!there) began = performance.now();
+    return Math.round(began - performance.now());
+  });
+  useEffect(() => { there++; return () => { there--; }; }, []);
+  return (
+    <div className="tacked" data-like={like} style={{ "--since": `${since}ms` } as CSSProperties}>
+      <span className="sr">{t("read.coming", { what })}</span>
+      {Array.from({ length: many }, (_, i) => <i key={i} style={{ "--n": i } as CSSProperties} />)}
+    </div>
+  );
+}
+
+const Thread = ({ d }: { d: string }) => <svg viewBox="0 0 96 36" fill="none" aria-hidden="true"><path d={d} /></svg>;
+
+/** Nora answered, and there is nothing: a thread with nothing on it. */
+export const Nothing = ({ children }: { children: ReactNode }) => <div className="nothing"><Thread d="M2 24C16 4 28 34 44 20S68 4 78 16s-10 16-14 6 14-14 30-8" /><div className="soft">{children}</div></div>;
+
+/** What was asked for by its address is not there, or not for this person: a thread that was cut. */
+export const NotThere = ({ children }: { children: ReactNode }) => <div className="nothing"><Thread d="M2 24C14 6 24 30 38 18m0 0 5-5m-5 5 7 1M94 14C82 28 72 8 58 20m0 0-5 5m5-5-7-1" /><div className="soft">{children}</div></div>;

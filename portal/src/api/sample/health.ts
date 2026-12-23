@@ -16,12 +16,12 @@ const GAPS: Record<string, Gap[]> = {
   "platform.instagram": [["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"]],
   positions: [["unavailable", 29 * DAY, 2.1, "not_answering"], OFF],
   activity: [OFF],
-  social: [["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"], OFF],
+  files: [["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"]],
 };
 /** Hours since each last carried something, and since when it is recorded; these are recorded only since lately. */
 const LATELY = 16 * DAY;
 const PARTS: Record<string, [quiet: number, recorded?: number]> = {
-  "platform.signal": [0.05], "platform.whatsapp": [0.7], "platform.discord": [2.2], "platform.telegram": [31], "platform.instagram": [6], positions: [0.02], activity: [0.3], social: [3.1],
+  "platform.signal": [0.05], "platform.whatsapp": [0.7], "platform.discord": [2.2], "platform.telegram": [31], "platform.instagram": [6], positions: [0.02], activity: [0.3],
   model: [0.05, LATELY], reflection: [20, LATELY], transcription: [27, LATELY], sign_in: [4, LATELY], files: [1.1, LATELY], computer: [52, LATELY],
 };
 

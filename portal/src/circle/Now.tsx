@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { q } from "../api/queries";
+import { Waiting } from "../shell/states";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { Avatar, useNames } from "../shell/people";
@@ -13,7 +14,7 @@ import { useMe } from "../shell/session";
 
 /** The small map in the frame and who is where now; both open Circle. */
 export function NowMap({ map }: { map: boolean }) {
-  const week = useWeek();
+  const week = useWeek(), read = useQuery(q.week);
   const names = useNames();
   signal.use();
   const where = useWhereNow();
@@ -31,6 +32,7 @@ export function NowMap({ map }: { map: boolean }) {
   });
   const near = people.map((p) => p.at);
   const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person_id));
+  if (read.isPending) return <><h2 className="rl">{t("frame.now")}</h2><Waiting what={t("read.whereabouts")} /></>;
   if (!week) return null;
   return (
     <>

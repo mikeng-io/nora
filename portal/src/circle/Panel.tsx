@@ -12,6 +12,7 @@ import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
+import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { known, knownTogether, useWeek, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
@@ -26,7 +27,7 @@ const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", Calendar
 /** Everything on the map, in words: everyone, or the person, place, event or day being looked at. */
 export function Panel() {
   const week = useWeek();
-  const unread = useQuery(q.week).error;
+  const read = useQuery(q.week);
   const { sharing } = signal.use();
   const { who, place, event, adding, day } = view.use();
   // Someone who stops sharing while they are looked at, or of whom it cannot be told, leaves the page with everyone else on it.
@@ -37,7 +38,7 @@ export function Panel() {
   const track = week?.tracks(day).find((tr) => tr.person.id === who);
   const at = place ? week?.placeOf(place) : undefined;
   const coming = week?.events.find((c) => c.event.thread === event);
-  const body = !week ? unread && <ReadNotice error={unread} what={t("read.map")} />
+  const body = !week ? read.error ? <ReadNotice error={read.error} what={t("read.map")} /> : read.data ? <Nothing>{t("circle.nothing")}</Nothing> : <Waiting what={t("read.map")} many={4} />
     : !week.day(day) ? <p className="soft">{t("circle.noDay")}</p>
     : adding ? <Add week={week} kind={adding} />
     : track ? <PersonDay week={week} track={track} />
