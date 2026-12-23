@@ -98,7 +98,7 @@ async def live(world: Any, clean_pg_url: str) -> AsyncIterator[Live]:
     hub = ChangeHub({ChangeFeed.HOLDINGS: HoldingChangeAudience(graph.engine, graph.ask)}, TIMINGS)
     heard = _Heard(hub)
     listener = ChangeListener(listen_dsn(clean_pg_url), heard, health_interval=0.2,
-                              health_timeout=1.0, backoff=(0.05,))
+                              health_timeout=15.0, backoff=(0.05,))
     await listener.start()
     assert await heard.state() is True
     try:

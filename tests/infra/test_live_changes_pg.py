@@ -94,7 +94,7 @@ class OftenChecked(ChangeTimings):
     check is late ends, and a busy machine stalls longer than such a test can wait between two."""
 
     def __post_init__(self) -> None:
-        """Nora's own timings refuse an answer that may come after the next check is due."""
+        """Skip Nora's own rules: they refuse an answer that may come after the next check."""
 
 
 class _Heard:
