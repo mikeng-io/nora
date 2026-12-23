@@ -196,8 +196,11 @@ async def test_what_decodes_holds_no_setting_and_takes_what_it_started_with_it(
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps a limit on memory")
 async def test_decoding_past_the_memory_limit_fails_as_a_try() -> None:
+    # A PNG is decoded whole; a photo shrinks meanwhile and would fit.
+    large = still(6000, 6000, kind="PNG")
     with pytest.raises(MakingFailedError):
-        await SmallCopyProcess(memory=150 * 1024 * 1024).make(still(6000, 6000), video=False)
+        await SmallCopyProcess(memory=150 * 1024 * 1024).make(large, video=False)
+    assert (await SmallCopyProcess().make(large, video=False)).width == limits.LONG_SIDE
 
 
 async def test_each_held_picture_gets_one_copy_made_once_for_every_unit_and_post(

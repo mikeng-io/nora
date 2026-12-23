@@ -394,7 +394,7 @@ def public_routes(
         )
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
-            raise ValueError("subject_claims, screen, topology and authority go together")
+            raise ValueError("claims, screen, topology and authority must be provided together")
         routes.append(
             claims_route(
                 read=subject_claims,

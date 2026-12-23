@@ -13,6 +13,9 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
+from nora.media import GalleryReads
+from nora.media.domain.gallery import MediumKey, PostMedium
+from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
@@ -182,10 +185,42 @@ async def _songs(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _HeldPosts:
+    """A unit's three posts of one picture, and a viewer who may see them all."""
+
+    rows = tuple(PostMedium(
+        key=MediumKey(uuid4(), 1), unit=UNIT, graph_id=f"post-{n}", network="generated",
+        poster="alice", shared_at=ago(hours=n), sha256=f"{n}" * 64, media_type="image/webp",
+        size=9, small=None, width=None, height=None, seconds=None) for n in (1, 2, 3))
+
+    async def page(
+        self, _unit: str, _chosen: Any, *, after: Any, limit: int, texts: bool,
+    ) -> tuple[tuple[PostMedium, ...], bool]:
+        left = [r for r in self.rows if after is None or r.shared_at < after.shared_at]
+        return tuple(left[:limit]), True
+
+    async def read(self, _viewer: str, _unit: str, load: Any, posters: Any, **_: Any) -> Any:
+        loaded = await load()
+        return SeenPosts(loaded, dict.fromkeys(posters(loaded), PostPeople(None, ())),
+                         named=True, complete=True)
+
+
+async def _media(_env: dict[str, Any]) -> list[Page]:
+    held: Any = _HeldPosts()
+    reads = GalleryReads(store=held, posts=held, screen=lambda text: None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_media("alice", unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
     ("files", "exports"): _exports,
+    ("files", "media"): _media,
     ("graph", "messages"): _messages,
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,

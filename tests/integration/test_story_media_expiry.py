@@ -235,6 +235,7 @@ def _production_embedded(world: World) -> EmbeddedFrames | None:
     """The embedding collaborator the production composition wires today."""
     cfg = SimpleNamespace(
         memory=SimpleNamespace(index=SimpleNamespace(embedder_model="a-model")),
+        media=SimpleNamespace(small_copies=False),
         social=SimpleNamespace(
             story_expiry_enabled=True,
             story_media_keep_days=KEEP,
