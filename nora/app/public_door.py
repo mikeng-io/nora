@@ -63,6 +63,7 @@ from nora.people import (
     GrantOperations,
     KratosSessionAuthority,
     KratosSessionOpener,
+    ManagingChangeAudience,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -397,7 +398,8 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,
-                           music=parts.music and parts.music.audience)
+                           music=parts.music and parts.music.audience,
+                           managing=ManagingChangeAudience(topology=topology, authority=authority))
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

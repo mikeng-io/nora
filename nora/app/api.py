@@ -559,6 +559,7 @@ def live_changes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
+    managing: ChangeAudience | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -568,7 +569,8 @@ def live_changes(
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
     is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    is, that of what a person manages when `managing` is. Its one listening connection opens and
+    closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -581,6 +583,8 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    if managing is not None:
+        audiences[ChangeFeed.MANAGING] = managing
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

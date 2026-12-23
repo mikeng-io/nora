@@ -82,8 +82,7 @@ def _gathered(
     services: Mapping[str, frozenset[str]], pending: Mapping[ResourceAddress, frozenset[Subject]],
     actions: frozenset[Action],
 ) -> dict[Subject, list[tuple[str, ShownStatement]]]:
-    """Each holder's statements of `actions`, all when empty, read resource by resource as
-    `statements` reads one."""
+    """Each holder's statements of `actions` (all when empty), as `statements` reads each place."""
     by_place: dict[ResourceAddress, list[HeldStatement]] = {}
     for row in rows:
         by_place.setdefault(row.statement.resource, []).append(row)

@@ -476,8 +476,7 @@ class AuthorityService:
         return None
 
     async def _self_promotion(self, op: Operation) -> Outcome | None:
-        """Nobody gives or denies themselves a management action, or lifts a deny of one.
-        Aliases are folded first; None means no refusal."""
+        """Nobody writes a management action for themselves or lifts a deny of one, by any alias."""
         lifts = (op.kind == "revoke_delegation" and isinstance(op.payload, Delegation)
                  and op.payload.effect is Effect.DENY)
         if (
@@ -532,7 +531,18 @@ class AuthorityService:
         await _finish(
             self._bindings, record, OperationJournalState.COMPLETE, "complete"
         )
+        if isinstance(effect.payload, (AccessChange, Delegation)):
+            await self._tell_in_force(effect.scope, effect.payload.actions)
         return complete()
+
+    async def _tell_in_force(self, scope: Scope, actions: frozenset[Action]) -> None:
+        """The change is whole without it: a notice that is lost is covered by the next read."""
+        try:
+            address = await self._topology.address_of(scope)
+            if address is not None:
+                await self._statements.tell_in_force(address, actions)
+        except Exception as exc:  # noqa: BLE001 — never undo or misname a finished change
+            log.warning("statements in force, notice not sent: %s", type(exc).__name__)
 
     async def _run_step(
         self, record: OperationRecord, step: str, effect: StepEffect

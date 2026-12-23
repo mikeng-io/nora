@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,9 +28,11 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.authentication import PersonSession
+from nora.domain.changes import Change, statement_change
 from nora.domain.managed import AccessQuestion, OutcomeStatus, Verdict
 from nora.infra.ory.keto import KetoClient
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -173,6 +175,49 @@ async def test_what_the_door_changes_holds_in_nora_and_says_who_asked(
         actors = (await conn.execute(sa.select(MANAGED_OPERATION.c.actor).where(
             MANAGED_OPERATION.c.kind.in_(["grant_access", "revoke_access"])))).scalars().all()
     assert actors == ["other"] * 3
+
+
+class _Heard:
+    """What a listening connection hears."""
+
+    def __init__(self) -> None:
+        self.changes: asyncio.Queue[Change] = asyncio.Queue()
+        self.on = asyncio.Event()
+
+    def received(self, change: Change) -> None:
+        self.changes.put_nowait(change)
+
+    def missed(self) -> None:
+        raise AssertionError("a notice nobody can read")
+
+    def listening(self, on: bool) -> None:
+        if on:
+            self.on.set()
+
+
+async def test_a_change_is_told_when_it_is_written_and_when_it_is_in_force_and_only_then(
+    sides: tuple[Side, Side], clean_pg_url: str,
+) -> None:
+    door, nora = sides
+    heard, bob = _Heard(), Identity("bob")
+    listener = ChangeListener(
+        listen_dsn(clean_pg_url), heard, health_interval=30, health_timeout=10, backoff=(1.0,))
+    await listener.start()
+    try:
+        await asyncio.wait_for(heard.on.wait(), 10)
+        held = Statement(bob, Action.VIEW, HALL, Effect.ALLOW, authored())
+        # Written again and taken back where it never stood: nothing changed, so nothing is told.
+        await nora.services.statements.change(
+            add=(held,), release=(replace(held, resource=NORTH),), operation_id="same")
+        given = await door.ask(
+            "other", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), NORTH)
+        assert given.outcome is OperationOutcome.COMPLETE
+        expected = statement_change(NORTH, (Action.SPEAK, Action.VIEW))
+        for _ in range(2):
+            assert await asyncio.wait_for(heard.changes.get(), 10) == expected
+        assert heard.changes.empty()
+    finally:
+        await listener.close()
 
 
 async def test_the_refusals_hold_against_the_real_stores(sides: tuple[Side, Side]) -> None:

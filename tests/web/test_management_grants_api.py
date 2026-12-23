@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -28,9 +28,12 @@ from nora.domain.access_contract import (
     authored,
     derived_from,
 )
+from nora.domain.api import Caller, CallerKind
 from nora.domain.authentication import SessionProof
+from nora.domain.changes import decode_change, encode_change
 from nora.domain.managed import AccessQuestion, Outcome, PersonLifecycle, Verdict, unavailable
-from nora.people import GrantOperations, named_viewable_rooms
+from nora.people import GrantOperations, ManagingChangeAudience, named_viewable_rooms
+from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
 from nora.people.app.management_reach import scope_of
 from nora.testing.managed import FakeBindingStore
@@ -98,6 +101,7 @@ class Desk:
 
     world: World
     client: Any
+    grants: GrantOperations
     rid: dict[ResourceAddress, str] = field(default_factory=dict)
 
     async def revision(self, person: str, subject: str, place: ResourceAddress) -> str:
@@ -165,6 +169,7 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
         world.bindings, world.statements, world.grants, world.topology,
         FakeIdentityRegistry(), FakeLinkRequests())
     world.authority = services.authority
+    grants = GrantOperations(services=services, reads=world.reads, sessions=world.sessions)
     door = build_public_door(
         routes=public_routes(
             bindings=world.bindings, sessions=world.sessions, topology=world.topology,
@@ -173,11 +178,10 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
                 room_label, world.policy)),
         operations=public_operations(
             bindings=world.bindings, sessions=world.sessions, fresh_proof_seconds=300,
-            grants=GrantOperations(
-                services=services, reads=world.reads, sessions=world.sessions)),
+            grants=grants),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions)
     client = await aiohttp_client(door)
-    return Desk(world, client, await ids_of(_getter(client)))
+    return Desk(world, client, grants, await ids_of(_getter(client)))
 
 
 # --- what it does -------------------------------------------------------------
@@ -272,6 +276,48 @@ async def test_a_person_who_lost_a_room_is_told_their_access_changed_and_nobody_
         "bob": True, "viewer": False}
 
 
+async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
+    desk: Desk,
+) -> None:
+    audience = ManagingChangeAudience(
+        topology=desk.world.topology, authority=desk.world.authority)
+    views = {who: await audience.reach(who) for who in (*ADMINS, "members", "viewer")}
+    desk.world.sessions.second_factors.add("carol")
+
+    async def told(person: str, subject: str, action: str, place: ResourceAddress) -> set[str]:
+        desk.world.statements.told.clear()
+        assert _said(await desk.ask(person, "grant", "allow", subject, action, place)) == (
+            "complete", None)
+        # Once when it is written and once when it is in force.
+        first, second = desk.world.statements.told
+        assert first == second and subject not in encode_change(first)
+        assert decode_change(encode_change(first)) == first
+        return {who for who, view in views.items() if view is not None and view.sees(first)}
+
+    readers = {"wsadmin", "unitadmin", "unitdelegate"}
+    assert await told("unitadmin", "bob", "speak", NORTH) == readers
+    assert await told("roomadmin", "bob", "speak", HALL) == {*readers, "spaceadmin", "roomadmin"}
+    assert await told("unitadmin", "bob", "direct", FAMILY) == {"wsadmin", "unitadmin"}
+    assert await told("unitdelegate", "carol", "manage_members", FAMILY) == {
+        "wsadmin", "unitdelegate"}
+
+
+async def test_a_manager_who_loses_or_gains_a_place_is_told_at_the_next_check(desk: Desk) -> None:
+    audience = ManagingChangeAudience(
+        topology=desk.world.topology, authority=desk.world.authority)
+    before = {who: await audience.reach(who) for who in ("unitadmin", "roomadmin", "viewer")}
+    assert _said(await desk.ask(
+        "unitdelegate", "retract", "allow", "unitadmin", "manage_grants", FAMILY)) == (
+            "complete", None)
+    after = {who: await audience.reach(who) for who in before}
+    assert {who: (after[who].lost_since(before[who]), after[who].gained_since(before[who]))
+            for who in before} == {
+        "unitadmin": (True, False), "roomadmin": (False, False), "viewer": (False, False)}
+    assert before["unitadmin"].gained_since(after["unitadmin"])
+    desk.world.grants.down = True
+    assert await audience.reach("viewer") is None
+
+
 # --- who may ------------------------------------------------------------------
 
 
@@ -355,9 +401,7 @@ async def test_a_management_action_goes_only_to_somebody_who_can_prove_themselve
             "complete", None)
 
 
-async def test_a_change_needs_fresh_proof_and_a_second_factor_of_whoever_makes_it(
-    desk: Desk,
-) -> None:
+async def test_a_change_needs_fresh_proof(desk: Desk) -> None:
     body = {"id": str(uuid4()), "kind": "grant", "effect": "allow", "subject": "bob",
             "actions": ["speak"], "resource": desk.rid[NORTH], "revision": NOTHING}
     token = "token-unitadmin"  # noqa: S105 — synthetic test fixture
@@ -367,15 +411,35 @@ async def test_a_change_needs_fresh_proof_and_a_second_factor_of_whoever_makes_i
     for kind in ("grant", "retract"):
         assert await desk.post("unitadmin", {**body, "kind": kind}) == (
             403, {"error": "fresh_proof_required", "step": "second_factor"})
-    # A sign-in made just now is fresh, and still no administrator's proof.
-    desk.world.sessions.second_factors.discard("unitadmin")
-    _proved(desk.world, "unitadmin", second_factor=False)
-    assert _said(await desk.ask("unitadmin", "grant", "allow", "bob", "speak", NORTH)) == (
-        "denied", "no_second_factor")
     contract = await (await desk.client.get("/v1/contract", headers=_h("bob"))).json()
     submit = contract["paths"][OPERATIONS]["post"]
     assert {"grant", "retract"} <= set(submit["x-nora-fresh-proof"])
     assert submit["x-nora-callers"] == ["person"]
+
+
+@pytest.mark.parametrize("just_signed_in", [False, True])
+async def test_somebody_without_a_second_factor_is_told_so_before_a_proof_is_asked_for(
+    desk: Desk, just_signed_in: bool,
+) -> None:
+    sessions, token = desk.world.sessions, "token-unitadmin"
+    sessions.second_factors.discard("unitadmin")
+    sessions.by_token[token] = replace(sessions.by_token[token], proofs=(SessionProof(
+        datetime.now(UTC) if just_signed_in else datetime(2026, 12, 1, tzinfo=UTC),
+        second_factor=False),))
+    op, journaled = str(uuid4()), len(desk.world.bindings.operations)
+    refused = await desk.ask("unitadmin", "grant", "allow", "bob", "speak", NORTH, op=op)
+    assert _said(refused) == ("denied", "no_second_factor")
+    assert refused["payload"]["id"] == op and refused["payload"]["recorded_at"] is None
+    # And when it is taken off just after the door had asked.
+    late = await desk.grants.submit(
+        Caller(CallerKind.PERSON, person_id="unitadmin", session_id="sess-unitadmin"),
+        StatementAsked(UUID(op), "grant", Effect.ALLOW, Identity("bob"),
+                       frozenset({Action.SPEAK}), desk.rid[NORTH], NOTHING))
+    assert late.payload is not None and late.payload.reason == "no_second_factor"
+    assert len(desk.world.bindings.operations) == journaled
+    _proved(desk.world, "unitadmin")  # the same id, once there is a proof to give
+    assert _said(await desk.ask("unitadmin", "grant", "allow", "bob", "speak", NORTH, op=op)) == (
+        "complete", None)
 
 
 async def test_access_and_management_actions_are_never_written_together(desk: Desk) -> None:

@@ -93,14 +93,15 @@ ManagementKind = Literal[
 
 class ManagementOperationItem(BaseModel):
     """One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition
-    choice has no subject. An incomplete change of access is finished by Nora, never sent again."""
+    choice has no subject. An incomplete change of access is finished by Nora, never sent again;
+    one refused as `no_second_factor` is not recorded, so its id may be."""
 
     id: str
     kind: ManagementKind
     subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
-    #: Null where nothing was recorded for it, as for an id that another operation already has.
+    #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
     recorded_at: datetime | None = None
     #: Only after an allow was taken back: the asked actions something allows even so, not what
     #: or where; null when that could not be told.
@@ -121,6 +122,14 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "still": None if record.still is None else list(record.still),
         "revision": record.revision,
     })
+
+
+def _answered(
+    answer: OperationAnswer[ManagementOperation],
+) -> OperationAnswer[ManagementOperationItem]:
+    payload = _to_item(answer.payload) if answer.payload is not None else None
+    return cast("OperationAnswer[ManagementOperationItem]",
+                replace(cast("Any", answer), payload=payload))
 
 
 def _now_utc() -> datetime:
@@ -169,9 +178,16 @@ def management_operations_route(
                       else await grants.submit(request.caller, statement_asked(body)))
         else:
             raise TypeError("unexpected management operation payload")
-        payload = _to_item(answer.payload) if answer.payload is not None else None
-        return cast("OperationAnswer[ManagementOperationItem]",
-                    replace(cast("Any", answer), payload=payload))
+        return _answered(answer)
+
+    async def _refused_first(
+        request: OperationRequest,
+    ) -> OperationAnswer[ManagementOperationItem] | None:
+        body = request.payload
+        if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
+            return None
+        refused = await grants.refused_first(request.caller, statement_asked(body))
+        return None if refused is None else _answered(refused)
 
     async def _get(request: ReadRequest) -> Read[ManagementOperationItem]:
         if request.item_id is None:
@@ -188,7 +204,8 @@ def management_operations_route(
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
         kinds=tuple(
-            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF)
+            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF,
+                              refused_first=_refused_first)
             for kind, model in _KINDS
         ),
         result_type=ManagementOperationItem,

@@ -26,6 +26,7 @@ from nora.domain.access_contract import (
     Subject,
 )
 from nora.domain.api import Caller, CallerKind
+from nora.domain.changes import Change, ChangeView
 from nora.domain.identity import room_handle
 from nora.domain.managed import (
     AccessQuestion,
@@ -463,3 +464,51 @@ async def list_statements(
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     return complete(), tuple(sorted(shown, key=statement_key))
+
+
+@dataclass(frozen=True)
+class ManagingView:
+    """What one person manages at one moment, and which statements they may read there."""
+
+    actions: Mapping[ResourceAddress, frozenset[Action]]
+    readable: Mapping[ResourceAddress, frozenset[Action]]
+
+    def _held(self) -> set[tuple[ResourceAddress, Action, bool]]:
+        return {(place, action, reads)
+                for reads, held in ((False, self.actions), (True, self.readable))
+                for place, actions in held.items() for action in actions}
+
+    def sees(self, change: Change) -> bool:
+        """Whether a statement of one of the changed actions there is theirs to read."""
+        kind, key, *actions = change.scope
+        readable = self.readable.get(ResourceAddress(ResourceKind(kind), key), frozenset())
+        return any(action.value in actions for action in readable)
+
+    def lost_since(self, earlier: ChangeView) -> bool:
+        return not isinstance(earlier, ManagingView) or bool(earlier._held() - self._held())
+
+    def gained_since(self, earlier: ChangeView) -> bool:
+        return not isinstance(earlier, ManagingView) or bool(self._held() - earlier._held())
+
+
+class ManagingChangeAudience:
+    """Satisfies `nora.domain.changes.ChangeAudience` for what is managed: whoever manages
+    nothing reaches nothing here, so no notice of this feed is ever theirs."""
+
+    def __init__(self, *, topology: TopologySource, authority: AuthorityService) -> None:
+        self._topology = topology
+        self._authority = authority
+
+    async def reach(self, person_id: str) -> ManagingView | None:
+        try:
+            _, reach = await read_reach(
+                Caller(CallerKind.PERSON, person_id=person_id),
+                topology=self._topology, authority=self._authority)
+        except Exception as exc:  # noqa: BLE001 — fail closed without logging resource keys
+            log.error("managing audience unavailable: %s", type(exc).__name__)
+            return None
+        if reach is None:
+            return None
+        return ManagingView(
+            {item.address: item.actions for item in reach.resources},
+            {item.address: readable_actions(item, reach) for item in reach.resources})

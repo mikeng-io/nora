@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
-from nora.domain.access_contract import Statement, Subject
+from nora.domain.access_contract import Action, ResourceAddress, Statement, Subject
 from nora.domain.managed import Outcome
 
 
@@ -27,8 +27,12 @@ class StatementRecord(Protocol):
         narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
-        """Apply `release`, `add` and narrowing blocks for `narrow` in one transaction.
-        Repeating the same change is harmless."""
+        """Apply `release`, `add` and narrowing blocks for `narrow` in one transaction, telling
+        whoever may read what really changed. Repeating the same change is harmless."""
+        ...
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        """Tell whoever may read them that statements of `actions` on `resource` came in force."""
         ...
 
     async def blocked_subjects(self) -> frozenset[Subject]:

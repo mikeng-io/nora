@@ -117,7 +117,8 @@ one's exact name and shape.
 - *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
   *retract* takes back what somebody wrote of it, a management action included. After an
   allow was taken back, the answer names each asked action that something still allows, and
-  not what or where.
+  not what or where. The [notice](conventions.md#live-changes) of a changed statement goes only
+  to those who may read such a statement there, when it is written and when it is in force.
 
 ## Telling Nora something
 

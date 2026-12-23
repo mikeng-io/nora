@@ -145,6 +145,8 @@ class _Refused:
 
 
 _UNAVAILABLE = _Refused(OperationOutcome.UNAVAILABLE)
+#: For want of proof, so it is never recorded.
+_WITHOUT_PROOF = _Refused(OperationOutcome.DENIED, "no_second_factor")
 
 
 def _denied(reason: ManagementRejection) -> _Refused:
@@ -206,6 +208,16 @@ class GrantOperations:
             done = await self._after_failure(asked, key)
         return answer(done.outcome, done, observed_at)
 
+    async def refused_first(
+        self, caller: Caller, asked: StatementAsked,
+    ) -> OperationAnswer[ManagementOperation] | None:
+        """The refusal of somebody with no passkey and no second factor, whom no fresh proof
+        would help. Nothing is recorded, so the same id may be sent once they have one."""
+        if caller.person_id is None or await self._second_factor(caller.person_id) is not False:
+            return None
+        refused = _ended(asked, _WITHOUT_PROOF)
+        return answer(refused.outcome, refused, self._clock())
+
     async def get(self, caller: Caller, *, operation_id: str) -> Read[ManagementOperation]:
         """Read back one of the caller's own grants or retractions."""
         observed_at = self._clock()
@@ -256,9 +268,8 @@ class GrantOperations:
     async def _refuse(
         self, person: str, asked: StatementAsked, key: str, refused: _Refused,
     ) -> ManagementOperation:
-        """End it with nothing applied. A refusal is final, so it is recorded; what could not be
-        checked is not."""
-        if refused is not _UNAVAILABLE:
+        """End it with nothing applied, recorded unless it could not be checked or proved."""
+        if refused is not _UNAVAILABLE and refused is not _WITHOUT_PROOF:
             written = await self._bindings.record_operation(OperationRecord(
                 key, asked.journaled, OperationJournalState.COMPLETE, MappingProxyType({}),
                 outcome=refused.outcome.value, detail=refused.reason or "",
@@ -346,7 +357,7 @@ class GrantOperations:
         """Why the caller, who holds the action it needs there, may not make this change."""
         strong = await self._second_factor(person)
         if strong is not True:
-            return _UNAVAILABLE if strong is None else _denied("no_second_factor")
+            return _UNAVAILABLE if strong is None else _WITHOUT_PROOF
         if isinstance(asked.subject, Identity) and not await self._known(
                 asked.subject, person, reach):
             return _rejected("no_such_subject")
@@ -370,12 +381,11 @@ class GrantOperations:
         return held if outcome.status is OutcomeStatus.COMPLETE else None
 
     async def _known(self, subject: Identity, person: str, reach: Reach) -> bool:
-        """Whether the caller can know of `subject`: themselves, a member of a resource within
-        reach, or the holder of a statement they may read. A merged id is nobody."""
+        """Themselves, a member within reach, or who holds a statement they may read there."""
         if subject.id == person:
             return True
         if await self._bindings.canonical_person(subject.id) != subject.id:
-            return False
+            return False  # a merged id is nobody: it would tell of the link
         within = {item.address for item in reach.resources}
         for held in await self._bindings.memberships_for(subject.id):
             if (held.state is MembershipState.MEMBER
@@ -394,8 +404,7 @@ class GrantOperations:
     async def _lock_out(
         self, person: str, asked: StatementAsked, subject: Identity, place: ReachedResource,
     ) -> _Refused | None:
-        """Refuse what leaves a unit without anyone who may delegate there, and the caller's
-        own last management action on the resource unless they said so again."""
+        """Refuse to leave a unit without a delegate, or the caller unasked with nothing there."""
         if not asked.narrows:
             return None
         before = frozenset(await self._statements.all_statements())

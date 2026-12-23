@@ -1561,7 +1561,7 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition\nchoice has no subject. An incomplete change of access is finished by Nora, never sent again.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition\nchoice has no subject. An incomplete change of access is finished by Nora, never sent again;\none refused as `no_second_factor` is not recorded, so its id may be.",
     "properties": {
      "id": {
       "title": "Id",
@@ -4538,6 +4538,38 @@
      },
      "contract": {
       "const": "graph",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "people",
+       "resources",
+       "statements",
+       "subjects"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
       "type": "string"
      },
      "kind": {
@@ -7925,6 +7957,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }

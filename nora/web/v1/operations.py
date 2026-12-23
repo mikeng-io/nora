@@ -84,6 +84,8 @@ _SHARED_PATH = (
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
 FreshProofCheck = Callable[[Caller], Awaitable[FreshProofStep | None]]
 """`None` when the caller holds fresh proof, else the step to take; raises when unreadable."""
+RefusedFirst = Callable[[OperationRequest], Awaitable[OperationAnswer[Any] | None]]
+"""The answer no fresh proof would change, given before one is asked for; else `None`."""
 RecordOperation = Callable[[str, str, str], None]
 RecordReadFn = Callable[[str, str, str], None]
 TraceIdFn = Callable[[], str | None]
@@ -106,12 +108,13 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 class OperationKindSpec:
     """One closed operation kind and its strict Pydantic request model; `callers`, when set,
     replaces its route's for this kind. A `fresh_proof` kind without a recent proof is refused
-    with 403 `fresh_proof_required` and the `step` to take: `second_factor` or `sign_in`."""
+    with 403 `fresh_proof_required` and the `step` to take, `refused_first` having had its say."""
 
     kind: str
     request_type: type[BaseModel]
     fresh_proof: bool = False
     callers: frozenset[CallerKind] | None = None
+    refused_first: RefusedFirst | None = None
 
     def __post_init__(self) -> None:
         if not _KIND_RE.fullmatch(self.kind):
@@ -400,7 +403,8 @@ def _make_submit_view(
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
     kind_callers, path_callers = _kind_callers(owners), _path_callers(owners)
-    needs_fresh_proof = frozenset(spec.kind for o in owners for spec in o.kinds if spec.fresh_proof)
+    needs_fresh_proof = {
+        spec.kind: spec.refused_first for o in owners for spec in o.kinds if spec.fresh_proof}
     name = _path_name(owners)
     body_limit = max(owner.max_body_bytes for owner in owners)
 
@@ -432,14 +436,19 @@ def _make_submit_view(
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
+            refused = None
             if kind in needs_fresh_proof and owner.fresh_proof is not None:
-                step = await owner.fresh_proof(caller)
+                ask_first = needs_fresh_proof[kind]
+                refused = None if ask_first is None else await ask_first(op_request)
+                step = None if refused is not None else await owner.fresh_proof(caller)
                 if step is not None:
                     if record_operation is not None:
                         record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
                     return web.json_response(
                         {"error": "fresh_proof_required", "step": step.value}, status=403)
-            if len(owners) == 1:
+            if refused is not None:
+                answer = refused
+            elif len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
                 identity = (route.contract, caller.actor, str(payload.id))

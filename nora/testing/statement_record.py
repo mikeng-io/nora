@@ -9,11 +9,13 @@ from nora.domain.access_contract import (
     ANYONE_ACTIONS,
     Action,
     Effect,
+    ResourceAddress,
     ResourceKind,
     Statement,
     Subject,
     statement_row,
 )
+from nora.domain.changes import Change, statement_change
 from nora.domain.managed import Outcome, complete, denied
 
 
@@ -43,6 +45,8 @@ class FakeStatementRecord:
         self.statements: set[Statement] = set()
         self.blocks: dict[Subject, str] = {}
         self.down: bool = False
+        #: Every notice sent, in order, as the change stream would hear it.
+        self.told: list[Change] = []
 
     def _up(self) -> None:
         if self.down:
@@ -65,11 +69,20 @@ class FakeStatementRecord:
         for statement in to_add:
             if not _check_statement(statement):
                 return denied("invalid-statement")
+        before = set(self.statements)
         self.statements.difference_update(release)
         self.statements.update(to_add)
+        changed: dict[ResourceAddress, set[Action]] = {}
+        for statement in before ^ self.statements:
+            changed.setdefault(statement.resource, set()).add(statement.action)
+        self.told += [statement_change(place, actions) for place, actions in changed.items()]
         for subject in narrow:
             self.blocks.setdefault(subject, operation_id)
         return complete()
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        self._up()
+        self.told.append(statement_change(resource, actions))
 
     async def blocked_subjects(self) -> frozenset[Subject]:
         self._up()
