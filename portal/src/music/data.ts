@@ -1,5 +1,5 @@
 // A group's music, read and changed through Nora's API.
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import type { paths } from "../api/contract.gen";
 import { sampled } from "../api/demo";
@@ -10,7 +10,7 @@ import { settled, submit, type Asked } from "../api/submit";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
-/** The list as a page reads it. `now.at` is where the song is at the moment of the answer, in seconds. */
+/** The list as a page reads it. `now.played_seconds` is where the song is at the moment of the answer. */
 export type Music = Schemas["MusicListItem"];
 /** A song in its place on the list. The same song added twice has two places. */
 export type Entry = Schemas["MusicEntry"];
@@ -23,7 +23,7 @@ export type Do = Operation extends infer O ? (O extends Operation ? Omit<O, "uni
 /** A song that stands on the list was added, whether or not that was answered. */
 const seen = (unit: string, list: Music | null) => {
   const { person } = session.get();
-  if (person) for (const { song } of [...(list?.now ? [list.now.song] : []), ...(list?.next ?? [])]) settled("/v1/music/operations", person, { kind: "add", song, unit });
+  if (person) for (const { song } of [...(list?.now ? [list.now.song] : []), ...(list?.next ?? [])]) settled("/v1/music/operations", person, { kind: "add", subject: song, unit });
   return list;
 };
 const listOf = async (unit: string): Promise<Read<Music>> => {
@@ -38,9 +38,15 @@ export const loudnessOf = async (song: string): Promise<Read<Loudness>> => {
 
 export const music = {
   list: (unit: string) => queryOptions({ queryKey: ["music", unit], queryFn: () => listOf(unit) }),
-  played: (unit: string) => queryOptions({ queryKey: ["music-songs", unit], queryFn: () => read(api.GET("/v1/music/songs", { params: { query: { unit, limit: 30 } } })) }),
+  played: (unit: string) => infiniteQueryOptions({
+    queryKey: ["music-songs", unit], initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => read(api.GET("/v1/music/songs", { params: { query: { unit, limit: 30, ...(pageParam !== null && { cursor: pageParam }) } } })),
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
   found: (unit: string, words: string) => queryOptions({
-    queryKey: ["music-found", unit, words], staleTime: 300_000, retry: false,
+    queryKey: ["music-found", unit, words], retry: false,
+    // An answer with nothing in it may be the music service's bad moment, so it is not kept.
+    staleTime: ({ state: { data } }) => (data?.payload?.items.length && data.payload.complete !== false ? 300_000 : 0),
     queryFn: () => read(api.POST("/v1/music/queries", { body: { collection: "songs", unit, words, cursor: null, limit: 25 } })),
   }),
   /** It is worked out while the song is fetched, so a new one may take a moment. */

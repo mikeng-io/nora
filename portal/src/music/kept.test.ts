@@ -10,7 +10,7 @@ test("a song that was added unheard and is seen on the list is a new one when it
   const ids: string[] = [], list = { unit: "u", now: null, next: [{ id: "e", song: "s" }] } as unknown as Music;
   vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { id: string } }) => { ids.push(body.id); throw new TypeError("lost"); }) as never);
   vi.spyOn(api, "GET").mockResolvedValue({ data: { outcome: "ok", when: "w", payload: { items: [list] } }, response: new Response() } as never);
-  const add = () => change("u", { kind: "add", song: "s" }).catch(() => null);
+  const add = () => change("u", { kind: "add", subject: "s" }).catch(() => null);
   await add();
   await add();
   await (music.list("u").queryFn as () => Promise<unknown>)();

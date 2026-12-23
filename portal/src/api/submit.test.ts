@@ -62,15 +62,15 @@ test("where the record can stay open for good, one that Nora twice cannot tell o
 
 test("a song or a belief that Nora cannot tell of stays the same operation until she can", async () => {
   replies = [unsure, unsure, unsure, done, unsure, unsure, done];
-  for (let i = 0; i < 4; i++) await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "s" });
+  for (let i = 0; i < 4; i++) await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", subject: "s" });
   for (let i = 0; i < 3; i++) await submit("/v1/intake/operations", "ines", { kind: "dispute", unit: "u", subject: "tea" });
   expect(same()).toEqual([0, 0, 0, 0, 4, 4, 4]);
 });
 
 test("what was seen done though it was not answered is a new operation when it is asked again", async () => {
   replies = [unsure, done];
-  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "t" });
-  settled("/v1/music/operations", "ines", { song: "t", unit: "u", kind: "add" });
-  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "t" });
+  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", subject: "t" });
+  settled("/v1/music/operations", "ines", { subject: "t", unit: "u", kind: "add" });
+  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", subject: "t" });
   expect(same()).toEqual([0, 1]);
 });

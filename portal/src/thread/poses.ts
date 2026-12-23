@@ -18,7 +18,7 @@ const WAYS = {
 
 const PAGES: [RegExp, keyof typeof WAYS][] = [
   [/^\/$/, "threads"], [/^\/threads\//, "thread"], [/^\/(people|rooms)\//, "people"], [/^\/documents/, "documents"], [/^\/music/, "music"],
-  [/^\/you/, "you"], [/^\/(settings|manage|privacy|terms|approve)/, "settings"],
+  [/^\/you/, "you"], [/^\/(settings|manage|approve)/, "settings"],
 ];
 
 /** The ribbon's lie on a page. The map is a world of its own, so there it is put away. */
@@ -38,6 +38,15 @@ export function poseFromCord([x, y]: [number, number], width: number, height: nu
   return {
     line: [[x, y], [x, y + (low - y) * 1.5], [width * 0.46, height * 1.02], [width * 1.06, height * 0.7]],
     wide: [0.6, Math.min(74, height * 0.09), height * 0.3], turns: 2.3, shown: 1, gilt: 0.42, tied: 1,
+  };
+}
+
+/** Under what a page has to say to somebody who is not signed in: it begins where the words end, and goes with them. */
+export function poseUnder(y: number, width: number, height: number): Pose {
+  const tall = Math.min(300, Math.max(180, height * 0.32)), half = tall * 0.3;
+  return {
+    line: [[width * -0.12, y + tall * 0.85], [width * 0.3, y + half * 0.6], [width * 0.62, y + tall], [width * 1.12, y + half * 0.8]],
+    wide: [half * 0.7, half * 0.8, half], turns: 2.2, shown: 0.85, gilt: 0, tied: 1,
   };
 }
 

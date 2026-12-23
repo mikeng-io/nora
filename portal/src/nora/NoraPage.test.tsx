@@ -137,7 +137,7 @@ test("her next step is told once every group of rooms was read, with the way to 
 });
 
 test("why she cannot answer stands beside it and leads to Status, and while she is well nothing does", async () => {
-  const part = (id: string, state: "ok" | "degraded" | "unavailable") => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null });
+  const part = (id: string, state: "ok" | "degraded" | "unavailable") => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null });
   const why = async (...parts: ReturnType<typeof part>[]) => {
     health.of = ok(page(parts, "id"));
     client = newCache();

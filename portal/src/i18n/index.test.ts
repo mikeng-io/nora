@@ -24,8 +24,8 @@ function script(encoding: string, first: number, last: number): Set<string> {
 }
 
 test.each([
-  // Hong Kong's own two are not in the encoding, which was made in Taiwan.
-  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱"],
+  // Hong Kong's own are not in the encoding, which was made in Taiwan.
+  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱脷"],
   ["Simplified", hans, script("gbk", 0xb0, 0xf7), ""],
 ])("the %s catalogue is written in its own script alone", (_, words, known, besides) => {
   const used = new Set(Object.values(words).join("").match(/\p{Script=Han}/gu));

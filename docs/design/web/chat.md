@@ -55,6 +55,26 @@ appears in it, and nothing said in it is sent there.
 - The portal opens no group conversation. Nora reaches a group from here only by a
   relay or an approved [draft](cards.md#drafts).
 
+## Where it is open
+
+- **Beside a wide page** it is open or closed as the person left it on that device. Until they
+  choose, it begins open only where there is plenty of room.
+- **Over a narrower page** it always begins closed, and Back closes it. So does going
+  anywhere else, such as to her own page by her name at its head.
+- **Beside [Circle](map.md) it takes a wider window** than beside any other page, because the
+  map shares what is left with its list and its days. Where only the page before had room for
+  it, it closes on the way to Circle, and on the way back it is as the person left it.
+- **A window that changes its shape never opens it.** What was open beside the page and no
+  longer fits there is closed, so that it never covers what somebody is reading.
+- **That she has written while nobody looked** is one small mark on whatever opens the
+  conversation, and on the way to its newest line where the person had gone back in it. It
+  has no number and makes no sound. It goes once her newest line is on screen.
+- **An address can ask for it**, on any page. It says that the conversation is to be
+  open and nothing else, and becomes the page's own address again at once.
+
+A web address in what either of them said is a link, readable as it was written. The portal
+fetches nothing from it, and does not tell it where the reader came from.
+
 ## Asking about what is on screen
 
 The conversation can be opened from a thread, a person, a place, a document or a
@@ -99,6 +119,6 @@ legible instead. It is operational state, not an item.
 ## Notifications
 
 A person may let a device be notified when Nora writes to the portal and they are
-not looking. The notice says that she wrote, never what. It leads to the message,
-which is read through the ordinary path. A notice is not a delivery and settles
+not looking. The notice says that she wrote, never what. It leads to the open
+conversation, where the message is read through the ordinary path. A notice is not a delivery and settles
 nothing; a device that cannot be notified loses no message.
