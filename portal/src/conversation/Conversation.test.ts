@@ -580,6 +580,7 @@ test("a message with files that she would not take goes back to the box, words a
   const c = await page([], (_, nth) => (nth === 1 ? "rejected" : "complete"));
   await choose(c, file("a.txt"));
   await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => c.talk.about.set({ kind: "thread", id: "t1", label: "Dinner" }));
   await c.say("look");
   await c.settled(() => expect(c.line("look").textContent).toContain("Its files may have waited too long"));
   expect(c.buttons(c.line("look"))).toEqual(["Put it back to edit", "Remove it"]);
@@ -587,7 +588,16 @@ test("a message with files that she would not take goes back to the box, words a
   await c.settled(() => expect([c.el.querySelector("textarea")!.value, chosen(c), sends(c).disabled, puts.length]).toEqual(["look", [["a.txt", null]], false, 2]));
   expect(puts[0]!.key).not.toBe(puts[1]!.key);
   await act(async () => sends(c).click());
-  await c.settled(() => expect(c.posts[1]).toMatchObject({ text: "look", attachments: [{ key: puts[1]!.key }] }));
+  await c.settled(() => expect(c.posts[1]).toMatchObject({ text: "look", about: { kind: "thread", id: "t1" }, attachments: [{ key: puts[1]!.key }] }));
+});
+
+test("which files a message had no room for is told to nobody who comes after", async () => {
+  more = TAKES;
+  const c = await page([]);
+  await choose(c, file("1.txt"), file("2.txt"), file("3.txt"), file("private.txt"));
+  await c.settled(() => expect(c.el.textContent).toContain("Not added: private.txt"));
+  await act(async () => (await import("./unsent")).writtenBy("b"));
+  expect(c.el.textContent).not.toContain(".txt");
 });
 
 test("where this Nora takes no files there is no way to add one, and nothing to record with", async () => {

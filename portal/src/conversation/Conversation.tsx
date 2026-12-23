@@ -24,7 +24,7 @@ import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
 import { Seen } from "./seen";
 import { useLimits } from "./Tray";
-import { add, drop, say, unsent } from "./unsent";
+import { add, drop, point, say, unsent } from "./unsent";
 import { Working } from "./Working";
 
 /** Where one is, or why an answer may take its time, as far as that is known. `away`: there is no way to her. */
@@ -177,6 +177,9 @@ function Refused() {
   const back = () => {
     if (!said) return;
     takeBack(said.files ?? [], limits);
+    const { about, answers } = unsent.get();
+    // It is about what it was about, unless other words are being written about something else.
+    if (!about && !answers) point({ about: said.about, answers: said.answers });
     if (said.text) add(said.text);
     drop(id);
     document.getElementById("say")?.focus({ preventScroll: true });

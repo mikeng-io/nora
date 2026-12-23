@@ -39,7 +39,10 @@ export function soundOf(key: string): string | undefined {
 }
 
 /** What is neither beside the words nor in a message that waits is let go of, with whatever of it is under way. */
+let { who: owner } = unsent.get();
 unsent.subscribe(() => {
+  // The names of files are their owner's too.
+  if (unsent.get().who !== owner) { ({ who: owner } = unsent.get()); leftOut.set([]); }
   if (!bytes.size) return;
   const { files, waiting } = unsent.get(), used = new Set([...files, ...waiting.flatMap((w) => w.files ?? [])].map((f) => f.key));
   for (const [key, { left, thumb, sound }] of bytes) {
@@ -124,8 +127,9 @@ export function bringAgain(key: string) {
 export function takeBack(files: NonNullable<ReturnType<typeof unsent.get>["waiting"][number]["files"]>, limits: Limits | null | undefined) {
   const here = limits ? files.filter((f) => bytes.has(f.key)) : [];
   const held = here.map((f) => ({ voice: f.voice, file: new File([bytes.get(f.key)!.file], f.name ?? "", { type: f.type }) }));
-  for (const { voice, file } of held) bringFiles([file], limits!, voice);
-  leftOut.set([...leftOut.get(), ...files.filter((f) => !here.includes(f)).map((f) => f.name ?? "")]);
+  const lost = files.filter((f) => !here.includes(f)).map((f) => f.name ?? "");
+  for (const { voice, file } of held) { bringFiles([file], limits!, voice); lost.push(...leftOut.get()); }
+  leftOut.set(lost);
 }
 
 /** The files beside the words, which go with the message that is sent now. */
