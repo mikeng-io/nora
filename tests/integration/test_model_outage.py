@@ -112,7 +112,7 @@ class Nora:
     async def past(self) -> list[tuple[str, str]]:
         """The interruptions that whoever may manage is told of: the state and its beginning."""
         _, body = await self._door.get(f"{HEALTH}/model/interruptions", "spaceadmin")
-        return [(item["state"], item["from"]) for item in json.loads(body)["payload"]["items"]]
+        return [(item["state"], item["since"]) for item in json.loads(body)["payload"]["items"]]
 
     async def rows(self) -> list[Any]:
         async with self._engine.connect() as conn:

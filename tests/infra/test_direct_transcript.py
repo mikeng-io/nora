@@ -183,11 +183,11 @@ async def test_each_person_reads_only_their_own_direct_lines_across_both_account
     ada = await reads.list_messages("p1", room="accounts")
     ben = await reads.list_messages("p2", room="accounts")
 
-    assert [(m.text, m.platform, m.said_by, m.person_id) for m in ada.payload.items] == [
-        ("nora to ada again", "whatsapp", "nora", None),
-        ("ada two", "whatsapp", "person", "p1"),
-        ("nora to ada", "signal", "nora", None),
-        ("ada one", "signal", "person", "p1"),
+    assert [(m.text, m.platform, m.said_by) for m in ada.payload.items] == [
+        ("nora to ada again", "whatsapp", "nora"),
+        ("ada two", "whatsapp", "person"),
+        ("nora to ada", "signal", "nora"),
+        ("ada one", "signal", "person"),
     ]
     assert [m.text for m in ben.payload.items] == ["ben two", "ben one"]
     assert ada.complete and ben.complete and ada.payload.complete

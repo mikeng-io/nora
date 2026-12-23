@@ -17,7 +17,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(api, "GET").mockImplementation((async () => {
     const id = await who();
-    return { data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id, display_name: "Ines" }] } }, response: new Response() };
+    return { data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id, name: "Ines" }] } }, response: new Response() };
   }) as never);
   present(THEM);
   root = createRoot((box = document.createElement("div")));

@@ -40,3 +40,16 @@ test("what a page does not take from its address never reaches it", async () => 
     expect([to, (matches.at(-1)!.search as Record<string, unknown>)[name]]).toEqual([to, undefined]);
   }
 });
+
+// Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
+test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
+  await act(async () => void (await real.router.navigate({ to: "/approve" })));
+  await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")), SLOW);
+  expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
+  vi.unstubAllEnvs();
+  vi.resetModules();
+}, 60_000);
