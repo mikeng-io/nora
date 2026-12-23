@@ -29,8 +29,7 @@ def _registry(drafts: object | None) -> ToolRegistry:
 
 
 def _told(registry: ToolRegistry, **asked: Any) -> tuple[dict[str, Any], str, dict[str, int]]:
-    """All a model learns of its tools: each spec, the prompt's catalogue and the names and
-    budgets a veto lists."""
+    """All a model learns of its tools: the specs, the catalogue and a veto's budgets."""
     surface = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(), metrics=Metrics(),

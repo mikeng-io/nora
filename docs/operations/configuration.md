@@ -241,8 +241,8 @@ settings. It records and she acts:
   sends them once that person approves. It is off by default and needs `[api.public]`
   enabled: without the door nobody could approve one. Off, she has no such tool, her
   other tools and instructions are unchanged, and the door still shows a person their
-  earlier drafts but takes no approval. A draft waits 24 hours; an approved one that has not left within 10
-  minutes is reported as not sent.
+  earlier drafts but takes no approval. A draft waits 24 hours; an approved one that
+  has not left within 10 minutes is reported as not sent.
 
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.

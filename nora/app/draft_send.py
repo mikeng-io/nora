@@ -107,8 +107,7 @@ class DraftSender:
         log.info("approved draft ended: %s %s", state, reason or "")
 
     async def _deliver(self, draft: Draft, cleared: Cleared) -> str:
-        """Send through the guards every message passes. The last of them takes the draft, so
-        what is refused before it was never tried and what follows it is tried once."""
+        """Send through the message guards; the last of them takes the draft for its one try."""
         words = cleared.outbound
         if render_markdown(words).text != words:
             return "altered"
