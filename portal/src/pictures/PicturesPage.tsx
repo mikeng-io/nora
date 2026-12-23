@@ -51,6 +51,8 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const [held, setHeld] = useState(open);
   if (open && open !== held) setHeld(open);
   const to = (next: Partial<Record<keyof Choosing, string | undefined>>) => void navigate({ to: "/pictures", search: Object.fromEntries(Object.entries({ ...search, ...next }).filter(([, v]) => v)) as Choosing, replace: true, viewTransition: false });
+  // While names cannot be read a picture comes without them, and one that somebody is in may not come at all.
+  const partly = pages.data?.pages.some((p) => p.payload?.complete === false);
   const at = items.findIndex((i) => i.id === open);
   const months = [...new Set([...monthsBack(24), ...every.map(monthOf), ...(month ? [month] : [])])].sort().reverse();
   // What hangs beside the opened one is read before somebody goes on to it, and one that hangs further on is read up to.
@@ -81,7 +83,8 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
       <ReadNotice error={pages.error} what={t("pictures.title")} shownAt={pages.data ? pages.dataUpdatedAt : undefined} />
       {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
       {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
-      {pages.data && !items.length && !hasNextPage && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
+      {partly && <p className="small soft">{t("pictures.partly")}</p>}
+      {pages.data && !items.length && !hasNextPage && !partly && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
       {pages.isPlaceholderData && <p className="sr" role="status">{t("read.coming", { what: t("pictures.title") })}</p>}
       <div className="hangs" aria-busy={pages.isPlaceholderData || undefined}>
         {byMonth(items).map(([m, some]) => (

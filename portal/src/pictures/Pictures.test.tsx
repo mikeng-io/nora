@@ -287,7 +287,7 @@ test("the small copy or the back stands in until all of a picture has come, and 
   const real = (await vi.importActual<typeof import("../api/sample/photos")>("../api/sample/photos")).mediaItem;
   vi.mocked(mediaItem).mockImplementation((id) => { const one = real(id); return { ...one, payload: { ...one.payload!, full: null } } as never; });
   await open("/pictures?open=photo-1-0");
-  expect([all(".look .shown[data-back] .back-of").length, all(".look img").length, box.querySelector(".known")!.textContent]).toEqual([1, 0, expect.stringContaining("This kind of file can't be shown in a browser.")]);
+  expect([all(".look .shown[data-back] .back-of").length, all(".look img").length, box.querySelector(".known")!.textContent]).toEqual([1, 0, expect.stringContaining("The original can't be shown here.")]);
   vi.mocked(mediaItem).mockImplementation(real);
 });
 
@@ -389,4 +389,15 @@ test("a month from long ago can be picked once one of its pictures was read", as
   some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.map((i, n, { length }) => (n === length - 1 ? { ...i, shared_at: "2019-06-15T08:00:00Z" } : i)) } });
   await open("/pictures");
   expect([...box.querySelector("select")!.options].at(-1)!.value).toBe("2019-06");
+});
+
+test("while names cannot be read the pictures stay, and that nobody or nothing is there is not said", async () => {
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, complete: false, items: (list as List).payload!.items.map((i) => ({ ...i, people: [] })) } });
+  await open("/pictures");
+  const partly = "Not every name can be read right now, so some may be missing.";
+  expect([all(".shot").length, box.textContent!.split(partly).length - 1]).toEqual([24, 1]);
+  await act(async () => root.unmount());
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, complete: false, items: [], next_cursor: null } });
+  await open(`/pictures?person=${people.mei.id}`);
+  expect([all(".nothing").length, box.textContent!.includes(partly)]).toEqual([0, true]);
 });
