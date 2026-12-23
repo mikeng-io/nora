@@ -409,6 +409,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                              '_Change.write sa.delete MUSIC_WORK': 1},
  'music/app/fetching.py': {'Fetching._drop self._blobs.delete': 1,
                            'Fetching._sound self._blobs.put': 1},
+ 'people/adapters/people_in_reach.py': {'SqlPeopleInReach.choose publish': 1},
  'platform/bridge/client.py': {"BridgeAdapter._post session.post f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeAdapter._put_bytes session.put f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeRoster.roster s.post f'{self._endpoint.base_url}/v1/reads'": 1},

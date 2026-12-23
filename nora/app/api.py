@@ -339,10 +339,7 @@ def public_routes(
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition,
-                         people=None if people is None else people.reach),
-        accounts_route(bindings=bindings),
-        sessions_route(bindings=bindings, sessions=sessions),
+        accounts_route(bindings=bindings), sessions_route(bindings=bindings, sessions=sessions),
     ]
     if documents is not None:
         if topology is None or authority is None:
@@ -428,7 +425,7 @@ def public_routes(
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health, people=people,
+        recorded_health=recorded_health, people=people, recognition=recognition,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
@@ -445,13 +442,16 @@ def _management_routes(
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
     people: DoorPeople | None,
+    recognition: RecognitionOperations | None,
 ) -> list[CollectionRoute[Any]]:
-    """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
-    routes: list[CollectionRoute[Any]] = []
+    """Whom a person sees, the rooms they may view, what they manage, and whether Nora works."""
+    reach = None if people is None else people.reach
+    routes: list[CollectionRoute[Any]] = [
+        identities_route(bindings=bindings, recognition=recognition, people=reach)]
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
             bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-            people=None if people is None else people.reach,
+            people=reach,
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
