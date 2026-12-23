@@ -72,6 +72,7 @@ def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def kratos(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Kratos]:
     port, folder = free_port(), tmp_path_factory.mktemp("kratos")
+    folder.chmod(0o755)  # Kratos runs as its own user, and pytest's own folders are private
     shutil.copy(ORY / "identity.schema.json", folder)
     config = _merged(yaml.safe_load((ORY / "kratos.dev.yaml").read_text()),
                      yaml.safe_load((ORY / "providers.example.yaml").read_text()))

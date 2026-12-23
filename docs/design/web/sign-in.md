@@ -36,7 +36,8 @@ the same answer whoever it belongs to.
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
   holds. A binding that ends takes its way in with it, and ends the sessions it
   opened.
-- Nora records which account each session was opened with. Where an act needs proof
+- Nora records which account each session was opened with, where
+  [that can be told](#at-a-platforms-own-sign-in). Where an act needs proof
   of one exact account, as [linking](../identity/linking.md) does, a session opened
   another way is not that proof. The one exception is an
   [administrator's own side of a link](../identity/linking.md#carrying-a-code).
