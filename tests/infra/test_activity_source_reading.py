@@ -82,9 +82,9 @@ async def steam() -> AsyncIterator[_SteamAdapter]:
 
 async def _answers(
     door: Door, steam: _SteamAdapter, base_ms: int, before: Installation, after: Installation,  # noqa: F811
-    between: Any = lambda: None,
+    between: Any = lambda: None, person: str = "spaceadmin",
 ) -> list[tuple[int, str]]:
-    """Every answer after ten minutes of rounds before a change and ten after it."""
+    """Every answer to `person` after ten minutes of rounds before a change and ten after it."""
     async with door.engine.begin() as conn:
         await conn.execute(sa.delete(SOURCE_HEALTH))
     for minute in range(0, 20, 2):
@@ -92,7 +92,7 @@ async def _answers(
             between()
         now = before if minute < 10 else after
         await now.round(door.engine, steam.provider, base_ms + minute * MINUTE)
-    return [await door.get(path, "spaceadmin") for path in PATHS]
+    return [await door.get(path, person) for path in PATHS]
 
 
 @pytest.mark.parametrize(("before", "after"), [
@@ -142,6 +142,21 @@ async def test_a_source_failing_for_everybody_shows_with_one_account_linked(
         door, steam, base, alone, alone, lambda: setattr(steam, "mode", mode))
     said = f'"state": "unavailable", "reason": {reason}'
     assert said in part and past.count('"state"') == 1 and said in past
+
+
+@pytest.mark.parametrize("mode", ["unauth", "limited", "broken"])
+async def test_who_may_not_manage_cannot_tell_who_linked_an_account_while_the_source_fails(
+    door: Door, steam: _SteamAdapter, mode: str,  # noqa: F811
+) -> None:
+    base = int(time.time() * 1000) - 20 * MINUTE
+    steam.mode = mode
+    nobody, one = Installation(linked={}), Installation()
+    two = Installation(linked={PUBLIC: "a", PRIVATE: "b"})
+    whole = [await _answers(door, steam, base, *who) for who in ((nobody, nobody), (nobody, one))]
+    assert whole[0] != whole[1], "whoever may manage does see it"
+    seen = [await _answers(door, steam, base, *who, person="viewer") for who in (
+        (nobody, nobody), (nobody, one), (one, two), (two, nobody), (one, one), (two, two))]
+    assert all(answers == seen[0] for answers in seen)
 
 
 async def _source_rows(engine: Any) -> list[tuple[str, list[str] | None]]:

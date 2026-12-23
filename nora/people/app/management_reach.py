@@ -283,18 +283,19 @@ async def still_held(reach: Reach, *, authority: AuthorityService) -> bool:
     return tuple(result.verdict for result in results) == reach.verdicts
 
 
-async def read_while_managing(
-    caller: Caller, read: Callable[[], Awaitable[T]], *, topology: TopologySource,
+async def read_by_management(
+    caller: Caller, read: Callable[[bool], Awaitable[T]], *, topology: TopologySource,
     authority: AuthorityService,
 ) -> tuple[Outcome, T | None]:
-    """What `read` finds, for a caller who holds a management action anywhere: the same for each
-    of them, and asked again before it is released. Complete with None is a caller who holds none,
-    for whom nothing was read."""
+    """What `read` finds, told whether the caller holds a management action anywhere. What it finds
+    for one who does is released only if they still hold it; when nobody can tell, nothing is
+    read."""
     outcome, reach = await read_reach(caller, topology=topology, authority=authority)
-    if reach is None or not reach.resources:
+    if reach is None:
         return outcome, None
-    found = await read()
-    if not await still_held(reach, authority=authority):
+    manages = bool(reach.resources)
+    found = await read(manages)
+    if manages and not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     return complete(), found
 

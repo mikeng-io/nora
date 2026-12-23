@@ -18,6 +18,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 import tomli_w
 from aiohttp import ClientSession, web
 
@@ -27,6 +28,7 @@ from nora.app.bridge_queue import BridgeRuntime, stream_name
 from nora.app.composition_media import _build_media_custody
 from nora.config import load as load_config
 from nora.domain.media import MediaRef
+from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.discord.adapter import DiscordAdapter
@@ -228,6 +230,15 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                 break
             await asyncio.sleep(0.05)
         assert inspector_up, "inspect_forever was never spawned"
+        recorded = None
+        for _ in range(100):
+            async with app.deps.bridge_runtime.store._engine.connect() as conn:
+                recorded = await conn.scalar(sa.select(SOURCE_HEALTH.c.outcome).where(
+                    SOURCE_HEALTH.c.source == "messages"))
+            if recorded is not None:
+                break
+            await asyncio.sleep(0.05)
+        assert recorded == "up", "whether she works on messages was never recorded"
         async with ClientSession() as s:
             no_auth = await s.get(
                 f"http://127.0.0.1:{port}/app/v1/bridge/queue")

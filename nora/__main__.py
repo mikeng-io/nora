@@ -25,6 +25,7 @@ from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
+from .app.source_health import SAMPLE_SECONDS, record_messages_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
 from .obs.errors import setup_errors
@@ -296,10 +297,7 @@ class App:
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
         # Supervise each platform independently so a stalled gateway cannot block others. In bridge
         # mode listen idles because the elected stream reader owns inbound traffic.
-        if deps.bridge_runtime is not None:
-            deps.background.spawn(deps.bridge_runtime.run())
-            # Inspection ticks beside the reader and stops on the same _stop.
-            deps.background.spawn(deps.bridge_runtime.inspect_forever())
+        self._start_bridge()
 
         if self.cfg.identity.backend == "managed":
             deps.background.spawn(deps.managed_services.run_reconciliation(
@@ -352,6 +350,19 @@ class App:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
 
+    def _start_bridge(self) -> None:
+        """Work on messages, its inspection and the record of whether it goes on: a task each."""
+        deps = self.deps
+        bridge = deps.bridge_runtime
+        if bridge is None:
+            return
+        deps.background.spawn(bridge.run())
+        # Inspection ticks beside the reader and stops on the same _stop.
+        deps.background.spawn(bridge.inspect_forever())
+        # No bridged platform, no such part (`recorded_parts`).
+        if bridge.redis is not None and deps.health_recorder is not None:
+            deps.background.spawn(record_messages_forever(bridge.health, deps.health_recorder))
+
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""
         if self.driven:
@@ -366,7 +377,7 @@ class App:
         """Keep Signal's age series unlabelled, since a label breaks bare-name selectors."""
         recorder = self.deps.health_recorder
         while True:
-            await asyncio.sleep(10.0)
+            await asyncio.sleep(SAMPLE_SECONDS)
             for adapter in self.deps.registry:
                 try:
                     health = await adapter.health()

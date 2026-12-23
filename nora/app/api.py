@@ -78,7 +78,7 @@ from nora.people import (
     identities_route,
     management_operations_route,
     named_viewable_rooms,
-    read_while_managing,
+    read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
     resources_route,
@@ -453,8 +453,8 @@ def _management_routes(
         if topology is None or authority is None:
             raise ValueError("recorded_health, topology and authority go together")
         routes.append(recorded_health_route(
-            health=recorded_health, while_managing=functools.partial(
-                read_while_managing, topology=topology, authority=authority)))
+            health=recorded_health, by_management=functools.partial(
+                read_by_management, topology=topology, authority=authority)))
     if statement_reads is not None or statements is not None:
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")

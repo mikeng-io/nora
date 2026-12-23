@@ -60,8 +60,8 @@ So a part shows them only what is about Nora and about no person.
   a part they are not shown: asked for by name, it is one that does not exist. This page, and not
   the answer, is where that is said.
 - **Where Nora cannot tell whether somebody may manage, she shows nothing**, and never the fuller
-  page. Only somebody who manages nothing but a room that she cannot list just now sees what
-  everyone sees.
+  page. Somebody who manages nothing but a room of a server whose rooms she has not been able to
+  list sees what everyone sees.
 
 ## What a part can be
 

@@ -32,7 +32,7 @@ pytestmark = pytest.mark.integration
 __all__ = ["ory"]
 
 
-async def test_the_door_serves_what_nora_recorded_to_whoever_manages_a_room(
+async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_their_room(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
     cfg = override_config(door_config(example_config, tmp_path, ory), {
@@ -68,6 +68,12 @@ async def test_the_door_serves_what_nora_recorded_to_whoever_manages_a_room(
             operation_id="lose-the-room")
         assert changed.status.value == "complete", changed
         assert (await managed.authority.publish()).status.value == "complete"
-        for path in ("/v1/system/health", past):
-            status, body = await world.get(path, headers=world.headers)
-            assert (status, body["outcome"], body["payload"]) == (200, "nothing_found", None)
+        status, body = await world.get("/v1/system/health", headers=world.headers)
+        nothing = {"reason": None, "last_event_at": None, "recorded_since": None}
+        assert (status, body["payload"]["items"]) == (200, [
+            {"id": "messages", "state": "unknown", "since": None, **nothing},
+            {"id": "platform.signal", "state": "unavailable",
+             "since": parts["platform.signal"]["since"], **nothing},
+            {"id": "positions", "state": "unknown", "since": None, **nothing}])
+        status, body = await world.get(past, headers=world.headers)
+        assert (status, body["outcome"], body["payload"]) == (200, "nothing_found", None)
