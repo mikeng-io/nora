@@ -455,11 +455,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def work_door_process(config_path: Path, *, port: int) -> WorkDoorProcess:
+async def work_door_process(config_path: Path, *, port: int, **ports: int) -> WorkDoorProcess:
     """Nora composed without her loops, behind the door that asks her for work."""
     app = await build_app(config_path, loops=False)
     try:
-        return WorkDoorProcess(app.cfg, app.deps, unwrap=unwrapped, port=port)
+        return WorkDoorProcess(
+            app.cfg, app.deps, app.services, unwrap=unwrapped, port=port, **ports)
     except StartupError:
         await app.shutdown()
         raise

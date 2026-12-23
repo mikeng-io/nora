@@ -15,12 +15,15 @@ from typing import Any, Literal
 
 from aiohttp import web
 
+from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
 from nora.app.startup import StartupError
 from nora.domain.lineage import PORTAL
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
 from nora.infra.sql.work_nudges import nudges_of
 from nora.obs.health import serve
+from nora.people import OPERATOR_TOKEN_ENV
+from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.work_door")
 
@@ -67,8 +70,8 @@ class WorkDoor:
 
     async def work(self, kind: WorkKind, key: str) -> Answer:
         """Do one piece of `kind` under `key`."""
-        asked = self._kinds[kind]
         try:
+            asked = self._kinds[kind]
             try:
                 await self._deps.config_reload.apoll()
                 await asked.look(key)
@@ -120,16 +123,23 @@ class WorkDoor:
 
 
 class WorkDoorProcess:
-    """The door's listener, on this machine only. `run` serves until cancelled; `shutdown` stops
-    the calls under way, which puts their work back, and then closes what Nora opened."""
+    """The door's listener and Nora's private one, by which a bridge hands her its events, both on
+    this machine only. `run` serves until cancelled; `shutdown` stops the calls under way, which
+    puts their work back, and then closes what Nora opened."""
 
-    def __init__(self, cfg: Any, deps: Any, *, unwrap: Unwrap, port: int) -> None:
+    def __init__(
+        self, cfg: Any, deps: Any, services: Services, *, unwrap: Unwrap, port: int,
+        private_port: int = PRIVATE_API_PORT,
+    ) -> None:
         for name in ("subagent", "computer"):
             if getattr(cfg, name).enabled:
                 raise StartupError(
                     f"[{name}] enabled is true: its jobs live in the process that started them, "
                     "and the work door keeps none")
         self.deps, self._unwrap, self._asked = deps, unwrap, port
+        self._services, self._private_port = services, private_port
+        self._token = cfg.credentials.get(OPERATOR_TOKEN_ENV, "")
+        self.private: web.AppRunner | None = None
         self._door = WorkDoor(deps, nudges_of(deps.bridge_runtime.store._engine))
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
@@ -144,6 +154,8 @@ class WorkDoorProcess:
         app = web.Application()
         app.router.add_get(LIVE_PATH, self._live)
         app.router.add_post(WORK_PATH, self._work)
+        self.private = await open_private_door(
+            self.deps, token=self._token, services=self._services, port=self._private_port)
         self._runner = await serve(app, self._asked, host=HOST)
         log.info("work door listening on port %s", self.port)
 
@@ -155,7 +167,7 @@ class WorkDoorProcess:
         for call in self._calls:
             call.cancel()
         await asyncio.gather(*self._calls, return_exceptions=True)
-        await close_dependencies(self.deps, health_runner=self._runner)
+        await close_dependencies(self.deps, health_runner=self._runner, api_runner=self.private)
 
     async def _live(self, _request: web.Request) -> web.Response:
         return web.json_response({"live": True})

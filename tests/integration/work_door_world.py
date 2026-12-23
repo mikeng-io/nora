@@ -25,12 +25,15 @@ from nora.infra.sql.schema import BRIDGE_WORK
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.testing.scripted_agent import FakeAgentRunner
+from nora.web.v1.services import issue_service_credential
 
 ROOT = Path(__file__).resolve().parents[2]
 ACCOUNT, ROOM, UNIT = "telegram-test-1", "-1009000000001", "family"
 KEY = f"telegram:{ROOM}"
 SELF, SENDER = "7000000001", "5000000101"
 TOKEN = "generated-bridge-token"  # noqa: S105 — generated
+RECOGNISER_ENV = "NORA_SERVICE_TELEGRAM_BRIDGE"
+CREDENTIAL, RECOGNISER = issue_service_credential()
 
 
 @dataclass
@@ -74,6 +77,9 @@ def write_config(
     cfg["engagement"]["trigger"]["min_interval_seconds"] = 0
     for table, values in changed.items():
         cfg.setdefault(table, {}).update(values)
+    cfg["api"] = {**cfg.get("api", {}), "services": {"telegram-bridge": {
+        "contracts": ["intake"], "kinds": ["intake.event"], "sources": ["telegram"],
+        "platform_account": f"telegram:{ACCOUNT}", "recogniser_env": RECOGNISER_ENV}}}
     (home / "identity.toml").write_text(
         f'[persons.ash]\nname = "Ash"\n[[persons.ash.telegram]]\nuser_id = "{SENDER}"\n')
     (home / "policy.toml").write_text(
@@ -107,6 +113,11 @@ class Door:
     def deps(self) -> Any:
         return self.process.deps
 
+    @property
+    def private_url(self) -> str:
+        assert self.process.private is not None
+        return f"http://127.0.0.1:{self.process.private.addresses[0][1]}"
+
     async def ask(self, body: Any) -> tuple[int, dict[str, Any]]:
         async with self.http.post(
                 f"http://127.0.0.1:{self.process.port}/work", json=body) as resp:
@@ -126,7 +137,7 @@ class World:
 
     @asynccontextmanager
     async def door(self, model: FakeAgentRunner | None = None) -> AsyncIterator[Door]:
-        process = await work_door_process(self.config, port=0)
+        process = await work_door_process(self.config, port=0, private_port=0)
         await process.start()
         if model is not None:
             process.deps.engagement._runner = model  # the model is the one thing scripted

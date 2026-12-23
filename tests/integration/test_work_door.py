@@ -10,15 +10,22 @@ import textwrap
 import pytest
 
 from nora.__main__ import App, build_app
+from nora.app.bridge_reader import record_intake_event
 from nora.app.startup import StartupError
+from nora.domain.work_nudges import WorkKind
+from nora.infra.sql.work_nudges import nudges_of
+from nora.people import OPERATOR_TOKEN_ENV
+from nora.platform.bridge.intake import IntakeSettings
 from tests.integration.portal_world import Echo
 from tests.integration.work_door_world import (
+    CREDENTIAL,
     KEY,
+    RECOGNISER,
+    RECOGNISER_ENV,
     TOKEN,
     Bridge,
     World,
     message,
-    record,
     states,
     write_config,
 )
@@ -30,6 +37,7 @@ pytestmark = pytest.mark.integration
 async def make(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_config_path):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+    monkeypatch.setenv(RECOGNISER_ENV, RECOGNISER)
     monkeypatch.delenv("NORA_REDIS_URL", raising=False)
     bridge = Bridge()
     url = str((await aiohttp_server(bridge.app())).make_url("")).rstrip("/")
@@ -88,13 +96,51 @@ async def test_at_home_a_bridge_without_redis_still_refuses_to_start(make):
         await build_app(make().config)
 
 
-async def test_a_recorded_message_is_answered_once_and_a_second_ask_finds_nothing(make):
-    world, model = make(), Echo()
+def _tasks_beside(before: set[asyncio.Task]) -> set[str]:
+    """What runs beside the test and the connections' own handlers, which wait for a request."""
+    return {task.get_coro().__qualname__ for task in asyncio.all_tasks() - before
+            } - {"RequestHandler.start"}
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["pool", "no kept connection"])
+async def test_what_a_bridge_hands_over_is_answered_once_and_a_second_ask_finds_nothing(
+    make, tmp_path, kept,
+):
+    world, model = make(store={"keep_connections": kept}), Echo()
     async with world.door(model) as door:
-        store = door.deps.bridge_runtime.store
-        await record(store, message(41, "nora hello"))
+        store, before = door.deps.bridge_runtime.store, asyncio.all_tasks()
+        bridge = IntakeSettings(door.private_url, CREDENTIAL).producer(tmp_path / "journal")
+        sent = message(41, "nora hello")
+        assert await bridge.enqueue(sent) == ("intake", sent.event_id)
+        assert _tasks_beside(before) == set()
+        await bridge.close()
         for _ in range(2):
             assert await door.work("room", KEY) == {"state": "done"}
             assert world.bridge.said == ["reply-to-nora hello"]
         assert await states(store) == [("ingest", "done"), ("turn", "done")]
     assert model.invocations == 1
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["pool", "no kept connection"])
+async def test_an_event_has_sent_its_nudge_before_intake_can_answer(make, monkeypatch, kept):
+    async with make(store={"keep_connections": kept}).door() as door:
+        store, sent = door.deps.bridge_runtime.store, []
+        monkeypatch.setattr(nudges_of(store._engine), "send", lambda *nudge: sent.append(nudge))
+        # The intake route answers with what this returns, and nothing ran since it returned.
+        await record_intake_event(store, message(41, "nora hello"))
+        assert sent == [(WorkKind.ROOM, KEY, None)]
+
+
+async def test_no_read_of_the_private_door_leaves_anything_running(make, monkeypatch):
+    monkeypatch.setenv(OPERATOR_TOKEN_ENV, "generated-operator-token")
+    async with make().door() as door:
+        paths = [route.resource.canonical.replace("{id}", "unknown")
+                 for route in door.process.private.app.router.routes() if route.method == "GET"]
+        before = asyncio.all_tasks()
+        for path in paths:
+            async with door.http.get(f"{door.private_url}{path}", headers={
+                    "Authorization": "Bearer generated-operator-token"}) as resp:
+                # The queues are Redis's, and there is none: unavailable, never empty.
+                expected = {503} if path.startswith("/v1/system/queues") else {200, 404}
+                assert resp.status in expected, (path, await resp.text())
+        assert "/v1/contract" in paths and _tasks_beside(before) == set()
