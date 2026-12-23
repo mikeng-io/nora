@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
 from nora.domain.authentication import ConsentRequest, IssuedToken, OpenedSession, PersonSession
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
+
+#: Told of a person whose sessions Nora has ended: the one session, or None for all of them.
+SessionsEnded = Callable[[str, str | None], Awaitable[None]]
 
 
 @runtime_checkable

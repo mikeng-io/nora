@@ -855,6 +855,14 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 
+# [api.notifications] — tell a device a person let be notified that Nora wrote to the portal, never
+# what. Off by default. Needs [api.public] with an https portal_origin. The push service of the
+# browser's maker learns that the device got a notice. `nora auth notifications` makes the pair.
+
+# enabled = false
+# public_key = ""                                # what browsers register for
+# private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
+
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the
 # printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.

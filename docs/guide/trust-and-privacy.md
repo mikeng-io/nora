@@ -57,6 +57,14 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   it might paraphrase.
 - Other circles never see any of it.
 
+## Notices on your devices
+
+You can let a browser tell you that Nora wrote in the portal, where the operator turned that on.
+The notice says only that she wrote. It passes through the push service of the browser's maker,
+which learns that your device got a notice from your portal's address and when, and never what she
+said. You see your own devices and can remove each. Signing out ends the notices of that sign-in; if you signed in twice in
+one browser, the older sign-in's notices can go on until you remove its device or it ends too.
+
 ## What she believes about you
 
 - **You can see much of it, not all.** Not shown: what someone else told her in

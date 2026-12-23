@@ -8,14 +8,27 @@ from nora.conversation.adapters.bridge_event import ENVELOPE_MAX_BYTES as ENVELO
 from nora.conversation.adapters.bridge_event import (
     bridge_event_operations_route as bridge_event_operations_route,
 )
+from nora.conversation.adapters.notified_devices import SqlNotifiedDevices as SqlNotifiedDevices
+from nora.conversation.adapters.notified_devices import SqlOpenPortals as SqlOpenPortals
+from nora.conversation.adapters.notified_devices_api import (
+    notified_device_operations_route as notified_device_operations_route,
+)
+from nora.conversation.adapters.notified_devices_api import (
+    notified_devices_route as notified_devices_route,
+)
 from nora.conversation.adapters.owed_turns import SqlOwedTurns as SqlOwedTurns
 from nora.conversation.adapters.portal_message import SqlPortalLines as SqlPortalLines
 from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
 )
+from nora.conversation.adapters.web_push import WebPush as WebPush
 from nora.conversation.app.asked_about import about_names as about_names
 from nora.conversation.app.asked_about import about_reader as about_reader
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
+from nora.conversation.app.device_notices import DeviceNotices as DeviceNotices
+from nora.conversation.app.device_notices import DeviceSweep as DeviceSweep
+from nora.conversation.app.notified_devices import DeviceNotifications as DeviceNotifications
+from nora.conversation.app.open_portals import LookedAt as LookedAt
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows

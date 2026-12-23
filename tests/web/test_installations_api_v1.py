@@ -11,6 +11,8 @@ import pytest
 from nora.app.api import build_public_door, public_routes
 from nora.app.installation_api import installation_item
 from nora.config import CognitionConfig, PresenceConfig
+from nora.config_api import ApiConfig
+from nora.infra.push_keys import new_key_pair
 from tests.builders import override_config
 from tests.web.test_management_reach_api import _h, _seeded
 
@@ -36,7 +38,8 @@ async def test_everyone_signed_in_reads_the_same_one_item_and_nobody_else_does(d
         told[person] = (await response.json())["payload"]
     assert told["spaceadmin"] == told["carol"]
     assert told["carol"]["items"] == [
-        {"id": "installation", "timezone": "Asia/Hong_Kong", "map_seconds": 30 * 86_400}]
+        {"id": "installation", "timezone": "Asia/Hong_Kong", "map_seconds": 30 * 86_400,
+         "notification_key": None}]
     assert told["carol"]["complete"] is True and told["carol"]["next_cursor"] is None
 
     refused = await door.get(PATH)
@@ -49,3 +52,16 @@ def test_it_says_what_the_settings_allow_and_null_for_what_is_off(example_config
         "cognition": CognitionConfig(timezone="Europe/Lisbon")}))
 
     assert (said.timezone, said.map_seconds) == ("Europe/Lisbon", None)
+
+
+def test_it_gives_the_key_devices_register_for_only_while_they_are_told(
+    example_config: Any,
+) -> None:
+    public, _ = new_key_pair()
+    settings = {"public_key": public, "private_key_env": "FIXTURE_NAME"}
+    for on in (True, False):
+        said = installation_item(override_config(example_config, {"api": ApiConfig.model_validate({
+            "public": {"portal_origin": "https://portal.example"},
+            "notifications": {**settings, "enabled": on}})}))
+        assert said.notification_key == (public if on else None)
+        assert "FIXTURE_NAME" not in said.model_dump_json()

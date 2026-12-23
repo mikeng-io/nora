@@ -1,10 +1,13 @@
-"""The `[api]` settings: the public door a process of its own serves, and the services the
-installation registers on Nora's private door."""
+"""The `[api]` settings: the public door a process of its own serves, the notices to devices, and
+the services the installation registers on Nora's private door."""
 
 from __future__ import annotations
 
+import base64
+import binascii
 from collections.abc import Mapping
 
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nora.domain.api import (
@@ -13,6 +16,7 @@ from nora.domain.api import (
     ServiceRegistration,
     recognise_services,
 )
+from nora.infra.push_keys import load_private_key
 
 OPERATOR_TOKEN_NAME = "NORA_OPERATOR_TOKEN"  # noqa: S105 — a secret's name, not its value
 
@@ -45,12 +49,44 @@ class PublicDoorConfig(BaseModel):
     statement_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
 
 
+class NotificationsConfig(BaseModel):
+    """`[api.notifications]`: telling a device that Nora wrote to the portal, off unless enabled.
+    The key pair is the installation's own; `private_key_env` names the private half."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = Field(default=False, strict=True)
+    public_key: str = ""
+    private_key_env: str = ""
+
+    @model_validator(mode="after")
+    def _has_a_key(self) -> NotificationsConfig:
+        if self.enabled and not _is_public_key(self.public_key):
+            raise ValueError("[api.notifications] public_key is not one that "
+                             "`nora auth notifications` prints")
+        if self.enabled and not self.private_key_env.strip():
+            raise ValueError("[api.notifications] private_key_env is unset")
+        return self
+
+
+def _is_public_key(value: str) -> bool:
+    """An uncompressed P-256 point, base64url without padding, as browsers take it."""
+    if len(value) != 87:
+        return False
+    try:
+        raw = base64.b64decode(value + "=", altchars=b"-_", validate=True)
+    except (ValueError, binascii.Error):
+        return False
+    return len(raw) == 65 and raw[0] == 4
+
+
 class ApiConfig(BaseModel):
     """Nora's API settings. By default no public door is served and no service is admitted."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     public: PublicDoorConfig = PublicDoorConfig()
+    notifications: NotificationsConfig = NotificationsConfig()
     services: dict[str, ServiceConfig] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -58,9 +94,31 @@ class ApiConfig(BaseModel):
         self.registrations()
         return self
 
-    def check_secrets(self, credentials: Mapping[str, str]) -> None:
+    @model_validator(mode="after")
+    def _notices_name_the_portal(self) -> ApiConfig:
+        # A push service is told whom to turn to, and takes only an https address or a mailbox.
+        if self.notifications.enabled and not self.public.portal_origin.startswith("https://"):
+            raise ValueError("[api.notifications] needs an https [api.public] portal_origin")
+        return self
+
+    def signing_key(self, credentials: Mapping[str, str]) -> EllipticCurvePrivateKey | None:
+        """What notices are signed with, None while they are off; raises when it is missing or
+        not the public key's, naming no value."""
+        settings = self.notifications
+        if not settings.enabled:
+            return None
+        try:
+            return load_private_key(
+                credentials.get(settings.private_key_env, ""), public=settings.public_key)
+        except ValueError as exc:
+            raise ValueError(f"[api.notifications] {settings.private_key_env}: {exc}") from None
+
+    def check_secrets(self, credentials: Mapping[str, str], *, starting: bool = False) -> None:
         """Refuse an operator token in a service credential's form, and each recogniser
-        `recognise_services` refuses; no message names a value."""
+        `recognise_services` refuses; no message names a value. A key notices cannot be signed
+        with is refused too, except by a Nora that is `starting`: she runs without them."""
+        if not starting:
+            self.signing_key(credentials)
         if credentials.get(OPERATOR_TOKEN_NAME, "").startswith(SERVICE_CREDENTIAL_PREFIX):
             raise ValueError(f"{OPERATOR_TOKEN_NAME} has the form of a service credential; "
                              "give the operator a token of its own")

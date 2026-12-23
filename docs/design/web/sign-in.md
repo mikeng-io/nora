@@ -131,8 +131,9 @@ account. It goes once it is used.
 
 Some acts must not be possible on a phone left on a table. Every management operation a
 person makes needs fresh proof, except ending their own session or client sign-in,
-turning their own [recognition](../media/recognition.md#boundaries) off and choosing how they are
-drawn.
+turning their own [recognition](../media/recognition.md#boundaries) off, choosing how they are
+drawn, and removing a [notified device](chat.md#notifications) or storing the new address its own
+browser was given.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
 need it. A management operation asked for in a chat is proved by its own message instead, and
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).

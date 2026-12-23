@@ -29,7 +29,13 @@ from nora.conversation import DirectChangeAudience
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.documents import DocumentChangeAudience
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_change, line_change
+from nora.domain.changes import (
+    CHANGES_CHANNEL,
+    Change,
+    ChangeKind,
+    decode_change,
+    line_change,
+)
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef

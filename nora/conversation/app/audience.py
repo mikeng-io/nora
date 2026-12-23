@@ -1,4 +1,5 @@
-"""Ask, in one question, whose direct lines a person may be told of, for the graph notices."""
+"""Who is told that a person's direct lines changed, asked of access in one question for change
+notices and for notices to devices."""
 
 from __future__ import annotations
 

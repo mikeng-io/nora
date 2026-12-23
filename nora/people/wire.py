@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from nora.people.app.people_in_reach import PeopleInReach
     from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.domain.recognition import LearnedErasure
-    from nora.people.domain.sessions import SessionAuthority, SessionOpener
+    from nora.people.domain.sessions import SessionAuthority, SessionOpener, SessionsEnded
     from nora.policy import Policy
     from nora.web.v1 import CollectionRoute
 
@@ -145,11 +145,11 @@ def managed_services(
     circle_observations: CircleObservations | None = None,
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
-    lock_engine: AsyncEngine | None = None,
+    lock_engine: AsyncEngine | None = None, sessions_ended: SessionsEnded | None = None,
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
-    environment overrides included. Leaving a unit, or a link to an id that is off, erases what
-    `recognition_erasers` learned. A small `engine` needs a one-connection `lock_engine` beside."""
+    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials.
+    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
+    A small `engine` needs a one-connection `lock_engine` beside."""
     # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
@@ -193,7 +193,7 @@ def managed_services(
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
         topology=topology,
-        registry=KratosIdentityRegistry(kratos_client),
+        registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,

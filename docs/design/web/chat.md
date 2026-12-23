@@ -5,6 +5,7 @@ owns:
   - asked about: "the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text"
   - answer: "where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read"
   - progress: "which step a running pass is at, named in plain words and never with its content"
+  - notified device: "a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it"
 area: web
 links:
   - {to: docs/design/identity/direct-messages.md, rel: uses}
@@ -154,3 +155,29 @@ A person may let a device be notified when Nora writes to the portal and they ar
 not looking. The notice says that she wrote, never what. It leads to the open
 conversation, where the message is read through the ordinary path. A notice is not a delivery and settles
 nothing; a device that cannot be notified loses no message.
+
+- **A device is one browser of one session**, and is told only while that session
+  lives. Its person alone reads it, adds it with [fresh proof](sign-in.md#fresh-proof)
+  and removes it. The same browser added again is the same device. A browser that changes hands
+  is told for whoever added it last. Where Nora ends a session she forgets its device with it, and
+  a regular look forgets the others.
+- **A browser may renew its address by itself**, with nobody there to prove anything. It may do so
+  only for the device of its own session, which gives nobody more than adding it did.
+- **Looking is an open connection.** The portal holds its [live
+  connection](../api/conventions.md#live-changes) only while its page is looked at. The
+  door stores that a person holds one while notifications are on. A line written meanwhile owes
+  their devices nothing, and Nora asks once more before she notifies.
+- **Nora sends it, not the door**, as a [deterministic
+  notification](../cognition/acts.md): no model takes part. What is owed is found from the
+  line she recorded, so a restart in between loses nothing. Several lines at once are one notice,
+  and a line older than an hour is not told any more.
+- **A line is never told twice on one device.** A try is recorded before it is made. It is
+  made again, a few times at most, only when the push service certainly took nothing.
+- **What leaves is that a device got a notice** from this portal's address, and when. The maker of the browser runs its push
+  service and learns that much. The notice is empty: no word, name, room or count, so
+  there is nothing in it to seal.
+- **She calls only the address a browser registered**, under the rules for any address from
+  outside: no private network, and no redirect followed.
+- **It is off until the installation turns it on**, with a key pair of its own made at the
+  host. What the [installation offers](../api/contracts.md#reading) gives the public half, which
+  a browser registers for, and none while it is off.

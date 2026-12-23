@@ -35,6 +35,7 @@ from nora.app.composition_fire import (
     compute_poller,
     path,
 )
+from nora.app.composition_loops import area_loops
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
 from nora.app.composition_pipelines import (
@@ -278,8 +279,7 @@ class Dependencies:
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
-    # A group's music's fetching; App.run starts it.
-    music_fetching: Any = None
+    area_loops: tuple[Any, ...] = ()
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
 
@@ -1031,7 +1031,7 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension,
-        music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
+        area_loops=area_loops(cfg, engine, access, allowlist, _stores_managed, metrics, blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

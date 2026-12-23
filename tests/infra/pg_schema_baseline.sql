@@ -414,6 +414,9 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+);
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -706,6 +709,7 @@ ADD CONSTRAINT notebook_entry_pkey PRIMARY KEY (id);
 ADD CONSTRAINT notebook_entry_revision_base_revision_id_fkey FOREIGN KEY (base_revision_id) REFERENCES public.notebook_entry_revision(id);
 ADD CONSTRAINT notebook_entry_revision_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.notebook_entry(id);
 ADD CONSTRAINT notebook_entry_revision_pkey PRIMARY KEY (id);
+ADD CONSTRAINT notified_device_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT otp_claim_pkey PRIMARY KEY (challenge_id);
@@ -736,12 +740,14 @@ ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_operations PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_work PRIMARY KEY (kind, subject);
+ADD CONSTRAINT pk_notified_device_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
 ADD CONSTRAINT platform_observation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_target_fkey FOREIGN KEY (target_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
+ADD CONSTRAINT portal_open_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_corridor_speed_pkey PRIMARY KEY (subject_id, corridor_id, hour_of_week);
 ADD CONSTRAINT presence_corridors_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_derived_places_pkey PRIMARY KEY (id);
@@ -840,6 +846,8 @@ ADD CONSTRAINT uq_nora_act_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_nora_act_id_unit UNIQUE (id, unit);
 ADD CONSTRAINT uq_nora_act_outcome_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_nora_pass_output_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_notified_device_address UNIQUE (address);
+ADD CONSTRAINT uq_notified_device_session UNIQUE (session_id);
 ADD CONSTRAINT uq_occupancy_bin UNIQUE (subject_id, place_id, hour_of_week);
 ADD CONSTRAINT uq_platform_object_state_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_platform_object_state_object UNIQUE NULLS NOT DISTINCT (platform, account_key, conversation_id, thread, source_kind, object_ref, unit);
@@ -1160,6 +1168,10 @@ ALTER TABLE ONLY public.notebook_entry
 ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.notebook_entry_revision
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device_operation
 ALTER TABLE ONLY public.otp_attempt
 ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.otp_claim
@@ -1178,6 +1190,7 @@ ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
+ALTER TABLE ONLY public.portal_open
 ALTER TABLE ONLY public.presence_corridor_speed
 ALTER TABLE ONLY public.presence_corridors
 ALTER TABLE ONLY public.presence_corridors
@@ -1984,6 +1997,12 @@ CONSTRAINT ck_nora_pass_output_graph_pair CHECK (((unit IS NULL) = (graph_id IS 
 CONSTRAINT ck_nora_pass_output_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_nora_pass_output_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text, 'handoff_note'::text, 'deed_answer'::text, 'lost_tool'::text, 'started'::text])))
+CONSTRAINT ck_notified_device_due CHECK (((due_at IS NULL) OR (owed_line IS NOT NULL))),
+CONSTRAINT ck_notified_device_ids CHECK (((length(person_id) > 0) AND (length(session_id) > 0))),
+CONSTRAINT ck_notified_device_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_notified_device_operation_kind CHECK ((kind = ANY (ARRAY['add_notified_device'::text, 'renew_notified_device'::text, 'remove_notified_device'::text]))),
+CONSTRAINT ck_notified_device_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason = 'no_such_device'::text))))
+CONSTRAINT ck_notified_device_owed CHECK (((owed_line IS NULL) = (owed_at IS NULL)))
 CONSTRAINT ck_occupancy_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168))),
 CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
@@ -2014,6 +2033,7 @@ CONSTRAINT ck_platform_observation_kind CHECK ((source_kind = ANY (ARRAY['reacti
 CONSTRAINT ck_platform_observation_op CHECK ((operation = ANY (ARRAY['create'::text, 'revise'::text, 'withdraw'::text, 'add'::text, 'remove'::text, 'clear'::text, 'snapshot'::text]))),
 CONSTRAINT ck_platform_observation_timeq CHECK ((time_quality = ANY (ARRAY['upstream'::text, 'bridge_local'::text, 'unknown'::text]))),
 CONSTRAINT ck_platform_observation_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((payload IS NOT NULL) AND (coverage IS NOT NULL))))
+CONSTRAINT ck_portal_open_person CHECK ((length(person_id) > 0))
 CONSTRAINT ck_presence_corridors_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_presence_corridors_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_presence_corridors_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2575,12 +2595,14 @@ CREATE INDEX idx_note_revision_body_trgm ON public.note_revision USING gin (body
 CREATE INDEX idx_note_revision_note_id ON public.note_revision USING btree (note_id);
 CREATE INDEX idx_note_standing ON public.note USING btree (unit) WHERE (retired_at IS NULL);
 CREATE INDEX idx_notebook_entry_unit ON public.notebook_entry USING btree (unit);
+CREATE INDEX idx_notified_device_person ON public.notified_device USING btree (person_id);
 CREATE INDEX idx_otp_challenge_person ON public.otp_challenge USING btree (person_id, purpose, issued_at);
 CREATE INDEX idx_otp_challenge_waiting ON public.otp_challenge USING btree (expires_at) WHERE (code_hash IS NULL);
 CREATE INDEX idx_platform_object_state_room ON public.platform_object_state USING btree (platform, account_key, conversation_id, source_kind);
 CREATE INDEX idx_platform_observation_object ON public.platform_observation USING btree (platform, account_key, conversation_id, source_kind, object_ref, id);
 CREATE INDEX idx_platform_observation_target ON public.platform_observation USING btree (source_kind, target_message_id);
 CREATE INDEX idx_platform_observation_unresolved ON public.platform_observation USING btree (platform, account_key, conversation_id, target_key) WHERE (target_message_id IS NULL);
+CREATE INDEX idx_portal_open_person ON public.portal_open USING btree (person_id);
 CREATE INDEX idx_presence_corridors_build_subject ON public.presence_corridors USING btree (build_id, subject_id);
 CREATE INDEX idx_presence_corridors_subject ON public.presence_corridors USING btree (subject_id);
 CREATE INDEX idx_presence_derived_places_build_subject ON public.presence_derived_places USING btree (build_id, subject_id);
@@ -2844,6 +2866,8 @@ CREATE TABLE public.note_merge_decision (
 CREATE TABLE public.note_revision (
 CREATE TABLE public.notebook_entry (
 CREATE TABLE public.notebook_entry_revision (
+CREATE TABLE public.notified_device (
+CREATE TABLE public.notified_device_operation (
 CREATE TABLE public.otp_attempt (
 CREATE TABLE public.otp_challenge (
 CREATE TABLE public.otp_claim (
@@ -2852,6 +2876,7 @@ CREATE TABLE public.person_consent (
 CREATE TABLE public.person_look (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
+CREATE TABLE public.portal_open (
 CREATE TABLE public.presence_corridor_speed (
 CREATE TABLE public.presence_corridors (
 CREATE TABLE public.presence_derived_places (
@@ -4334,11 +4359,14 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
+added_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 added_at timestamp with time zone NOT NULL,
 added_by_person_id text NOT NULL,
+address text NOT NULL,
 address text NOT NULL,
 address text,
 address text,
@@ -4869,7 +4897,9 @@ detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text,
+device uuid NOT NULL,
 digest constant text := md5(p_payload);
+digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
@@ -4913,6 +4943,7 @@ due_at timestamp with time zone DEFAULT now() CONSTRAINT memory_work_item_due_at
 due_at timestamp with time zone DEFAULT now() NOT NULL,
 due_at timestamp with time zone DEFAULT now() NOT NULL,
 due_at timestamp with time zone NOT NULL,
+due_at timestamp with time zone,
 due_ms bigint,
 due_tick bigint NOT NULL,
 due_tick bigint,
@@ -5334,6 +5365,9 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5504,7 +5538,9 @@ kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
+kind text NOT NULL,
 kratos_identity_id text,
+label text NOT NULL,
 label text,
 label text,
 last_activity_at timestamp with time zone NOT NULL,
@@ -6033,6 +6069,7 @@ outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text,
 outcome text,
 outcome text,
@@ -6041,6 +6078,8 @@ outings integer,
 output_kind text NOT NULL,
 output_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
 output_tokens bigint,
+owed_at timestamp with time zone,
+owed_line bigint,
 owed_since timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 owed_to text NOT NULL,
 owed_to text NOT NULL,
@@ -6190,6 +6229,8 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -6284,6 +6325,7 @@ provenance jsonb DEFAULT '{}'::jsonb,
 provenance text NOT NULL,
 provider text NOT NULL,
 provider_model text,
+public_key text NOT NULL,
 purpose text NOT NULL,
 quality jsonb NOT NULL,
 queued_at timestamp with time zone DEFAULT now() CONSTRAINT graph_arrival_queued_at_not_null NOT NULL,
@@ -6314,6 +6356,7 @@ reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
+reason text,
 reason text,
 reason text,
 reason text,
@@ -6394,6 +6437,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6940,6 +6984,7 @@ session_id bigint,
 session_id bigint,
 session_id bigint,
 session_id bigint,
+session_id text NOT NULL,
 session_id uuid,
 session_id uuid,
 sessions jsonb NOT NULL
@@ -7334,6 +7379,7 @@ trace_id text,
 tracked integer DEFAULT 0 NOT NULL,
 transcript jsonb NOT NULL,
 transition text NOT NULL,
+tries integer DEFAULT 0 NOT NULL,
 trigger jsonb,
 trigger_id text NOT NULL,
 trigger_room text,
@@ -7463,6 +7509,7 @@ units text[],
 unplayable boolean DEFAULT false NOT NULL,
 unprojected integer DEFAULT 0 NOT NULL,
 unsupported text[] DEFAULT '{}'::text[] NOT NULL,
+until timestamp with time zone NOT NULL,
 updated_at bigint NOT NULL,
 updated_at bigint NOT NULL,
 updated_at bigint NOT NULL,

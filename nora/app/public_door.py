@@ -32,6 +32,11 @@ from nora.app.api import (
 )
 from nora.app.audience import AudienceHistory, RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_notifications import (
+    device_notifications,
+    forget_devices,
+    open_portals,
+)
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import primary_room, room_label
@@ -40,7 +45,12 @@ from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import (
+    DeviceNotifications,
+    LookedAt,
+    SqlOwedTurns,
+    SqlPortalLines,
+)
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -142,6 +152,9 @@ class DoorParts:
     providers: ProviderSignIn
     recorded_health: RecordedHealth
     herself: Herself
+    notifications: DeviceNotifications
+    #: None while notifications are off: then nobody needs to know who looks.
+    looked_at: LookedAt | None
     installation: InstallationItem
     database_url: str
     portal_origin: str
@@ -207,7 +220,7 @@ async def _own_shared(
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
-            recognition_erasers=recognition_erasers(),
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
             lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
         )
     except ValueError:
@@ -321,9 +334,10 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
+                                      sessions_ended=forget_devices(engine))
     return DoorParts(
-        shared=shared, policy=policy,
-        sessions=sessions,
+        shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
         sign_in=_sign_in(cfg, engine, shared, opener, database_url, owned),
         documents=SqlDocumentStore(engine),
@@ -359,6 +373,9 @@ def _parts(
             admin_key=admin_key),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         herself=Herself.from_config(cfg, doctrine),
+        notifications=device_notifications(
+            cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
+        looked_at=open_portals(cfg, engine),
         installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
@@ -402,7 +419,7 @@ def public_door(parts: DoorParts) -> web.Application:
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, herself=parts.herself,
-        installation=parts.installation, people=parts.people,
+        installation=parts.installation, people=parts.people, notifications=parts.notifications,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -414,7 +431,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition, people=parts.people,
+        recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -422,7 +439,7 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph, people=parts.people.audiences,
-                           music=parts.music and parts.music.audience)
+                           music=parts.music and parts.music.audience, looked_at=parts.looked_at)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
