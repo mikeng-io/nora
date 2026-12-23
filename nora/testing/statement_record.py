@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -43,6 +44,8 @@ class FakeStatementRecord:
         self.statements: set[Statement] = set()
         self.blocks: dict[Subject, str] = {}
         self.down: bool = False
+        #: Each change with its own time, a second after the one before: the database's history.
+        self.log: list[tuple[datetime, frozenset[Statement], frozenset[Statement]]] = []
 
     def _up(self) -> None:
         if self.down:
@@ -65,7 +68,10 @@ class FakeStatementRecord:
         for statement in to_add:
             if not _check_statement(statement):
                 return denied("invalid-statement")
-        self.statements.difference_update(release)
+        released = frozenset(release)
+        at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=len(self.log))
+        self.log.append((at, released, frozenset(to_add)))
+        self.statements.difference_update(released)
         self.statements.update(to_add)
         for subject in narrow:
             self.blocks.setdefault(subject, operation_id)

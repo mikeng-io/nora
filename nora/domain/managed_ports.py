@@ -490,10 +490,46 @@ def subject_place(holder: Subject, name: str) -> tuple[int, str, str]:
     return (1 if name else 2), name.lower(), holder.id
 
 
+@dataclass(frozen=True)
+class PeopleAsked:
+    """Whom a page of people is read from: the members of `scopes`, and the holders of a
+    statement on `places` for the actions named there; then only a display name holding
+    `text`, case ignored and every character literal."""
+
+    scopes: frozenset[Scope]
+    places: Mapping[ResourceAddress, frozenset[Action]]
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class KnownPerson:
+    """An identity `people_within` finds, with their memberships in the asked scopes alone,
+    each with its sources, and every bound account, seen there or not."""
+
+    person_id: str
+    name: str
+    suspended: bool
+    seen: tuple[tuple[Scope, frozenset[str]], ...]
+    accounts: tuple[ManagedAccount, ...]
+
+
+@dataclass(frozen=True)
+class StatementChange:
+    """A source of a statement that began or ended. `by` is who made it, where recorded."""
+
+    holder: Subject
+    name: str
+    statement: Statement
+    given: bool
+    at: datetime
+    by: Identity | None = None
+    by_name: str = ""
+
+
 @runtime_checkable
 class StatementReads(Protocol):
-    """Reads Nora's statement record one resource at a time, or a page of subjects across
-    many; a failure raises."""
+    """Reads Nora's record for whoever manages a resource: the statements on it, a page of
+    subjects or of people across many, and what changed on it; a failure raises."""
 
     async def statements_on(self, resource: ResourceAddress) -> tuple[HeldStatement, ...]:
         """Every row standing on `resource` itself, never on its ancestors or children."""
@@ -511,4 +547,19 @@ class StatementReads(Protocol):
         self, asked: SubjectsAsked, holders: tuple[Subject, ...],
     ) -> tuple[HeldStatement, ...]:
         """Every row `asked` names that `holders` hold, a merged subject's under its survivor."""
+        ...
+
+    async def people_within(
+        self, asked: PeopleAsked, *, after: str | None, limit: int,
+    ) -> tuple[KnownPerson, ...] | None:
+        """At most `limit` identities on record whom `asked` names, suspended ones too, in
+        `subject_place` order past `after`'s place among them; None when `after` is not."""
+        ...
+
+    async def changes_of(
+        self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
+    ) -> tuple[StatementChange, ...]:
+        """At most `limit` changes of the statements `asked` names, newest first, at `before`
+        or earlier and past the first `skip`. Identities that became one read as if they
+        always were: joining them is no change."""
         ...

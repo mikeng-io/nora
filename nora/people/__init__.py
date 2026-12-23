@@ -115,4 +115,5 @@ from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
+from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services
