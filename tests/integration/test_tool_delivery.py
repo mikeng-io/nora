@@ -113,6 +113,9 @@ def test_every_declared_tool_is_built(wiring):
         "document_set_status",
         "document_list",
         "document_revise",
+        # Words for another room, and a choice for people: offered only while `[cards]` is on.
+        "draft_create",
+        "offer_create",
         # Subagents.
         "subagent_create",
         "subagent_list",
