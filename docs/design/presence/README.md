@@ -93,7 +93,8 @@ neither.
   as long as nothing shows otherwise, and is known only until its newest position.
 - **Nothing is joined across a long silence.** After half a day without a position nobody
   knows what happened in between: the next one closes what was in progress where it was last
-  seen and begins afresh, and neither boundary is proved.
+  seen and begins afresh, and neither boundary is proved. A boundary first shown that long
+  after it happened is recorded and is no presence change.
 - A trip is the positions between two stays, however long it takes.
 - A position that arrives after a newer one is counted and left out, so a finished stay or
   trip never changes.

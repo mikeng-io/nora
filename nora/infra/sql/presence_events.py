@@ -18,10 +18,12 @@ from nora.domain.graph_registration import (
 )
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.lineage import Lineage
+from nora.domain.mobility import CHUNK_GAP_MS
 from nora.domain.presence_events import (
     MemberState,
     PresenceEvent,
     coverage_healthy,
+    is_news,
     proof_interval,
 )
 from nora.domain.rollup import lineage_json, presence_lineage
@@ -106,6 +108,8 @@ async def prove_presence(
 ) -> CoverageReference:
     """Test a boundary's interval: the circle polled and the person was locatable. The
     proof is the collector's own, made before the event is placed in any unit."""
+    if reference.to_ms - reference.from_ms > CHUNK_GAP_MS:
+        return concluded(reference, (), covered=False)
     m = PRESENCE_MEMBER_STATE.c
     (_, circle), = reference.sources
     rows = await coverage_rows(conn, reference, unit=None)
@@ -144,23 +148,22 @@ async def record_presence_events(
     eligible_ms: int | None = None,
 ) -> None:
     """Record each event once per observing unit of its person. A healthy event raises a
-    presence change when `stimulate` (live) and is a replay input either way; an
-    unproved one raises nothing."""
+    presence change when `stimulate` (live) and it is news, and is a replay input when
+    not; an unproved one raises nothing."""
     units = {s: await registration.scope.person_units(s) for s in {e.subject_id for e in events}}
     for event in events:
-        if not units[event.subject_id]:
+        recorded = set(await conn.scalars(sa.select(E.unit).where(
+            E.unit.in_(units[event.subject_id]), E.subject_id == event.subject_id,
+            E.event == event.kind, E.episode_ts == event.episode_ts,
+        )))
+        missing = [unit for unit in units[event.subject_id] if unit not in recorded]
+        if not missing:
             continue
         proof = await _proof(conn, event, observed_ms=observed_ms, gap_ms=gap_ms)
         healthy = proof.state == "covered"
         at = datetime.fromtimestamp(event.at_ts / 1000, UTC)
         stim_at = at if eligible_ms is None else datetime.fromtimestamp(eligible_ms / 1000, UTC)
-        for unit in units[event.subject_id]:
-            exists = await conn.scalar(sa.select(E.graph_id).where(
-                E.unit == unit, E.subject_id == event.subject_id, E.event == event.kind,
-                E.episode_ts == event.episode_ts,
-            ))
-            if exists is not None:
-                continue
+        for unit in missing:
             planes = await registration.planes(
                 conn, PRESENCE_EVENT, unit=unit, occurred_at=at,
                 identities=(event.subject_id,),
@@ -177,11 +180,12 @@ async def record_presence_events(
             if not healthy:
                 continue
             if stimulate:
-                await raise_presence_stimulus(
-                    conn, unit=unit, graph_id=graph_id, at=stim_at,
-                    subject_id=event.subject_id, kind=event.kind,
-                    emission=registration.emission,
-                )
+                if is_news(event, observed_ms=observed_ms):
+                    await raise_presence_stimulus(
+                        conn, unit=unit, graph_id=graph_id, at=stim_at,
+                        subject_id=event.subject_id, kind=event.kind,
+                        emission=registration.emission,
+                    )
             elif registration.emission.stimulates(PRESENCE_EVENT.name, event_kind=event.kind):
                 await queue_replay_input(conn, GraphStimulus(
                     unit, "presence_change", graph_id, stim_at, PRESENCE_EVENT.name,

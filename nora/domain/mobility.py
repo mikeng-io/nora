@@ -16,6 +16,7 @@ from nora.domain.presence import haversine_distance_m
 __all__ = [
     "CHUNK_GAP_MS",
     "DWELL_CAP_MS",
+    "HELD_IN_STAY",
     "DerivedPlace",
     "LabelResult",
     "PlannedPlace",
@@ -41,6 +42,10 @@ __all__ = [
 # The longest a resting phone normally goes between positions: gaps within a stay run p90
 # 1,805 s and p99 1,828 s. A longer silence is remarkable; it never ends a stay.
 DWELL_CAP_MS = 1_900_000
+
+# A stay in progress keeps this many of its newest fixes, for its address; its circle and
+# times are kept in the stay itself.
+HELD_IN_STAY = 200
 
 # Past this much silence nothing is known in between, so nothing is joined across it.
 CHUNK_GAP_MS = 12 * 3_600_000
@@ -259,7 +264,7 @@ class Segmenter:
         self._min_trip_fixes = min_trip_fixes
         self._wander_radius_m = wander_radius_m
         self._stay = open_stay
-        #: The fixes since the stay in progress began, or since the last one ended.
+        #: The newest `HELD_IN_STAY` fixes of the stay in progress, or all since the last one.
         self.held: list[RawFix] = list(held)
 
     @property
@@ -277,7 +282,10 @@ class Segmenter:
         stays: list[Stay] = []
         trips: list[Trip] = []
         # Held fixes can be gone by now, forgotten on request; the stay itself says when it was.
-        last = self.held[-1].ts if self.held else self._stay.ended_ts if self._stay else fix.ts
+        last = max(
+            self.held[-1].ts if self.held else 0,
+            self._stay.ended_ts if self._stay else 0,
+        ) or fix.ts
         if fix.ts - last > CHUNK_GAP_MS:
             if self._stay is not None:
                 stays.append(self._leave())
@@ -287,6 +295,7 @@ class Segmenter:
         self.held.append(fix)
         if self._stay is not None:
             if self._extend(self._stay, fix):
+                del self.held[:-HELD_IN_STAY]
                 return stays, trips
             if len(self.held) < 2 or self.held[-2].ts <= self._stay.ended_ts:
                 return stays, trips  # The first one outside may be a stray reading.

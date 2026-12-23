@@ -8,7 +8,7 @@ from itertools import pairwise
 
 import pytest
 
-from nora.domain.mobility import RawFix, Segmenter, Stay, Trip
+from nora.domain.mobility import HELD_IN_STAY, RawFix, Segmenter, Stay, Trip
 
 _MIN = 60_000
 _HOUR = 60 * _MIN
@@ -113,6 +113,23 @@ def test_a_drive_that_falls_silent_for_half_a_day_ends_where_it_was_last_seen():
     stays, trips, segmenter = _fold([*way, _fix(4 + 12 * 60 + 1, THERE)])
     assert (stays, _spans(trips)) == ([], [(0, 4)])
     assert [f.ts for f in segmenter.held] == [(4 + 12 * 60 + 1) * _MIN]
+
+
+def test_a_stay_whose_newest_positions_were_forgotten_goes_on():
+    _, _, segmenter = _fold(_rest(0, 20 * 60, HERE))
+    left = [f for f in segmenter.held if f.ts <= 10 * _HOUR]
+    resumed = _segmenter(segmenter.open_stay, left)
+    assert resumed.add(_fix(20 * 60 + 30, HERE)) == ([], [])
+    assert resumed.open_stay is not None
+    assert _spans([resumed.open_stay]) == [(0, 20 * 60 + 30)]
+
+
+def test_a_stay_of_weeks_holds_no_more_than_its_newest_positions():
+    fixes = _rest(0, 21 * 24 * 60, HERE)
+    _, _, segmenter = _fold(fixes)
+    assert segmenter.held == fixes[-HELD_IN_STAY:]
+    assert segmenter.open_stay is not None
+    assert (segmenter.open_stay.started_ts, segmenter.open_stay.fix_count) == (0, len(fixes))
 
 
 def _wandering(seed: int) -> list[RawFix]:

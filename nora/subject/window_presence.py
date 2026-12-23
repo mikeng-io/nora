@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.analytics.units import PersonScope
 from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS, RawFix, Segmenter, Stay, Trip
-from nora.domain.presence_events import PresenceEvent, episode_events
+from nora.domain.presence_events import PresenceEvent, episode_events, is_news
 from nora.domain.rollup import stay_from_json
 from nora.infra.sql.cognitive_graph_schema import PRESENCE_EVENT
 from nora.infra.sql.fix_admission import admitted_fix
@@ -185,11 +185,13 @@ async def _load_unit_episodes(
     open_by: dict[str, Stay] = {}
     floors = await _episode_floors(conn, build_id=build_id, since_ms=since_ms)
     lowest = min(floors.values(), default=0)
+    known = list(floors)  # Everybody else's episodes are all still to be seen.
     s, t = PRESENCE_STAYS.c, PRESENCE_TRIPS.c
     stay_rows = (await conn.execute(sa.select(PRESENCE_STAYS).where(
         s.build_id == build_id, s.unit == unit, s.state == "live",
         graph_visible(PRESENCE_STAYS),
-        s.started_ts <= until_ms, s.ended_ts >= lowest,
+        s.started_ts <= until_ms,
+        sa.or_(s.ended_ts >= lowest, s.person_id.not_in(known)),
     ).order_by(s.subject_id, s.started_ts, s.id))).all()
     for row in stay_rows:
         if row.ended_ts < floors.get(row.person_id, 0):
@@ -198,7 +200,8 @@ async def _load_unit_episodes(
     trip_rows = (await conn.execute(sa.select(PRESENCE_TRIPS).where(
         t.build_id == build_id, t.unit == unit, t.state == "live",
         graph_visible(PRESENCE_TRIPS),
-        t.started_ts <= until_ms, t.ended_ts >= lowest,
+        t.started_ts <= until_ms,
+        sa.or_(t.ended_ts >= lowest, t.person_id.not_in(known)),
     ).order_by(t.subject_id, t.started_ts, t.id))).all()
     for row in trip_rows:
         if row.ended_ts < floors.get(row.person_id, 0):
@@ -233,8 +236,9 @@ async def _record_or_restimulate(
         e.unit == unit, e.subject_id == event.subject_id,
         e.event == event.kind, e.episode_ts == event.episode_ts,
     ))).one_or_none()
+    news = is_news(event, observed_ms=observed_ms)
     if existing is not None:
-        if existing.source_healthy:
+        if existing.source_healthy and news:
             return await raise_presence_stimulus(
                 conn, unit=unit, graph_id=existing.graph_id, at=observed_at,
                 subject_id=event.subject_id, kind=event.kind, emission=registration.emission,
@@ -250,7 +254,7 @@ async def _record_or_restimulate(
         e.unit == unit, e.subject_id == event.subject_id,
         e.event == event.kind, e.episode_ts == event.episode_ts,
     ))
-    return bool(healthy) and registration.emission.stimulates(
+    return news and bool(healthy) and registration.emission.stimulates(
         PRESENCE_EVENT.name, event_kind=event.kind,
     )
 

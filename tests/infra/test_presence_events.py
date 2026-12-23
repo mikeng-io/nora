@@ -243,6 +243,21 @@ async def test_a_silent_phone_raises_no_change_however_long_the_collector_polls(
     assert [s.cues for s in await _changes(record)] == [("stay_began",)]
 
 
+async def test_a_tick_during_a_stay_does_not_prove_its_arrival_again(engine):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record)
+    await _run(record, -5)
+    await _stay(record, person, 0, 30)
+    await _run(record, 20)
+    read = []
+    sa.event.listen(
+        engine.sync_engine, "before_cursor_execute", lambda *args: read.append(args[2]))
+    await _run(record, 25)
+    assert any("presence_event" in statement for statement in read)
+    assert not any("presence_member_state" in statement for statement in read)
+
+
 async def _travels(record) -> list[int]:
     """Two drives between three rests; return the minute of every fix."""
     person = record.people[0]
@@ -278,14 +293,15 @@ async def test_a_window_replay_finds_each_boundary_at_the_fix_that_showed_it_liv
     names = {r["graph_id"]: (r["event"], (r["at_ts"] - _T0) // _MIN) for r in (
         await _events(record)
     ).values()}
-    # Nothing across the thirteen hours is proved, so nothing across them is a change.
+    # Nothing across the thirteen hours is proved, and a drive first known to have begun
+    # after them is no news.
     assert {names[graph_id]: minute for graph_id, minute in seen.items()} == {
         ("stay_began", 0): 12, ("stay_ended", 40): 43,
         ("trip_began", 42): 61, ("trip_ended", 50): 61, ("stay_began", 51): 61,
-        ("stay_ended", 66): 69, ("trip_began", 68): back,
+        ("stay_ended", 66): 69,
     }
     assert set(names.values()) - {names[graph_id] for graph_id in seen} == {
-        ("trip_ended", 74), ("stay_began", back),
+        ("trip_began", 68), ("trip_ended", 74), ("stay_began", back),
     }
 
     async with engine.begin() as conn:
@@ -304,6 +320,27 @@ async def test_a_window_replay_finds_each_boundary_at_the_fix_that_showed_it_liv
         for stimulus in await _changes(record):
             replayed.setdefault(stimulus.graph_id, until)
     assert replayed == seen
+
+
+async def test_a_window_replay_finds_the_first_departure_of_somebody_beside_an_older_one(engine):
+    record = RollupFixture(engine, people=("generated-ana", "generated-ben"))
+    ana, ben = record.people
+    await _polls(record)
+    for start, place in ((0, _HERE), (40, _THERE), (80, _HERE), (120, _THERE)):
+        await _stay(record, ana, start, start + 20, place)
+    await _stay(record, ben, 0, 30)
+    await _stay(record, ben, 160, 162, _THERE)
+    await record.runner.rebuild(through_ms=_T0 + 175 * _MIN)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE presence_member_state SET recorded_at = to_timestamp(at_ms / 1000.0)",
+        ))
+        await mark_presence_events(
+            conn, record.registration, unit=record.unit, members=record.people,
+            since_ms=_T0 + 161 * _MIN, until_ms=_T0 + 175 * _MIN,
+            gap_ms=900_000, radius_m=120, min_dwell_ms=600_000,
+        )
+    assert [(s.identity, s.cues) for s in await _changes(record)] == [(ben, ("stay_ended",))]
 
 
 async def test_a_build_folded_fix_by_fix_says_what_a_rebuild_says(engine):

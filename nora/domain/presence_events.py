@@ -76,6 +76,11 @@ def proof_interval(
     return at_ts, next_fix or at_ts + DWELL_CAP_MS
 
 
+def is_news(event: PresenceEvent, *, observed_ms: int) -> bool:
+    """A boundary first seen over `CHUNK_GAP_MS` after it is recorded and changes nothing now."""
+    return observed_ms - event.at_ts <= CHUNK_GAP_MS
+
+
 def coverage_healthy(
     polls: Sequence[HealthRow], states: Sequence[MemberState], *, circle: str,
     interval: tuple[int, int], observed_ms: int, gap_ms: int,
