@@ -44,7 +44,7 @@ STRANGER = axis(50)
 
 
 def _like(person: str, similarity: float = 0.44) -> tuple[float, ...]:
-    """A face near `person` and not near enough to say so: possible begins at 0.40, sure at 0.48."""
+    """A face near `person` and not near enough to say so: possible begins at 0.40, sure at 0.52."""
     return blended({PEOPLE.index(person): similarity})
 
 
