@@ -109,6 +109,15 @@ def test_a_tool_no_setting_switches_is_named_here(quiet):
         "transcript_read", "transcript_search", *PLUMBING}
 
 
+def test_a_tool_her_registry_holds_back_is_not_listed_with_everything_off(quiet):
+    """The registry holds back what was not wired; the named ones are wired everywhere."""
+    everywhere = {"graph_search", "graph_read", "graph_commit", "graph_dispute",
+                  "poll_list", "poll_read", "poll_vote", "observation_query"}
+    withheld = ToolRegistry().withheld_tools()
+    assert withheld >= everywhere
+    assert not (withheld - everywhere) & set(tools_switched_on(quiet))
+
+
 def test_a_key_changes_nothing_that_is_listed(quiet, monkeypatch):
     on = override_config(quiet, {"video_gen.enabled": True})
     for name in ("GIPHY_API_KEY", on.video_gen.minimax_cn.api_key_env):
