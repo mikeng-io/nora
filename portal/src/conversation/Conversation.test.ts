@@ -4,12 +4,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"] };
-type Op = { text: string; reply_to: { message_id: string; part: string | null } | null };
+type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
+type Op = { text: string; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
 /** And whether there are earlier lines, which cannot be read. */
 let down = false, before = false, ill: [id: string, state: string][] = [];
+/** What else can be read of her, by its path, and what was asked for. */
+let more: Record<string, object[] | object> = {}, asked: string[] = [];
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
 async function page(room: Item[], takes: (op: Op, nth: number) => string = () => "complete") {
@@ -22,7 +24,10 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     }
     if (r.url.endsWith("/system/health") && ill.length) return answer({ outcome: "ok", payload: { items: ill.map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null })), order: "id", complete: true, next_cursor: null } });
     if (down || r.url.includes("cursor=")) return answer({ outcome: "unavailable", payload: null }, 503);
-    if (!new URL(r.url).pathname.endsWith("/graph/messages")) return answer({ outcome: "nothing_found", payload: null });
+    const path = new URL(r.url).pathname.replace("/v1/", ""), found = more[path];
+    asked.push(path);
+    if (found) return answer({ outcome: "ok", payload: Array.isArray(found) ? { items: found, order: "x", complete: true, next_cursor: null } : found });
+    if (!path.endsWith("graph/messages")) return answer({ outcome: "nothing_found", payload: null });
     const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: before ? "c" : null } });
   });
@@ -60,11 +65,12 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", Watch);
   vi.stubGlobal("IntersectionObserver", Watch);
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
-  Element.prototype.scrollTo = () => {};
+  Element.prototype.scrollTo = Element.prototype.scrollIntoView = () => {};
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, __: unknown, work: () => Promise<void>) => work() } });
   localStorage.clear();
   down = before = false;
   ill = [];
+  [more, asked] = [{}, []];
 });
 afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -370,4 +376,78 @@ test.each([
   ill = parts;
   const c = await page([{ id: "1", author: "nora", text: "Monday." }]);
   await c.settled(() => expect(c.el.querySelector(".chead [role=status]")!.textContent).toBe(says));
+});
+
+const about = (c: { el: HTMLElement }) => c.el.querySelector(".comp .picked .about")?.textContent;
+const type = (el: HTMLElement, text: string) => act(async () => {
+  const box = el.querySelector("textarea")!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+  box.setSelectionRange(text.length, text.length);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+test("a line says what it was asked about by the name that Nora gives, and by its kind where she gives none", async () => {
+  more["files/documents"] = [{ id: "d", title: "Boiler repair", platform: "signal" }];
+  const c = await page([{ id: "1", author: "person", text: "first", about: { kind: "thread", id: "t", name: "Dinner on Friday" } }, { id: "2", author: "person", text: "second", about: { kind: "document", id: "d", name: null } }]);
+  expect(["first", "second"].map((w) => c.line(w).querySelector(".about")!.textContent)).toEqual(["About Dinner on Friday", "About a document"]);
+  // Naming what a line was about asks for nothing.
+  expect(asked.filter((p) => /documents|threads/.test(p))).toEqual([]);
+});
+
+test("typing @ finds only what she can be asked about, and reads the names only then", async () => {
+  more = {
+    "management/rooms": [{ id: "r", name: "Hikers", platform: "signal", unit: "u" }],
+    "graph/threads": [{ id: "t", text: "Dinner on Friday", people: [] }, { id: "bare", text: null, people: [] }],
+    "files/documents": [{ id: "d", title: "Kyoto in March", platform: "portal" }, { id: "other", title: "Boiler repair", platform: "signal" }],
+  };
+  const c = await page([{ id: "1", author: "nora", text: "hello" }]);
+  expect(asked.filter((p) => /documents|threads/.test(p))).toEqual([]);
+  await type(c.el, "why @");
+  const names = () => [...c.el.querySelectorAll(".points .jn")].map((n) => n.textContent);
+  // Looked at outside of `act`, which forgets what is still to be drawn when something in it fails.
+  await vi.waitFor(async () => { await act(async () => { await new Promise((go) => setTimeout(go, 20)); }); expect(names()).toEqual(["Dinner on Friday", "Kyoto in March"]); });
+  await act(async () => c.el.querySelector<HTMLElement>(".points button")!.click());
+  expect([about(c), c.el.querySelector("textarea")!.value.trim()]).toEqual(["About Dinner on Friday", "why"]);
+  expect(location.href + JSON.stringify(history.state)).not.toContain("Dinner");
+  expect(JSON.stringify({ ...localStorage })).not.toContain("Dinner");
+  await c.say("why?");
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "why?", about: { kind: "thread", id: "t" } }]));
+  expect(about(c)).toBeUndefined();
+  await c.say("and then?");
+  await c.settled(() => expect(c.posts).toHaveLength(2));
+  expect(c.posts[1]).not.toHaveProperty("about");
+});
+
+test("after a reload the words being typed are about the same again, by the name it has now", async () => {
+  more["graph/threads/t"] = { id: "t", text: "Dinner on Saturday", people: [] };
+  localStorage.setItem("nora/a/draft", "move it");
+  localStorage.setItem("nora/a/subject", JSON.stringify({ about: { kind: "thread", id: "t", label: "" }, answers: null }));
+  const c = await page([]);
+  await c.settled(() => expect(about(c)).toBe("About Dinner on Saturday"));
+  await act(async () => c.talk.about.set({ kind: "document", id: "gone", label: "" }));
+  await c.settled(() => expect([asked.includes("files/documents/gone"), about(c)]).toEqual([true, "About a document"]));
+});
+
+test("a message can answer a line of hers and be about something at once, and one she would not take keeps both what it says and what it is about", async () => {
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }], (_, nth) => (nth === 1 ? "rejected" : "complete"));
+  await act(async () => c.talk.about.set({ kind: "row", id: "tea", label: "Likes tea" }));
+  await c.press(c.line("Monday"), "Reply to this");
+  await c.say("is it?");
+  const both = { text: "is it?", about: { kind: "row", id: "tea" }, reply_to: { message_id: "1", part: null } };
+  await c.settled(() => expect(c.posts).toMatchObject([both]));
+  await c.settled(() => expect(c.line("is it?").textContent).toContain("Nora would not take this."));
+  expect(c.line("is it?").querySelector(".about")!.textContent).toBe("About Likes tea");
+  await c.press(c.line("is it?"), "Send it without the reply");
+  await c.settled(() => expect(c.posts[1]).toMatchObject({ ...both, reply_to: null }));
+});
+
+test("opening the conversation about nothing leaves what is being typed, and what it is about, as it is", async () => {
+  const c = await page([]), { askAbout } = await import("./state");
+  await act(async () => askAbout({ kind: "thread", id: "t", label: "Dinner" }));
+  await type(c.el, "make it");
+  await act(async () => askAbout(null));
+  expect(about(c)).toBe("About Dinner");
+  await type(c.el, "");
+  await act(async () => askAbout(null));
+  expect(about(c)).toBeUndefined();
 });

@@ -1,15 +1,23 @@
 import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { sampled } from "../api/demo";
+import { api, read } from "../api/client";
 import { refers } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
+import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
-import { matching, useRecord, useRecords } from "../shell/records";
+import { Spool } from "../shell/icons";
+import { matching, useNamed } from "../shell/records";
 import { useMe } from "../shell/session";
+import { Waiting } from "../shell/states";
 import { Wrote } from "./Wrote";
+import { threadQuery } from "../threads/data";
+import { ReadNotice } from "../threads/ReadNotice";
 import { talk } from "./state";
+import { unsent } from "./unsent";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -20,14 +28,25 @@ function suggestions(path: string): MessageKey[] {
   return ["talk.suggest.whyHarbour", "talk.suggest.late"];
 }
 
+const MARKS = { thread: Spool, document: FileText, person: UserRound, place: MapPin, row: CornerDownRight };
+/** What a line or the words being typed are about: by its name, or by its kind where no name is told. */
 export function About({ about }: { about: AskedAbout }) {
-  const { record } = useRecord(about.kind === "row" ? "thread" : about.kind, about.id);
+  const Mark = MARKS[about.kind];
   return (
     <span className="about">
-      {record?.mark ?? <CornerDownRight className="i" aria-hidden="true" />}
-      <span>{about.label || record?.name || t("talk.aboutKept")}</span>
+      <Mark className="i" aria-hidden="true" />
+      {about.label ? <><span className="sr">{t("talk.about")} </span><span>{about.label}</span></> : <span>{t(`talk.about.${about.kind}`)}</span>}
     </span>
   );
+}
+
+/** What the words being typed are about. The device keeps no name, so after a reload it is read again from where it stands. */
+function Picked({ about }: { about: AskedAbout }) {
+  const { kind, id, label } = about, lost = !label;
+  const thread = useQuery({ ...threadQuery(id), enabled: lost && kind === "thread" }), paper = useQuery({ ...q.document(id), enabled: lost && kind === "document" });
+  const row = useQuery({ queryKey: ["graph", "asked", id], queryFn: () => read(api.GET("/v1/graph/holdings/{id}", { params: { path: { id } } })), enabled: lost && kind === "row" });
+  const name = { thread: thread.data?.payload?.text, document: paper.data?.payload?.title, row: row.data?.payload?.text, person: null, place: null }[kind];
+  return <About about={{ kind, id, label: label || name || "" }} />;
 }
 
 /** Types an @ where the cursor is, for a hand that has none on its keys. */
@@ -52,7 +71,7 @@ export function Composer() {
           <ArrowDown className="i" aria-hidden="true" />
           <Wrote />
         </ThreadPrimitive.ScrollToBottom>
-        {refers && <Pointing />}
+        <Pointing />
         {me && !empty && (
           <div className="sug">
             {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
@@ -67,16 +86,16 @@ export function Composer() {
         </ComposerPrimitive.Quote>
         {about && (
           <div className="ctx picked" key={about.kind + about.id}>
-            <About about={about} />
+            <Picked about={about} />
             <button type="button" className="ib" onClick={() => talk.about.set(null)} aria-label={t("talk.aboutClear")}>
               <X className="i" aria-hidden="true" />
             </button>
           </div>
         )}
         <div className="say">
-          {refers && <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t("talk.pointHint")}>
+          <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t(sampled ? "talk.pointHint" : "talk.pointHintFew")}>
             <AtSign className="i" aria-hidden="true" />
-          </button>}
+          </button>
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
           <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
@@ -103,15 +122,16 @@ function deal<T extends { kind: string }>(all: T[], most = 7): T[] {
 
 /** Typing @ names what the message is about, out of what this person may see. */
 function Pointing() {
-  const records = useRecords();
-  // A room is where something is said, not something she can be asked about.
-  const known = useMemo(() => records.filter((r): r is typeof r & { kind: AskedAbout["kind"] } => r.kind !== "room"), [records]);
+  const [{ known, waits, error }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null });
+  // They are many reads, so nothing is read before somebody types an @.
+  const typed = unsent.use().draft.includes("@");
   const adapter = useMemo((): TriggerAdapter => ({
     categories: () => [],
     categoryItems: () => [],
     search: (typed) => deal(matching(known, typed)).map((r) => ({ id: r.id, type: r.kind, label: r.name })),
   }), [known]);
-  return (
+  return <>
+    {typed && <Names give={setNamed} />}
     <ComposerPrimitive.TriggerPopover char="@" adapter={adapter} className="points" aria-label={t("talk.point")}>
       <ComposerPrimitive.TriggerPopover.Action
         removeOnExecute
@@ -127,11 +147,18 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        })}<InSight /></> : <p className="small soft">{t("talk.pointNone")}</p>)}
+        })}<InSight /></> : waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : <p className="small soft">{t("talk.pointNone")}</p>)}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
-  );
+  </>;
 }
+
+/** Reads the names there are to point at, and gives those of what she can be asked about. The list is another at every drawing, so what it is given to must not draw this again. */
+const Names = memo(function Names({ give }: { give: (named: ReturnType<typeof useNamed>) => void }) {
+  const { known, waits, error } = useNamed(KINDS.filter(refers));
+  useEffect(() => give({ known: known.filter((r) => r.asks), waits, error }), [known, waits, error, give]);
+  return null;
+});
 
 /** The row that the arrow keys are on is always in sight. */
 function InSight() {

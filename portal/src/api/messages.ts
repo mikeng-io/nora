@@ -6,8 +6,15 @@ import type { Act, AskedAbout, Read } from "./proposed";
 
 /** What a line carries that Nora does not serve yet, so only the sample has it. */
 export type Extras = { card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
-/** Whether the screens offer to ask about something. */
-export const refers = sampled;
+/** What she can be asked about. Nora takes a person and a place too, but is not told which one is meant yet, so only the sample offers them. */
+const KINDS: readonly AskedAbout["kind"][] = sampled ? ["thread", "row", "document", "person", "place"] : ["thread", "row", "document"];
+export const refers = (kind: AskedAbout["kind"]) => KINDS.includes(kind);
+/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. */
+export const askable = {
+  thread: ({ text }: Pick<Schemas["ThreadItem"], "text">) => !!text,
+  document: ({ platform }: Pick<Schemas["DocumentItem"], "platform">) => platform === "portal",
+  row: ({ kind, form, text }: Pick<Schemas["Holding"], "kind" | "form" | "text">) => !!text || ((kind === "item" || kind === "aggregate") && form !== "message" && form !== "media"),
+};
 /** The longest message Nora takes, in characters. */
 export const LONGEST = 4_000;
 
@@ -56,7 +63,7 @@ export type Sent = { outcome: Exclude<Act["outcome"], "incomplete">; line?: stri
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
 export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Sent> {
   const answer = await api.POST("/v1/intake/operations", {
-    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && about && { about: { kind: about.kind, id: about.id } }) } as Schemas["message_operations.message"],
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(about && { about: { kind: about.kind, id: about.id } }) } as Schemas["message_operations.message"],
   });
   const { outcome } = await acted(Promise.resolve(answer));
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
