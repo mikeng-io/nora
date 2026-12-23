@@ -11,12 +11,14 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import media_lost
 from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
+from nora.infra.sql.schema import MESSAGES, METADATA, SOCIAL_ITEM, SOURCE_HEALTH
 from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
@@ -44,6 +46,18 @@ def older_than(table: sa.Table, now: datetime, days: int) -> sa.ColumnElement[bo
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at) < now - timedelta(days=days)
 
 
+async def _tell_of_its_pictures(conn: AsyncConnection, message_id: int) -> None:
+    """A post that holds a hidden message's picture is shown with it no more."""
+    c = MESSAGES.c
+    digest = sa.func.nora_attachment_digests(c.media_json).column_valued("digest")
+    carried = sa.select(sa.func.array_agg(digest)).correlate(MESSAGES).scalar_subquery()
+    row = (await conn.execute(sa.select(c.unit, carried.label("carried")).where(
+        c.id == message_id, c.hidden_at.is_(None)))).one_or_none()
+    if row is not None and row.carried:
+        await tell_media(conn, media_lost, SOCIAL_ITEM.c.unit == row.unit,
+                         holds_any(text_array(row.carried)))
+
+
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
     exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
@@ -60,6 +74,7 @@ async def hide_message_in(
             await lock_claim_unit(conn, scope.unit)
     if exchanges is not None:
         await exchanges.lock_message(conn, message_id)
+    await _tell_of_its_pictures(conn, message_id)
     hidden = await conn.scalar(sa.update(MESSAGES).where(
         c.id == message_id, c.hidden_at.is_(None),
     ).values(hidden_at=now_ms).returning(c.id))
@@ -189,6 +204,9 @@ async def tombstone_items(
     if table.name in PROTECTED_ITEM_SOURCES:
         raise ValueError(f"protected item source: {table.name}")
     rows = await _lock_candidates(conn, table, where, limit)
+    if table is SOCIAL_ITEM and rows:
+        ids = text_array([row["graph_id"] for row in rows if row["graph_id"]])
+        await tell_media(conn, media_lost, SOCIAL_ITEM.c.graph_id == sa.any_(ids))
     primary_key = tuple(table.primary_key)
     removed = []
     expired = []

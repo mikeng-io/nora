@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.graph_revocations import visible_media, visible_message_parent
+from nora.infra.sql.held_media import social_item_hidden
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
@@ -28,7 +29,7 @@ from nora.infra.sql.schema import (
     ROW_HISTORY,
     SOCIAL_PERCEPTION,
 )
-from nora.infra.sql.social_item_writes import current_place, social_item_hidden
+from nora.infra.sql.social_item_writes import current_place
 from nora.memory.adapters.query_engine_held import (
     Held,
     _held_version,

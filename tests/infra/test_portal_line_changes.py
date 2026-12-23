@@ -32,6 +32,7 @@ from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.changes import (
     CHANGES_CHANNEL,
     Change,
+    ChangeFeed,
     ChangeKind,
     decode_change,
     line_change,
@@ -444,6 +445,11 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
     assert set(alone.hub.audiences) == {ContractName.FILES}
+    # Own references ask nobody, so they would keep a stream open: only a gallery brings them.
+    nobody: Any = None
+    gallery = live_changes(database_url="postgresql+asyncpg://x/y", topology=nobody,
+                           authority=nobody, gallery=object())
+    assert set(gallery.hub.audiences) == {ContractName.FILES, ChangeFeed.REFERENCES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]

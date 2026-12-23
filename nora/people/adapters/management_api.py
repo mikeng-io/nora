@@ -69,10 +69,11 @@ _ALL = {"list": "identities"}
 
 
 class RecognitionItem(BaseModel):
-    """The holder's own recognition: off, on, or not started (this deployment
-    recognises nobody)."""
+    """The holder's own answer to being recognised in pictures: on (yes), off (no), or
+    unanswered, which counts as no and is when to ask them. `not_started`: this deployment
+    recognises nobody, so there is nothing to ask. `since` is when they said yes or no."""
 
-    state: Literal["off", "on", "not_started"]
+    state: Literal["off", "on", "unanswered", "not_started"]
     since: datetime | None
 
 

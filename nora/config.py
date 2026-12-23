@@ -422,8 +422,8 @@ class MediaConfig(BaseModel):
     # Keep vision_model as an alias for the image model only.
     describe: DescribersConfig = DescribersConfig()
 
-    # Sticker interpretation costs model calls. Disabling it still allows custody and
-    # reuse of previously fetched bytes.
+    small_copies: bool = False  # Off, those made are still deleted with their originals.
+    # Sticker interpretation costs model calls. Off, bytes fetched before are kept and reused.
     sticker_descriptions: bool = False
     # One comprehension read per medium, shared; off, custody still records a voice note's words.
     comprehension: bool = True

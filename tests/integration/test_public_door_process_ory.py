@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,18 +21,24 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
+from nora.domain.changes import media_changed
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.media import SOCIAL_MEDIA_SOURCE
 from nora.infra.ory import KratosClient, KratosProviderClient
 from nora.infra.sql import engine as engine_module
-from nora.infra.sql.changes import LISTENER_NAME
+from nora.infra.sql.changes import LISTENER_NAME, publish
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
+from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
+from nora.infra.sql.schema_gallery import SMALL_COPY
 from tests.builders import override_config
 from tests.integration.managed_ory import _docker, hydra_service
 from tests.integration.public_door_world import (
     POLICY,
+    UNIT,
     door_config,
     door_world,
     ory,
@@ -172,6 +179,56 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
         assert sum("run `nora migrate`" in r.getMessage() for r in caplog.records) == 1
     finally:
         await engine.dispose()
+
+
+async def _post(conn: Any, person: str) -> None:
+    """A held picture post of `person` in the unit, as the poller leaves it."""
+    now, sha = datetime.now(UTC), "c" * 64
+    scope = {"graph_id": "social_item:door", "unit": UNIT}
+    await conn.execute(sa.insert(REGISTRY).values(id="social_item:door", unit=UNIT, kind="item"))
+    await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+        sha256=sha, size=9, media_type="image/jpeg", source=SOCIAL_MEDIA_SOURCE, provenance={},
+        description="", created_at_ms=0))
+    await conn.execute(sa.insert(SOCIAL_ITEM).values(
+        **scope, network="instagram", item_id="door-post", person=person,
+        account="generated-account", source_kind="post", taken_at=now, seen_at=now, origin="poll",
+        media_ref=sha))
+
+
+async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_none(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    config = override_config(
+        door_config(example_config, tmp_path, ory), {"media.recognition.enabled": True})
+    async with door_world(config, clean_pg_url) as world:
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
+                async with engine.begin() as conn:
+                    await _post(conn, world.person)
+                    await publish(conn, media_changed(UNIT))
+                async with asyncio.timeout(15):
+                    while b'"collection":"media"' not in await stream.content.readline():
+                        pass
+            status, body = await world.get(
+                f"/v1/files/media?unit={UNIT}", headers=world.headers)
+            _, marks = await world.get(
+                f"/v1/files/media/{body['payload']['items'][0]['id']}/marks",
+                headers=world.headers)
+            _, references = await world.get(
+                f"/v1/files/references?unit={UNIT}", headers=world.headers)
+            async with engine.connect() as conn:
+                made = await conn.scalar(sa.select(sa.func.count()).select_from(SMALL_COPY))
+        finally:
+            await engine.dispose()
+    assert (status, body["outcome"]) == (200, "ok"), body
+    [item] = body["payload"]["items"]
+    assert (item["kind"], item["small"], item["people"]) == ("picture", None, [])
+    assert made == 0
+    # This door holds no files, so it could not look; whose references there are it can read.
+    assert (marks["outcome"], marks["payload"]["items"], marks["payload"]["complete"]) == (
+        "ok", [], False)
+    assert (references["outcome"], references["payload"]["items"]) == ("ok", [])
 
 
 async def test_a_schema_ahead_of_the_door_is_ready_and_said_once(

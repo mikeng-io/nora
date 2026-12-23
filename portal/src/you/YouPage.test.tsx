@@ -86,7 +86,7 @@ test("turning recognition off is asked once more, with what is deleted, before a
   const { held, sent } = await open({ state: "on", since: null }, [done]);
   await press(lever());
   expect(sent).toEqual([]);
-  expect(box.textContent).toContain("deletes what she learned of your face");
+  expect(box.textContent).toContain("deletes the face she keeps under your name");
   held.recognition = { state: "off", since: "2026-12-01T00:00:00Z" };
   await press(button("Turn it off"));
   await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));

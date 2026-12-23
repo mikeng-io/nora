@@ -43,7 +43,7 @@ Each is a door into the same Nora.
   in, what they have posted.
 - What was said in the room before.
 - Pictures, voice notes and videos people share, which she can look at or listen
-  to, and the people in them where recognition is on.
+  to, and the people in them who said yes to being recognised.
 
 ## Getting around
 

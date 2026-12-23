@@ -13,7 +13,7 @@ from typing import Literal
 
 Verdict = Literal["sure", "possible", "unknown"]
 NotLearned = Literal[
-    "too_few_posts", "too_few_occasions", "no_clear_lead", "withheld", "no_clear_picture"
+    "too_few_posts", "too_few_occasions", "no_clear_lead", "no_clear_picture"
 ]
 FaceKey = tuple[str, int]
 
@@ -54,6 +54,11 @@ class Face:
         return (self.picture, self.index)
 
     @property
+    def medium(self) -> str:
+        """The held picture, or the video that `picture` is a frame of."""
+        return self.picture.partition("#")[0]
+
+    @property
     def order(self) -> tuple[str, int, str, str, datetime, tuple[float, ...]]:
         """A total order over faces, so no result depends on the order they arrived in."""
         return (self.picture, self.index, self.occasion, self.poster, self.at, self.vector)
@@ -61,19 +66,31 @@ class Face:
 
 @dataclass(frozen=True, slots=True)
 class Reference:
-    """A learned face of one person; `face` says which picture and occasion it came from."""
+    """A face of one person; `face` says which picture and occasion it came from, and
+    `learned` whether Nora's own learning bears it out, or only its person's word does. `refused`
+    are the pictures and videos that its person said do not show them."""
 
     person: str
     face: Face
+    learned: bool = True
+    refused: frozenset[str] = frozenset()
+
+    def reaches(self, face: Face) -> bool:
+        """Whether it may say whose `face` is: a mere claim does in that same picture and in its
+        person's own posts, what is learned everywhere. Both name people by their canonical id."""
+        return face.medium not in self.refused and (
+            self.learned or face.poster == self.person or face.picture == self.face.picture)
 
 
 @dataclass(frozen=True, slots=True)
 class Confirmation:
-    """A person's own "that's me" on one face: one more post of theirs."""
+    """A person's own "that's me" on one face: one more post of theirs. `poster_known` is false
+    when its picture is gone and nobody recorded that the person had posted it."""
 
     person: str
     picture: str
     index: int
+    poster_known: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,11 +151,12 @@ class MatcherSettings:
     reference_min_size_px: int = 40
     reference_min_detector_score: float = 0.9
     reference_min_sharpness: float = 0.0
-    # From the trial: "sure" near similarity 0.48 to the nearest reference, and 0.40 its lowest
-    # cut tried. The lead over the second-nearest person was not set by the trial.
-    sure_similarity: float = 0.48
-    possible_similarity: float = 0.40
-    sure_lead: float = 0.05
+    # From the trial, over all 63 ways that some of its 6 people said yes: at 0.48 two faces of
+    # somebody who had not got another's name, at 0.50 none and 66% of the faces were named, at
+    # 0.52 none and 60%. 0.52 leaves room, for others are not weighed against.
+    sure_similarity: float = 0.52
+    possible_similarity: float = 0.40  # The lowest cut the trial tried.
+    sure_lead: float = 0.05  # Over the second-nearest person; not set by the trial.
 
     def __post_init__(self) -> None:
         if not self.matcher:

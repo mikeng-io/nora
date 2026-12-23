@@ -8,7 +8,7 @@ audience decides who is told.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -50,6 +50,8 @@ class Change:
 
 
 FilesCollection = Literal["documents", "revisions"]
+PostsCollection = Literal["media"]
+ReferencesCollection = Literal["references"]
 LinesCollection = Literal["messages"]
 DraftsCollection = Literal["drafts"]
 HoldingsCollection = Literal["holdings", "threads"]
@@ -69,6 +71,8 @@ class ChangeFeed(StrEnum):
     contract's first feed is named by the contract."""
 
     FILES = ContractName.FILES.value
+    POSTS = "files.media"
+    REFERENCES = "files.references"
     LINES = ContractName.GRAPH.value
     DRAFTS = "graph.drafts"
     HOLDINGS = "graph.holdings"
@@ -126,11 +130,16 @@ class ChangeShape:
 
 
 # Any role may NOTIFY, so a payload outside these shapes is unreadable. Scopes: files (platform,
-# conversation id); lines and drafts, whose; music, a unit; places, a unit or a circle and a unit;
-# holdings, a unit and its rows' member inputs (`holding_notices`); the rest, `management_notice`.
+# conversation id); posts and music, a unit; references, lines and drafts, whose; places, a unit or
+# a circle and a unit; holdings, as `holding_notices` says; the rest, as `management_notice` does.
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
+    ChangeFeed.POSTS: ChangeShape(
+        ContractName.FILES, frozenset(get_args(PostsCollection)), range(1, 2),
+        frozenset(ChangeKind)),
+    ChangeFeed.REFERENCES: ChangeShape(
+        ContractName.FILES, frozenset(get_args(ReferencesCollection)), range(1, 2)),
     ChangeFeed.LINES: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
     ChangeFeed.DRAFTS: ChangeShape(
@@ -191,6 +200,21 @@ def draft_change(asker: str) -> Change:
     return Change(ContractName.GRAPH, ("drafts",), (asker,))
 
 
+def media_changed(unit: str) -> Change:
+    """Something the gallery of `unit` shows is new: a post, a name, a reading or small copies."""
+    return Change(ContractName.FILES, ("media",), (unit,))
+
+
+def media_lost(unit: str) -> Change:
+    """A post or a name that the gallery of `unit` showed may be shown no more."""
+    return Change(ContractName.FILES, ("media",), (unit,), ChangeKind.ACCESS_CHANGED)
+
+
+def references_changed(person_id: str) -> Change:
+    """What Nora learned the face of `person_id` from is not what it was."""
+    return Change(ContractName.FILES, ("references",), (person_id,))
+
+
 def encode_change(change: Change) -> str:
     """The NOTIFY payload; one too long to send becomes the marker that notices were missed."""
     body: dict[str, Any] = {"contract": change.contract.value,
@@ -243,6 +267,18 @@ class ChangeAudience(Protocol):
     async def reach(self, person_id: str) -> ChangeView | None:
         """The person's reach now, or None when it cannot be answered."""
         ...
+
+
+@dataclass(frozen=True)
+class SharedAudience:
+    """A feed told from another audience's answer: whoever serves both asks `source` once."""
+
+    source: ChangeAudience
+    seen_as: Callable[[Any], ChangeView]
+
+    async def reach(self, person_id: str) -> ChangeView | None:
+        found = await self.source.reach(person_id)
+        return None if found is None else self.seen_as(found)
 
 
 class ChangeReceiver(Protocol):
