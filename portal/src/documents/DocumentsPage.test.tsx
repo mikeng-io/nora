@@ -3,6 +3,7 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import contract from "../../contract/v1.json";
 import { demo } from "../api/demo";
 import * as files from "../api/sample/files";
 import * as merged from "../api/sample/merged";
@@ -39,6 +40,7 @@ beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", class { constructor(seen: (e: object[]) => void) { near.push(() => seen([{ isIntersecting: true }])); } observe() {} disconnect() {} });
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("scrollTo", () => {});
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
   askAgain();
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));
@@ -104,17 +106,45 @@ test("what was put away is out of the list and in one of its own", async () => {
   expect(box.querySelector(".tabs [aria-current]")?.textContent).toBe("Documents");
 });
 
-test("a file in the list leads to its page, which gives it to keep and shows only what is safe to show", async () => {
+/** The page of a file of this type, with what stands on it that shows something, or opens it in a tab of its own. */
+async function fileOf(media_type: string) {
+  const { payload, ...rest } = files.fileItem("file-view")!;
+  vi.spyOn(files, "fileItem").mockReturnValue({ ...rest, payload: { ...payload!, media_type } });
+  await open("/artifacts/file-view");
+  await shows(() => expect(box.querySelector(".onefile a[download]")).not.toBeNull());
+  return [box.querySelector(".onefile :is(img, audio, video, iframe, object, embed)")?.tagName, !!box.querySelector(".onefile a[target]")];
+}
+
+test("a file in the list leads to its page, which gives it to keep", async () => {
   const { go } = await open("/documents?tab=files");
   await shows(() => expect(box.querySelector("a[href='/artifacts/file-view']")?.textContent).toContain("the-view-from-the-ridge.png"));
   await go("/artifacts/file-view");
+  await shows(() => expect(box.querySelector<HTMLAnchorElement>("a[download]")?.download).toBe("the-view-from-the-ridge.png"));
+});
+
+test("only a plain picture opens in a tab of its own, and what may hold a script is never shown at all", async () => {
+  const sent = Object.keys(contract.paths["/v1/files/blobs/{key}"].get.responses["200"].content), said: Record<string, unknown> = {};
+  for (const type of new Set([...sent, "text/html", "application/xhtml+xml"])) { said[type] = await fileOf(type); await act(async () => root.unmount()); }
+  const only = (tag: string | undefined, tab: boolean) => Object.keys(said).filter((type) => JSON.stringify(said[type]) === JSON.stringify([tag, tab])).sort();
+  expect(only("IMG", true)).toEqual(["image/gif", "image/jpeg", "image/png", "image/webp"]);
+  expect([...only("AUDIO", false), ...only("VIDEO", false)]).toEqual(sent.filter((type) => /^(audio|video)/.test(type)).sort());
+  expect(only(undefined, false)).toEqual(expect.arrayContaining(["application/pdf", "application/xhtml+xml", "image/svg+xml", "text/html"]));
+  expect(only("IMG", true).length + only("AUDIO", false).length + only("VIDEO", false).length + only(undefined, false).length).toBe(Object.keys(said).length);
+  // The last page is closed already.
+  root = createRoot(box);
+}, 60_000);
+
+test.each([
+  ["gone", 404, "file.notThere", [false, false]],
+  ["there and not to be shown", 206, "file.failed", [false, true]],
+  ["not to be read now", 503, undefined, [false, true]],
+] as const)("when a picture does not load, its bytes are %s: that is said, and no button stands there that cannot work", async (_, status, says, [opens, keeps]) => {
+  await open("/artifacts/file-view");
   await shows(() => expect(box.querySelector(".onefile img")).not.toBeNull());
-  expect(box.querySelector<HTMLAnchorElement>("a[download]")!.download).toBe("the-view-from-the-ridge.png");
-  const view = files.fileItem("file-view")!;
-  vi.spyOn(files, "fileItem").mockReturnValue({ ...view, payload: { ...view.payload!, media_type: "image/svg+xml", blob: { key: "file-view", hash: "1" } } });
-  await go("/artifacts/file-drawing");
-  await shows(() => expect(box.querySelector(".onefile")!.textContent).toContain(t("file.onlyKept")));
-  expect([box.querySelector(".onefile img"), !!box.querySelector("a[download]")]).toEqual([null, true]);
+  vi.stubGlobal("fetch", async () => new Response(null, { status }));
+  await act(async () => void box.querySelector(".onefile img")!.dispatchEvent(new Event("error")));
+  await shows(() => expect(box.textContent).toContain(says ? t(says) : t("read.cantRead", { what: t("read.file") })));
+  expect([!!box.querySelector(".onefile a[target]"), !!box.querySelector("a[download]")]).toEqual([opens, keeps]);
 });
 
 test("a file that is gone says so, and one that cannot be read is not said to be gone", async () => {
@@ -125,20 +155,4 @@ test("a file that is gone says so, and one that cannot be read is not said to be
   await open("/artifacts/file-trail");
   await shows(() => expect(box.querySelector(".note.bad span")?.textContent).toBe(t("read.cantRead", { what: t("read.file") })));
   expect(box.textContent).not.toContain(t("file.notThere"));
-});
-
-test("a PDF is shown from bytes that are named one, and when they are gone there is nothing to download", async () => {
-  Object.defineProperty(navigator, "pdfViewerEnabled", { value: true, configurable: true });
-  const made: Blob[] = [];
-  Object.assign(URL, { createObjectURL: (b: Blob) => { made.push(b); return "blob:own"; }, revokeObjectURL: () => {} });
-  try {
-    await open("/artifacts/file-trail");
-    await shows(() => expect(box.querySelector("iframe")?.getAttribute("src")).toMatch(/^blob:own/));
-    expect([made[0]!.type, !!box.querySelector("a[download]")]).toEqual(["application/pdf", true]);
-    await act(async () => root.unmount());
-    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
-    await open("/artifacts/file-trail");
-    await shows(() => expect(box.textContent).toContain(t("file.notThere")));
-    expect([box.querySelector("iframe"), box.querySelector("a[download]")]).toEqual([null, null]);
-  } finally { Reflect.deleteProperty(navigator, "pdfViewerEnabled"); }
 });
