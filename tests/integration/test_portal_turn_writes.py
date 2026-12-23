@@ -483,11 +483,33 @@ async def test_what_nora_said_herself_in_private_is_refused_too(web):
     acts = Acts()
     acts.texts = (f"Fixture hello, {'多' * 2_000}{PRIVATE}",)
     await web.say("Fixture hello", acts)
+    await web.say("Fixture thanks", Acts())  # so it is not the line the request answers
 
     _, answers = await web.say("Fixture move it an hour", Acts(
         _read(key), _commit("revise", f"{LATER}, because {PRIVATE}", base=key)))
 
     assert _refusal(answers[-1])[0] == "private_words"
+
+
+async def test_a_wording_nora_proposed_goes_through_once_the_person_says_yes(web):
+    key = await _matter(web, GROUP)
+    wording = "Book the quayside supper at eight, six people, a table on the terrace"
+    await web.say(f"Fixture hello, {PRIVATE}", Acts())
+    proposes = Acts()
+    proposes.texts = (f"Shall I make it: {wording}?",)
+    await web.say("Fixture move it an hour", proposes)
+    before = await web.matters()
+
+    _, (_, further_back, agreed) = await web.say("Fixture yes", Acts(
+        _read(key), _commit("revise", f"{wording}, {PRIVATE}", base=key),
+        _commit("revise", wording, base=key)))
+
+    assert _refusal(further_back)[0] == "private_words"
+    assert agreed["status"] == "ok", agreed
+    matters = await web.matters()
+    changed, = matters.keys() - before.keys()
+    assert matters[changed]["content"] == wording
+    assert await web.shown_in(GROUP, changed) == {changed}
 
 
 async def test_words_of_another_group_are_refused_in_the_groups_matter(web):

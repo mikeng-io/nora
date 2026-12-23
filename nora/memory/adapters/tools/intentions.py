@@ -12,6 +12,7 @@ from nora.domain.time_text import ZONE, read_time
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
+    pass_answered,
     pass_created_intentions,
     pass_shown,
     pass_started_by,
@@ -357,7 +358,7 @@ async def submit_operations(
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
     if context is not None and context.portal_room is not None and (asked := pass_started_by()):
-        context = replace(context, asked=asked)
+        context = replace(context, asked=asked, answered=pass_answered())
         if shown is not None:  # she answers it, though its exchange may be shown shortened
             shown.add(asked)
     writes = pass_wake_writes()

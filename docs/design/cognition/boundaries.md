@@ -95,8 +95,9 @@ people's responses to her acts, never only her own earlier words.
     in which words.
   - Nora states the matter as it now is. No row or line she was shown in that turn, of
     whatever room and her own lines among them, may stand in it as written; the message
-    that asks and the matter's own words aside. A refused change leaves the matter as it
-    was, and she says so.
+    that asks, the line of hers it answers and the matter's own words aside. The person
+    who says yes to her wording has agreed to it. A refused change leaves the matter as
+    it was, and she says so.
   - It rests on that person's act and reaches intentions alone. What Nora concludes by
     herself from a portal room changes no row of another room, and a matter begun in a
     direct room belongs to it.

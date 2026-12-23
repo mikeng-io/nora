@@ -338,7 +338,7 @@ class AdmissionService:
             if from_elsewhere(rows.get(changed_row(proposal)), context):
                 base = rows[changed_row(proposal)]
                 if refusal := (await self._not_theirs_to_ask(base, context)
-                               or _unfit_request(data, rows.get(context.asked or ""), base)):
+                               or _unfit_request(data, rows, context, base)):
                     return refusal, ()
                 place, rows = as_said_there(base, context, rows)
             if context.occasion == "wake":
@@ -623,12 +623,13 @@ class AdmissionService:
 
 
 def _unfit_request(
-    data: ProposalFields, asked: RowFacts | None, base: RowFacts,
+    data: ProposalFields, rows: Mapping[str, RowFacts], context: PassContext, base: RowFacts,
 ) -> Refusal | None:
     """The change cites its request and repeats nothing else its room may not hear."""
+    asked = rows.get(context.asked or "")
     if asked is None or asked.id not in data.citations:
         return Refusal("missing_evidence", "citations")
-    theirs = "\n".join(filter(None, (asked.words, base.words)))
+    theirs = "\n".join(filter(None, (asked.words, context.answered, base.words)))
     said = {name: getattr(data, name, None)
             for name in ("content", "condition", "drop_when", "trigger")}
     for field, text in (pair for name, value in said.items() for pair in _text(value, name)):

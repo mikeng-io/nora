@@ -90,6 +90,8 @@ class ActPass:
     internal: set[str] = field(default_factory=set)
     #: Every word a portal pass was shown: another room hears none of it as written.
     kept_here: set[str] = field(default_factory=set)
+    #: The line of Nora's that the message calling a portal pass answers.
+    answered: str | None = None
     commit_refused: bool = False
     vetoed: bool = False
     running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
@@ -200,6 +202,19 @@ async def record_pass_handoff_note(text: str) -> bool:
 def internal_corpus() -> frozenset[str]:
     active = _active_pass.get()
     return frozenset(active.internal) if active is not None else frozenset()
+
+
+def remember_answered(text: str | None) -> None:
+    """Note the line of Nora's that the message calling this portal pass answers."""
+    active = _active_pass.get()
+    if active is not None:
+        active.answered = text
+
+
+def pass_answered() -> str | None:
+    """The line of Nora's that the message calling this portal pass answers."""
+    active = _active_pass.get()
+    return active.answered if active is not None else None
 
 
 def kept_here_corpus() -> frozenset[str]:

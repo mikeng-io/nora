@@ -7,9 +7,9 @@ from collections.abc import Iterable
 from typing import Any
 
 from nora.domain.media import TranscriptKind
-from nora.domain.models import TranscriptRow
+from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.ports import RecordStore
-from nora.memory import remember_kept_here
+from nora.memory import remember_answered, remember_kept_here
 
 
 async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
@@ -23,6 +23,14 @@ def keep_in_portal(rows: Iterable[TranscriptRow]) -> None:
     as written."""
     for row in rows:
         remember_kept_here(row.body or "")
+
+
+def note_answered(rows: Iterable[TranscriptRow], asked_at: int) -> None:
+    """Note Nora's last sent line before the message this turn answers: the person has read it and
+    may agree to its words."""
+    hers = [row for row in rows
+            if row.is_nora and row.delivery_status is DeliveryStatus.SENT and row.ts < asked_at]
+    remember_answered(max(hers, key=lambda row: (row.ts, row.id)).body if hers else None)
 
 
 def _kept(rows: list[TranscriptRow]) -> list[TranscriptRow]:
