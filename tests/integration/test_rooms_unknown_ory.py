@@ -3,7 +3,7 @@ Nora knows a Discord server's channels (`docs/design/identity/access.md` «Two r
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -32,6 +32,7 @@ from nora.people import KetoGrantStore
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.recognition_leave import LeaveUnitErasure
 from nora.people.app.managed import ManagedServices
+from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.managed_registry import FakeIdentityRegistry
 from tests.integration.managed_ory import keto_module as keto_module
@@ -60,18 +61,6 @@ HALL_ROOM = Scope(ScopeKind.ROOM, f"discord/{GUILD}/{CHANNEL}")
 NORTH_ROOM = Scope(ScopeKind.ROOM, "signal/sig-north")
 
 
-class _Discord:
-    """Nora's channel directory, which Discord may not answer."""
-
-    away = False
-
-    def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        return None if self.away else {CHANNEL: "hall"}
-
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        return None
-
-
 class _Erased:
     """What leaving a unit erased."""
 
@@ -86,7 +75,8 @@ class _Erased:
 class World:
     nora: ManagedServices
     door: ManagedServices
-    discord: _Discord
+    #: What Discord lists of each server; one that is not here could not be listed.
+    listed: dict[str, dict[str, str]]
     erased: _Erased
 
     async def may(self, person: str, room: Scope) -> Verdict:
@@ -109,7 +99,8 @@ async def world(
     """Person A manages grants in the unit and may view its hall, a channel."""
     path = tmp_path / "policy.toml"
     path.write_text(policy_text(other_unit=False, second_space=False))
-    discord, erased, registry = _Discord(), _Erased(), FakeIdentityRegistry()
+    listed = {GUILD: {CHANNEL: "hall"}}
+    erased, registry = _Erased(), FakeIdentityRegistry()
     engines = [create_sql_engine(clean_pg_url) for _ in range(2)]
     async with aiohttp.ClientSession() as http:
         def _process(engine: object, topology: FileTopologySource) -> ManagedServices:
@@ -121,7 +112,7 @@ async def world(
                 topology, registry, SqlLinkRequests(engine))
 
         nora = _process(engines[0], FileTopologySource(
-            load_policy(path, channels=discord), keeps_rooms=True))
+            load_policy(path, channels=StaticChannelDirectory(listed)), keeps_rooms=True))
         # As `nora public-door` reads the policy: with no listing of any server.
         door = _process(engines[1], FileTopologySource(load_policy(path)))
         await _person(nora.bindings, registry, PERSON_A, ACCT_I)
@@ -134,7 +125,7 @@ async def world(
         ), operation_id=f"seed-{uuid4()}")
         assert seeded.status is OutcomeStatus.COMPLETE
         assert (await nora.authority.publish()).status is OutcomeStatus.COMPLETE
-        yield World(nora, door, discord, erased)
+        yield World(nora, door, listed, erased)
     for engine in engines:
         await engine.dispose()
 
@@ -196,6 +187,6 @@ async def test_a_channel_the_door_cannot_list_is_unavailable_there_and_never_abs
 
 
 async def test_nora_publishes_what_she_last_saw_while_discord_is_away(world: World) -> None:
-    world.discord.away = True
+    world.listed.clear()
     assert (await world.nora.authority.publish()).status is OutcomeStatus.COMPLETE
     assert await world.may(PERSON_A, HALL_ROOM) is Verdict.ALLOWED
