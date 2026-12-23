@@ -243,7 +243,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "challenge", "change", "clear_blocks", "consolidate",
         "correlate_kratos", "decide", "drop_membership_support",
         "expire", "former_persons", "hold_identity",
-        "identity_held", "incomplete_operations", "latest_profile_operation",
+        "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
         "mutation", "observation_for", "operation",
         "person", "person_lifecycle", "persons",

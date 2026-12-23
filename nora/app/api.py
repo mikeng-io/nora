@@ -47,7 +47,7 @@ from nora.domain.managed_ports import BindingStore, StatementReads, TopologySour
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
-from nora.location import positions_route
+from nora.location import DaySources, map_routes
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
@@ -329,6 +329,7 @@ def public_routes(
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
     location_unit: Callable[[str, str], str | None] | None = None,
+    past_days: DaySources | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
     exports: ComputerExportStore | None = None,
@@ -388,17 +389,12 @@ def public_routes(
                 "presence, presence_circles, location_unit, topology and authority "
                 "must be provided together"
             )
-        routes.append(
-            positions_route(
-                store=presence,
-                bindings=bindings,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-                current_circles=presence_circles,
-                location_unit=location_unit,
-            )
-        )
+        routes.extend(map_routes(
+            past_days=past_days, store=presence, bindings=bindings,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority),
+            current_circles=presence_circles, location_unit=location_unit,
+        ))
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError(

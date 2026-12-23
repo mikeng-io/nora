@@ -1,20 +1,8 @@
 """Shared contract for the managed `BindingStore` and its PostgreSQL race regression.
 
-Two implementations: `nora.infra.sql.managed_identity.SqlBindingStore` over
-real Postgres in a testcontainer, and `nora.testing.managed.FakeBindingStore`
-built on dicts. The port's own docstring states the rules this suite pins:
-
-- registration is ATOMIC and IDEMPOTENT — person + account + identifiers +
-  membership commit together; replaying the same effect is a no-op;
-- one matchable identifier, one owner — a claimed identifier raises
-  `IdentifierConflictError`, never merges, and never re-binds to a
-  DIFFERENT person even after revocation;
-- `record_for`/`account_for`/`resolve` see BOUND bindings only;
-- the journal refuses a reused `operation_id` carrying a different effect
-  (`OperationConflictError`).
-
-The database and its migrations are built once per module and the managed
-tables are truncated between tests, per the contract-suite house rule.
+Two implementations run it: `SqlBindingStore` over real Postgres and `FakeBindingStore` over
+dicts. The rules are the port's own docstring. The database is built once for the module, and
+the managed tables are truncated between tests.
 """
 
 from __future__ import annotations
@@ -79,6 +67,7 @@ class _Store(Protocol):
     async def resolve(self, platform: str, value: str) -> Any: ...
     async def accounts_for(self, person_id: str) -> Any: ...
     async def accounts_on(self, platform: str) -> Any: ...
+    async def identifiers_of(self, person_ids: Any) -> Any: ...
     async def set_lifecycle(self, **kw: Any) -> Any: ...
     async def set_display_name(self, **kw: Any) -> Any: ...
     async def person_lifecycle(self, person_id: str) -> Any: ...
@@ -225,6 +214,10 @@ async def test_two_accounts_on_one_person_are_distinct_bindings(store: _Store):
     assert outcome.status is OutcomeStatus.COMPLETE
     accounts = await store.accounts_for(PERSON)
     assert len(accounts) == 2
+    held = {("signal", ACCT.value), ("signal", ACCT_2.value)}
+    assert (await store.identifiers_of([PERSON, "nobody"])).get(PERSON) == held
+    await store.revoke_binding(account=ACCT_2)
+    assert (await store.identifiers_of([PERSON]))[PERSON] == {("signal", ACCT.value)}
 
 
 async def test_a_platforms_accounts_are_the_bound_ones_of_active_people(store: _Store):

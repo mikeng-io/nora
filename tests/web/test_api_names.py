@@ -201,10 +201,10 @@ def test_a_name_the_design_adds_is_built_or_listed() -> None:
 
 def test_a_name_that_is_built_leaves_the_list_of_those_that_are_not() -> None:
     document = served_document()
-    document["paths"]["/v1/presence/stays"] = document["paths"]["/v1/presence/positions"]
+    document["paths"]["/v1/presence/activity"] = document["paths"]["/v1/presence/positions"]
 
     assert faults(document) == [
-        "collection presence/stays: it is built or no longer in contracts.md: take it off "
+        "collection presence/activity: it is built or no longer in contracts.md: take it off "
         "NOT_BUILT"]
 
 

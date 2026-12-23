@@ -100,7 +100,7 @@ unreconstructable, never admitted and never dropped unseen.
   a guess she writes from their routines, never presence.
 - Raw fixes are never indexed, rendered to her or disclosed. Presence events and computed
   episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
-  which draws an admitted current position and a trip's line through the
+  which draws an admitted current position, a stay's point and a trip's line through the
   [map read](../location/README.md#the-map-read). Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
 
