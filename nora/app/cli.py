@@ -22,6 +22,7 @@ from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.recognition_cli import RecognitionCliError, turn_on_again
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
@@ -77,19 +78,7 @@ def add_subcommands(
     )
     groups.set_defaults(func=cmd_groups)
 
-    persons = subparsers.add_parser(
-        "persons", parents=[parent], help="identity mapping helpers",
-    )
-    persons_sub = persons.add_subparsers(dest="persons_command", required=True)
-    pending = persons_sub.add_parser(
-        "pending", parents=[parent],
-        help="senders in the audit DB that map to nobody, with a paste-ready stanza",
-    )
-    pending.add_argument(
-        "--limit", type=int, default=DEFAULT_SCAN_LIMIT,
-        help=f"unattributed audit rows to scan (default {DEFAULT_SCAN_LIMIT})",
-    )
-    pending.set_defaults(func=cmd_pending)
+    _add_persons_subcommand(subparsers, parent)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -236,6 +225,32 @@ def add_subcommands(
              "instead of running the device flow (never ~/.codex/auth.json)",
     )
     codex_login.set_defaults(func=cmd_openai_codex_login)
+
+
+def _add_persons_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+) -> None:
+    """Register `nora persons`."""
+    persons = subparsers.add_parser(
+        "persons", parents=[parent], help="identity mapping helpers",
+    )
+    persons_sub = persons.add_subparsers(dest="persons_command", required=True)
+    pending = persons_sub.add_parser(
+        "pending", parents=[parent],
+        help="senders in the audit DB that map to nobody, with a paste-ready stanza",
+    )
+    pending.add_argument(
+        "--limit", type=int, default=DEFAULT_SCAN_LIMIT,
+        help=f"unattributed audit rows to scan (default {DEFAULT_SCAN_LIMIT})",
+    )
+    pending.set_defaults(func=cmd_pending)
+    recognise = persons_sub.add_parser(
+        "recognise", parents=[parent],
+        help="turn face recognition on again for someone who turned it off and asked for it back",
+    )
+    recognise.add_argument("person_id", help="their id in identity.toml")
+    recognise.set_defaults(func=cmd_recognise)
 
 
 def _add_get_subcommand(
@@ -610,6 +625,15 @@ async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
     for line in assess_render(outcome.report):
         print(line)
     return 1 if outcome.report.failing_checks or outcome.report.errored_checks else 0
+
+
+async def cmd_recognise(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    try:
+        print(await turn_on_again(cfg, _database_url(cfg), _persons(cfg), args.person_id))
+    except RecognitionCliError as exc:
+        raise CliError(str(exc)) from exc
+    return 0
 
 
 async def cmd_pending(args: argparse.Namespace) -> int:

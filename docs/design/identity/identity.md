@@ -156,7 +156,8 @@ input from reaching a model. Only the holder may clear their preference.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
 the same way. Its holder may turn it off from any room by asking Nora, and only they may turn
-it on again.
+it on again. Where identities come from files nobody can sign in, so the operator does that at the
+host when the person asks.
 
 ## Lifecycle
 
