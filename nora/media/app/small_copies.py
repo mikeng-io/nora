@@ -103,8 +103,7 @@ class SmallCopies:
         self._metrics.inc("nora_errors_total", stage="small_copies")
 
     async def _make(self, original: Original) -> str | None:
-        """The hash of the copy whose bytes were stored, or None; raises what a store raises, or
-        a maker that could not start."""
+        """The stored copy's hash, or None; raises what a store does, or a maker unable to start."""
         if original.too_large:
             await self._failed(original, for_good=True)
             return None
