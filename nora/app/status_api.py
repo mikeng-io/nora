@@ -107,17 +107,13 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
         parts.append(RecordedPart(
             "activity", tuple(HealthTrack(f"activity.{name}", STATUS_SCOPE) for name in activity),
             silence, silence))
-    if cfg.social.poll.enabled:
-        silence = _silence(cfg.social.poll.tick_seconds)
-        parts.append(RecordedPart(
-            "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence))
     return tuple(sorted(parts, key=lambda part: part.id))
 
 
 class RecordedHealthPart(BaseModel):
     """One part of Nora as she last recorded it. No account, person, room or error text."""
 
-    id: str = Field(description="`platform.<name>`, `positions`, `activity` or `social`.")
+    id: str = Field(description="`platform.<name>`, `positions` or `activity`.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")

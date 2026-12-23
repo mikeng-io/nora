@@ -205,14 +205,14 @@ change of access made in Nora can show here up to a minute late.
 ### What the status read shows
 
 `GET /v1/system/health` tells of the parts this file switches on: each enabled
-`[platforms]` entry, `[presence]`, online activity where Discord or `[online]` is on, and
-`[social.poll]`. The door must be given the same file as Nora, or it tells of other parts than
-she runs. It reads only the `source_health` rows: the list looks one day back, so a state older
-than that has `since: null`, and a part's interruptions go back 90 days.
+`[platforms]` entry, `[presence]`, and online activity where Discord or `[online]` is on. Social
+reading is not among them yet. The door must be given the same file as Nora, or it tells of
+other parts than she runs. It reads only the `source_health` rows: the list looks one day back,
+so a state older than that has `since: null`, and a part's interruptions go back 90 days.
 
 After four missed readings a part that was well reads `unknown`, at the earliest after five
-minutes. The pace is the one set now (`[presence] cadence_*`, `[social.poll] tick_seconds`), so
-changing it also changes which gaps of the past are told as `unknown`.
+minutes. The pace is the one set now (`[presence] cadence_*`), so changing it also changes which
+gaps of the past are told as `unknown`.
 
 `[memory.retention] horizon_days.source_health` also shortens what that read can tell:
 

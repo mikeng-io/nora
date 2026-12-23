@@ -77,9 +77,6 @@ class InstagramSocialSource:
     async def healthy(self) -> bool:
         return await self._guarded("health", self._healthy()) is True
 
-    async def connected(self) -> bool:
-        return await self._guarded("health", self._healthy(connected=True)) is True
-
     async def _guarded(self, what: str, call: Awaitable[_T]) -> _T | Failed:
         """Map unexpected transport or response errors to unavailable."""
         try:
@@ -88,12 +85,10 @@ class InstagramSocialSource:
             log.exception("instagram social source %s read failed", what)
             return _UNAVAILABLE
 
-    async def _healthy(self, *, connected: bool = False) -> bool:
-        """The bridge says `connected` of its realtime socket, which ends with the network."""
+    async def _healthy(self) -> bool:
         status, payload = await self._get("/health")
         return status == 200 and isinstance(payload, dict) \
-            and payload.get("session") == _AUTHENTICATED \
-            and (not connected or payload.get("connected") is True)
+            and payload.get("session") == _AUTHENTICATED
 
     async def _probe(self, account: Account) -> Probe | Failed:
         if not _IGID_RE.fullmatch(account.id):

@@ -84,14 +84,12 @@ class _Bridge:
         "items_after": _fixture("items_last_page.json"),
     })
     session: str = "authenticated"
-    connected: bool = True
 
     def app(self) -> web.Application:
         app = web.Application()
 
         async def health(_: web.Request) -> web.Response:
-            return web.json_response({
-                "ok": True, "session": self.session, "connected": self.connected})
+            return web.json_response({"ok": True, "session": self.session})
 
         def route(name: str) -> Any:
             async def handler(_: web.Request) -> web.Response:
@@ -120,8 +118,6 @@ class _Arm:
 
     def checkpoint(self) -> None: ...
 
-    def cut_off(self) -> None: ...
-
     def rotate_story_query(self) -> None: ...
 
 
@@ -137,9 +133,6 @@ class _InstagramArm(_Arm):
         self.bridge.session = "checkpointed"
         self.bridge.answers["account"] = _fixture("account_checkpointed_409.json")
         self.bridge.answers["story"] = _fixture("story_checkpointed_409.json")
-
-    def cut_off(self) -> None:
-        self.bridge.connected = False
 
     def rotate_story_query(self) -> None:
         self.bridge.answers["story"] = _fixture("story_stale_query_501.json")
@@ -159,9 +152,6 @@ class _FakeArm(_Arm):
 
     def checkpoint(self) -> None:
         self.fake.checkpointed = True
-
-    def cut_off(self) -> None:
-        self.fake.disconnected = True
 
     def rotate_story_query(self) -> None:
         self.fake.stories[_IGID] = Failed(FailureKind.STALE_QUERY, "stale_query")
@@ -200,13 +190,6 @@ async def test_an_account_the_platform_does_not_know_is_not_found(arm: _Arm) -> 
 
 async def test_a_healthy_session_says_so(arm: _Arm) -> None:
     assert await arm.source.healthy() is True
-    assert await arm.source.connected() is True
-
-
-async def test_a_session_whose_network_is_gone_is_signed_in_and_not_connected(arm: _Arm) -> None:
-    arm.cut_off()
-    assert await arm.source.healthy() is True
-    assert await arm.source.connected() is False
 
 
 async def test_a_checkpointed_session_halts_every_read_and_is_not_healthy(arm: _Arm) -> None:
@@ -216,7 +199,6 @@ async def test_a_checkpointed_session_halts_every_read_and_is_not_healthy(arm: _
     ):
         assert isinstance(got, Failed) and got.kind is FailureKind.HALT
     assert await arm.source.healthy() is False
-    assert await arm.source.connected() is False
 
 
 async def test_a_rotated_story_query_halts_that_read_only(arm: _Arm) -> None:

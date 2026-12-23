@@ -22,9 +22,6 @@ OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
     "challenge": "unavailable", "banned": "unavailable",
     # An activity source that turned Nora herself away.
     "refused": "unavailable",
-    # A social login; a stale query leaves one kind of read broken.
-    "halted": "unavailable", "locked": "unavailable",
-    "backed_off": "degraded", "stale_query": "degraded",
 })
 #: The outcomes that also say why. No other recorded outcome tells one reason from another.
 OUTCOME_REASONS: Mapping[str, FaultReason] = MappingProxyType(

@@ -3163,7 +3163,7 @@
     "description": "One part of Nora as she last recorded it. No account, person, room or error text.",
     "properties": {
      "id": {
-      "description": "`platform.<name>`, `positions`, `activity` or `social`.",
+      "description": "`platform.<name>`, `positions` or `activity`.",
       "title": "Id",
       "type": "string"
      },

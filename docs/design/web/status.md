@@ -29,11 +29,12 @@ groups people think in and not in the ones she is deployed in:
 |---|---|
 | **hears and answers** | each platform she is on, with its bridge; voice, and writing down what was spoken |
 | **thinks and remembers** | the way to her model, and reflection |
-| **reaches further** | where people are, what they are doing online, social reading, files, the computer |
+| **reaches further** | where people are, what they are doing online, files, the computer |
 | **lets people in** | sign-in |
 
 A part that is switched off is not there. Nobody has to wonder about something she never had. Her
-database is not there either: without it there is no answer to show, and the page says that.
+database is not there either: without it there is no answer to show, and the page says that. Social
+reading is not on the page yet.
 
 ## What a part can be
 
@@ -50,7 +51,7 @@ database is not there either: without it there is no answer to show, and the pag
 - **A part is judged by whether its source answered, never by a person's account.** While a source
   answers, whoever links, unlinks, leaves or hides an account changes nothing here, or everybody
   would be told of it. While it fails, one of them can move the state, because a source that nobody
-  uses is not asked; and the end of a fault in reading stories can hint that somebody posted one.
+  uses is not asked.
 - **What could not be asked, or not be told, is not said to work.** Nothing is recorded then, and
   the part is soon one that nobody can check.
 - **What cannot be checked is never shown as working**, and neither is an answer that has itself grown

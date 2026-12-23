@@ -33,8 +33,6 @@ ACTIVITY = RecordedPart(
     "activity",
     tuple(HealthTrack(f"activity.{name}", STATUS_SCOPE) for name in ("steam", "discord")),
     5 * MINUTE, 5 * MINUTE)
-SOCIAL = RecordedPart(
-    "social", (HealthTrack("social.instagram", STATUS_SCOPE),), 40 * MINUTE, 40 * MINUTE)
 
 Row = tuple[str, str, str, int]
 
@@ -254,18 +252,6 @@ async def test_one_activity_source_failing_is_degraded_and_both_unavailable(
     assert (now.state, now.since_ms) == ("unavailable", NOW - 30 * MINUTE)
 
 
-async def test_what_memory_reads_of_the_social_login_says_nothing_of_the_part(
-    record: Record,
-) -> None:
-    s = "social.instagram"
-    await record.write([
-        (s, "", "halted", 90), (s, "", "cleared", 85), (s, "story", "stale_query", 70)])
-    await record.write(_rounds(s, "up", 60, 0))
-    now = await record.now(SOCIAL)
-    assert (now.state, now.recorded_since_ms) == ("ok", NOW - 60 * MINUTE)
-    assert await record.told(SOCIAL) == []
-
-
 async def test_a_part_without_a_record_is_unknown_since_nobody_knows_when(record: Record) -> None:
     assert await record.now(BRIDGE) == PartNow("unknown", None, None, None)
     past = await record.past(BRIDGE)
@@ -342,7 +328,7 @@ async def _read_rows(record: Record, parts: tuple[RecordedPart, ...]) -> tuple[i
 async def test_the_list_costs_the_same_when_every_part_failed_for_ninety_days(
     record: Record,
 ) -> None:
-    parts = (BRIDGE, POSITIONS, SOCIAL, ACTIVITY)
+    parts = (BRIDGE, POSITIONS, ACTIVITY)
     tracks = [(track.source, track.scope) for part in parts for track in part.tracks]
 
     async def cost(outcome: str, days: int) -> tuple[int, int]:

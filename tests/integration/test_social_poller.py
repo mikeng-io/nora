@@ -173,7 +173,7 @@ class World:
     def transitions(self, scope: str = "") -> list[str]:
         return [
             r.outcome for r in self.health.rows
-            if (r.source, r.scope, r.event) == ("social.instagram", scope, "transition")
+            if r.source == "social.instagram" and r.scope == scope
         ]
 
 
@@ -553,7 +553,7 @@ async def test_a_502_backs_off_doubling_and_one_clean_probe_resets_it(world) -> 
     world.source.probes[ADA] = Failed(FailureKind.BACK_OFF, "upstream_rejected")
     world.clock.at(hours=7)
     await poller.tick()
-    details = [r.detail for r in world.health.rows if r.outcome == "backed_off" and r.detail]
+    details = [r.detail for r in world.health.rows if r.outcome == "backed_off"]
     assert details == ["upstream_rejected 900s", "upstream_rejected 1800s",
                        "upstream_rejected 900s"], "the clean probe reset the step"
     assert world.transitions() == ["up", "backed_off", "backed_off", "up", "backed_off"]
@@ -744,7 +744,7 @@ async def test_a_restart_mid_back_off_waits_it_out_and_keeps_doubling(world) -> 
     world.clock.at(minutes=20)
     await world.poller().tick()
     assert world.probes() == [ADA, BEA]
-    details = [r.detail for r in world.health.rows if r.outcome == "backed_off" and r.detail]
+    details = [r.detail for r in world.health.rows if r.outcome == "backed_off"]
     assert details == ["upstream_rejected 900s", "upstream_rejected 1800s"]
 
 

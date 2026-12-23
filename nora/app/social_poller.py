@@ -17,7 +17,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from nora.app.social_login_health import REFUSED_REQUEST, SocialLoginHealth
 from nora.config import SocialPollConfig
 from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject, MediaRef, ground_media_type
 from nora.domain.ports import (
@@ -29,7 +28,6 @@ from nora.domain.ports import (
 )
 from nora.domain.social_stream import (
     CUSTODY_OUTCOMES,
-    Account,
     BackfillEnd,
     BackfillItemOutcome,
     Cap,
@@ -60,6 +58,11 @@ _HALTS_TO_LOCK = 2
 #: A failed probe whose answer will not change on its own (no such account,
 #: no mechanism, an id that is not an id) waits for the ceiling, not the floor.
 _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
+#: The bridge's 400 for a request it will not send. The adapter shape-checks
+#: the igid and the username before they leave, so on a back-fill page it is
+#: the cursor.
+_REFUSED_REQUEST = "invalid_id"
+
 #: A list page's items, as the web client asks for them (the bridge's
 #: `timelinePageSize`).
 LIST_PAGE_ITEMS = 12
@@ -106,6 +109,7 @@ class SocialPoller:
         self._network = source.network
         self._store = store
         self._health = health
+        self._health_source = f"social.{source.network}"
         self._roster = roster
         self._settings = settings
         self._floor = timedelta(minutes=settings.floor_minutes)
@@ -117,7 +121,6 @@ class SocialPoller:
         self._blobs = blobs
         self._media_objects = media_objects
         self._clock = clock
-        self._login = SocialLoginHealth(reads=source, log=health, metrics=metrics, clock=clock)
         self._sleep = sleep
         self._rand = rand
         # None until the first tick has asked the source: a start is observed
@@ -138,6 +141,9 @@ class SocialPoller:
         self._answered: dict[str, datetime] = {}
         self._seeded = False
         self._calls_this_tick = 0
+        # Whether any call this tick was answered (anything but unavailable):
+        # the bridge is up, so an unavailable page is the page's own.
+        self._answered_tick = False
         # Persons whose list was read this tick: one list page a member a tick.
         self._listed: set[str] = set()
         # Latest answered access flags; an absent probe remains unknown.
@@ -157,32 +163,21 @@ class SocialPoller:
                 self._metrics.inc("nora_errors_total", stage="social_poller")
 
     async def tick(self) -> None:
-        """Do the reads that are due, then record how the login stands."""
-        self._login.begin_tick()
-        if await self._read_due():
-            await self._login.end_tick(
-                locked=self._locked_at_ms is not None, halted=self._halted is not False,
-                paused=self._stopped())
-
-    async def _read_due(self) -> bool:
-        """Do the reads that are due; False when Nora could not tell whom to ask."""
+        """Probe the members due, oldest first, until the budget, a halt or a
+        back-off stops it."""
         self._calls_this_tick = 0
+        self._answered_tick = False
         self._listed = set()
         now = self._clock()
         if not self._seeded:
             await self._restore(now)
             self._seeded = True
         if not await self._login_ready(now):
-            return True
+            return
         roster = await self._roster()
         if roster is None:
             self._skip("roster_unavailable")
-            return False
-        await self._read_members(roster, now)
-        return True
-
-    async def _read_members(self, roster: Sequence[Member], now: datetime) -> None:
-        """Probe the members due, oldest first, until the budget, a halt or a back-off."""
+            return
         # Least recently probed first, answered or not, so a member whose
         # probes keep failing never sorts ahead of the rest for good.
         due = sorted(
@@ -190,7 +185,6 @@ class SocialPoller:
             key=lambda m: (self._attempted.get(m.person) or datetime.min.replace(tzinfo=UTC),
                            m.person),
         )
-        self._login.follows({m.person for m in roster}, due=bool(due))
         for member in due:
             if not self._afford(self._source.probe_cost):
                 self._skip("budget")
@@ -292,7 +286,7 @@ class SocialPoller:
         calls = await self._store.calls_since(network=self._network, since=now - _HOUR)
         # ponytail: replays every transition the login ever had; they are a
         # handful a day, so a bound is not worth a second query.
-        rows = await self._health.transitions(source=self._login.source, since_ms=0)
+        rows = await self._health.transitions(source=self._health_source, since_ms=0)
         if rows is None:
             raise RuntimeError("social poller: login transitions unreadable")
         for person, times in probes.items():
@@ -308,12 +302,10 @@ class SocialPoller:
             self._spent.append((at, self._source.probe_cost if stage == "probe" else 1))
         halted = False
         for row in rows:
-            at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
             if row.scope:
-                self._login.restore(row.scope, row.outcome, at)
                 continue
+            at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
             if row.outcome == "cleared":
-                self._login.stale.clear()
                 halted, self._halts, self._locked_at_ms = False, [], None
                 self._back_off = self._back_off_until = None
             elif row.outcome == "halted":
@@ -339,18 +331,18 @@ class SocialPoller:
         if self._halted is not False:
             if not await self._source.healthy():
                 if self._halted is None:
-                    await self._login.transition("", "halted", "session")
+                    await self._transition("", "halted", "session")
                 self._halted = True
                 self._skip("halted")
                 return False
             was_halted = self._halted is True
             self._halted = False
-            await self._login.transition("", "up", "session" if was_halted else "start")
+            await self._transition("", "up", "session" if was_halted else "start")
             if was_halted:
                 # A cleared checkpoint resumes on the ladder's top step.
                 self._back_off = self._back_off_max
                 self._back_off_until = now + self._back_off_max
-                await self._login.transition(
+                await self._transition(
                     "", "backed_off", f"after_halt {int(self._back_off_max.total_seconds())}s",
                 )
         if self._back_off_until is not None and now < self._back_off_until:
@@ -361,13 +353,12 @@ class SocialPoller:
     async def _cleared(self, locked_at_ms: int) -> bool:
         """Require a cleared transition for this login after the lock."""
         rows = await self._health.transitions(
-            source=self._login.source, since_ms=locked_at_ms,
+            source=self._health_source, since_ms=locked_at_ms,
         )
         if not any(r.outcome == "cleared" and not r.scope for r in rows or ()):
             return False
         log.info("social poller: the login's lock was cleared by an operator")
         self._locked_at_ms, self._halts, self._halted = None, [], None
-        self._login.stale.clear()
         return True
 
     def _due(self, person: str, now: datetime) -> bool:
@@ -390,17 +381,18 @@ class SocialPoller:
         return since is None or now - since >= self._ceiling
 
     async def _call(
-        self, member: Member, stage: PollStage, cost: int,
-        call: Callable[[Account], Awaitable[Any]],
+        self, stage: PollStage, cost: int, call: Callable[[], Awaitable[Any]],
     ) -> tuple[Any, int]:
         """Exclude unsupported bridge refusals from spend because no upstream call occurs."""
         if self._settings.jitter_seconds > 0:
             await self._sleep(self._rand() * self._settings.jitter_seconds)
         self._calls_this_tick += 1
         started = time.monotonic()
-        result = await call(member.account)
+        result = await call()
         latency = int((time.monotonic() - started) * 1000)
-        self._login.called(member.person, result)
+        if not (isinstance(result, Failed) and result.kind is FailureKind.UNAVAILABLE
+                and result.detail != _REFUSED_REQUEST):
+            self._answered_tick = True
         if isinstance(result, Failed) and result.kind is FailureKind.UNSUPPORTED:
             return result, latency
         self._spent.append((self._clock(), cost))
@@ -413,7 +405,8 @@ class SocialPoller:
 
     async def _poll(self, member: Member) -> SkipReason | None:
         probe, ms = await self._call(
-            member, "probe", self._source.probe_cost, lambda a: self._source.probe(account=a),
+            "probe", self._source.probe_cost,
+            lambda: self._source.probe(account=member.account),
         )
         now = self._clock()
         self._attempted[member.person] = now
@@ -459,7 +452,7 @@ class SocialPoller:
     async def _read_story(self, member: Member, probe: Probe) -> SkipReason | None:
         if not self._afford(1):
             return "budget"
-        snap, ms = await self._call(member, "story", 1, lambda a: self._source.story(account=a))
+        snap, ms = await self._call("story", 1, lambda: self._source.story(account=member.account))
         if isinstance(snap, Failed):
             return await self._failed(
                 member, "story", snap, ms, latest_reel_media=probe.latest_reel_media,
@@ -499,7 +492,7 @@ class SocialPoller:
         stage: PollStage = "backfill" if first else "items"
         self._listed.add(member.person)
         page, ms = await self._call(
-            member, stage, 1, lambda a: self._source.list_items(account=a, after=None),
+            stage, 1, lambda: self._source.list_items(account=member.account, after=None),
         )
         if isinstance(page, Failed):
             return await self._failed(member, stage, page, ms)
@@ -632,19 +625,20 @@ class SocialPoller:
             raise RuntimeError("social backfill: first-page probe boundary unavailable")
         self._listed.add(member.person)
         page, ms = await self._call(
-            member, "backfill", 1, lambda a: self._source.list_items(account=a, after=at.cursor),
+            "backfill", 1,
+            lambda: self._source.list_items(account=member.account, after=at.cursor),
         )
         if isinstance(page, Failed):
             if at.cursor is None:
                 return await self._failed(member, "backfill", page, ms)
-            if page.kind is FailureKind.UNAVAILABLE and page.detail != REFUSED_REQUEST \
-                    and not self._login.answered:
+            if page.kind is FailureKind.UNAVAILABLE and page.detail != _REFUSED_REQUEST \
+                    and not self._answered_tick:
                 # Nothing on this tick was answered: the bridge is healing,
                 # and the page is not to blame. Recorded, not counted.
                 await self._record(member, "backfill", "unavailable", ms)
                 return "bridge_unavailable"
             stop = await self._failed(member, "backfill", page, ms)
-            if page.detail == REFUSED_REQUEST:
+            if page.detail == _REFUSED_REQUEST:
                 await self._abandon(member)
                 return stop
             # Its own row counts toward the cursor's failures
@@ -761,11 +755,12 @@ class SocialPoller:
     async def _relist_page(self, member: Member, at: Relist) -> SkipReason | None:
         self._listed.add(member.person)
         page, ms = await self._call(
-            member, "relist", 1, lambda a: self._source.list_items(account=a, after=at.cursor),
+            "relist", 1,
+            lambda: self._source.list_items(account=member.account, after=at.cursor),
         )
         if isinstance(page, Failed):
             stop = await self._failed(member, "relist", page, ms)
-            if page.detail == REFUSED_REQUEST:
+            if page.detail == _REFUSED_REQUEST:
                 await self._record_failure(member, "relist", "abandoned", 0)
             return stop
         await self._recovered("items")
@@ -823,7 +818,7 @@ class SocialPoller:
         """Leave new items to news polling and use this page only for counts and places."""
         self._listed.add(member.person)
         page, ms = await self._call(
-            member, "recount", 1, lambda a: self._source.list_items(account=a, after=None),
+            "recount", 1, lambda: self._source.list_items(account=member.account, after=None),
         )
         if isinstance(page, Failed):
             return await self._failed(member, "recount", page, ms)
@@ -865,9 +860,8 @@ class SocialPoller:
             await self._record(member, stage, "halted", ms, latest_reel_media=latest_reel_media)
             kind = "story" if stage == "story" else "items"
             if kind not in self._stale:
-                await self._login.transition(kind, "stale_query", failure.detail)
+                await self._transition(kind, "stale_query", failure.detail)
             self._stale[kind] = self._clock()
-            self._login.stale[kind] = self._stale[kind]
             return None
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
         return None
@@ -876,11 +870,11 @@ class SocialPoller:
         now = self._clock()
         self._halted = True
         self._halts = [t for t in self._halts if now - t < _HALT_WINDOW] + [now]
-        await self._login.transition("", "halted", detail)
+        await self._transition("", "halted", detail)
         if len(self._halts) >= _HALTS_TO_LOCK and self._locked_at_ms is None:
             self._locked_at_ms = int(now.timestamp() * 1000)
             hours = int(_HALT_WINDOW.total_seconds() // 3600)
-            await self._login.transition("", "locked", f"{len(self._halts)} halts in {hours}h")
+            await self._transition("", "locked", f"{len(self._halts)} halts in {hours}h")
 
     async def _start_back_off(self, detail: str) -> SkipReason:
         step = (
@@ -889,18 +883,17 @@ class SocialPoller:
         )
         self._back_off = step
         self._back_off_until = self._clock() + step
-        await self._login.transition("", "backed_off", f"{detail} {int(step.total_seconds())}s")
+        await self._transition("", "backed_off", f"{detail} {int(step.total_seconds())}s")
         return "backed_off"
 
     async def _clean_probe(self) -> None:
         if self._back_off is not None:
             self._back_off = self._back_off_until = None
-            await self._login.transition("", "up", "clean_probe")
+            await self._transition("", "up", "clean_probe")
 
     async def _recovered(self, kind: str) -> None:
-        restored = self._login.stale.pop(kind, None)
-        if self._stale.pop(kind, None) or restored:  # else a next restart would bring it back
-            await self._login.transition(kind, "up")
+        if self._stale.pop(kind, None) is not None:
+            await self._transition(kind, "up")
 
     # -- the Record ------------------------------------------------------------
 
@@ -994,6 +987,14 @@ class SocialPoller:
         except Exception:
             log.exception("social poller: a %s row was not written", outcome)
             self._metrics.inc("nora_errors_total", stage="social_poller")
+
+    async def _transition(self, scope: str, outcome: str, detail: str = "") -> None:
+        written = await self._health.record(
+            source=self._health_source, scope=scope, event="transition", outcome=outcome,
+            at_ms=int(self._clock().timestamp() * 1000), detail=detail,
+        )
+        if not written:
+            self._metrics.inc("nora_errors_total", stage="source_health")
 
     def _skip(self, reason: SkipReason) -> None:
         self._metrics.inc("nora_social_poll_skipped_total", network=self._network, reason=reason)

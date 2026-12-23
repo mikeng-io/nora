@@ -51,12 +51,11 @@ def test_every_part_that_is_switched_on_is_there_with_what_it_is_recorded_as(
         "platform.signal": (HealthTrack("signal"),),
         "platform.telegram": (HealthTrack("telegram"),),
         "positions": (HealthTrack("presence", "c1"), HealthTrack("presence", "c2")),
-        "social": (HealthTrack("social.instagram", STATUS_SCOPE),),
     }
     # Four readings missed, at the slowest pace each is written at, and never under 5 minutes.
     assert {name: part.silence_ms // MINUTE for name, part in parts.items()} == {
         "activity": 5, "platform.discord": 5, "platform.signal": 5, "platform.telegram": 5,
-        "positions": 20, "social": 40}
+        "positions": 20}
 
 
 def test_a_refused_circle_stands_as_long_as_the_collector_may_wait() -> None:
