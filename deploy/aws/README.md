@@ -45,7 +45,8 @@ At list price, a month of 730 hours, with nobody signing in:
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
 | **together** | **$15.40** | **$13.61** |
 
-The [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
+The registry keeps up to five images, and the three older ones add at most $0.12. The
+[functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
 thousand calls of the web API cost less than $0.01. A start is paid as well: a thousand of them, at 6
 to 10 seconds each, cost $0.14 to $0.23. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
@@ -87,23 +88,23 @@ REGISTRY=ACCOUNT.dkr.ecr.REGION.amazonaws.com
 aws ecr create-repository --repository-name nora   # once, and the rule below too
 aws ecr put-lifecycle-policy --repository-name nora --lifecycle-policy-text '{"rules": [
   {"rulePriority": 1, "action": {"type": "expire"}, "selection": {
-    "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 2}}]}'
+    "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5}}]}'
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
 docker build --platform linux/arm64 --network=host -t nora .
 docker build --platform linux/arm64 --provenance=false -t "$REGISTRY/nora:TAG" deploy/aws
 docker push "$REGISTRY/nora:TAG"
 ```
 
-The rule keeps the last two images and deletes older ones, so do not push a third while the stack
-still uses the first.
+The rule keeps the last five images, so that an update that fails finds the one before it.
 
-**2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in
-one secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml`
-needs `portal_origin` in `[api.public]`, and `[media]` its key in `secret.toml`. Leave out `endpoint` in `[media.rustfs]` and the two keys
-`kratos_admin_key_env` and `keto_key_env`. The database, the bucket, the queue, the sign-in service
-and `[obs.tracing]` are filled in for you, and `[subagent]` and
-`[computer]` are off. For her to answer on Telegram with Amazon's model, `config.toml` also needs these
-values, in the tables that are there:
+**2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in one
+secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml` needs
+`portal_origin` in `[api.public]`, and `secret.toml` needs `MEDIA_ENCRYPTION_KEY`, from `openssl rand
+-base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
+reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
+and `keto_key_env`. The database, the bucket, the queue, the sign-in service and `[obs.tracing]` are
+filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
+model, `config.toml` also needs these values, in the tables that are there:
 
 ```toml
 [platforms.signal]
@@ -199,8 +200,13 @@ Then deploy it in one of two ways:
 
 **4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
 over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
-the four addresses of `SignInToml`. Until then she takes a message, answers nobody, and her log
-says `unmapped sender`.
+three of the addresses of `SignInToml`: `--kratos-admin-url`, `--keto-read-url` and `--keto-write-url`.
+Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`: put that in
+place of what Neon writes after the database's name, which it refuses. Until then she takes a message,
+answers nobody, and her log says `unmapped sender`.
+
+Passkeys do not work here yet: the sign-in service is still set up for `localhost`, and a passkey belongs
+to one site. People sign in with a code.
 
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. On such an account, keep
@@ -299,11 +305,13 @@ configuration, such as its description, starts it anew.
 
 - **Telegram's address** is open to the internet. A call without the secret you gave Telegram is
   answered 401, and nothing in it is read. The other doors in that function have no address.
+  That function reads who people are and what they may do, and puts work on the queue. It cannot read or
+  delete a file, nor change a person.
 - **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
   the sign-in service, put work on the queue, and call the one model.
 
-- The pasted address goes into AWS Secrets Manager, and only the task's first step reads it. AWS
-  makes every other credential, and each service gets its own alone.
+- The pasted address goes into AWS Secrets Manager, and the task's first step and Nora's functions read
+  it. AWS makes every other credential, and each service gets its own alone.
 - Every connection to the database checks its certificate.
 - Kratos and Keto cannot open the database in the address, where Nora keeps her own data. Every
   other role that could log in still can; one you make later needs `GRANT CONNECT` on it.

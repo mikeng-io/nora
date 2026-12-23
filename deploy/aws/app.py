@@ -309,13 +309,17 @@ for door in DOORS:
 ORDINARY = {"kratos-public": ("GET", "POST", "DELETE"), "keto-read": ("GET", "POST")}
 
 
-def callers(name: str, *calls: str) -> iam.ManagedPolicy:
+def making(*calls: str) -> iam.PolicyStatement:
     """The right to make these calls, each a method and a path, and no other."""
-    return iam.ManagedPolicy(stack, name, statements=[iam.PolicyStatement(
+    return iam.PolicyStatement(
         actions=["execute-api:Invoke"],
         resources=[stack.format_arn(
             service="execute-api", resource=api.api_id, resource_name=f"$default/{call}")
-            for call in calls])])
+            for call in calls])
+
+
+def callers(name: str, *calls: str) -> iam.ManagedPolicy:
+    return iam.ManagedPolicy(stack, name, statements=[making(*calls)])
 
 
 CfnOutput(stack, "SignInToml", value=f"""\
@@ -488,9 +492,14 @@ functions.CfnEventSourceMapping(
 
 # Telegram calls it with each message. Of all the doors in it, only this port has an address, and
 # there nothing of a call is read before Telegram's secret is.
+record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
+    # She starts only where her bucket is there, and reads who somebody is and what they may do.
+    iam.PolicyStatement(
+        actions=["s3:ListBucket"], resources=[files.bucket_arn], conditions=in_this_account),
+    making("GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"),
+    send])
 events = function(
-    "Events", "nora", "work-door", seconds=60,
-    rights=(write, sign_in_admin, start_work),
+    "Events", "nora", "work-door", seconds=60, rights=(record,),
     environment={"AWS_LWA_PORT": "9113"})
 events.add_resource_dependency(schema)
 open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")

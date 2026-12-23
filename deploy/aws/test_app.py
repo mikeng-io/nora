@@ -356,11 +356,19 @@ def _statements(template: dict, policy: str) -> list[dict]:
 @pytest.mark.parametrize(("name", "more"), [
     ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
     ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model"]),
-    ("Events", ["FilesWrite", "SignInAdmin", "StartWork"])])
+    ("Events", ["RecordMessage"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
     assert set(role) == {"AssumeRolePolicyDocument", "ManagedPolicyArns"}
     assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
+
+
+def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
+    bucket, calls, send = _statements(template, "RecordMessage")
+    assert (bucket["Action"], bucket["Resource"]) == ("s3:ListBucket", BUCKET_ARN)
+    assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
+    assert [_text(each).partition("$default/")[2] for each in calls["Resource"]] == [
+        "GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"]
 
 
 def test_every_function_reads_her_files_and_writes_its_log(template):

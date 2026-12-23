@@ -695,11 +695,18 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
         call = _call("POST", path, update, **{"content-type": "application/json"}, **headers)
         return json.loads(events.invoke(call))["statusCode"]
 
+    before = len(docker("logs", f"{events.name}-gateway"))
     secret = {"x-telegram-bot-api-secret-token": "made-up-secret"}
     assert calls("/telegram") == 401, events.log()
     assert calls("/work", **secret) == calls("/v1/actions", **secret) == 404
     assert json.loads(events.told("queue")) == []
     assert calls("/telegram", **secret) == 200, events.log()
+    # All that it asked of AWS and the sign-in service since its start, which its role allows.
+    asked = docker("logs", f"{events.name}-gateway")[before:]
+    assert "/kratos-admin/" in asked and "/keto-read/" in asked
+    assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
+        r"GET /kratos-admin/admin/identities/|(GET|POST) /keto-read/|HEAD /FILES|POST /$|"
+        r"POST /bot|POST /v1/traces", call)], asked
     [nudge] = [json.loads(sent["MessageBody"]) for sent in json.loads(events.told("queue"))]
     assert nudge == {"kind": "room", "key": f"telegram:{ROOM}"}
     docker("rm", "-f", "-v", events.name, f"{events.name}-aws", f"{events.name}-gateway")
