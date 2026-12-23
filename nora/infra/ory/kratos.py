@@ -13,7 +13,6 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
-import aiohttp
 from yarl import URL
 
 from nora.domain.authentication import SessionProof
@@ -29,7 +28,7 @@ from nora.domain.managed import (
     unavailable,
     unknown_scope,
 )
-from nora.infra.ory.http import HttpStatus, request
+from nora.infra.ory.http import HttpStatus, OrySession, request
 
 # Kratos's names for a second factor or a passkey, as a credential type and as the
 # method a session records alike.
@@ -231,7 +230,7 @@ class KratosClient:
     `Outcome`/`CheckResult` value; nothing here raises for a remote answer.
     """
 
-    session: aiohttp.ClientSession
+    session: OrySession
     admin_url: str
     timeout_seconds: float = 5.0
     api_key: str | None = None
@@ -499,7 +498,7 @@ class KratosClient:
 class KratosPublicClient:
     """Public listener client — validates, opens and ends session tokens."""
 
-    session: aiohttp.ClientSession
+    session: OrySession
     public_url: str
     timeout_seconds: float = 5.0
 

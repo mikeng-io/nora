@@ -2,6 +2,7 @@
 
 import json
 import re
+import tomllib
 from base64 import b64decode
 from pathlib import Path
 
@@ -87,12 +88,19 @@ def test_the_outputs_are_the_config_and_each_policy(template):
     outputs = {name: output["Value"] for name, output in template["Outputs"].items()}
     policies = {name: made for name, made in template["Resources"].items()
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
-    assert set(outputs) == {"ConfigToml", "WritePolicy", "ReadPolicy", "SignInAddress",
+    assert set(outputs) == {"ConfigToml", "WritePolicy", "ReadPolicy", "SignInToml",
                             "SignInPolicy", "SignInAdminPolicy"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
-    assert _named(template, outputs["SignInAddress"]) == "SignInApi"
+    said = "".join(
+        part if isinstance(part, str) else "REGION" if part == {"Ref": "AWS::Region"}
+        else f"https://{_named(template, part)}" for part in outputs["SignInToml"]["Fn::Join"][1])
+    assert tomllib.loads(said) == {"identity": {"managed": {
+        "region": "REGION", "kratos_admin_url": "https://SignInApi/kratos-admin",
+        "kratos_public_url": "https://SignInApi/kratos-public",
+        "keto_read_url": "https://SignInApi/keto-read",
+        "keto_write_url": "https://SignInApi/keto-write"}}}
     for output, starts in (("WritePolicy", "FilesWrite"), ("ReadPolicy", "FilesRead"),
                            ("SignInPolicy", "SignInCall"), ("SignInAdminPolicy", "SignInAdmin")):
         assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)

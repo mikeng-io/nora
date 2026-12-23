@@ -1,18 +1,17 @@
-"""Shared transport for the Ory clients — one `request` that answers in
-typed results and never follows a redirect.
-
-The discipline is `authorization.md`'s: a verdict whose status and body
-disagree is `unavailable`, and a redirect is refused rather than followed —
-a proxy must not be able to launder a denial into a success shape.
+"""Shared transport for the Ory clients: one `request` that answers in typed results and never
+follows a redirect, because a proxy must not launder a denial into a success shape. A verdict
+whose status and body disagree is `unavailable`. Behind a gateway that asks for signed calls,
+`SignedSession` stands in for the session and each call is signed as it is sent.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
+from urllib.parse import quote, urlencode
 
 import aiohttp
 from yarl import URL
@@ -21,6 +20,26 @@ from yarl import URL
 class OryTransportError(Exception):
     """A call that never reached a usable answer: connect refused, timeout,
     redirect, malformed body, or a status the caller did not ask about."""
+
+
+class OrySignInError(Exception):
+    """This process has nothing to sign its calls to Ory with; the message names the setting."""
+
+
+#: Given the method, the address, the headers set here and the body, all as they are sent, the
+#: headers to send in their place, signature included.
+Sign = Callable[[str, str, Mapping[str, str], bytes], Awaitable[Mapping[str, str]]]
+
+
+@dataclass(frozen=True)
+class SignedSession:
+    """A session whose Ory calls are each signed by `sign`, for a gateway that lets in no other."""
+
+    session: aiohttp.ClientSession
+    sign: Sign = field(repr=False)
+
+
+OrySession = aiohttp.ClientSession | SignedSession
 
 
 class HttpStatus(Enum):
@@ -48,8 +67,31 @@ class HttpResult:
     link: str | None = field(default=None, repr=False)
 
 
+def _spelled_out(url: str | URL, params: Mapping[str, str] | None) -> URL:
+    """The address with its query escaped as a signature has it: a space is `%20`, never `+`."""
+    query = urlencode(params or {}, quote_via=quote, safe="")
+    return URL(f"{url}?{query}" if query else str(url), encoded=True)
+
+
+def _signing(sign: Sign, named: Collection[str]) -> aiohttp.ClientMiddlewareType:
+    """Sign the request aiohttp has made ready, so that nothing changes after it is signed."""
+
+    async def _signed(
+        ready: aiohttp.ClientRequest, send: aiohttp.ClientHandlerType,
+    ) -> aiohttp.ClientResponse:
+        body = await ready.body.as_bytes() if ready.body else b""
+        headers = {name: ready.headers[name] for name in named if name in ready.headers}
+        try:
+            ready.headers.update(await sign(ready.method, str(ready.url), headers, body))
+        except Exception as exc:  # noqa: BLE001 — its own words may hold the sign-in
+            raise OryTransportError(type(exc).__name__) from None
+        return await send(ready)
+
+    return _signed
+
+
 async def request(
-    session: aiohttp.ClientSession,
+    session: OrySession,
     method: str,
     url: str | URL,
     *,
@@ -77,6 +119,10 @@ async def request(
         expected_map = dict.fromkeys(expected, HttpStatus.OK)
     else:
         expected_map = dict(expected)
+    signing: dict[str, Any] = {}
+    if signed := isinstance(session, SignedSession):
+        signing["middlewares"] = (_signing(session.sign, {*req_headers, "Content-Type"}),)
+        url, params, session = _spelled_out(url, params), None, session.session
     try:
         async with session.request(
             method,
@@ -87,11 +133,12 @@ async def request(
             headers=req_headers,
             timeout=aiohttp.ClientTimeout(total=timeout_seconds),
             allow_redirects=False,
+            **signing,
         ) as response:
             status = response.status
             raw = await response.read()
             location, link = response.headers.get("Location"), response.headers.get("Link")
-    except (TimeoutError, aiohttp.ClientError, ConnectionError, OSError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, OryTransportError) as exc:
         return HttpResult(
             HttpStatus.UNAVAILABLE, detail=f"transport:{type(exc).__name__}"
         )
@@ -107,6 +154,10 @@ async def request(
             body = json.loads(raw)
         except (json.JSONDecodeError, UnicodeDecodeError):
             return HttpResult(HttpStatus.UNAVAILABLE, detail="malformed-body")
+
+    if signed and status in (403, 404) and not (isinstance(body, dict) and "error" in body):
+        # The gateway's own refusal, because Ory names an error in each of its own.
+        return HttpResult(HttpStatus.UNAVAILABLE, detail=f"gateway:{status}")
 
     mapped = expected_map.get(status)
     if mapped is None:
