@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from nora.domain.access_contract import (
     ANYONE,
+    Action,
     Identity,
     ResourceAddress,
     Statement,
     Subject,
     statement_row,
 )
-from nora.domain.managed_ports import HeldStatement, HeldSubject, SubjectsAsked, subject_place
+from nora.domain.managed import AccountState, MembershipState, PersonLifecycle
+from nora.domain.managed_ports import (
+    HeldStatement,
+    HeldSubject,
+    KnownPerson,
+    PeopleAsked,
+    StatementChange,
+    SubjectsAsked,
+    subject_place,
+)
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -93,3 +104,66 @@ class FakeStatementReads:
         self, asked: SubjectsAsked, holders: tuple[Subject, ...],
     ) -> tuple[HeldStatement, ...]:
         return tuple(row for row in await self._named(asked) if row.holder in holders)
+
+    async def people_within(
+        self, asked: PeopleAsked, *, after: str | None, limit: int,
+    ) -> tuple[KnownPerson, ...] | None:
+        rows = await self._rows(
+            lambda s: s.action in asked.places.get(s.resource, frozenset()))
+        ids = {row.holder.id for row in rows if isinstance(row.holder, Identity)}
+        members = [
+            m for (_, scope), m in self._bindings.memberships.items()
+            if scope in asked.scopes and m.state is MembershipState.MEMBER
+        ]
+        ids |= {m.person_id for m in members}
+        found = [
+            KnownPerson(
+                person_id=person.person_id, name=person.display_name,
+                suspended=person.lifecycle is not PersonLifecycle.ACTIVE,
+                seen=tuple(
+                    (m.scope, frozenset(
+                        self._bindings.supports.get((m.person_id, m.scope), ()) or {m.source}))
+                    for m in members if m.person_id == person.person_id),
+                accounts=tuple(
+                    a for a in self._bindings.accounts.values()
+                    if a.person_id == person.person_id and a.state is AccountState.BOUND),
+            )
+            for person in self._bindings.people.values()
+            if person.person_id in ids
+            and (asked.text is None or asked.text.lower() in person.display_name.lower())
+        ]
+        found.sort(key=lambda p: subject_place(Identity(p.person_id), p.name))
+        if after is not None:
+            place = next((n for n, p in enumerate(found) if p.person_id == after), None)
+            if place is None:
+                return None
+            found = found[place + 1:]
+        return tuple(found[:limit])
+
+    async def changes_on(
+        self, resource: ResourceAddress, actions: frozenset[Action], *,
+        before: datetime | None, skip: int, limit: int,
+    ) -> tuple[StatementChange, ...]:
+        if self.down:
+            raise RuntimeError("fake statement reads are down")
+        self.queries += 1
+
+        async def now_is(statements: set[Statement]) -> set[Statement]:
+            rows = [await self._held(s) for s in statements]
+            return {replace(row.statement, subject=row.holder) for row in rows}
+
+        stood: set[Statement] = set()
+        found: list[StatementChange] = []
+        for at, released, added in self._statements.log:
+            was = await now_is(stood)
+            stood = (stood - released) | added
+            now = await now_is(stood)
+            for statement in was ^ now:
+                if statement.resource == resource and statement.action in actions:
+                    held = await self._held(statement)
+                    found.append(StatementChange(
+                        held.holder, held.name, statement, statement in now, at))
+        found.sort(key=lambda c: (statement_row(c.statement), c.given))
+        found.sort(key=lambda c: c.at, reverse=True)
+        kept = [c for c in found if before is None or c.at <= before]
+        return tuple(kept[skip:skip + limit])

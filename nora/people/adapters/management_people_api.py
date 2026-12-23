@@ -46,7 +46,7 @@ from nora.people.app.management_changes import list_changes
 from nora.people.app.management_people import ShownPerson, list_people
 from nora.people.app.management_reach import ShownSource
 from nora.people.domain.sessions import SessionAuthority
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef
 
 log = logging.getLogger("nora.people.management_people")
 
@@ -78,15 +78,15 @@ class PersonItem(BaseModel):
 
 class ChangeItem(BaseModel):
     """One statement given or taken back on the asked resource, through one source: another
-    source may still hold it. `by` is null where who did it is not recorded."""
+    source may still hold it. `changed_by` is null where who did it is not recorded."""
 
+    kind: Literal["given", "taken_back"]
     subject: SubjectItem | Literal["anyone"]
     action: _ActionName
     effect: _EffectName
-    change: Literal["given", "taken_back"]
-    at: datetime
     source: SourceItem
-    by: SubjectItem | None
+    changed_at: datetime
+    changed_by: PersonRef | None
 
 
 class PeopleQuery(BaseModel):
@@ -98,9 +98,9 @@ class PeopleQuery(BaseModel):
 
 
 class PeopleSearch(PeopleQuery):
-    """The same and `q`, a part of a display name: case ignored, each character meant as itself."""
+    """The same and `words`, a part of a name: case ignored, each character meant as itself."""
 
-    q: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
+    words: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
 
 
 class ChangesQuery(BaseModel):
@@ -160,9 +160,10 @@ def _project_change(change: StatementChange, source: ShownSource) -> ChangeItem:
     return ChangeItem.model_validate({
         "subject": _subject(change.holder, change.name),
         "action": change.statement.action.value, "effect": change.statement.effect.value,
-        "change": "given" if change.given else "taken_back", "at": change.at,
+        "kind": "given" if change.given else "taken_back", "changed_at": change.at,
         "source": {"kind": source.kind, "resource": source.resource},
-        "by": None if change.by is None else _subject(change.by, change.by_name),
+        "changed_by": None if change.by is None else PersonRef(
+            id=change.by.id, name=change.by_name or None),
     })
 
 
@@ -177,7 +178,7 @@ def people_route(
     async def _list(request: ReadRequest) -> Read[Page[PersonItem]]:
         observed_at = clock()
         within = request.params.within
-        text = request.params.q if isinstance(request.params, PeopleSearch) else None
+        text = request.params.words if isinstance(request.params, PeopleSearch) else None
         digest = _digest(within, text)
         after = _people_after(request.cursor, digest)
         try:
@@ -256,7 +257,7 @@ def access_changes_route(
         items = tuple(_project_change(change, source) for change, source in page.changes)
         return _ok(
             _CHANGES_SOURCE, observed_at,
-            Page(items=items, order="at desc", next_cursor=cursor), partial=False)
+            Page(items=items, order="changed_at desc", next_cursor=cursor), partial=False)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="changes", stable_name="access_changes",

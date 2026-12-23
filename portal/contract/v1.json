@@ -33,7 +33,7 @@
     "type": "object"
    },
    "ChangeItem": {
-    "description": "One statement given or taken back on the asked resource, through one source: another\nsource may still hold it. `by` is null where who did it is not recorded.",
+    "description": "One statement given or taken back on the asked resource, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
     "properties": {
      "action": {
       "enum": [
@@ -47,28 +47,20 @@
       "title": "Action",
       "type": "string"
      },
-     "at": {
+     "changed_at": {
       "format": "date-time",
-      "title": "At",
+      "title": "Changed At",
       "type": "string"
      },
-     "by": {
+     "changed_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/SubjectItem"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
        }
       ]
-     },
-     "change": {
-      "enum": [
-       "given",
-       "taken_back"
-      ],
-      "title": "Change",
-      "type": "string"
      },
      "effect": {
       "enum": [
@@ -76,6 +68,14 @@
        "deny"
       ],
       "title": "Effect",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "given",
+       "taken_back"
+      ],
+      "title": "Kind",
       "type": "string"
      },
      "source": {
@@ -95,13 +95,13 @@
      }
     },
     "required": [
+     "kind",
      "subject",
      "action",
      "effect",
-     "change",
-     "at",
      "source",
-     "by"
+     "changed_at",
+     "changed_by"
     ],
     "title": "ChangeItem",
     "type": "object"
@@ -3188,6 +3188,32 @@
      "accounts"
     ],
     "title": "PersonItem",
+    "type": "object"
+   },
+   "PersonRef": {
+    "description": "A person by their id; `name` is null when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
     "type": "object"
    },
    "PlacedStatementItem": {
@@ -7283,23 +7309,23 @@
       "minimum": 1,
       "type": "integer"
      },
-     "q": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Q",
-      "type": "string"
-     },
      "within": {
       "maxLength": 128,
       "minLength": 1,
       "title": "Within",
+      "type": "string"
+     },
+     "words": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Words",
       "type": "string"
      }
     },
     "required": [
      "collection",
      "within",
-     "q"
+     "words"
     ],
     "type": "object"
    },

@@ -141,11 +141,25 @@ allow.
 - **Who reads which.** Statements of speak and view are read by holders of manage
   grants or delegate there; of the management actions, by holders of delegate there;
   of `direct`, by holders of manage grants on the primary unit or its workspace.
+- **People.** Whoever is allowed a management action on a resource reads who is within it:
+  its members, and those with a statement there that the reader may read. Somebody known only
+  by a statement the reader may not read is not among them. A suspended person is, and is
+  said to be suspended, never why.
+- **An account is shown where it is seen.** Of a person's accounts those are shown whose
+  platform a member list or a room within the resource sees them on, by the label and never
+  by an identifier; without a label, by the last four digits of its phone. When they hold
+  several on one platform, nothing says which was seen, so only the platform is told.
+- **Whether somebody could be given a management action**, one yes or no about their
+  [proof](../web/sign-in.md#fresh-proof), is told to a holder of delegate there.
+- **What changed is read as what stands.** Whoever reads the statements of an action on a
+  resource reads when one was given and taken back there, through which source, and by whom
+  where that is recorded. That two identities became one is never such a change: what
+  each was given reads as given to the one they are.
 - **A source, not its roster.** A derived statement says that it came from a member
   list; it names the list's resource only when that is within reach.
 - **Nothing outside the reach shows**, nor that there is any: it reads as nothing
   found, exactly as what does not exist. A merged identity appears as the one it
-  became, and suspension belongs to the read of people, not of access.
+  became, and suspension belongs to the read of people, not of statements.
 - A retired resource under a live parent within reach is read with its statements,
   inert.
 

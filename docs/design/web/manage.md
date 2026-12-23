@@ -64,6 +64,7 @@ statements.
 | part | shows |
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
+| **changes** | what was given and taken back in one place, newest first, and by whom where that is recorded |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 
 ## What can be changed
@@ -110,9 +111,11 @@ nothing at all of a room she was not given.
 - Whether somebody has a private room with Nora, only whether private messages were allowed.
 - That two accounts were linked, or a link that is waiting. That is between their holder and
   Nora ([linking](../identity/linking.md)).
-- A full phone number or handle of somebody else: an account is shown by its label.
-- What others changed or took back. An operation's record is
-  [read by whoever made it](../api/conventions.md#operations).
+- A full phone number or handle of somebody else, or an account they are seen by only elsewhere:
+  an account is [shown where it is seen](../identity/access.md#reading-access), by its label.
+- The record of an operation somebody else made: it is
+  [read by whoever made it](../api/conventions.md#operations). What was given and taken back is
+  read from the statements themselves, by whoever [may read them](../identity/access.md#reading-access).
 - Why somebody was suspended, what a person chose about social reading or recognition, and
   what was said in a room.
 

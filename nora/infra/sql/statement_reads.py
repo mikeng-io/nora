@@ -259,8 +259,10 @@ async def people_within(
     query = sa.select(known.c.person_id, known.c.display_name, known.c.lifecycle)
     if after is not None:
         # As for subjects: the cursor's own person comes first, or it names nobody found here.
+        # Unless kept, the place would be looked for again for each person it is compared with.
         mark = sa.select(known.c.rank, known.c.lname, known.c.pid).where(
-            known.c.pid == sa.collate(sa.literal(after), "C")).cte("mark")
+            known.c.pid == sa.collate(sa.literal(after), "C")
+        ).cte("mark").prefix_with("MATERIALIZED")
         query = query.join(mark, place >= sa.tuple_(mark.c.rank, mark.c.lname, mark.c.pid))
         limit += 1
     query = query.order_by(known.c.rank, known.c.lname, known.c.pid).limit(limit)

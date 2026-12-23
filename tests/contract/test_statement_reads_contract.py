@@ -30,7 +30,14 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
 )
-from nora.domain.managed_ports import BindingStore, StatementReads, SubjectsAsked
+from nora.domain.managed_ports import (
+    BindingStore,
+    PeopleAsked,
+    StatementChange,
+    StatementReads,
+    SubjectsAsked,
+)
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -242,3 +249,157 @@ async def test_a_place_is_read_only_from_the_holders_the_same_question_finds(
     assert await stores.reads.subjects_within(asked, after=ANYONE, limit=5) is None
     only_bo = SubjectsAsked(places={ROOM: EVERY}, person=Identity("bo"))
     assert await stores.reads.subjects_within(only_bo, after=Identity("ada"), limit=5) is None
+
+
+HERE, THERE = Scope(ScopeKind.ROOM, "signal/conv-1"), Scope(ScopeKind.ROOM, "signal/conv-2")
+
+
+async def test_people_are_the_members_and_the_holders_asked_for_and_nobody_else(
+    stores: Stores,
+) -> None:
+    for person, name in (("ada", "Ada"), ("ada-before", "Ada too"), ("bo", "bo"), ("cy", "Cy"),
+                         ("left", "Left"), ("away", "Away"), ("speaks", "Speaks"),
+                         ("nameless", "")):
+        await _person(stores.bindings, person, name)
+    for person, scope, member in (
+        ("bo", HERE, True), ("bo", THERE, True), ("nameless", HERE, True), ("left", HERE, True),
+        ("left", HERE, False), ("away", THERE, True), ("cy", HERE, True),
+    ):
+        await stores.bindings.set_membership(
+            person_id=person, scope=scope, member=member, source="registration")
+    await stores.bindings.set_membership(
+        person_id="bo", scope=HERE, member=True, source='sync:["bridge","conv-1"]')
+    await stores.bindings.set_lifecycle(person_id="cy", lifecycle=PersonLifecycle.SUSPENDED)
+    out = await stores.record.change(add=(
+        _allow("ada-before", ROOM), _allow("nobody-known", ROOM), _allow("away", OTHER),
+        Statement(Identity("speaks"), Action.SPEAK, ROOM, Effect.ALLOW, authored()),
+        Statement(ANYONE, Action.VIEW, ROOM, Effect.ALLOW, authored()),
+    ), operation_id="op-seed")
+    assert out.status is OutcomeStatus.COMPLETE
+    await stores.bindings.consolidate(survivor="ada", former="ada-before")
+    asked = PeopleAsked(frozenset({HERE}), {ROOM: frozenset({Action.VIEW})})
+
+    found = await stores.reads.people_within(asked, after=None, limit=50)
+
+    assert found is not None
+    assert [(p.person_id, p.name, p.suspended) for p in found] == [
+        ("ada", "Ada", False), ("bo", "bo", False), ("cy", "Cy", True), ("nameless", "", False)]
+    assert dict(found[1].seen) == {
+        HERE: frozenset({"registration", 'sync:["bridge","conv-1"]'})}
+    assert found[0].seen == () and len(found[0].accounts) == 2
+    walked, after = [], None
+    while page := await stores.reads.people_within(asked, after=after, limit=1):
+        walked += page
+        after = page[-1].person_id
+    assert [p.person_id for p in walked] == [p.person_id for p in found]
+    for gone in ("away", "left", "speaks", "nobody-known", "ada-before"):
+        assert await stores.reads.people_within(asked, after=gone, limit=5) is None, gone
+    nobody = PeopleAsked(frozenset(), {})
+    assert await stores.reads.people_within(nobody, after=None, limit=5) == ()
+
+
+async def test_people_are_searched_by_a_part_of_their_name_taken_literally(
+    stores: Stores,
+) -> None:
+    for person, name in (("p1", "50%_off"), ("p2", "50xyoff"), ("p3", "Half_Moon")):
+        await _person(stores.bindings, person, name)
+        await stores.bindings.set_membership(
+            person_id=person, scope=HERE, member=True, source="registration")
+
+    async def named(text: str) -> list[str]:
+        found = await stores.reads.people_within(
+            PeopleAsked(frozenset({HERE}), {}, text=text), after=None, limit=5)
+        assert found is not None
+        return [person.person_id for person in found]
+
+    assert await named("%_") == ["p1"]
+    assert await named("F_m") == ["p3"]
+    assert await named("50") == ["p1", "p2"]
+
+
+async def test_a_persons_bound_accounts_come_whole_and_a_revoked_one_never(
+    stores: Stores,
+) -> None:
+    ids = {name: Identifier("signal", kind, value) for name, kind, value in (
+        ("phone", "phone", "+15550100001"), ("uuid", "uuid", str(uuid4())),
+        ("gone", "uuid", str(uuid4())))}
+    person = ManagedPerson("ada", PersonLifecycle.ACTIVE, display_name="Ada")
+    for held, label in (({ids["phone"], ids["uuid"]}, "home"), ({ids["gone"]}, None)):
+        await stores.bindings.register(person=person, account=ManagedAccount(
+            account_id=str(uuid4()), person_id="ada", platform="signal",
+            identifiers=frozenset(held), state=AccountState.BOUND, label=label))
+    await stores.bindings.revoke_binding(account=ids["gone"])
+    await stores.bindings.set_membership(
+        person_id="ada", scope=HERE, member=True, source="registration")
+
+    found = await stores.reads.people_within(
+        PeopleAsked(frozenset({HERE}), {}), after=None, limit=5)
+
+    assert found is not None
+    assert [(a.platform, a.label, a.identifiers) for a in found[0].accounts] == [
+        ("signal", "home", frozenset({ids["phone"], ids["uuid"]}))]
+
+
+async def _changes(stores: Stores, limit: int = 50) -> list[StatementChange]:
+    """Every change of a view on ROOM, a page at a time, as the route's cursor walks them."""
+    found: list[StatementChange] = []
+    while True:
+        before = found[-1].at if found else None
+        page = await stores.reads.changes_on(
+            ROOM, frozenset({Action.VIEW}), before=before,
+            skip=sum(change.at == before for change in found), limit=limit)
+        found += page
+        if len(page) < limit:
+            return found
+
+
+def _told(changes: list[StatementChange]) -> list[tuple[str, bool, bool]]:
+    return [(c.holder.id if isinstance(c.holder, Identity) else "anyone",
+             c.statement.source == authored(), c.given) for c in changes]
+
+
+async def test_changes_on_a_resource_come_newest_first_each_source_for_itself(
+    stores: Stores,
+) -> None:
+    await _person(stores.bindings, "ada", "Ada")
+    speak = Statement(Identity("ada"), Action.SPEAK, ROOM, Effect.ALLOW, authored())
+    anyone = Statement(ANYONE, Action.VIEW, ROOM, Effect.ALLOW, authored())
+    given = _allow("ada", ROOM)
+    for n, (add, release) in enumerate((
+        ((given, speak, _allow("ada", OTHER), _allow("ada", UNIT)), ()),
+        ((_allow("ada", ROOM, ROSTER),), ()), ((), (given,)), ((given, anyone), ()),
+        ((given,), ()),
+    )):
+        out = await stores.record.change(add=add, release=release, operation_id=f"op-{n}")
+        assert out.status is OutcomeStatus.COMPLETE
+
+    changes = await _changes(stores)
+
+    assert _told(changes) == [
+        ("anyone", True, True), ("ada", True, True), ("ada", True, False), ("ada", False, True),
+        ("ada", True, True)]
+    assert [c.name for c in changes] == ["", "Ada", "Ada", "Ada", "Ada"]
+    assert {c.statement.resource for c in changes} == {ROOM}
+    assert all(c.at.utcoffset() is not None and c.by is None for c in changes)
+    assert [c.at for c in changes] == sorted((c.at for c in changes), reverse=True)
+    assert await _changes(stores, limit=1) == changes == await _changes(stores, limit=2)
+
+
+async def test_identities_that_became_one_change_nothing_and_read_as_one_always(
+    stores: Stores,
+) -> None:
+    for person, name in (("ada", "Ada"), ("ada-before", "Ada too")):
+        await _person(stores.bindings, person, name)
+    before, now = _allow("ada-before", ROOM), _allow("ada", ROOM)
+    await stores.record.change(add=(before,), operation_id="op-1")
+    first = await _changes(stores)
+    await stores.bindings.consolidate(survivor="ada", former="ada-before")
+    # A link moves the statements to the survivor in one change, as `_consolidate` does.
+    await stores.record.change(add=(now,), release=(before,), operation_id="op-link")
+
+    linked = await _changes(stores)
+
+    assert _told(linked) == [("ada", True, True)]
+    assert linked[0].at == first[0].at and linked[0].name == "Ada"
+    await stores.record.change(release=(now,), operation_id="op-3")
+    assert _told(await _changes(stores)) == [("ada", True, False), ("ada", True, True)]
