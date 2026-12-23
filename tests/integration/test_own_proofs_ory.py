@@ -12,6 +12,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -440,18 +441,57 @@ async def test_a_passkey_of_an_unlinked_account_is_refused_before_kratos_has_hea
 
 
 async def test_a_proof_is_not_added_through_an_account_that_was_unlinked_meanwhile(
-    world: World,
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door let the request in; the account goes while it waits for the person's lock."""
+    name, _ = await world.person()
+    second = await world.second_account(name)
+    first = await add_passkey(await world.through(name, second))
+    browser = world.stranger()
+    assert (await sign_in_with(browser, first))[0] == 200
+    _, opened = await browser.step("new-proof", kind="passkey")
+    lock = world.bindings.person_lock
+
+    @asynccontextmanager
+    async def _unlinked_first(person_id: str) -> AsyncIterator[None]:
+        await world.bindings.revoke_binding(account=Identifier("signal", "uuid", second))
+        async with lock(person_id):
+            yield
+
+    monkeypatch.setattr(world.bindings, "person_lock", _unlinked_first)
+    status, body = await browser.do(
+        "add_proof", subject=opened["ceremony"],
+        credential=PasskeyDevice(ORIGIN).create(opened["options"]))
+    assert (status, body["outcome"], body["payload"]["reason"]) == (
+        200, "rejected", "proof_refused")
+    _, found = await world.services.proofs.client.proofs(name)  # type: ignore[union-attr]
+    assert found is not None and len(found.passkeys) == 1
+
+
+async def test_a_session_ends_with_its_passkeys_account_while_kratos_cannot_end_it(
+    world: World, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     name, _ = await world.person()
     second = await world.second_account(name)
-    browser = await world.through(name, second)
-    _, opened = await browser.step("new-proof", kind="passkey")
-    device = PasskeyDevice(ORIGIN)
-    await world.bindings.revoke_binding(account=Identifier("signal", "uuid", second))
-    status, _ = await browser.do(
-        "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]))
-    assert status == 401  # the session it was opened in ended with that account
-    assert await (await world.through(name)).proofs() == []
+    lent = await add_passkey(await world.through(name, second))
+    own = await world.through(name)
+    await prove_with(own, lent)
+    kept = await add_passkey(own, label="kept")
+    borrowed, mine = world.stranger(), world.stranger()
+    assert (await sign_in_with(borrowed, lent))[0] == 200
+    assert (await sign_in_with(mine, kept))[0] == 200
+    (held,) = [proof for proof in await mine.proofs() if proof["label"] == "kept"]
+
+    async def _away(**_kwargs: Any) -> Outcome:
+        return unavailable("down")
+
+    monkeypatch.setattr(world.services.registry, "drop_sessions", _away)
+    assert (await world.unlink(name, second)).status is OutcomeStatus.INCOMPLETE
+    assert await world.sessions(name) > 1  # Kratos still has them all
+
+    assert (await borrowed.do("remove_proof", subject=held["id"]))[0] == 401
+    assert (await borrowed.ask("GET", "/v1/management/proofs"))[0] == 401
+    assert "kept" in [proof["label"] for proof in await mine.proofs()]
 
 
 async def test_an_administrators_last_proof_outlives_the_account_and_still_signs_in(

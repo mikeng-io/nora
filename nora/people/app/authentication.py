@@ -33,11 +33,13 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.people.domain.proofs import ALONE
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
 
 _SESSION_RECORD = "authentication-session"
+PASSKEY_SESSION = "passkey-session"
 #: Who issues the sessions a person signs in to.
 SESSION_ISSUER = "kratos"
 
@@ -108,11 +110,11 @@ async def identify_person_token(
 
 
 async def _account_unlinked(bindings: BindingStore, session: PersonSession) -> bool:
-    """Whether the account that opened this session is no longer the person's, which ends it."""
-    recorded = await _opened_with(bindings, SESSION_ISSUER, session.session_id)
-    if recorded is None:
+    """Whether the account this session came through is no longer the person's, which ends it."""
+    came_through = await account_of_session(bindings, session.session_id)
+    if came_through is None or came_through == ALONE:
         return False
-    account = await bindings.account_record(recorded["account_id"])
+    account = await bindings.account_record(came_through)
     return (account is None or account.state is not AccountState.BOUND
             or account.person_id != session.external_id)
 
@@ -231,6 +233,21 @@ async def _opened_with(
     if recorded is None or recorded.kind != _SESSION_RECORD:
         return None
     return cast("Mapping[str, str]", recorded.snapshot["binding"])
+
+
+def passkey_session_id(session_id: str) -> str:
+    """Where the account of the passkey that opened a session is recorded."""
+    return f"{PASSKEY_SESSION}:{hashlib.sha256(session_id.encode()).hexdigest()}"
+
+
+async def account_of_session(bindings: BindingStore, session_id: str) -> str | None:
+    """The id of the account a session came through, bound or not: its own when a code or a
+    provider opened it, the passkey's when a passkey did; None when nothing says."""
+    opened_with = await _opened_with(bindings, SESSION_ISSUER, session_id)
+    if opened_with is not None:
+        return opened_with["account_id"]
+    record = await bindings.operation(passkey_session_id(session_id))
+    return None if record is None else record.detail
 
 
 async def session_account(
