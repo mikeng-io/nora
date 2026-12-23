@@ -45,11 +45,17 @@ type Held = Awaited<ReturnType<typeof holders>>;
 /** Everybody on some pages, each once, for whoever changed while they were read may be on two of them. */
 const held = (pages: Held[] = []) => new Map(pages.flatMap((p) => p.payload?.items ?? []).map((h) => [h.subject === "anyone" ? h.subject : h.subject.id, h]));
 
+const letters = (name: string) => [...name.toLowerCase()].map((c) => c.codePointAt(0)!);
+/** Whether a name comes after another in Nora's own order, which goes by the letters' numbers and no language's alphabet. */
+function comesAfter(name: string, other: string): boolean {
+  const [a, b] = [letters(name), letters(other)], at = a.findIndex((c, i) => c !== b[i]);
+  return at >= 0 && (b[at] === undefined || a[at]! > b[at]);
+}
 /** How many of the people who were read may be shown: those the list of what stands has come past, for both lists have the same order. */
 function settled(people: Somebody[], more: boolean, pages: Held[], holding: Map<string, unknown>): number {
-  const last = pages.at(-1)?.payload?.items.at(-1)?.subject;
-  // Somebody with a name who is not among the people yet comes after all of them.
-  if (more && last && last !== "anyone" && last.name !== null && !people.some((p) => p.id === last.id)) return people.length;
+  const last = pages.at(-1)?.payload?.items.at(-1)?.subject, end = people.at(-1)?.name;
+  // Somebody who comes after the last of them has been reached, so all of them were passed.
+  if (more && last && last !== "anyone" && last.name !== null && end && comesAfter(last.name, end)) return people.length;
   return people.findLastIndex((p) => holding.has(p.id)) + 1;
 }
 
@@ -116,7 +122,7 @@ export function useReach(unit: Place, places: Place[], named: string) {
   return {
     people, statements, stands, whole, lacks, ready, next: list.next, reading: list.reading, searching: asks && !found.ready && !found.holding.error,
     /** Whether nobody of that name is there, which only an answer can say. */
-    nobody: ready && named !== "" && !people.length && whole && !lacks,
+    nobody: ready && named !== "" && !people.length && whole && !lacks && !list.blind,
     error: failed(list) ?? (asks && !answered ? failed(found) : null) ?? around.error, stuck: list.stuck, shownAt: ready ? list.holding.dataUpdatedAt : undefined,
     /** Why it can't be read who is there; `blind` where only those are shown whom a statement names. */
     unlisted: list.there.isFetchNextPageError ? null : list.there.error, blind: list.blind,

@@ -962,3 +962,38 @@ test("where Nora knows nobody yet, that is said", async () => {
   await real({ people: alone, statements: only({}) });
   await sees(() => expect(said()).toEqual(["Nobody that Nora knows is here yet."]));
 });
+
+/** One page of a list as Nora gives it. */
+const page = (items: object[], next_cursor: string | null = null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management", complete: true }, scope: null, trace: null, payload: { items, order: "name,id", complete: true, next_cursor } }), { headers: { "Content-Type": "application/json" } });
+const down = () => new Response("", { status: 503 });
+const unread = () => [...box.querySelectorAll(".blk .note.bad span")].map((s) => s.textContent);
+
+test("that nobody has a name is not said where only those who hold something could be looked through", async () => {
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"people"') ? down() : null));
+  await find("nobody");
+  await sees(() => expect(unread()).toEqual(["People can't be read right now."]));
+  expect(said()).toEqual([]);
+});
+
+test("nor where it can't be read who is there at all", async () => {
+  await real({ statements: only({ "room-flat": crowd(20) }) }, (url) => (url.pathname.endsWith("/people") ? down() : null));
+  await find("nobody");
+  await sees(() => expect(souls()).toEqual([]));
+  expect([said(), unread()]).toEqual([[], ["People can't be read right now."]]);
+});
+
+test("nobody is drawn as having nothing because of somebody who came to be there between the two reads", async () => {
+  const who = (name: string) => ({ id: `person-${name.toLowerCase()}`, name }), talks = (name: string) => ({ subject: who(name), statements: both(name).map(({ subject: _, ...s }) => ({ ...s, resource: "room-flat" })) });
+  let fails = true;
+  await real({}, (url) => {
+    if (url.pathname.endsWith("/people")) return page(url.searchParams.has("cursor") ? [] : ["Ana", "Cleo", "Dora"].map((name) => ({ ...who(name), suspended: false, ready: true, accounts: [] })), url.searchParams.has("cursor") ? null : "on");
+    if (!url.pathname.endsWith("/subjects") || url.searchParams.has("action")) return null;
+    if (url.searchParams.has("cursor")) return fails ? down() : page([talks("Cleo")]);
+    return page([talks("Ana"), talks("bea")], "on");
+  });
+  expect(souls()).toEqual(["Ana"]);
+  fails = false;
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls().slice(0, 3)).toEqual(["Ana", "Cleo", "Dora"]));
+  expect(knots("Cleo")[1]).toBe("talk");
+});
