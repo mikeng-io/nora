@@ -35,7 +35,7 @@ export function where(week: Week, { places }: Pick<Event, "places">): string {
 /** Who asked for it, where Nora can say so. */
 export function useAskedBy(): (event: Event) => string | null {
   const me = useMe()?.person.id;
-  return ({ by, people, invitation }) => by && (by.id === me ? t("event.made") : t(invitation && people.some((p) => p.person.id === me) ? "event.invitedBy" : "event.madeBy", { name: nameOf(by) }));
+  return ({ by, people, invitation }) => by && (by.id === me ? t("event.made") : t(invitation && people.some((p) => p.person.id === me) ? "event.invitedBy" : "event.madeBy", { name: nameOf(by, true) }));
 }
 
 /** An event in a list: beside the map it turns the map there, and `linked` from another page it opens the map. On the page of somebody else, `of`, it says what they answered and asks the viewer nothing. */
@@ -50,7 +50,7 @@ export function EventRow({ week, coming, linked = false, of }: { week: Week; com
         <b>{titleOf(event)}</b>
         <div className="small"><span className="will-t">{eventTime(coming)}</span></div>
         <div className="small soft">{where(week, event)}</div>
-        {of && event.by?.id === of ? <div className="small">{t("event.madeBy", { name: nameOf(event.by) })}</div> : theirs && invitation && <div className="small">{t(theirs.answer ? `event.${theirs.answer}` : "event.noAnswer")}</div>}
+        {of && event.by?.id === of ? <div className="small">{t("event.madeBy", { name: nameOf(event.by, true) })}</div> : theirs && invitation && <div className="small">{t(theirs.answer ? `event.${theirs.answer}` : "event.noAnswer")}</div>}
       </div>
       <Avatars people={event.people.filter((p) => !invitation || p.answer === "going").map((p) => p.person)} />
     </>

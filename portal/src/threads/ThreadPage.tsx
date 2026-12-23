@@ -14,7 +14,7 @@ import { parts, t, tn, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
-import { Avatars, useNames } from "../shell/people";
+import { Avatars, nameOf, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { eventOf, type Event } from "./event";
@@ -237,7 +237,7 @@ function Rests({ row }: { row: ThreadRow }) {
           <div className={row.state === "retired" ? "gone" : undefined}>
             {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {row.text}
           </div>
-          <div className="small soft">{parts([row.by?.name, when, since])}</div>
+          <div className="small soft">{parts([row.by && nameOf(row.by), when, since])}</div>
         </div>
       </div>
     </li>

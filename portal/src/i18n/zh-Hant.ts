@@ -1232,7 +1232,6 @@ export const hant: Catalogue = {
   "manage.anyone": "其他任何人",
   "manage.anyoneNote": "包括陌生人",
   "manage.unnamedPlace": "未命名的地方",
-  "manage.unnamed": "沒有名字的人",
   "manage.where": "在哪裏",
   "manage.notShown": "你看不到",
   "manage.notAble": "你有通行密鑰或驗證應用程式之前，不能在這裏作任何更改。第一個要由管理這個 Nora 的人和你一起設定。",

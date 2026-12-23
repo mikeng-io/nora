@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const person = (id: string, self = false) => ({ id, name: id.toUpperCase(), self, look: null });
+const person = (id: string, self = false) => ({ id, name: id.toUpperCase() as string | null, self, look: null });
 /** The portal with Nora herself asked, answering with these people. */
 async function asked(items: ReturnType<typeof person>[] | null) {
   vi.resetModules();
@@ -14,6 +14,10 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("the identity that Nora marks as the asker's is who is signed in, and the operator is nobody", async () => {
   await expect((await asked([person("b"), person("a", true)])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, operator: false } });
+});
+
+test("one whose own name Nora cannot tell is shown as you, never by an id", async () => {
+  await expect((await asked([{ ...person("a", true), name: null }])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "You" } } });
 });
 
 test("nobody, only other people or no answer is never taken for somebody", async () => {

@@ -3,6 +3,7 @@ import { api, every, read, Unavailable, type Schemas, type ThreadItem } from "./
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
+import { t } from "../i18n";
 import { now, nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
 import type { MapPlace, Me, Read, Whole } from "./proposed";
@@ -46,7 +47,7 @@ export async function own(): Promise<Read<Me>> {
   const { outcome, when, person } = await asker();
   if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? person.id }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") }, operator: sampled } };
 }
 
 /** Everyone the viewer may see, themselves first and each with how they are drawn. While Nora cannot tell whom they see, it is they alone and not `complete`. */

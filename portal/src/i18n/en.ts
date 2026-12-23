@@ -1249,7 +1249,6 @@ export const en = {
   "manage.anyone": "Anyone else",
   "manage.anyoneNote": "Even strangers",
   "manage.unnamedPlace": "this place",
-  "manage.unnamed": "Somebody without a name",
   "manage.where": "Where",
   "manage.notShown": "Not shown to you",
   "manage.notAble": "You can change nothing here until you have a passkey or an authenticator app. Whoever runs this Nora has to set up the first one with you.",

@@ -122,7 +122,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   await vi.waitFor(() => act(async () => expect(menu()).toContain("Theo40 min agoDriving")), 3_000);
   // Nora may not be able to tell a name.
   await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
-  await vi.waitFor(() => act(async () => expect([menu().match(/Somebody without a name/g)?.length, words().match(/Somebody without a name/g)?.length]).toEqual([3, 3])), 3_000);
+  await vi.waitFor(() => act(async () => expect([menu().match(/Somebody/g)?.length, words().match(/Somebody/g)?.length]).toEqual([3, 3])), 3_000);
   expect(/Theo|null|person-|\[object/.test(menu() + [...box.querySelectorAll(".panel [data-row^=person-]")].map((row) => row.textContent).join())).toBe(false);
 });
 
@@ -316,7 +316,7 @@ test("somebody whose name cannot be told has a word for it everywhere, the day b
   // Known by their position alone, as everyone is where no day is served.
   await nothingOf(people.theo.id, page.moment.dateOf(0));
   await positions((read) => { read.items.find((p) => p.person.id === people.theo.id)!.person.name = null; });
-  await says("Somebody without a name");
+  await says("Somebody");
   expect([...box.querySelectorAll(".lane b")].map((b) => b.textContent)).toEqual(["I", "S", "M"]);
 });
 

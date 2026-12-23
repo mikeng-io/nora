@@ -11,6 +11,7 @@ import { offerItem } from "../api/sample/offers";
 import { sampleState } from "../api/sample/state";
 import { sampleThreads } from "../api/sample/threads";
 import { useLiveChanges } from "../shell/live";
+import { namesOf } from "../shell/people";
 import { askAgain, present } from "../shell/session";
 import { nowMs } from "../now";
 import { calendarDay, onDay } from "../time";
@@ -192,6 +193,14 @@ test("what a thread rests on and what happened stand in the order of time", asyn
   const lines = (n: number) => [...box.querySelectorAll(".blk")].filter((b) => /rests on|happened/.test(b.querySelector("h2")!.textContent!))[n]!.querySelectorAll("li .ev > div > div:first-child");
   await sees(() => expect([...lines(0)].map((l) => l.textContent!.trim())).toEqual(["first", "second", "undated"]));
   expect([...lines(1)].map((l) => l.textContent)).toEqual(["a deed", "a step"]);
+});
+
+test("whose name Nora cannot tell is somebody, in a list, in a sentence and beside what they said", async () => {
+  const nameless = { id: "person-x", name: null };
+  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null }] });
+  await show(() => <ThreadPage id="thread-dinner" />);
+  await sees(() => expect([...box.querySelectorAll("li")].find((l) => l.textContent!.includes("their words"))?.querySelector(".small")?.textContent).toMatch(/^Somebody, /));
+  expect([namesOf([nameless], undefined), namesOf([people.mei, nameless], undefined, true)]).toEqual(["Somebody", "Mei and somebody"]);
 });
 
 test("how a thread came about is told of the row it stands on", async () => {

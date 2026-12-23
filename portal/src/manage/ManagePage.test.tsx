@@ -699,7 +699,7 @@ test("those a statement names are there though nobody can say who else is", asyn
 
 test("somebody Nora gives no name for is there all the same", async () => {
   await open("people", { people: () => null, statements: only({ "room-flat": both("Lin").map((s) => ({ ...s, subject: { id: "person-x", name: null } })) }) });
-  expect(knots("Somebody without a name")[1]).toBe("talk");
+  expect(knots("Somebody")[1]).toBe("talk");
 });
 
 test("a room that is gone is no column, and is said to be gone among the rooms", async () => {
