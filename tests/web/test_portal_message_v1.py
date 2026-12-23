@@ -109,6 +109,7 @@ class World:
     access: Access
     lines: SqlPortalLines
     metrics: Metrics
+    persons: Persons
     unit: list[str | None] = field(default_factory=lambda: [UNIT])
     turn_fails: list[bool] = field(default_factory=lambda: [False])
 
@@ -156,7 +157,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
         ),
         metrics=metrics, bindings=bindings, sessions=sessions,
     )
-    world = World(await aiohttp_client(app), engine, access, lines, metrics)
+    world = World(await aiohttp_client(app), engine, access, lines, metrics, persons)
     world_box.append(world)
     return world
 
@@ -324,12 +325,16 @@ def _holder_unread(world: World) -> None:
     world.access.holder_unread = True
 
 
+def _person_unlinked(world: World) -> None:
+    world.persons.by_person.pop(PERSON)
+
+
 def _turn_row_fails(world: World) -> None:
     world.turn_fails[0] = True
 
 
 @pytest.mark.parametrize(
-    "fault", [_access_down, _no_primary_unit, _holder_unread, _turn_row_fails])
+    "fault", [_access_down, _no_primary_unit, _holder_unread, _person_unlinked, _turn_row_fails])
 async def test_what_cannot_be_asked_or_written_is_unavailable_and_leaves_nothing(
     world: World, fault: Callable[[World], None],
 ) -> None:

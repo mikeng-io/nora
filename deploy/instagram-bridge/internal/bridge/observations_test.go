@@ -292,10 +292,8 @@ func TestObservationDurablePath(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(pinEvent("room-1", "mid.$a1", "add", 214))
 	deadline := time.Now().Add(3 * time.Second)
 	for q.count() == 0 && time.Now().Before(deadline) {
@@ -356,10 +354,8 @@ func TestObservationDeniedRoom(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(pinEvent("room-secret", "mid.$a1", "add", 214))
 	time.Sleep(50 * time.Millisecond)
 	if q.count() != 0 || compat.count() != 0 {

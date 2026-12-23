@@ -153,9 +153,9 @@ async def run(
 
     labels = tuple(label_for(ref) for ref in message.media)
 
-    # Schedule only after custody so slow model reads cannot delay ingestion.
+    # After custody, and before audit so a recorded picture is never one nobody will read.
     if comprehension is not None and subjects:
-        comprehension.schedule(
+        await comprehension.schedule(
             subjects=tuple(subjects), platform=message.platform,
             conversation_id=message.conversation_id, person=person,
             timestamp=message.timestamp,

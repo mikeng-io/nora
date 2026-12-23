@@ -134,3 +134,14 @@ test("a search that cannot be done says so", async () => {
   expect(at.querySelector(".found")!.textContent).not.toBe("");
   expect(at.querySelector(".found")!.textContent).not.toContain("No song found");
 });
+
+test("a song shows its picture over its cloth once it is there, and its cloth without one", async () => {
+  await type("tide");
+  await wait();
+  const [first, second] = rows().map((r) => r.querySelector(".cloth")!);
+  expect(first!.querySelector("svg")).not.toBeNull();
+  expect(first!.querySelector(".pic")!.className).toBe("pic");
+  await act(async () => { first!.querySelector(".pic")!.dispatchEvent(new Event("load")); });
+  expect(first!.querySelector(".pic")!.className).toBe("pic there");
+  expect([second!.querySelector(".pic"), second!.querySelector("svg") !== null]).toEqual([null, true]);
+});

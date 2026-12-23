@@ -62,7 +62,7 @@ vi.mock("./data", () => ({
 /** An audio element as far as the speaker knows one. */
 class Sound extends EventTarget {
   static all: Sound[] = [];
-  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; error: unknown = null;
+  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; readyState = 4; error: unknown = null;
   constructor() { super(); Sound.all.push(this); }
   load() { this.paused = true; }
   removeAttribute() { this.src = ""; }
@@ -372,4 +372,78 @@ test("another group's list is not followed, and playing for another group stops 
   await speaker.playHere("other", null);
   expect(sent.map((d) => d.kind).filter((k) => k !== "report")).toEqual(["play_on", "stop_on", "play_on"]);
   expect(speaker.here.get()).toBe("other");
+});
+
+/** Downloads that never end by themselves, and the one element that sounds, reporting as its clock runs. */
+function slowLine() {
+  const asked: { url: string; signal: AbortSignal }[] = [];
+  vi.stubGlobal("fetch", (url: string, { signal }: { signal: AbortSignal }) => { asked.push({ url, signal }); return new Promise((_, no) => signal.addEventListener("abort", () => no(new DOMException("", "AbortError")))); });
+  const report = async () => { vi.setSystemTime(Date.now() + 2_500); Sound.all[0]!.dispatchEvent(new Event("timeupdate")); await settle(); };
+  return { report, urls: () => asked.map((a) => a.url), stopped: () => asked.map((a) => a.signal.aborted) };
+}
+async function startedSlowly(at = 0) {
+  if (at) { held = step(held, { do: "play_here", device: "other" }, you, Date.now()); held = step(held, { do: "heard", device: "other", song: "a", at }, you, Date.now()); }
+  const speaker = await import("./speaker"), done = speaker.playHere("unit", list());
+  Sound.all[0]!.readyState = 3;
+  Sound.all[0]!.currentTime = at;
+  await done;
+  return speaker;
+}
+
+test("on a slow line the next song waits until the one that sounds has enough, or for ten seconds of it", async () => {
+  const line = slowLine();
+  await startedSlowly(60);
+  await line.report();
+  Sound.all[0]!.currentTime = 69;
+  await line.report();
+  expect(line.urls()).toEqual([]);
+  Sound.all[0]!.currentTime = 71;
+  await line.report();
+  expect(line.urls()).toEqual(["/b"]);
+});
+
+test("a song whose turn comes before it is whole is not fetched twice at once, also before Nora has answered", async () => {
+  const line = slowLine();
+  await startedSlowly();
+  Sound.all[0]!.readyState = 4;
+  await line.report();
+  expect(line.stopped()).toEqual([false]);
+  let answer = () => {};
+  slow = new Promise((r) => { answer = r; });
+  Sound.all[0]!.end();
+  expect([Sound.all[0]!.src, line.stopped()]).toEqual(["/b", [true]]);
+  answer();
+});
+
+test("on a slow line the silence at the start of a song whose turn comes early is still not played", async () => {
+  ends = { b: { from: 1.5, to: 190 } };
+  const line = slowLine();
+  await startedSlowly();
+  await line.report();
+  Sound.all[0]!.end();
+  Sound.all[0]!.currentTime = 0;
+  Sound.all[0]!.dispatchEvent(new Event("loadedmetadata"));
+  expect([line.urls(), Sound.all[0]!.src, Sound.all[0]!.currentTime]).toEqual([[], "/b", 1.5]);
+});
+
+test("a song that was whole is fetched again when it is next once more, and after a whole one the next is fetched at once", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => (asked.push(url), new Response(url)));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:${asked.at(-1)}`, revokeObjectURL: () => {} }));
+  await started();
+  await settle();
+  const one = Sound.all[0]!, report = async () => { vi.setSystemTime(Date.now() + 2_500); one.dispatchEvent(new Event("timeupdate")); await settle(); };
+  one.readyState = 3;
+  held = step(held, { do: "sooner", song: "c" }, you, Date.now());
+  await report();
+  held = step(held, { do: "sooner", song: "b" }, you, Date.now());
+  await report();
+  expect(asked).toEqual(["/b"]);
+  one.readyState = 4;
+  await report();
+  expect(asked).toEqual(["/b", "/b"]);
+  Sound.all[1]!.readyState = 1;
+  one.end();
+  await settle();
+  expect(asked).toEqual(["/b", "/b", "/c"]);
 });

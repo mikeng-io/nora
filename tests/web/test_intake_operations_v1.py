@@ -200,7 +200,7 @@ async def make_world(
     await make_claim(engine, "claim-bob", about=("bob",))
     reader = subject_claims(engine, access=_DirectRooms())  # type: ignore[arg-type]
     claims = Interleave(reader)
-    intake = memory_intake(engine, _registration())
+    intake = memory_intake(engine, _registration(also=("alice", "bob")))
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,
               "authority": authority}
     app = build_public_door(
@@ -339,6 +339,22 @@ async def test_unreachable_authority_is_unavailable_and_records_nothing(world: W
     assert status == 503 and body["outcome"] == "unavailable" and body["payload"] is None
     assert await state(world.engine, "claim-1") == "live"
     assert await count(world.engine, MEMORY_OPERATION) == 0
+
+
+@pytest.mark.parametrize("kind", ["dispute", "forget"])
+async def test_an_operation_that_cannot_be_linked_to_its_person_is_refused_and_changes_nothing(
+    engine: Any, aiohttp_client: Any, kind: str,
+) -> None:
+    # The registration knows neither alice nor bob.
+    world = await make_world(engine, aiohttp_client, memory_intake(engine, _registration()))
+    before = await effects(engine)
+
+    status, body, _ = await send(world, "claim-1", kind=kind)
+
+    assert status == 503 and body["outcome"] == "unavailable" and body["payload"] is None
+    assert await state(engine, "claim-1") == "live"
+    assert await effects(engine) == before
+    assert await count(engine, MEMORY_OPERATION) == 0
 
 
 async def test_a_cookie_needs_the_portal_origin_and_a_bearer_needs_none(world: World) -> None:

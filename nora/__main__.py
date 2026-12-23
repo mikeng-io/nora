@@ -164,6 +164,7 @@ class App:
             identity_file=self.cfg.identity_file, policy_file=self.cfg.policy_file,
             config_reload=deps.config_reload.status,
             computer_health=self._computer_health(),
+            bridge_health=deps.bridge_runtime.health if deps.bridge_runtime is not None else None,
         )
 
     def _computer_health(self):
@@ -343,6 +344,8 @@ class App:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        if deps.owed_readings is not None and not self.driven:
+            deps.background.spawn(deps.owed_readings.run())
         # Codes are made and sent here, where the accounts' platforms are held; any process
         # sharing the database may record the request.
         if deps.otp is not None and not self.driven:

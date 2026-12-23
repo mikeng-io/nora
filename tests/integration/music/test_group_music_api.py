@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests.integration.music.conftest import UNIT, World, as_, op
+from tests.integration.music.conftest import UNIT, World, as_, op, track
 
 OUTSIDER, NOWHERE = "ravi", "nowhere"
 
@@ -328,3 +328,39 @@ async def test_a_report_old_equal_under_another_identity_of_an_ended_or_anothers
     assert moved.music.now.at < 90.0
     first = await client.get(f"/v1/music/operations/{kept['id']}", headers=as_("mei"))
     assert (await first.json())["outcome"] == "nothing_found"
+
+
+async def test_a_found_songs_picture_is_for_its_unit_alone_and_not_there_when_the_source_gives_none(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    songs = await _find(client)
+    world.source.pictures[track(1).locator] = b"\xff\xd8\xff a picture"
+    there, none = (f"/v1/music/blobs/{s['picture']}" for s in songs[:2])
+    got = await client.get(there, headers=as_("theo"))
+    assert (got.status, got.content_type, await got.read()) == (
+        200, "image/jpeg", b"\xff\xd8\xff a picture")
+    assert (await client.get(none, headers=as_("theo"))).status == 503
+    outsider = await client.get(there, headers=as_(OUTSIDER))
+    absent = await client.get(f"/v1/music/blobs/picture-{uuid4()}", headers=as_("mei"))
+    assert (outsider.status, _stable(await outsider.json())) == (
+        absent.status, _stable(await absent.json()))
+    assert absent.status == 404
+    assert (await client.get(there)).status == 401
+    # For whoever is not in the unit, the source is not even asked.
+    assert world.source.pictured == [track(1).locator, track(2).locator]
+
+
+async def test_somebody_removed_while_a_picture_is_fetched_is_not_sent_it(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    [song, *_] = await _find(client)
+
+    async def _picture(locator: str) -> bytes:
+        world.members["mei"].discard(UNIT)
+        return b"\xff\xd8\xff a picture"
+
+    world.source.picture = _picture  # type: ignore[method-assign]
+    got = await client.get(f"/v1/music/blobs/{song['picture']}", headers=as_("mei"))
+    assert (got.status, (await got.json())["outcome"]) == (404, "nothing_found")

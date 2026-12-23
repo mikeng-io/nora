@@ -230,6 +230,17 @@ def _computer_block(computer_health) -> dict:
         return {"computer": {"state": "unavailable"}}
 
 
+async def _bridge_block(bridge_health) -> dict[str, dict[str, Any]]:
+    """Whether what bridges hand her is worked on; a connected platform does not say so."""
+    if bridge_health is None:
+        return {}
+    try:
+        measured = await bridge_health()
+        return {"bridge": {"ok": bool(measured["ok"]), "detail": measured["detail"]}}
+    except Exception:                          # noqa: BLE001 — a health check never raises
+        return {"bridge": {"ok": False, "detail": "unavailable"}}
+
+
 def _sse_block(primary: PlatformMeasurement | None) -> tuple[dict[str, Any], bool]:
     """Project the primary adapter measurement onto /health's sse payload."""
     if primary is None or not primary.health_ok:
@@ -265,7 +276,7 @@ def build_health_app(
     adapters=None,
     registry=None,
     identity_file: str | Path | None = None, policy_file: str | Path | None = None,
-    config_reload=None, computer_health=None,
+    config_reload=None, computer_health=None, bridge_health=None,
     clock: Callable[[], float] = time.time,
 ) -> web.Application:
     app = web.Application()
@@ -283,7 +294,7 @@ def build_health_app(
     app.update(
         store=store, doctrine_store=doctrine_store, metrics=metrics,
         config_reload=config_reload, started_at=started_at, llm_state=llm_state,
-        computer_health=computer_health)
+        computer_health=computer_health, bridge_health=bridge_health)
     # The bind-mounted, load-once config files — for the staleness canary below.
     app["config_files"] = {
         name: path for name, path in
@@ -317,6 +328,9 @@ def build_health_app(
             healthy = False
         if measurement.doctrine.sha256 is None:
             healthy = False
+        bridge = await _bridge_block(a["bridge_health"])
+        if bridge and not bridge["bridge"]["ok"]:
+            healthy = False
 
         body = {
             "sse": sse,
@@ -329,6 +343,7 @@ def build_health_app(
             "strands_version": _strands_version(),
         }
         body.update(_computer_block(a["computer_health"]))
+        body.update(bridge)
         # Atomic edits replace the mounted inode, so recreate the container to pick up the new file.
         if a["config_files"]:
             body["config"] = config_staleness(a["config_files"], a["started_at"])
@@ -357,11 +372,17 @@ async def serve(
 ) -> web.AppRunner:
     # Disable access logs to avoid a line per health check and scrape.
     runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, host, port)
     try:
-        await site.start()
-    except OSError:
-        await runner.cleanup()
+        await runner.setup()
+        await web.TCPSite(runner, host, port).start()
+    except BaseException:
+        # A start that fails or is cancelled midway leaves nothing open: when startup ran only in
+        # part, the runner skips the shutdown hooks that undo it, so they run here.
+        try:
+            if runner.server is None:
+                app.on_shutdown.freeze()
+                await app.shutdown()
+        finally:
+            await runner.cleanup()
         raise
     return runner

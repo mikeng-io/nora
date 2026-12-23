@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -93,7 +93,7 @@ def build_wake(
         review_pass = ReviewPass(
             targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=assembler,
             surface=review_surface, admission=admission, agent=judge,
-            instructions=instructions, budget=pass_budget(cfg),
+            instructions=instructions, budget=pass_budget(cfg, "review"),
             model=judge_model, revisions=revisions, policy=policy, clock=clock,
             metrics=metrics,
         )
@@ -104,9 +104,9 @@ def build_wake(
     )
 
 
-def pass_budget(cfg: Config) -> AdaptorBudget:
-    """`[dreamer.budgets.cognition]`: rounds, tokens, output tokens and the wall clock."""
-    b = cfg.dreamer.budget_for("cognition")
+def pass_budget(cfg: Config, kind: Literal["cognition", "review"] = "cognition") -> AdaptorBudget:
+    """`[dreamer.budgets.<kind>]`: rounds, tokens, output tokens and the wall clock."""
+    b = cfg.dreamer.budget_for(kind)
     return AdaptorBudget(
         turns=b.turns, total_tokens=b.total_tokens, output_tokens=b.output_tokens,
         timeout_seconds=b.timeout_seconds,

@@ -4,6 +4,7 @@ import { pick, silent, step, view, wantsMore, type Do, type Found, type Song } f
 import type { Schemas } from "../client";
 import { demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import type { Picture } from "./pictures";
 import { announce } from "./state";
 
 const { you, theo, mei, ravi } = people;
@@ -44,7 +45,9 @@ function asked({ id, kind, song, entry: at_ = "", device = "", playing, at = 0 }
   }
 }
 
-const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
+/** One of these songs has no picture, as happens. */
+const PICTURES: Partial<Record<string, Picture>> = { "sample-0": "harbour", "sample-1": "street", "sample-2": "peak", "sample-4": "ridge", "sample-5": "trees" };
+const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: PICTURES[s.track] ?? "none", id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
 
 export const sampleMusic = {
   lists: (unit: string) => ok(page([list(unit)])),

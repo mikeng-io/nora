@@ -151,23 +151,50 @@ refusal names the setting.
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 
-It holds at most `pool_size + 2` database connections: the requests' pool, the
-change stream's listener, and one connection of readiness's own, with its own
-limits. It runs no migration: it is ready only while its database is at the
-schema head of its image, and Kratos (admin and public) and Keto answer.
-`GET` or `HEAD` on `/live` and `/ready` answer anyone at its root and name
-nothing; while it is not ready, every other request is unavailable. Policy and
-identity reload as they do in Nora. It records the circle audiences it serves,
-as Nora does. It keeps metrics but does not serve them.
+It holds at most `pool_size + 7` database connections: the requests' pool, four
+for recording that a sign-in code was asked for, and one each for the change
+stream's listener, readiness and the lock an account change holds. It runs no migration: it
+is ready only while its database is at the schema head of its image, and Kratos
+(admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
+anyone at its root and name nothing; while it is not ready, every other request is
+unavailable. Policy and identity reload as they do in Nora. It records the circle
+audiences it serves, as Nora does. It keeps metrics but does not serve them.
+
+It works beside a running Nora that shares its database and loads the same
+settings. It records and she acts:
+
+- **Sign-in codes.** Both steps are served while `[otp]` is enabled and its
+  `secret_env` resolves, under Nora's key and caps, and are unavailable otherwise.
+  The door records that a code was asked for; the Nora that holds the account's
+  platform makes the code and sends it. A code asked for while she is away is sent
+  if she is back while 30 seconds of the code's lifetime are left, or half of a
+  lifetime shorter than a minute; after that the request lapses unsent.
+- **Portal messages.** A message is recorded with the turn it is owed, and her work
+  runner answers it. Every Nora runs these turns; no setting turns them off. They
+  need a primary unit in the policy, and without one a message is unavailable and
+  is not recorded; one recorded before waits until the policy has one again. She
+  answers portal messages one at a time, whoever sent them, so a long answer keeps
+  the others waiting. While she is stopped a message is kept, its `answer` reads
+  `waiting`, and she answers it when she is back. If she is killed in the middle of
+  an answer, it reads `working` until her lease on it ends (`[bridges]
+  lease_seconds`), and then it is answered.
+
+Restart both processes together when the key in `[otp] secret_env` changes. A door
+whose key differs from hers refuses every code she sends.
+
+The key adds something for somebody who has taken over the door. With it and the
+shared database, they can work out a code that is still valid and sign in as the
+person it was sent to. The door's access to Kratos's admin address already lets
+them open a session for anyone.
 
 What it does not do:
 
-- It cannot send a sign-in code, so both sign-in steps answer unavailable.
-- A new portal message is never recorded here: sending one answers unavailable.
+- It makes and sends no sign-in code, and answers no message.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder.
 - A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door says so once at start.
+  Reads that need rooms then answer unavailable, and the door logs it when the
+  policy first names a server, at start or on a reload.
 - It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the

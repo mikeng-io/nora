@@ -2136,6 +2136,10 @@
       ],
       "default": null
      },
+     "picture": {
+      "title": "Picture",
+      "type": "string"
+     },
      "played_at": {
       "anyOf": [
        {
@@ -2161,13 +2165,14 @@
     "required": [
      "id",
      "title",
-     "seconds"
+     "seconds",
+     "picture"
     ],
     "title": "MusicSongDetail",
     "type": "object"
    },
    "MusicSongItem": {
-    "description": "A song Nora found or the unit played, with who last added it.",
+    "description": "A song Nora found or the unit played, with who last added it. `picture` is the key its\npicture is read by, which may not be there.",
     "properties": {
      "added_by": {
       "anyOf": [
@@ -2196,6 +2201,10 @@
       "title": "Id",
       "type": "string"
      },
+     "picture": {
+      "title": "Picture",
+      "type": "string"
+     },
      "played_at": {
       "anyOf": [
        {
@@ -2221,7 +2230,8 @@
     "required": [
      "id",
      "title",
-     "seconds"
+     "seconds",
+     "picture"
     ],
     "title": "MusicSongItem",
     "type": "object"
@@ -12117,6 +12127,12 @@
          "format": "binary",
          "type": "string"
         }
+       },
+       "image/jpeg": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
        }
       },
       "description": "Blob bytes (outcome is ok).",
@@ -12144,6 +12160,12 @@
      "206": {
       "content": {
        "audio/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/jpeg": {
         "schema": {
          "format": "binary",
          "type": "string"

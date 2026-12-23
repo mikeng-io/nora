@@ -127,8 +127,7 @@ _REFUSALS = {
     "grade_outside_part": "Use confirmed, refuted or expired for a guess and holds or weakened "
         "for a lesson or skill.",
     "no_later_evidence": "Cite later evidence from the guess window, or a later result for the "
-        "lesson or skill. "
-        "For expired, cite coverage at or after the window ends.",
+        "lesson or skill.",
     "self_assent": "For confirmation cite evidence beyond Nora's own statements.",
     "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
         "Propose a new grade only for a due guess, lesson or skill.",

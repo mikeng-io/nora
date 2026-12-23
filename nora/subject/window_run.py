@@ -435,8 +435,6 @@ async def run_window(
                     await asyncio.sleep(0.02)
                     continue
                 review_step = await poller.next_review_step(unit, clock(), last_tick)
-                if review_step is not None and review_step[1] == "review_stranded":
-                    raise EvidenceError("window ended with failed scheduled review")
                 candidates = _step_candidates(
                     step, review_step, proactive_due,
                     heartbeat_on=heartbeat_on,
@@ -465,6 +463,8 @@ async def run_window(
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver, clock)
                         continue
+                if review_step is not None and review_step[1] == "review_stranded":
+                    raise EvidenceError("window ended with failed scheduled review")
                 unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:
