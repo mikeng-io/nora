@@ -209,7 +209,7 @@ async def adapters(
     cfg: Any, discord_box: Any, discord_token: Any, metrics: Any,
     music_manager: Any, persons: Any, resolve_music_channel: Any, speaker: Any,
     summons_inbox: Any, voice_guild_ids: Any, voice_hub: Any, engine: Any,
-    owner: Any = None, signal_consent: Any = None, access: Any = None,
+    owner: Any = None, signal_consent: Any = None, access: Any = None, loops: bool = True,
 ) -> AdaptersWiring:
     # Bridge misconfiguration (no bearer, no Redis URL) is refused before any
     # adapter exists: a retry cannot cure it, so it never reaches the registry,
@@ -222,7 +222,7 @@ async def adapters(
                 f"${cfg.bridges.token_env} (bridges.token_env) is not set — "
                 "refusing to start with bridges that cannot authenticate"
             )
-        if not cfg.credentials.get(cfg.bridges.redis_url_env, ""):
+        if loops and not cfg.credentials.get(cfg.bridges.redis_url_env, ""):
             raise StartupError(
                 f"bridge mode is enabled for {bridged} but "
                 f"${cfg.bridges.redis_url_env} (bridges.redis_url_env) is not "
@@ -269,15 +269,17 @@ async def adapters(
         )
     except AdapterRegistryError as exc:
         raise StartupError(str(exc)) from exc
+    # The directory's adapter, now that one exists — see the declaration by
+    # `reload_files` above. `registry.get` answers the port type, so the
+    # getter's isinstance check is also the narrowing.
+    discord_box["adapter"] = registry.adapters.get("discord")
+    if not loops:
+        return AdaptersWiring(account=None, adapter=None, registry=registry)
     if "signal" not in registry:
         # The rest of this function (the engagement pipeline, delivery) has no code path that
         # runs without an adapter — a disabled Signal with nothing else enabled is not a valid
         # startup state, even though AdapterRegistry itself tolerates zero enabled platforms.
         raise StartupError("no platform adapter is enabled (platforms.signal.enabled = false)")
-    # The directory's adapter, now that one exists — see the declaration by
-    # `reload_files` above. `registry.get` answers the port type, so the
-    # getter's isinstance check is also the narrowing.
-    discord_box["adapter"] = registry.adapters.get("discord")
     signal_adapter = registry.get("signal")
     # Narrow the registry port for Signal-specific wiring.
     if not isinstance(signal_adapter, (SignalAdapter, BridgeAdapter)):

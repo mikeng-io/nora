@@ -93,7 +93,7 @@ def summons(
             metrics=metrics,
             clock=clock,
         )
-        background.spawn(summons_consumer.run())
+        background.loop(summons_consumer.run())
         log.info("instagram summons consumer wired (mode=%s)", summons_cfg.mode)
         if "instagram" not in registry:
             # The cards arrive on the MESSAGING adapter's SSE stream, so a

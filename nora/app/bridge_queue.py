@@ -285,17 +285,29 @@ class WorkRunner:
             await self._repark(work, seconds=0, reason="cancelled")
             raise
 
+    async def look(self, platform: str, conversation_id: str) -> str | None:
+        """Take and carry out one piece of this room's due work: its kind, or None when none could
+        be taken."""
+        await self._store.expire_leases()
+        work = await self._claim_next(room=(platform, conversation_id))
+        if work is None:
+            return None
+        await self._execute_claim(work)
+        return work.kind
+
     async def _claim_next(
-        self, kinds: frozenset[str], portal: bool | None = None,
+        self, kinds: frozenset[str] | None = None, portal: bool | None = None,
+        room: tuple[str, str] | None = None,
     ) -> BridgeWork | None:
-        """Claim the earliest due work within one lane using the store's atomic claim."""
+        """Claim the earliest due work within one lane or room by the store's atomic claim."""
         # Shield the commit so cancellation cannot leave the claim outcome unknown.
         live = self._live_platforms() if self._live_platforms else None
         if live is not None and not live:
             return None
         claim = asyncio.ensure_future(self._store.claim_next(
             owner=self._owner, lease_seconds=self._lease, kinds=kinds,
-            platforms=live, portal=portal))
+            platforms=live, portal=portal,
+            **({"platform": room[0], "conversation_id": room[1]} if room else {})))
         try:
             return await asyncio.shield(claim)
         except asyncio.CancelledError:

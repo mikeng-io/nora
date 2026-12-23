@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -31,6 +32,7 @@ from .schema import (
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
+    ROOM_HOLD,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
@@ -116,6 +118,20 @@ def _nudge_room(conn: AsyncConnection, row: Mapping[Any, Any]) -> None:
     """Have the room's work looked at once this commits, at the row's own due time if it has one."""
     nudge_after_commit(conn, WorkKind.ROOM, room_key(row["platform"], row["conversation_id"]),
                        row.get("due_at"))
+
+
+def _first_in_line() -> sa.ColumnElement[bool]:
+    # Arrivals of one conversation are taken in order: a later one waits, unclaimed and with no
+    # attempt spent, until every earlier one has ended. A portal room's turns are its arrivals: no
+    # ingest row stands before them.
+    work, earlier = BRIDGE_WORK.c, sa.alias(BRIDGE_WORK, name="earlier_work").c
+    return ~sa.exists(sa.select(sa.literal(1)).where(
+        sa.or_(work.kind == "ingest", work.platform == PORTAL),
+        earlier.kind == work.kind, earlier.platform == work.platform,
+        earlier.account_key == work.account_key,
+        earlier.conversation_id == work.conversation_id,
+        earlier.id < work.id, earlier.state.in_(WORK_UNFINISHED),
+    ))
 
 
 class SqlBridgeStore:
@@ -301,21 +317,8 @@ class SqlBridgeStore:
         """Claim the earliest unlocked due work, of the portal alone or without it as `portal`
         says. Carry its generation through completions and actions because a reclaimed lease
         invalidates its prior owner."""
-        earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
-                BRIDGE_WORK.c.due_at <= sa.func.now(),
-                # Arrivals of one conversation are taken in order: a later one waits, unclaimed
-                # and with no attempt spent, until every earlier one has ended. A portal room's
-                # turns are its arrivals: no ingest row stands before them.
-                ~sa.exists(sa.select(sa.literal(1)).where(
-                    sa.or_(BRIDGE_WORK.c.kind == "ingest", BRIDGE_WORK.c.platform == PORTAL),
-                    earlier.c.kind == BRIDGE_WORK.c.kind,
-                    earlier.c.platform == BRIDGE_WORK.c.platform,
-                    earlier.c.account_key == BRIDGE_WORK.c.account_key,
-                    earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
-                    earlier.c.id < BRIDGE_WORK.c.id,
-                    earlier.c.state.in_(WORK_UNFINISHED),
-                ))]
+                BRIDGE_WORK.c.due_at <= sa.func.now(), _first_in_line()]
         if platforms is not None:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
             # platform's work waits, pending, for its promotion.
@@ -346,6 +349,20 @@ class SqlBridgeStore:
                 updated_at=sql_clock(conn, sa.func.now())))
             await _tell_of_turns(conn, row)
             return _work({**row, "generation": new_generation})
+
+    async def next_due(self, platform: str, conversation_id: str) -> datetime | None:
+        """When the room's next unfinished work can be taken: when it is due, or, taken already,
+        once its lease and the room's hold have run out. None when nothing is unfinished."""
+        work = BRIDGE_WORK.c
+        held = sa.select(ROOM_HOLD.c.held_until).where(
+            ROOM_HOLD.c.room == room_key(platform, conversation_id)).scalar_subquery()
+        free = sa.case((work.state == "running", sa.func.greatest(work.leased_until, held)),
+                       else_=work.due_at)
+        async with self._engine.connect() as conn:
+            due: datetime | None = await conn.scalar(sa.select(sa.func.min(free)).where(
+                work.platform == platform, work.conversation_id == conversation_id,
+                work.state.in_(WORK_UNFINISHED), _first_in_line()))
+            return due
 
     async def repark_work(self, work_id: int, *, generation: int,
                           seconds: float | None, waiting_for: str | None = None) -> None:

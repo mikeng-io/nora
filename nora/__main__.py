@@ -27,7 +27,10 @@ from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
+from .app.work_door import PORT as WORK_DOOR_PORT
+from .app.work_door import WorkDoorProcess
 from .config import ConfigError
+from .infra.queue_message import unwrapped
 from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
@@ -64,7 +67,7 @@ def _read_config(path: Path) -> bytes:
     return Path(path).expanduser().resolve().read_bytes()
 
 
-async def build_app(config_path: Path) -> App:
+async def build_app(config_path: Path, *, loops: bool = True) -> App:
     try:  # one read: the bytes parsed are the bytes the boot revision records
         source = await asyncio.to_thread(_read_config, config_path)
         cfg = config.load(config_path, source=source, starting=True)
@@ -99,10 +102,10 @@ async def build_app(config_path: Path) -> App:
         environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
     try:
-        deps = await build_dependencies(cfg, boot_config=(config_path, source))
+        deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
     except ModelChoiceError as exc:
         raise StartupError(str(exc)) from exc
-    return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
+    return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops)
 
 
 class App:
@@ -443,7 +446,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="serve Nora's public API door on its own, as [api.public] says",
     )
     door.set_defaults(func=_public_door)
+    work = subparsers.add_parser(
+        "work-door", parents=[parent],
+        help="run Nora without her loops: she does one piece of recorded work for each POST /work",
+    )
+    work.add_argument("--port", type=int, default=WORK_DOOR_PORT)
+    work.set_defaults(func=_work_door)
     return parser
+
+
+async def work_door_process(config_path: Path, *, port: int) -> WorkDoorProcess:
+    """Nora composed without her loops, behind the door that asks her for work."""
+    app = await build_app(config_path, loops=False)
+    try:
+        return WorkDoorProcess(app.cfg, app.deps, unwrap=unwrapped, port=port)
+    except StartupError:
+        await app.shutdown()
+        raise
+
+
+async def _work_door(args: argparse.Namespace) -> int:
+    try:
+        await run_until_stopped(await work_door_process(Path(args.config), port=args.port))
+    except StartupError as exc:
+        print(f"work door not started: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 async def _public_door(args: argparse.Namespace) -> int:

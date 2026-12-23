@@ -299,13 +299,15 @@ async def build_dependencies(
     clock: Callable[[], datetime] = wall_clock, history_as_of: Callable[[], datetime] | None = None,
     operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
+    loops: bool = True,
 ) -> Dependencies:
     """Register acquisitions before the next await so failure or cancellation unwinds in shutdown
-    order. Separate operational time so deadlines advance while eval time is frozen."""
+    order. Separate operational time so deadlines advance while eval time is frozen. Without
+    `loops` nothing here waits for work, and no queue to read it from is needed."""
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
-        boot_config=boot_config, history_as_of=history_as_of,
+        boot_config=boot_config, history_as_of=history_as_of, loops=loops,
     )
 
 
@@ -313,6 +315,7 @@ async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime], history_as_of: Callable[[], datetime] | None,
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
     graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
+    loops: bool,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -457,11 +460,9 @@ async def _compose_dependencies(
     link_delivery = signal_link_delivery(cfg, _memory_wire.act_envelope(engine),
                                          live=lambda: registry.is_live("signal"))
     _platforms_adapters = await adapters(
-        cfg=cfg,
-        engine=engine,
+        cfg=cfg, engine=engine, metrics=metrics,
         discord_box=discord_box,
         discord_token=discord_token,
-        metrics=metrics,
         music_manager=music_manager,
         persons=persons,
         resolve_music_channel=resolve_music_channel,
@@ -471,7 +472,7 @@ async def _compose_dependencies(
         voice_hub=voice_hub,
         owner=owner,
         signal_consent=signal_link_consent(_stores_managed.services, link_delivery),
-        access=access,
+        access=access, loops=loops,
     )
     account, adapter = _platforms_adapters.account, _platforms_adapters.adapter
     registry = _platforms_adapters.registry
@@ -479,7 +480,7 @@ async def _compose_dependencies(
     dreamer_instructions = _stores_instructions.dreamer_instructions
     _runtime_tasks = await tasks(
         cfg=cfg, channel_directory=channel_directory, engine=engine,
-        reload_files=reload_files, owner=owner,
+        reload_files=reload_files, owner=owner, loops=loops,
     )
     background = _runtime_tasks.background
     debounce = _runtime_tasks.debounce
@@ -900,9 +901,8 @@ async def _compose_dependencies(
         ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
-        persons=persons,
-        registry=registry,
-        slots=slots,
+        persons=persons, loops=loops,
+        registry=registry, slots=slots,
         owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )

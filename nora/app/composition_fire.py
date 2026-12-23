@@ -172,7 +172,7 @@ def compute_poller(
     # Any process that can open a job renews its leases, whether or not it polls: the keeper runs
     # in every configuration. It recovers only where a fire path can tell the person, and never
     # fails a video job, which a process with the video backend adopts.
-    background.spawn(keep_leases(
+    background.loop(keep_leases(
         store=compute_jobs, metrics=metrics, clock=clock, seconds=RENEW_SECONDS,
         durable_kinds=frozenset({VIDEO_KIND}),
         tell=None if fire_path is None else lambda lost: _path_lost_jobs(
@@ -203,5 +203,5 @@ def compute_poller(
             durable_kinds=durable_kinds,
             nudges=nudges,
         )
-        background.spawn(compute_poller.run())
+        background.loop(compute_poller.run())
     return ComputePollerWiring()
