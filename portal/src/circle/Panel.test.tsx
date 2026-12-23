@@ -79,7 +79,7 @@ test("with only what Nora serves today, the page shows people, Nora and the room
   for (const who of [null, people.theo.id]) {
     await act(async () => page.moment.seek(page.moment.startOf(0) + 1));
     await quiet(page, { who, live: false });
-    expect([words().match(/not on the map yet/g)?.length, /right now|worked out|Not seen/.test(words())]).toEqual([1, false]);
+    expect([words().match(/not on the map yet/g)?.length, /right now|worked out|Not seen/.test(words()), words().includes("Theo")]).toEqual([1, false, !!who]);
   }
 });
 
