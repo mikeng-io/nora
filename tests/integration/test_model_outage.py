@@ -200,7 +200,9 @@ async def test_a_turn_that_ran_on_after_its_first_failed_call_is_dated_after_wha
     await nora.records(200)  # that she answers goes on being recorded while the turn runs
     nora.answers.failed(failed_at)
     saved = max(row.at_ms for row in await nora.rows()) / 1000
-    while (told := (await nora.page())["model"])["state"] == "ok":
+    for _ in range(12):  # two minutes at the most; what is told then is asserted below
+        if (told := (await nora.page())["model"])["state"] != "ok":
+            break
         await nora.records(10)
     first = _at(math.ceil(saved / 60) * 60)
     for _ in range(12):
