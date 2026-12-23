@@ -17,7 +17,7 @@ const stand = (min: number, spots: Record<string, LngLat>) =>
 
 beforeEach(() => signal.set({
   down: null, complete: true, sharing: new Map(people.map((p) => [p.id, "sharing"])),
-  heard: new Map(people.map((p) => [p.id, { at: at(600), place: HERE, from: { at: at(600), place: HERE }, since: at(600), stale: false, driving: false, stay: null }])),
+  heard: new Map(people.map((p) => [p.id, { at: at(600), place: HERE, stale: false, driving: false, stay: null }])),
 }));
 
 test("people recorded together and standing in one place are one bunch", () => {

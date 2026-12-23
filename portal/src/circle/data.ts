@@ -10,8 +10,8 @@ import { t } from "../i18n";
 import { nameOf } from "../shell/people";
 import { nowMs } from "../now";
 import { atTime, dateOf, dayOf, dayOfDate, startOf, useToday } from "./moment";
-import { metres, tracksOf, type Leg, type Track } from "./movement";
-import { knownUntil, usePeople, type Newest, type Sharer } from "./signal";
+import { metres, tracksOf, type Heard, type Leg, type Track } from "./movement";
+import { knownUntil, usePeople, type Sharer } from "./signal";
 
 /** How it stands with a part of the map: still to come, there, there in part, not to be read, or without a route. */
 export type Part = "waits" | "whole" | "partly" | "unread" | "unserved";
@@ -30,7 +30,7 @@ export type Week = {
   /** A place's name, and none until the places are read. One the viewer may not see is given by its name alone. */
   nameOf: (id: string) => string | null;
   /** Where somebody's newest position is: the place of the stay it is in, or else the place kept on whose ground it lies. */
-  placeNow: (newest: Pick<Newest, "place" | "stay">) => { id: string | null; name: string } | null;
+  placeNow: (newest: Pick<Heard, "place" | "stay">) => { id: string | null; name: string } | null;
   day: (day: number) => Day;
   /** Each person on a day. Today that is everyone who shares, whether or not anything of their day is recorded. */
   tracks: (day: number) => Track[];
@@ -56,7 +56,7 @@ export const NEAR = 150;
  * Today with where somebody is now. The record ends at the last position it took in, so the stay that the newest
  * one is in goes on from there; and it is told by that position alone while the record has nothing of it.
  */
-function untilNow(track: Track, newest: Newest | null): Track {
+function untilNow(track: Track, newest: Heard | null): Track {
   if (!newest || newest.stay === null) return track;
   const last = track.legs.at(-1);
   // They may be there still, or not.

@@ -3,8 +3,6 @@
 import type { Schemas } from "../api/client";
 import type { LngLat, Person } from "../api/proposed";
 
-/** How often a position arrives, in the day's own time. */
-export const FIX = 30_000;
 /** The longest quiet on the way that is usual, for somebody at rest is asked after no more often. Over a longer one nobody saw how they went. */
 export const SILENCE = 5 * 60_000;
 
@@ -83,27 +81,22 @@ export function runAt(way: Way, t: number): number {
   return between(way.run[i]!, way.run[i + 1] ?? way.run[i]!, u);
 }
 
+/** Where on a way they were at a moment. */
+export function onWay(way: Way, t: number): LngLat {
+  const [i, u] = reached(way, t), a = way.line[i]!, b = way.line[i + 1] ?? a;
+  return [between(a[0], b[0], u), between(a[1], b[1], u)];
+}
+
 /** On the way they go from one position to the next, and over a silence they stand where they were last seen. */
 export function placeAt(track: Track, t: number): LngLat | null {
   const l = legAt(track, t);
   if (!l || l.kind === "stay") return l?.at ?? null;
   const way = l.ways.findLast((w) => w.at[0]! <= t) ?? l.ways[0];
-  if (!way) return null;
-  const [i, u] = reached(way, t), a = way.line[i]!, b = way.line[i + 1] ?? a;
-  return [between(a[0], b[0], u), between(a[1], b[1], u)];
+  return way ? onWay(way, t) : null;
 }
 
-type Fix = { at: number; place: LngLat };
-/** A position as it was received, with the stay it is in, the position the picture sets out from, and when this page first had it. */
-export type Heard = Fix & { from: Fix; since: number; stale: boolean; driving: boolean; stay: Staying };
+export type Fix = { at: number; place: LngLat };
+/** A position as it was received, with the stay it is in. */
+export type Heard = Fix & { stale: boolean; driving: boolean; stay: Staying };
 /** Where the picture of someone stands, the moment it shows, and where it is going. */
 export type Live = { at: LngLat; moment: number; ahead: LngLat | null };
-
-/** Where to draw someone now. They travel from the position before to the newest and rest there; once the signal has gone they only rest. */
-export function liveAt(now: number, { at, place, from, since, stale }: Heard): Live {
-  const u = stale ? 1 : Math.min(1, Math.max(0, (now - since) / FIX));
-  return {
-    at: [between(from.place[0], place[0], u), between(from.place[1], place[1], u)],
-    moment: between(from.at, at, u), ahead: u < 1 && metres(from.place, place) > 3 ? place : null,
-  };
-}

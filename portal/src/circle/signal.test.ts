@@ -7,6 +7,7 @@ import { placeAt, type Heard, type Staying, type Track } from "./movement";
 import { DAYS } from "../api/queries";
 import { allPlaced, daysAgain, lostSince, placed, signal, whereAt, whereNow } from "./signal";
 import { legName, spanOf, told, whereabouts } from "./words";
+import { setMoving } from "../thread/pace";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
 const at = (s: number) => T0 + s * 1000;
@@ -38,7 +39,7 @@ const dayWith = (newest: Heard | null, end?: number) => weekOf({ ...NONE, days: 
 const AWAY = { since: at(1800), place: "away", name: "away" };
 const track = weekOf({ ...NONE, days: [recorded(3600)] }, null).tracks(0)[0]!;
 const fix = (s: number) => ({ at: at(s), place: placeAt(track, at(s))! });
-const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), from: fix(s), since: at(s), stale: false, driving: false, stay: null, ...more });
+const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), stale: false, driving: false, stay: null, ...more });
 /** Their newest position, as every page has it. */
 const heard = (s: number, more: Partial<Heard> = {}) => { const newest = one(s, more); signal.set({ down: null, heard: new Map([["p", newest]]), sharing: new Map([["p", "sharing"]]), complete: true }); return newest; };
 const nobody: Track = { person: person("p"), legs: [] };
@@ -155,6 +156,26 @@ test("the day is followed no further than the newest position, even while the si
   expect(whereNow(track, NOW)!.at).toEqual(fix(1200).place);
   expect(whereAt(track, at(2000))).toEqual(fix(1200).place);
   expect(placed("p", NOW + 1)).toBe(false);
+});
+
+test("whoever moves is drawn on the way to their newest position, and told by it; without movement they are at it", () => {
+  const drawn = (s: number) => whereNow(track, at(s))!, east = (s: number) => drawn(s).at[0];
+  /** Looked at every second, a position each 45 seconds and there three seconds later. */
+  const watch = (from: number, to: number) => { for (let s = from; s <= to; s++) { if ((s - 648) % 45 === 0) heard(s - 3, { driving: true }); drawn(s); } };
+  watch(648, 800);
+  expect(east(800)).toBeLessThan(fix(780).place[0]);
+  expect(east(800)).toBeCloseTo(fix(drawn(800).moment / 1000 - T0 / 1000).place[0], 5);
+  expect([drawn(800).moment < at(760), drawn(800).ahead![0] > east(800)]).toEqual([true, true]);
+  expect(whereabouts(week, track, at(800), true)).toEqual({ line: "Driving", age: "Just now" });
+  setMoving(false);
+  expect(drawn(801)).toEqual({ at: fix(780).place, moment: at(780), ahead: null });
+  setMoving(true);
+  // Nothing is kept of whoever stopped sharing: once they share again they are where they are seen.
+  watch(828, 900);
+  signal.set({ ...signal.get(), heard: new Map() });
+  expect(whereNow(track, at(901))).toBeNull();
+  heard(900);
+  expect(drawn(902).at).toEqual(fix(900).place);
 });
 
 const met = (ids: string[], from: number, to: number): Schemas["TimeTogether"] => ({ id: ids.join(), people: ids.map(person), place: named("home"), since: iso(from), until: iso(to) });
