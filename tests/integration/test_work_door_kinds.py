@@ -8,6 +8,7 @@ import json
 import signal
 import sys
 import tomllib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import aiohttp
@@ -15,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 import tomli_w
 
+from nora.app import work_door
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -184,6 +186,36 @@ async def test_a_platform_that_is_away_makes_its_room_unavailable(make):
         assert await door.work("room", "signal:elsewhere") == {"state": "unavailable"}
         assert await door.work("reminder", UNIT) == {"state": "unavailable"}  # turned off
         assert await states(door.deps.bridge_runtime.store) == [("ingest", "pending")]
+
+
+async def test_only_a_rooms_own_platform_is_brought_back_and_once_for_a_sweep(make, monkeypatch):
+    monkeypatch.setattr(work_door, "_PLATFORM_SECONDS", 0.2)
+    async with make().door() as door:
+        registry, asked = door.deps.registry, []
+        adapter, identity = registry.get("telegram"), registry.identity_for("telegram")
+
+        async def away():
+            asked.append("telegram")
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(adapter, "resolve_identity", away)
+        registry.states["telegram"] = "degraded"
+        store = door.deps.bridge_runtime.store
+        for room in ("-1009000000002", ROOM):
+            await record(store, replace(message(41, "nora hello"), conversation_id=room))
+        assert (await door.work("reflection", UNIT))["state"] != "unavailable"
+        assert await door.work("due_time", UNIT) == {"state": "done"}
+        assert asked == []
+        assert await door.ask({"kind": "sweep"}) == (503, {"state": "unavailable"})
+        assert asked == ["telegram"]
+
+        async def back():
+            return identity
+
+        monkeypatch.setattr(adapter, "resolve_identity", back)
+        await asyncio.sleep(0.2)  # the rest after a try that failed
+        await door.work("room", KEY)
+        assert registry.is_live("telegram")
 
 
 @pytest.mark.parametrize("body", [
