@@ -1,8 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import type { LngLat, MapEvent, MapPlace, Person, Stay, Together } from "../api/proposed";
+import type { Schemas } from "../api/client";
+import type { LngLat, MapEvent, MapPlace, Person } from "../api/proposed";
 import { known, knownTogether, weekOf, type Part } from "./data";
-import { placeAt, tracksOf, type Heard, type Track } from "./movement";
-import { allPlaced, goesOn, lived, lostSince, placed, signal, whereAt, whereNow } from "./signal";
+import { placeAt, type Heard, type Staying, type Track } from "./movement";
+import { allPlaced, lostSince, placed, signal, whereAt, whereNow } from "./signal";
 import { legName, spanOf, told, whereabouts } from "./words";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
@@ -13,89 +14,77 @@ vi.mock("../now", () => ({ nowMs: () => clock.ms, now: () => new Date(clock.ms),
 const NOW = at(3000);
 
 const person = (id: string): Person => ({ id, name: id });
-const stay = (who: string, place: string, from: number, to: number, point: LngLat | null = null): Stay =>
-  ({ id: `${who}${from}`, person: person(who), place: { id: place, name: place }, since: iso(from), until: iso(to), coordinate: point && { latitude: point[1], longitude: point[0] } });
+const sharer = (id: string) => ({ person: person(id), newest: null });
+const named = (name: string) => ({ id: name, name, kind: null });
+const coordinate = ([longitude, latitude]: LngLat) => ({ latitude, longitude, accuracy_m: null });
 const line: LngLat[] = [[0, 0], [0.01, 0]];
-/** Home until ten past, on the road until half past, then away until `end`. */
-const dayOf = (end = 3600) => tracksOf([stay("p", "home", 0, 600, line[0]), stay("p", "away", 1800, end, line[1])], [{
-  id: "t", person: person("p"), from_place: { id: "home", name: "home" }, to_place: { id: "away", name: "away" }, since: iso(600), until: iso(1800), kind: "driving", line: line.map(([longitude, latitude]) => ({ latitude, longitude })), stations: [],
-}], () => undefined)[0]!;
-const track = dayOf();
+const stay = (who: string, place: string, from: number, to: number, point = line[0]!): Schemas["Stay"] =>
+  ({ id: `${who}${from}`, person: person(who), place: named(place), point: coordinate(point), since: iso(from), until: iso(to) });
+const way: Schemas["Trip"] = {
+  id: "t", person: person("p"), from_place: named("home"), to_place: named("away"), since: iso(600), until: iso(1800), kind: "unknown",
+  line: [600, 900, 1200, 1500, 1800].map((s) => ({ ...coordinate([(0.01 * (s - 600)) / 1200, 0]), taken_at: iso(s) })),
+};
 const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", use: null, by: [], note: null, circle: "Room", at: point, radius_m: 60, revision: null });
-const NONE = { places: [] as MapPlace[], events: [] as MapEvent[], rail: null, guess: null, days: [] };
+const NONE = { places: [] as MapPlace[], events: [] as MapEvent[], days: [] };
 const local = (s: number) => { const d = new Date(at(s)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const today = (part: Part) => weekOf({ ...NONE, days: [{ date: local(0), part, stays: [], trips: [], together: [] }] }, null);
 const week = today("whole");
+/** Home until ten past, on the road until half past, then away up to `end`, where the record ends. */
+const recorded = (end = 2400) => ({ date: local(0), part: "whole" as const, stays: [stay("p", "away", 1800, end, line[1]), stay("p", "home", 0, 600)], trips: [way], together: [] });
+/** That day with where they are now. */
+const dayWith = (newest: Heard | null, end?: number) => weekOf({ ...NONE, days: [recorded(end)] }, [{ person: person("p"), newest }]).tracks(0)[0]!;
+const AWAY = { since: at(1800), place: "away", name: "away" };
+const track = weekOf({ ...NONE, days: [recorded(3600)] }, null).tracks(0)[0]!;
 const fix = (s: number) => ({ at: at(s), place: placeAt(track, at(s))! });
-const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), from: fix(s), since: at(s), stale: false, driving: false, ...more });
-const heard = (s: number, more: Partial<Heard> = {}) => signal.set({ down: null, heard: new Map([["p", one(s, more)]]), sharing: new Map([["p", "sharing"]]), complete: true });
+const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), from: fix(s), since: at(s), stale: false, driving: false, stay: null, ...more });
+/** Their newest position, as every page has it. */
+const heard = (s: number, more: Partial<Heard> = {}) => { const newest = one(s, more); signal.set({ down: null, heard: new Map([["p", newest]]), sharing: new Map([["p", "sharing"]]), complete: true }); return newest; };
+const nobody: Track = { person: person("p"), legs: [] };
 
 beforeEach(() => { clock.ms = NOW; heard(2990); });
 
-test("someone heard a moment ago is where they are", () => {
-  expect(whereabouts(week, track, NOW, true)).toEqual({ line: "away", age: "Just now" });
+test("where someone is now and since when is told from their newest position, whatever the record of the day says", () => {
+  const places = weekOf({ ...NONE, places: [kept("pier", [0.02, 0])] }, null);
+  const says = (more: Partial<Heard>, s = 2990) => { heard(s, more); return [track, nobody].map((tr) => told(whereabouts(places, tr, NOW, true))); };
+  const both = (text: unknown) => [text, text];
+  expect(says({ stay: AWAY })).toEqual(both(expect.stringMatching(/^away, since \d\d:30 · Just now$/)));
+  expect(says({ stay: AWAY }, 2700)).toEqual(both(expect.stringMatching(/ · 5 min ago$/)));
+  // Kept by another circle, or on no map, a place has no name for the viewer.
+  expect(says({ stay: { ...AWAY, place: null, name: null } })).toEqual(both(expect.stringMatching(/^In one place since \d\d:30 · Just now$/)));
+  expect(says({ stay: { ...AWAY, since: at(-2 * 86_400) } })).toEqual(both(expect.stringMatching(/^away, since Fri \d\d:00 · /)));
+  expect(says({ stay: { since: at(1800), place: "pier", name: "Old pier" } })).toEqual(both(expect.stringMatching(/^The pier, since /)));
+  // In no stay, or in one that could not be told, they are where the position lies: 40 m from the pier is at it, and 100 m is not.
+  for (const none of [null, undefined]) {
+    expect(says({ stay: none, place: [0.02036, 0] })).toEqual(both("The pier · Just now"));
+    expect(says({ stay: none, place: [0.0209, 0] })).toEqual(both("Seen just now"));
+  }
+  expect(says({ stay: AWAY, driving: true }, 600)).toEqual(both("Driving · 40 min ago"));
 });
 
-test("an old position says how old it is", () => {
-  heard(2700);
-  expect(whereabouts(week, track, NOW, true).age).toBe("5 min ago");
+test("the stay a record ends on goes on up to the newest position that is in it, and no further", () => {
+  const day = dayWith(heard(2990, { stay: AWAY }));
+  expect(day.legs.map((l) => [l.kind, l.from, l.to, l.on])).toEqual([["stay", at(0), at(600), false], ["trip", at(600), at(1800), false], ["stay", at(1800), at(2990) + 1, true]]);
+  expect([whereAt(day, at(2700)), whereabouts(week, day, at(2700), false).line, spanOf(day.legs[2]!, at(2990), ["p"])]).toEqual([line[1], "away", expect.stringMatching(/^Since \d\d:30$/)]);
+  // They left, and the record holds when they were last there.
+  const gone = dayWith(heard(2990));
+  expect([gone.legs[2]!.to, whereAt(gone, at(2700)), whereabouts(week, gone, at(2700), false).line]).toEqual([at(2400), null, "Not worked out yet"]);
+  // Whether they did cannot be told.
+  const unsure = dayWith(heard(2990, { stay: undefined }));
+  expect([unsure.legs[2]!.to, spanOf(unsure.legs[2]!, at(2990), ["p"])]).toEqual([at(2400), expect.stringMatching(/, last seen /)]);
 });
 
-test("now is told from the newest position, whatever the record of the day still says", () => {
-  const nothing: Track = { person: person("p"), legs: [] }, places = weekOf({ ...NONE, places: [kept("pier", [0.02, 0])] }, null);
-  // The record ends at home, forty minutes ago.
-  const behind = tracksOf([stay("p", "home", 0, 600, line[0])], [], () => undefined)[0]!;
-  heard(2990, { place: [0.005, 0] });
-  expect(whereabouts(places, behind, NOW, true)).toEqual({ line: "Seen just now", age: "" });
-  expect(whereabouts(places, nothing, NOW, true).line).toBe("Seen just now");
-  heard(2990, { place: [0.005, 0], driving: true });
-  expect(whereabouts(places, behind, NOW, true)).toEqual({ line: "Driving", age: "Just now" });
-  heard(1200, { driving: true });
-  expect(whereabouts(places, track, NOW, true).line).toMatch(/^Driving, left home at /);
-  // 40 m from the pier is at the pier, and 100 m is not.
-  heard(2990, { place: [0.02036, 0] });
-  expect(whereabouts(places, behind, NOW, true).line).toBe("The pier");
-  heard(2990, { place: [0.0209, 0] });
-  expect(whereabouts(places, behind, NOW, true).line).toBe("Seen just now");
+test("a stay the record has nothing of yet is told by the position alone, today's part of it on today", () => {
+  const legs = (stay: Staying, days = [] as ReturnType<typeof recorded>[]) => weekOf({ ...NONE, days }, [{ person: person("p"), newest: heard(2990, { stay }) }]).tracks(0)[0]!.legs;
+  expect(legs(AWAY)).toEqual([expect.objectContaining({ from: at(1800), to: at(2990) + 1, name: "away", at: line[1], on: true })]);
+  const [since] = legs({ ...AWAY, since: at(-86_400) });
+  expect([new Date(since!.from).getHours(), since!.from > at(-86_400), spanOf(since!, at(2990), ["p"])]).toEqual([0, true, expect.stringMatching(/^Since Sat /)]);
+  expect(legs(null)).toEqual([]);
 });
 
-test("the stay a record ends on goes on only while the newest position is still there", () => {
-  const behind = dayOf(2400);
-  expect(lived(behind).legs.at(-1)!.to).toBeGreaterThan(at(2990));
-  expect([whereAt(behind, at(2700)), whereabouts(week, behind, at(2700), false).line]).toEqual([line[1], "away"]);
-  heard(2990, { place: [0.03, 0] });
-  expect([whereAt(behind, at(2700)), whereabouts(week, behind, at(2700), false).line]).toEqual([null, "Not worked out yet"]);
-  // Yesterday is over: that they are at the same point again today says nothing of last night.
-  const DAY = 86_400, before = tracksOf([stay("p", "away", 1800 - DAY, 2400 - DAY, line[1])], [], () => undefined)[0]!;
-  heard(2990);
-  expect(lived(before)).toBe(before);
-});
-
-test("a silence longer than the record runs behind is one nobody saw, though they are at the same point after it", () => {
-  const behind = dayOf(2400);
-  clock.ms = at(2400 + 3601);
-  heard(2400 + 3600, { place: line[1]! });
-  expect(lived(behind).legs.at(-1)!.to).toBe(at(6000) + 1);
-  heard(2400 + 3601, { place: line[1]! });
-  expect(lived(behind)).toBe(behind);
-  const say = (s: number) => whereabouts(week, behind, at(s), false).line;
-  expect([whereAt(behind, at(2401)), say(2401), say(2402)]).toEqual([null, "Not seen at this time", "Not worked out yet"]);
-});
-
-test("the newest position decides over what the record says of the same moment", () => {
-  expect([whereabouts(week, track, NOW, true).line, goesOn("p", track.legs[2]!)]).toEqual(["away", true]);
-  // Some 600 m from the place the record still has them at.
-  heard(2990, { place: [0.0154, 0] });
-  expect([whereabouts(week, track, NOW, true), goesOn("p", track.legs[2]!)]).toEqual([{ line: "Seen just now", age: "" }, null]);
-  // They are gone from there, and when they left is not known.
-  expect(whereabouts(week, track, NOW, false)).toEqual({ line: "away", age: expect.stringMatching(/^From \d\d:\d\d, end unknown$/) });
-});
-
-test("the age is told wherever the position is", () => {
-  heard(600, { driving: true });
-  expect(told(whereabouts(week, { person: person("p"), legs: [] }, NOW, true))).toBe("Driving · 40 min ago");
-  heard(2990, { place: [0.03, 0] });
-  expect(told(whereabouts(week, track, NOW, true))).toBe("Seen just now");
+test("what is known of now changes nothing of a day gone by", () => {
+  const DAY = 86_400, before = { ...recorded(), date: local(-DAY), stays: [stay("p", "away", 1800 - DAY, 2400 - DAY, line[1])], trips: [] };
+  const [then] = weekOf({ ...NONE, days: [before, recorded()] }, [{ person: person("p"), newest: heard(2990, { stay: { ...AWAY, since: at(1800 - DAY) } }) }]).tracks(-1);
+  expect(then!.legs.map((l) => [l.to, l.on])).toEqual([[at(2400 - DAY), false]]);
 });
 
 test("of a day that was not read whole nothing is said to be unseen", () => {
@@ -111,7 +100,7 @@ test("a place has no name until the places are read, and one that is not among t
 });
 
 test("in a gap nobody is said to be anywhere, and the record leaves it empty", () => {
-  const gone = tracksOf([stay("p", "home", 0, 600, line[0]), stay("p", "away", 1800, 3600, line[1])], [], () => undefined)[0]!;
+  const gone = weekOf({ ...NONE, days: [{ ...recorded(3600), trips: [] }] }, null).tracks(0)[0]!;
   expect(whereabouts(week, gone, at(1200), false)).toEqual({ line: "Not seen at this time", age: "" });
   expect(whereAt(gone, at(1200))).toBeNull();
   expect(known(gone).map((l) => [l.from, l.to])).toEqual([[at(0), at(600)], [at(1800), at(3600)]]);
@@ -123,7 +112,7 @@ test("once the signal has gone, nothing later than the last position is told", (
   expect(known(track).map((l) => l.kind)).toEqual(["stay", "trip"]);
   const [, trip] = track.legs;
   expect(legName(week, trip!, at(1000))).not.toContain("away");
-  expect(spanOf(trip!, at(1000), false)).toContain("last seen");
+  expect(spanOf(trip!, at(1000), ["p"])).toContain("last seen");
   expect(whereabouts(week, track, NOW, true).line).toContain("No signal since");
   expect(whereabouts(week, track, NOW, false).line).not.toContain("away");
 });
@@ -144,7 +133,9 @@ test("nobody is anywhere today before a position of theirs is read", () => {
   expect(whereabouts(week, track, NOW, true).line).toBe("Can't check right now");
   expect(whereabouts(week, track, at(2000), false).line).toBe("Can't check right now");
   expect(whereNow(track, NOW)).toBeNull();
-  expect(known(track)).toEqual([]);
+  // Nor in the stay that today began with.
+  const night = new Date(at(0)).setHours(0, 0, 0, 0) - T0;
+  expect([track, { ...track, legs: [{ ...track.legs[0]!, from: T0 + night }] }].map(known)).toEqual([[], []]);
   expect(allPlaced(NOW)).toBe(false);
 });
 
@@ -163,19 +154,21 @@ test("the day is followed no further than the newest position, even while the si
   expect(placed("p", NOW + 1)).toBe(false);
 });
 
-const met = (ids: string[], from: number, to: number): Together => ({ id: ids.join(), people: ids.map(person), place: { id: "home", name: "home" }, since: iso(from), until: iso(to) });
+const met = (ids: string[], from: number, to: number): Schemas["TimeTogether"] => ({ id: ids.join(), people: ids.map(person), place: named("home"), since: iso(from), until: iso(to) });
 const day = (s: number) => ({ date: local(s), part: "whole" as const, stays: ["p", "o", "r"].map((id) => stay(id, "home", s, s + 60)), trips: [], together: [met(["p", "o"], s, s + 60), met(["p", "o", "r"], s, s + 60)] });
 
 test("someone who does not share now is on no day, and in no company", () => {
-  const left = weekOf({ ...NONE, days: [day(-86_400), day(0)] }, ["o", "r"].map(person));
+  const left = weekOf({ ...NONE, days: [day(-86_400), day(0)] }, ["o", "r"].map(sharer));
   for (const n of [-1, 0]) {
     expect(left.tracks(n).map((tr) => tr.person.id)).toEqual(["o", "r"]);
     expect(left.day(n).together.map((g) => g.people.map((p) => p.id))).toEqual([["o", "r"]]);
   }
+  // On any day they stand in the order that they have now.
+  expect(weekOf({ ...NONE, days: [day(-86_400)] }, ["r", "p", "o"].map(sharer)).tracks(-1).map((tr) => tr.person.id)).toEqual(["r", "p", "o"]);
 });
 
 test("everyone who shares is there today with nothing recorded of their day, and on no other day", () => {
-  const live = weekOf(NONE, [person("p"), person("o")]);
+  const live = weekOf(NONE, ["p", "o"].map(sharer));
   expect(live.tracks(0)).toEqual([{ person: person("p"), legs: [] }, { person: person("o"), legs: [] }]);
   expect(live.tracks(-1)).toEqual([]);
   heard(2990);
@@ -189,9 +182,23 @@ test("a day that was read stays that day's once the next has begun", () => {
   expect([read.tracks(0).length, read.tracks(-1).length]).toEqual([0, 3]);
 });
 
-test("a stay is not said to go on once it cannot be told", () => {
-  expect(spanOf(track.legs[2]!, NOW - 1000, true)).toContain("Since");
-  expect(spanOf(track.legs[2]!, NOW - 1000, false)).toContain("last seen");
+test("people are together until now where all of them are still in the stay that their record ends on", () => {
+  const HOME = { since: at(0), place: "home", name: "home" };
+  const now = (stays: Record<string, Staying>, ends: Record<string, number>, together: Schemas["TimeTogether"][]) => weekOf(
+    { ...NONE, days: [{ ...recorded(), stays: Object.entries(ends).map(([id, end]) => stay(id, "home", 0, end)), trips: [], together }] },
+    Object.entries(stays).map(([id, stay]) => ({ person: person(id), newest: one(2990, { stay }) })),
+  ).day(0).together.map((g) => [g.people.map((p) => p.id).join(""), g.on, g.to]);
+  expect(now({ p: HOME, o: HOME }, { p: 1200, o: 1800 }, [met(["p", "o"], 0, 1200)])).toEqual([["po", true, Infinity]]);
+  expect(now({ p: HOME, o: null }, { p: 1200, o: 1800 }, [met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)]]);
+  // Somebody else came after twenty minutes: the two alone ended then, and the three go on.
+  expect(now({ p: HOME, o: HOME, r: { ...HOME, since: at(1200) } }, { p: 2400, o: 2400, r: 2400 }, [met(["p", "o", "r"], 1200, 2400), met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)], ["por", true, Infinity]]);
+});
+
+test("a stay is not said to go on once somebody in it cannot be told of", () => {
+  const { legs } = dayWith(heard(2990, { stay: AWAY })), says = (who: string[]) => spanOf(legs[2]!, at(2990), who);
+  expect([says(["p"]), says(["p", "o"])]).toEqual([expect.stringContaining("Since"), expect.stringContaining("last seen")]);
+  heard(2990, { stay: AWAY, stale: true });
+  expect(says(["p"])).toContain("last seen");
 });
 
 test("people were together only as far as each one's positions reach", () => {

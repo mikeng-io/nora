@@ -10,11 +10,10 @@ import { session } from "../shell/session";
 import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
 import { ground } from "./ground";
-import { knownUntil, lived, lostSince, whereAt, whereNow } from "./signal";
+import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
 import { atTime, instant, spot, view, type View } from "./moment";
-import { legAt, metres, runAt, type Live, type Track } from "./movement";
+import { metres, runAt, type Live, type Track } from "./movement";
 
-const TRAIN = 180;
 /** How far apart two pictures stand, in pixels: people who happen to be near each other, and people who are together. */
 const SIDE = 46;
 const LAP = 28;
@@ -53,11 +52,9 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   let marks = read();
   /** What the camera should turn to is still being read. */
   let missing = false;
-  let rail: Week["read"]["rail"] = null;
   /** React has drawn the marks again. What to turn to may only now be there; the first of it is shown at once, for until then there was only the city. */
   function reread() {
     marks = read();
-    if (week().read.rail !== rail) (rail = week().read.rail, city.setRail(rail?.line ?? [], rail?.stations ?? []));
     if (missing && following) compose(!shownAny);
   }
   let shownAny = false;
@@ -65,7 +62,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   const chosenIn = (tracks: Track[], v: View) => tracks.find((tr) => tr.person.id === v.who);
 
   const spotOf = (tr: Track): LngLat | null => (view.get().live ? whereNow(tr, instant())?.at ?? null : whereAt(tr, instant()));
-  const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.line));
+  const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.ways.flatMap((w) => w.line)));
   const spots = (ids: string[]): LngLat[] => ids.map((id) => week().placeOf(id)?.at).filter((p): p is LngLat => !!p);
 
   const placesKept = () => (view.get().hidden.includes("places") ? [] : week().read.places.map((p) => p.at));
@@ -140,36 +137,32 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     for (const tr of tracks) {
       const known = Math.min(at, knownUntil(tr.person.id));
       const spot = v.live ? null : whereAt(tr, at);
-      where.set(tr.person.id, v.live ? whereNow(tr, at) : spot && { at: spot, moment: known, run: null, ahead: null, guess: legAt(lived(tr), known)?.by === "train" });
+      where.set(tr.person.id, v.live ? whereNow(tr, at) : spot && { at: spot, moment: known, ahead: null });
     }
 
     const chosen = chosenIn(tracks, v);
     const here = chosen && where.get(chosen.person.id);
-    const riding = !!here?.guess;
-    if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, riding ? 14.9 : v.live ? 15.7 : 15.2);
-    city.setUnder(riding);
+    if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, v.live ? 15.7 : 15.2);
     city.tick(dt);
     // The route ends where the picture stands, or where they were last seen.
-    ink(v.live && !here ? undefined : chosen, here?.moment ?? Math.min(at, knownUntil(chosen?.person.id ?? "")), here?.run ?? null, v);
+    ink(v.live && !here ? undefined : chosen, here?.moment ?? Math.min(at, knownUntil(chosen?.person.id ?? "")));
     place(where, { ...v, who: chosenIn(week().tracks(0), v)?.person.id ?? null, event: week().events.some((c) => c.event.thread === v.event) ? v.event : null }, dt);
   }
 
   /** One person's route, up to the moment shown and never for everyone at once. */
-  function ink(track: Track | undefined, at: number, run: number | null, v: View) {
+  function ink(track: Track | undefined, at: number) {
     const routes: Route[] = [];
     const now = performance.now();
     const newest = track ? track.legs.findLastIndex((l) => l.kind === "trip" && l.from <= at) : -1;
-    track?.legs.forEach((l, i) => {
-      if (l.kind === "stay" || l.from > at || l.line.length < 2) return;
-      const key = `${v.day}/${track.person.id}/${i}`;
-      const until = l.to <= at ? l.run.at(-1)! : run ?? runAt(l, at);
+    // Between two ways of a trip nobody saw them, and nothing is drawn.
+    track?.legs.forEach((l, i) => l.ways.forEach((w) => {
+      if (w.at[0]! > at || w.line.length < 2) return;
+      // A trip that is worked out anew may be another line.
+      const key = `${track.person.id}/${w.at[0]}/${w.line.length}`;
       if (!born.has(key)) born.set(key, now);
       const fade = reduce ? 1 : Math.min(1, (now - born.get(key)!) / 240);
-      const opacity = fade * (l.to > at || i === newest ? 1 : 0.4);
-      const base = { line: l.line, run: l.run, colour: personRgb(hue(track.person.id), isDark()), since: 0, until, opacity };
-      routes.push({ ...base, key, dotted: l.by === "train", width: l.by === "train" ? 4 : 3 });
-      if (l.by === "train" && l.to > at) routes.push({ ...base, key: `${key}/train`, dotted: false, width: 12, until: Math.max(TRAIN, until), since: Math.max(0, until - TRAIN), opacity: fade });
-    });
+      routes.push({ key, line: w.line, run: w.run, colour: personRgb(hue(track.person.id), isDark()), width: 3, until: runAt(w, at), opacity: fade * (i === newest ? 1 : 0.4) });
+    }));
     for (const key of born.keys()) if (!routes.some((r) => r.key === key)) born.delete(key);
     const sign = routes.map((r) => `${r.key}:${Math.round(r.until)}:${r.opacity.toFixed(2)}:${r.colour[0]}`).join();
     if (sign === inked) return;
@@ -246,7 +239,6 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
       const bunch = here.find((ids) => ids.includes(pin.id));
       pin.el.classList.toggle("with", !!bunch);
       pin.el.classList.toggle("dim", (!!v.who && v.who !== pin.id) || !!v.event || !!v.adding);
-      pin.el.classList.toggle("est", s.guess);
       pin.el.classList.toggle("quiet", v.live && lostSince(pin.id) !== null);
       pin.el.classList.toggle("aside", !!edge);
       pin.el.classList.toggle("going", !!s.ahead && !bunch);

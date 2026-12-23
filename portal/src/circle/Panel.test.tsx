@@ -10,10 +10,10 @@ const scrolled = vi.fn();
 type Page = Awaited<ReturnType<typeof load>>;
 /** The page and what it shares, all from one loading of its modules. */
 async function load() {
-  const [{ Panel }, { TimeBar }, { CityMap }, { useSignalRead }, moment, session, { newCache }, { demo }, { sampleState }, fetched] = await Promise.all([
-    import("./Panel"), import("./TimeBar"), import("./CityMap"), import("./signal"), import("./moment"), import("../shell/session"), import("../api/cache"), import("../api/demo"), import("../api/sample/state"), import("../api/sample/fetch"),
+  const [{ Panel }, { TimeBar }, { CityMap }, { useSignalRead }, moment, session, { newCache }, { demo }, { sampleState }, fetched, { zone }] = await Promise.all([
+    import("./Panel"), import("./TimeBar"), import("./CityMap"), import("./signal"), import("./moment"), import("../shell/session"), import("../api/cache"), import("../api/demo"), import("../api/sample/state"), import("../api/sample/fetch"), import("../zone"),
   ]);
-  return { Panel, TimeBar, CityMap, useSignalRead, moment, session, newCache, demo, sampleState, ...fetched };
+  return { Panel, TimeBar, CityMap, useSignalRead, moment, session, newCache, demo, sampleState, zone, ...fetched };
 }
 async function show({ Panel, TimeBar, CityMap, useSignalRead, session, moment, newCache }: Page, start: Parameters<Page["moment"]["change"]>[0] = {}, beside?: ReactNode) {
   session.askAgain();
@@ -31,11 +31,20 @@ const button = (name: string) => [...box.querySelectorAll<HTMLButtonElement>(":i
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const type = (field: string, text: string) => act(async () => { const el = box.querySelector<HTMLInputElement>(field)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text); el.dispatchEvent(new Event("input", { bubbles: true })); });
 const settled = () => vi.waitFor(() => act(async () => expect(client.isFetching()).toBe(0)), 5_000);
-type Positions = { payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null }[] } };
+type Positions = { from: { failed?: string[] }; payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null; place: object | null; since: string | null }[] } };
 /** What was read of where people are, changed as if Nora had answered so. */
-const positions = (to: (read: Positions["payload"]) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload); return now; }));
+const positions = (to: (read: Positions["payload"], all: Positions) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; }));
 /** Takes somebody out of what was read of a day. */
-const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", what, date], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
+const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", "days", date, what], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
+/** Somebody is at a point, in no stay that Nora has made out yet. */
+const standsAt = (id: string, [longitude, latitude]: readonly [number, number]) => positions((read) => { const them = read.items.find((p) => p.person.id === id)!; Object.assign(them, { place: null, since: null, position: { ...them.position!, coordinate: { latitude, longitude }, driving: false } }); });
+/** Answers one of the routes in a way of its own, until that is taken back. */
+function answering({ routes }: Page, path: RegExp, answer: (url: URL, request: Request) => Promise<Response> | Response) {
+  const mine: Page["routes"][number] = ["GET", path, (_m, request, url) => answer(url, request)];
+  routes.unshift(mine);
+  return () => void routes.splice(routes.indexOf(mine), 1);
+}
+const cannot = () => new Response(JSON.stringify({ outcome: "unavailable", when: new Date().toISOString(), payload: null }), { status: 503 });
 /** The proposed reads, with one of them failing or changed. */
 const sample = async () => ({ ...(await import("../api/sample/proposed")), ...(await import("../api/sample/days")), ...(await import("../api/client")) });
 const quiet = (page: Page, to: Parameters<Page["moment"]["change"]>[0]) => act(async () => page.moment.change(to));
@@ -67,22 +76,19 @@ test("with only what Nora serves today, the page shows people, Nora and the room
   await show(page);
   await says("Sunday hikers");
   await says("Theo");
-  expect(words()).toMatch(/Theo(Seen|Driving)/);
+  expect(words()).toMatch(/Theo([^,]+, since|Seen|Driving)/);
   expect(words()).toContain("RaviNot sharing where they are");
   expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
   expect(words().match(/can't be shown here yet/g)).toEqual(["can't be shown here yet"]);
-  expect(words()).toContain("Past days, places, and plans can't be shown here yet.");
-  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 0, 0, 0]);
-  expect([button("Add"), button("Play this day")]).toEqual([undefined, undefined]);
+  expect(words()).toContain("Places and plans can't be shown here yet.");
+  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 1, 0, 0]);
+  expect([button("Add"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([undefined, true, 7]);
+  await act(async () => page.moment.showDay(-1));
+  await says("At Flat 12");
   // A link of hers may still name a moment long gone.
   await act(async () => page.moment.seek(Date.now() - 40 * 86_400_000));
-  expect([words().match(/can't be shown here yet/g)?.length, words().includes("Theo"), !!button("Back to now")]).toEqual([1, false, true]);
-  // Or one earlier today, of which it holds no more.
-  for (const who of [null, people.theo.id]) {
-    await act(async () => page.moment.seek(page.moment.startOf(0) + 1));
-    await quiet(page, { who, live: false });
-    expect([words().match(/can't be shown here yet/g)?.length, /right now|worked out|Not seen/.test(words()), words().includes("Theo")]).toEqual([1, false, !!who]);
-  }
+  await says("Nora keeps nothing of this day.");
+  expect([words().includes("Theo"), /right now|Try again/.test(words()), !!button("Back to now")]).toEqual([false, false, true]);
 });
 
 test("the menu says who is where from the live positions alone, beside every page", async () => {
@@ -92,7 +98,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
   await show(page, {}, <nav><NowMap map={false} /></nav>);
   const menu = () => box.querySelector("nav")!.textContent!;
-  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now)?(Seen|Driving)/)), 5_000);
+  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now|\d+ min ago)?([^,]+, since|Seen|Driving)/)), 5_000);
   expect(menu()).toContain("RaviNot sharing where they are");
   expect([menu().includes("can't be read"), box.querySelectorAll("nav .note").length]).toEqual([false, 0]);
   // A position says how old it is, here as on the map.
@@ -250,20 +256,19 @@ test("who has just come to a place is told, and not that no visit was seen", asy
   const page = await load(), { samplePlace } = await sample();
   await show(page, { place: "place-coffee" });
   await says("No visit was seen in the last few days.");
-  const [longitude, latitude] = samplePlace("coffee").at;
-  await positions((read) => { Object.assign(read.items.find((p) => p.person.id === people.you.id)!.position!, { coordinate: { latitude, longitude }, driving: false }); });
+  await standsAt(people.you.id, samplePlace("coffee").at);
   await says("Here now: you");
   expect(words()).not.toContain("No visit was seen");
 });
 
 test("a part of a day that fails is told once, as a part", async () => {
-  const page = await load(), { sampleProposed, Unavailable } = await sample();
-  const [trips, together] = (["trips", "together"] as const).map((read) => vi.spyOn(sampleProposed, read).mockRejectedValue(new Unavailable(new Date().toISOString())));
+  const page = await load();
+  const [trips, together] = [/\/trips$/, /\/times-together$/].map((path) => answering(page, path, cannot));
   await show(page);
   for (const [heal, others] of [[together, 1], [trips, 0]] as const) {
     await says("Part of this day can't be read right now.");
     expect([box.querySelectorAll(".panel .note").length, /This day can't|Part of this day can't be read\./.test(words()), others]).toEqual([1, false, others]);
-    heal!.mockRestore();
+    heal!();
     await press(button("Try again"));
     await settled();
   }
@@ -282,15 +287,26 @@ test("somebody whose name cannot be told has a word for it everywhere, the day b
   expect([...box.querySelectorAll(".lane b")].map((b) => b.textContent)).toEqual(["I", "S", "M"]);
 });
 
-test("a stay that runs past a position elsewhere has no known end, in the day and at the place", async () => {
+test("a stay goes on by the newest position alone, and has ended once that is in it no more, in the day and at the place", async () => {
   const page = await load(), { samplePlace } = await sample();
   await show(page, { who: people.you.id });
-  await says("Since 12:50");
-  const [longitude, latitude] = samplePlace("coffee").at;
-  await positions((read) => { Object.assign(read.items.find((p) => p.person.id === people.you.id)!.position!, { coordinate: { latitude, longitude }, driving: false }); });
-  await says("Flat 12From 12:50, end unknown");
+  await says("Flat 12, since 12:50");
+  await says("Flat 12Since 12:50");
+  await standsAt(people.you.id, samplePlace("coffee").at);
+  await says("Tide Coffee");
+  expect(words()).toMatch(/Flat 1212:50 to 14:\d\d/);
   await quiet(page, { who: null, place: "place-flat" });
-  await says("From 12:50, end unknown");
+  await says("12:50 to 14:");
+  expect(words()).not.toContain("Since 12:50");
+});
+
+test("where it cannot be told whether somebody is still there, the page says when they were last seen, and since when of nobody", async () => {
+  const page = await load();
+  await show(page, { who: people.you.id });
+  await says("Flat 12Since 12:50");
+  await positions((read, all) => { all.from.failed = ["presence.stays"]; Object.assign(read.items.find((p) => p.person.id === people.you.id)!, { place: null, since: null }); });
+  await says("From 12:50, last seen 14:");
+  expect(/[Ss]ince 12:50|12:50 to/.test(words())).toBe(false);
 });
 
 test("a day that cannot be read, or only in part, says so and is not told as an empty one", async () => {
@@ -401,7 +417,7 @@ test("days older than the week are reached by an arrow, and are read only once o
   const [first] = days();
   await press(button("Earlier days"));
   expect([days().length, days().includes(first!), button("Later days").tagName]).toEqual([7, false, "BUTTON"]);
-  const read = () => client.getQueryCache().findAll({ queryKey: ["map", "stays"] }).length;
+  const read = () => client.getQueryCache().findAll({ queryKey: ["map", "days"] }).length / 3;
   expect(read()).toBe(1);
   await press(box.querySelectorAll<HTMLElement>(".day")[5]!);
   expect([read(), box.querySelector(".when")!.textContent!.includes(box.querySelectorAll<HTMLElement>(".day")[5]!.ariaLabel!)]).toEqual([2, true]);
@@ -410,6 +426,101 @@ test("days older than the week are reached by an arrow, and are read only once o
   await press(button("Earlier days"));
   await press(button("Later days"));
   expect([days()[0], document.activeElement!.ariaLabel]).toEqual([first, "Earlier days"]);
+});
+
+const reaching = (page: Page, map_seconds: number | null) => answering(page, /\/installations$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [{ id: "installation", timezone: page.zone.get(), map_seconds }], complete: true, next_cursor: null } })));
+
+test("the bar goes back to the earliest day that is still kept whole, and the keyboard stays with it", async () => {
+  const page = await load(), { dayWords } = await import("./words");
+  reaching(page, 10 * 86_400);
+  await show(page);
+  await says("Theo");
+  await vi.waitFor(() => act(async () => expect(button("Earlier days")).toBeTruthy()), 3_000);
+  await press(button("Earlier days"));
+  expect([...box.querySelectorAll<HTMLElement>(".day")].map((d) => d.ariaLabel)).toEqual([-9, -8, -7, -6, -5, -4, -3].map((d) => dayWords(page.moment.startOf(d))));
+  expect([button("Earlier days"), document.activeElement!.ariaLabel]).toEqual([undefined, "Later days"]);
+});
+
+test("while nothing is read of where people are no day gone by is offered", async () => {
+  const page = await load();
+  reaching(page, null);
+  await show(page);
+  await says("Theo");
+  await vi.waitFor(() => act(async () => expect(box.querySelectorAll(".day").length).toBe(4)), 3_000);
+  expect([button("Earlier days"), button("Play this day"), box.querySelectorAll(".range").length]).toEqual([undefined, undefined, 0]);
+});
+
+/** The days as they are asked for, each answered by its own date once `go` is called for it. */
+function byDate(page: Page) {
+  const asked: { date: string; request: Request; go: () => void }[] = [];
+  const back = answering(page, /\/presence\/(stays|trips|times-together)$/, (url, request) => new Promise((go) => {
+    const date = url.searchParams.get("date")!, list = url.pathname.split("/").pop()!, noon = Date.parse(`${date}T04:00:00Z`);
+    const items = list !== "stays" ? [] : [{ id: date, person: people.theo, place: { id: null, name: `Street ${date}.`, kind: null }, point: { latitude: 0, longitude: 0, accuracy_m: null }, since: new Date(noon).toISOString(), until: new Date(noon + 3_600_000).toISOString() }];
+    asked.push({ date, request, go: () => go(new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items, complete: true, next_cursor: null, order: "" } }))) });
+  }));
+  return { asked, back };
+}
+
+test("a place reads who came there in the last days, and nobody's way", async () => {
+  const page = await load(), date = page.moment.dateOf, { asked } = byDate(page);
+  await show(page, { place: "place-flat" });
+  await vi.waitFor(() => act(async () => expect(asked.length).toBe(6)), 3_000);
+  await act(async () => new Promise((r) => setTimeout(r, 100)));
+  expect(asked.map((a) => [a.date, new URL(a.request.url).pathname.split("/").pop()]).sort()).toEqual([
+    ...[-3, -2, -1].map((d) => [date(d), "stays"]), ...["stays", "times-together", "trips"].map((list) => [date(0), list]),
+  ]);
+});
+
+test("quick steps through five days show the last of them alone, in whatever order they are answered", async () => {
+  const page = await load(), days = [-1, -2, -3, -4, -5], date = page.moment.dateOf;
+  await show(page, { who: people.theo.id });
+  await says("Theo");
+  const { asked } = byDate(page);
+  for (const day of days) await act(async () => page.moment.showDay(day));
+  expect(days.map((day) => asked.filter((a) => a.date === date(day)).map((a) => a.request.signal.aborted))).toEqual([...Array(4).fill([true, true, true]), [false, false, false]]);
+  expect([words().includes("Still loading: This day"), words().includes("Street")]).toEqual([true, false]);
+  for (const day of [-5, -1, -3, -2, -4]) {
+    await act(async () => { for (const a of asked.filter((a) => a.date === date(day))) a.go(); });
+    await says(`Street ${date(-5)}`);
+    expect(new Set(words().match(/Street [\d-]+/g))).toEqual(new Set([`Street ${date(-5)}`]));
+  }
+});
+
+test("today is read again once somebody is heard anew, a day gone by only when somebody begins or ends sharing", async () => {
+  const page = await load();
+  await show(page);
+  await says("Theo");
+  await act(async () => page.moment.showDay(-1));
+  await says("At Harbour Lane");
+  await settled();
+  const { asked } = byDate(page);
+  const read = async () => { await act(async () => new Promise((r) => setTimeout(r, 100))); return asked.splice(0).map((a) => (a.go(), a.date)).sort(); };
+  const [yesterday, today] = [-1, 0].map((d) => Array(3).fill(page.moment.dateOf(d)));
+  await positions(() => {});
+  expect(await read()).toEqual([]);
+  await positions((now) => { now.items[0]!.position!.taken_at = new Date().toISOString(); });
+  expect(await read()).toEqual(today);
+  await settled();
+  await positions((now) => { Object.assign(now.items.find((p) => p.person.id === people.mei.id)!, { sharing: "not_sharing", position: null, place: null, since: null }); });
+  expect(await read()).toEqual([...yesterday!, ...today!]);
+});
+
+test("a day with nothing in it is told from one that cannot be read, and what has no name is not given one", async () => {
+  const page = await load();
+  const days: Record<string, object[]> = {}, list = (of: string) => answering(page, new RegExp(`/${of}$`), (url) => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: url.searchParams.get("date") === page.moment.dateOf(0) ? [] : days[of] ?? [], complete: true, next_cursor: null, order: "" } })));
+  for (const of of ["stays", "trips", "times-together"]) list(of);
+  await show(page);
+  await says("Theo");
+  await act(async () => page.moment.showDay(-1));
+  await says("There is nothing to show for this day.");
+  expect(/can't be read|Not seen/.test(words())).toBe(false);
+  const iso = (hour: number) => new Date(page.moment.startOf(-2) + hour * 3_600_000).toISOString(), point = { latitude: 0, longitude: 0, accuracy_m: null };
+  days.stays = [{ id: "s", person: { id: people.theo.id, name: null }, place: null, point, since: iso(8), until: iso(9) }];
+  days.trips = [{ id: "t", person: { id: people.theo.id, name: null }, from_place: null, to_place: { id: null, name: "Tide Street", kind: null }, since: iso(9), until: iso(10), kind: "unknown", line: [{ ...point, taken_at: iso(9) }, { ...point, taken_at: iso(10) }] }];
+  await act(async () => page.moment.showDay(-2));
+  await quiet(page, { who: people.theo.id });
+  await says("Somewhere to Tide Street09:00 to 10:00");
+  expect([words().includes("Somewhere08:00 to 09:00"), /driving|train|by /i.test(words())]).toEqual([true, false]);
 });
 
 test("a day plays where no map can be drawn", async () => {

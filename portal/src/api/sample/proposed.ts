@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
-  Offer, Passkey, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
+  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Look, MapEvent, MapPlace,
+  Offer, Passkey, Read, ThreadExtra, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, Extras, SaidLine } from "../messages";
@@ -9,7 +9,7 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, sampleEvents, sampleGuess, samplePlace, samplePlaces, sampleRail, sampleStays, sampleTogether, sampleTrips } from "./days";
+import { peakMoment, sampleEvents, samplePlace, samplePlaces } from "./days";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -150,7 +150,6 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
 
 /* threads */
 
-const ofDay = <T>(list: Whole<T> | null): Read<Whole<T>> => (list ? read(list) : { outcome: "unavailable", when: clockNow().toISOString(), payload: null });
 /** Why a place is not changed: it is gone, not the viewer's, or changed since they saw it. */
 function notAsSeen(id: string, revision: number): Act | null {
   const place = samplePlaces().find((p) => p.id === id);
@@ -224,27 +223,12 @@ export const sampleProposed = {
     announce("conversation");
   },
 
-  /* What lies on the map. A day the sample does not hold cannot be read. */
+  /* What lies on the map. */
   async mapPlaces(): Promise<Read<Whole<MapPlace>>> {
     return read({ items: samplePlaces(), complete: true });
   },
   async mapEvents(): Promise<Read<Whole<MapEvent>>> {
     return read({ items: sampleEvents(), complete: true });
-  },
-  async stays(date: string): Promise<Read<Whole<Stay>>> {
-    return ofDay(sampleStays(date));
-  },
-  async trips(date: string): Promise<Read<Whole<Trip>>> {
-    return ofDay(sampleTrips(date));
-  },
-  async together(date: string): Promise<Read<Whole<Together>>> {
-    return ofDay(sampleTogether(date));
-  },
-  async rail(): Promise<Read<Rail>> {
-    return read(sampleRail());
-  },
-  async guess(): Promise<Read<Guess>> {
-    return read(sampleGuess());
   },
   async answerEvent(thread: string, answer: Answer): Promise<Act> {
     await pause(150);

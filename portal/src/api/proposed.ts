@@ -26,7 +26,7 @@ export type Draft = {
 
 /** Which step a running pass is at, in plain words; never its content. */
 
-/* What lies on the map besides people's positions, each a read of its own (docs/design/web/map.md). */
+/* What lies on the map and has no route yet, each a read of its own (docs/design/web/map.md). */
 
 /** Longitude, then latitude. */
 export type LngLat = [number, number];
@@ -55,22 +55,6 @@ export type MapEvent = {
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
 };
-type Coordinate = { latitude: number; longitude: number };
-/** A place as a day names it: without an id where only its street is known. */
-export type PlaceName = { id: string | null; name: string };
-/** A time somebody stayed somewhere, cut to the day asked for. No place where its name is not known, or not the viewer's to know. */
-export type Stay = { id: string; person: Person; place: PlaceName | null; since: string; until: string; coordinate: Coordinate | null };
-/** A trip between two stays with the positions received on it. By train, the stations its line passes, in the order it reaches them. */
-export type Trip = {
-  id: string; person: Person; from_place: PlaceName | null; to_place: PlaceName | null; since: string; until: string;
-  kind: "driving" | "train" | "unknown"; line: Coordinate[]; stations: { name: string; at: LngLat }[];
-};
-/** A time the people named stayed at one place together. */
-export type Together = { id: string; people: Person[]; place: PlaceName | null; since: string; until: string };
-/** The rail line rides are drawn on, and its stations. */
-export type Rail = { line: LngLat[]; stations: { name: string; at: LngLat }[] };
-/** Where the viewer usually goes at a time still to come today. */
-export type Guess = { place: string; about: string; why: string };
 
 export type Offer = {
   id: string;
