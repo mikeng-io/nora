@@ -4,7 +4,9 @@ and lets them in again, and nothing is restarted."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -14,15 +16,19 @@ import sqlalchemy as sa
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.engine import make_url
 
-from nora.app import bridge_outage
+from nora.app import bridge_outage, source_health
 from nora.app.bridge_queue import _LANES, BridgeRuntime, StreamReader
 from nora.app.runtime import BackgroundTasks
+from nora.app.source_health import AdapterHealthRecorder, record_messages_forever
 from nora.infra.sql.bridge_store import WORK_UNFINISHED
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import BRIDGE_WORK
+from nora.infra.sql.schema import BRIDGE_WORK, SOURCE_HEALTH
+from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.inspection import QueueInspector
 from nora.testing import ScriptedTurn
+from tests.infra.test_recorded_health_door import HEALTH
+from tests.infra.test_recorded_health_door import door as door
 from tests.integration.test_bridge_queue import (
     PLATFORM,
     _envelope,
@@ -320,3 +326,53 @@ async def test_health_names_what_is_away(bridge, harness, monkeypatch, caplog):
         assert (await runtime.health())["detail"] == "redis unavailable"
     # Only this one needs a restart, whatever else is away.
     assert (await runtime.health())["detail"] == "not running"
+
+
+@pytest.mark.parametrize(("work", "at_last"), [("ended", "unavailable"), ("goes_on", "ok")])
+async def test_the_status_page_never_says_ok_of_work_that_ended_in_an_outage(
+    bridge, harness, database, door, clean_pg_url, monkeypatch, work, at_last,
+):
+    """20 to 23 December: her process lived and her database came back, and nobody was answered."""
+    if work == "ended":  # as it was before `Outage`
+        async def ends(_self: Any, _worker: object, error: Exception) -> None:
+            raise error
+
+        monkeypatch.setattr(bridge_outage.Outage, "wait", ends)
+    monkeypatch.setattr(source_health, "SAMPLE_SECONDS", 0.05)
+    engine, behind = create_sql_engine(clean_pg_url), 600.0  # the outage lasts ten minutes
+    recorder = AdapterHealthRecorder(
+        log=SqlSourceHealthLog(engine), metrics=Metrics(), clock=lambda: time.time() - behind)
+
+    async def said() -> tuple[str, str | None]:
+        """What everyone signed in is told of her work: the outcome, and the state."""
+        answer = json.loads((await door.get(f"{HEALTH}/messages", "viewer"))[1])
+        return answer["outcome"], (answer["payload"] or {}).get("state")
+
+    async def recorded(outcome: str) -> bool:
+        async with engine.connect() as conn:
+            return await conn.scalar(sa.select(SOURCE_HEALTH.c.outcome).where(
+                SOURCE_HEALTH.c.source == "messages").order_by(
+                SOURCE_HEALTH.c.id.desc()).limit(1)) == outcome
+
+    try:
+        async with _running(bridge, harness) as (runtime, _, background):
+            background.spawn(record_messages_forever(runtime.health, recorder))
+            await _until(lambda: recorded("up"), "it is recorded as working")
+            await database.refuse()
+            await _until(lambda: _unwell(runtime), "health says so")
+            assert (await said())[0] == "unavailable", "the record itself is away"
+            behind = 0.0
+            await database.admit()
+            told = []
+
+            async def told_at_last() -> bool:
+                told.append(await said())
+                return told[-1] == ("ok", at_last)
+
+            await _until(told_at_last, f"the page says {at_last}")
+            if work == "ended":
+                told += [await said() for _ in range(5)]
+                assert ("ok", "ok") not in told and told[-1] == ("ok", "unavailable")
+                assert (await runtime.health())["detail"] == "not running"
+    finally:
+        await engine.dispose()
