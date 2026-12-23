@@ -371,7 +371,7 @@ export const hant: Catalogue = {
   "pictures.when": "發佈時間",
   "pictures.anyTime": "所有時間",
   "pictures.who": "相中人",
-  "pictures.onePerson": "一個人",
+  "pictures.onePerson": "已選的人",
   "pictures.none": "還沒有相片。",
   "pictures.more": "顯示更多",
   "pictures.all": "所有相片",

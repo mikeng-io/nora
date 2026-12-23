@@ -169,9 +169,12 @@ history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
   left.set(pageOf(fromLocation), scrollY);
-  // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to another wall.
-  if (fromLocation.pathname === "/pictures" && toLocation.pathname === "/pictures" && !(fromLocation.search as { open?: string }).open) left.set(pageOf(toLocation), scrollY);
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
+  if (fromLocation.pathname !== "/pictures" || toLocation.pathname !== "/pictures") return;
+  // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to the top of another wall.
+  const [from, to] = [fromLocation.search, toLocation.search] as { person?: string; open?: string }[];
+  if (!from!.open && !to!.open) left.set(pageOf(toLocation), scrollY);
+  else if (from!.open && !to!.open && from!.person !== to!.person) left.delete(pageOf(toLocation));
 });
 router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(pageOf(toLocation)) ?? 0));
 

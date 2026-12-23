@@ -37,4 +37,7 @@ test("whoever narrows the pictures stays where they are, and a name on an opened
   expect(await go({ person: "a" }, 120)).toBe(120);
   expect(await go({ person: "a", open: "x" }, 900)).toBe(900);
   expect(await go({ person: "b" }, 900)).toBe(0);
+  // Back from there the wall that was left is where it was, and the next name leads to the top again.
+  expect([await go({ person: "a", open: "x" }, 40), await go({ person: "a" }, 900), await go({ person: "a", open: "y" }, 900)]).toEqual([900, 900, 900]);
+  expect(await go({ person: "b" }, 900)).toBe(0);
 });

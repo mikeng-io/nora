@@ -371,7 +371,7 @@ export const hans: Catalogue = {
   "pictures.when": "发布时间",
   "pictures.anyTime": "所有时间",
   "pictures.who": "照片中的人",
-  "pictures.onePerson": "一个人",
+  "pictures.onePerson": "已选的人",
   "pictures.none": "还没有照片。",
   "pictures.more": "显示更多",
   "pictures.all": "所有照片",

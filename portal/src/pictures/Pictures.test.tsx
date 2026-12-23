@@ -232,7 +232,7 @@ test("what was found for other words is no answer to these, and one letter is a 
   const wall = () => [all(".shot").length > 0, all(".hangs[aria-busy=true]").length, all(".tacked").length];
   expect(wall()).toEqual([true, 0, 0]);
   await type("umbrellas");
-  expect(wall()).toEqual([true, 1, 0]);
+  expect([wall(), all("[role=status].sr").map((s) => s.textContent)]).toEqual([[true, 1, 0], ["Still loading: Pictures"]]);
   await act(async () => all(".picking .chip")[1]!.click());
   expect(wall()).toEqual([false, 0, 1]);
   await act(async () => all(".picking .chip")[1]!.click());
@@ -370,4 +370,23 @@ test("each unit has a wall of its own, on which nothing of the other is still as
   await look("umbrella");
   await press(all("nav .tag")[1]);
   expect([units()[1]![1], box.querySelector<HTMLInputElement>(".picking input")!.value, all(".shot a")[0]!.getAttribute("href")]).toEqual(["page", "", "/pictures?unit=unit-two&open=photo-1-2"]);
+});
+
+test("what an input method is still putting together is not looked for until it is a word", async () => {
+  await open("/pictures");
+  const field = box.querySelector<HTMLInputElement>(".picking input")!, asked = () => vi.mocked(mediaList).mock.calls.flatMap(([a]) => a.words ?? []);
+  const put = (words: string, isComposing: boolean) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, words); field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing })); });
+  await put("maau", true);
+  await read();
+  expect([field.value, asked()]).toEqual(["maau", []]);
+  await put("\u8c93", true);
+  await act(async () => void field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })));
+  await read();
+  expect(asked()).toEqual(["\u8c93"]);
+});
+
+test("a month from long ago can be picked once one of its pictures was read", async () => {
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.map((i, n, { length }) => (n === length - 1 ? { ...i, shared_at: "2019-06-15T08:00:00Z" } : i)) } });
+  await open("/pictures");
+  expect([...box.querySelector("select")!.options].at(-1)!.value).toBe("2019-06");
 });

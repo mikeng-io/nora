@@ -39,8 +39,9 @@ export default function PicturesPage({ search }: { search: Choosing }) {
 
 function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const { person, month, open } = search;
-  const [text, setText] = useState("");
-  const words = useDeferredValue(text.trim()), narrowed = !!(person || month || words);
+  const [text, setText] = useState(""), [settled, setSettled] = useState("");
+  // What an input method is still putting together is no word yet.
+  const words = useDeferredValue(settled.trim()), narrowed = !!(person || month || words);
   // Who is to be picked comes from all of them, so that whoever is no longer named is not offered either.
   const every = itemsOf(useInfiniteQuery(picturesQuery({ unit })).data);
   // While somebody types, what was found stays and pales, so that it does not come and go with every letter. For anybody else, for another month and where nothing was found it is no answer.
@@ -61,7 +62,7 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
       <div className="picking">
         <div className="search">
           <Search className="i" aria-hidden="true" />
-          <input className="input" type="search" aria-label={t("pictures.search")} placeholder={t("pictures.search")} maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="input" type="search" aria-label={t("pictures.search")} placeholder={t("pictures.search")} maxLength={200} value={text} onChange={(e) => { setText(e.target.value); if (!(e.nativeEvent as InputEvent).isComposing) setSettled(e.target.value); }} onCompositionEnd={(e) => setSettled(e.currentTarget.value)} />
         </div>
         <Select aria-label={t("pictures.when")} value={month ?? ""} onChange={(e) => to({ month: e.target.value })}>
           <option value="">{t("pictures.anyTime")}</option>
@@ -81,6 +82,7 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
       {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
       {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
       {pages.data && !items.length && !hasNextPage && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
+      {pages.isPlaceholderData && <p className="sr" role="status">{t("read.coming", { what: t("pictures.title") })}</p>}
       <div className="hangs" aria-busy={pages.isPlaceholderData || undefined}>
         {byMonth(items).map(([m, some]) => (
           <section className="month" key={m}>
@@ -94,7 +96,7 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
         <Look
           id={open} item={items[at]} search={search} before={items[at - 1]?.id} after={at < 0 ? undefined : items[at + 1]?.id}
           go={(id) => to({ open: id })}
-          afresh={() => setText("")}
+          afresh={() => { setText(""); setSettled(""); }}
           // Back leads to where it was opened from. An address that was opened by itself has nothing behind it.
           leave={() => (router.history.canGoBack() ? router.history.back() : to({ open: undefined }))}
         />
