@@ -252,7 +252,7 @@ store_timeout_seconds = 5
 [media]
 enabled = true
 encryption_key_env = "MEDIA_ENCRYPTION_KEY"
-max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling
+max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling; also the largest file the portal takes
 timeout_seconds = 8.0     # ingest-path timeout
 vision_model = "ollamacloud/glm-5.3-flash"
 vision_max_tokens = 16384
