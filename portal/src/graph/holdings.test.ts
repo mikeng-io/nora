@@ -47,7 +47,54 @@ test("nothing is shown of a picture that could not be read whole", async () => {
   nora.begin(matter());
   nora.silent = "shapes";
   const { page } = await look();
+  await pass(3_000);
   expect(page.getCurrentResult()).toMatchObject({ data: undefined, isError: true });
+});
+
+test("a part of the first read that fails once or twice is asked for again, and the picture is whole", async () => {
+  nora.begin(matter());
+  let failed = 0;
+  nora.broken = (asked) => "open" in asked && failed++ < 2;
+  const { page } = await look();
+  await pass(3_000);
+  const graph = page.getCurrentResult().data!.graph.get();
+  expect([failed >= 2, graph.whole, graph.knots.length]).toEqual([true, true, 6]);
+});
+
+test("a part of the first read that gets no answer at all is asked three times, not more", async () => {
+  nora.begin(matter());
+  let tries = 0;
+  nora.broken = (asked) => "open" in asked && !!++tries;
+  // Silence, which the cache would else ask over by itself.
+  nora.silence = true;
+  await look();
+  await pass(20_000);
+  expect(tries).toBe(3);
+});
+
+test("a part of the first read that cannot be had leaves the rest drawn and said to lack something, and is asked for later", async () => {
+  // The newest slice is the one without an end.
+  nora.begin([...matter(), said("older", 40)]);
+  nora.broken = (asked) => "since" in asked && !asked.until;
+  const { page } = await look();
+  await pass(3_000);
+  const held = page.getCurrentResult().data!;
+  expect(held.graph.get().whole).toBe(false);
+  expect(ids(held.graph.get().knots)).toContain("older");
+  expect(ids(held.graph.get().knots)).not.toContain("asked");
+  nora.broken = null;
+  await pass(130_000);
+  expect(held.graph.get().whole).toBe(true);
+  expect(ids(held.graph.get().knots)).toContain("asked");
+});
+
+test("that somebody may not read a part is not asked over", async () => {
+  nora.begin(matter());
+  nora.shut = 0;
+  const { page } = await look();
+  const shapes = nora.shapes.length;
+  await pass(3_000);
+  expect([page.getCurrentResult().isError, nora.shapes.length]).toEqual([true, shapes]);
 });
 
 test("what is still open is there however old it is, and what it rests on is read when it is opened", async () => {

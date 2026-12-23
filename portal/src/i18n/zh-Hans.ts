@@ -223,6 +223,7 @@ export const hans: Catalogue = {
   "graph.search": "搜索字词或名字",
   "graph.listPart": "这里能找到 Nora 相信的和打算做的，其他的话要在这里读取过才能找到，并不是全部。",
   "graph.older": "再看早一些的",
+  "graph.readingOlder": "正在读取更早的部分……",
   "graph.nothingFound": "没有匹配的内容。",
   "graph.nothing": "过去一年没有内容。你们聊天室里说的话，以及 Nora 从中得出的，都会出现在这里。",
   "graph.nothingLately": "最近几个月没有内容，正在读取更早的部分。",

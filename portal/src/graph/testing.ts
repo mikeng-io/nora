@@ -48,6 +48,10 @@ const fresh = {
   silent: null as "shapes" | "words" | null,
   /** Whether every question is refused, or those of the shape alone from so many hours before on. */
   refuses: false, shut: Infinity,
+  /** Which questions for the shape are not answered. */
+  broken: null as ((asked: HoldingsAsked) => boolean) | null,
+  /** Whether what is not answered says nothing at all, not even when it was tried. */
+  silence: false,
   /** How often it was asked at once, now and at most. */
   out: 0, most: 0,
 };
@@ -64,7 +68,7 @@ function answer(rows: Holding[], from: number, many: number, order = "at desc,id
   const short = order === "ids" && to < items.length;
   return ok<Holdings | null>({ items: sent, order, complete: nora.whole && !cut && !short && items.length === rows.length, next_cursor: to < items.length && !short ? String(to) : null });
 }
-const away = () => { throw new Unavailable(hours(0)); };
+const away = () => { throw new Unavailable(nora.silence ? undefined : hours(0)); };
 const unitOf = (r: Holding) => nora.units[r.id] ?? "unit";
 const taking = async () => {
   if (nora.refuses) throw new Refused();
@@ -79,7 +83,7 @@ export const answers = {
     const { rows } = nora;
     await taking();
     if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
-    if (nora.silent === "shapes") return away();
+    if (nora.silent === "shapes" || nora.broken?.(asked)) return away();
     const all = rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
       .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent" }));
     return answer(all, Number(asked.cursor ?? 0), Math.min(asked.limit, nora.page));

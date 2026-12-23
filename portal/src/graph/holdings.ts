@@ -23,6 +23,10 @@ const SIDE = SLICES + 1, AT_ONCE = 2;
 const GATHER = 20, REST = 5_000, LONGEST = 60_000;
 /** How long after one reading of all that is loaded the next may begin, in ms: so many times as long as that one took, but at least and at most this. */
 const SHARE = 20, APART = 60_000, FAR_APART = 600_000;
+/** How long it rests before a page of the first read is asked for again, each time, in ms: after the last of them it is left out. */
+const AGAIN = [500, 1_500];
+/** What another try may answer. That nobody is signed in, or that it may not be read, it will say again. */
+const passing = (error: unknown) => !(error instanceof SignedOut) && !(error instanceof Refused);
 
 export type Held = {
   graph: Store<Graph>;
@@ -81,15 +85,20 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     by(1);
     return () => by(-1);
   }
-  /** One question. Once the picture stands, one that fails is asked again after a while, for as long as somebody looks. */
+  /** One question. One that fails before the picture stands is asked again a few times; after that, after a while, for as long as somebody looks. */
   async function ask<T>(what: unknown, call: () => Promise<{ payload: T | null }>): Promise<T | null> {
     let better: (() => void) | undefined;
     try {
-      for (let rest = REST; ; rest = Math.min(LONGEST, rest * 2)) {
+      for (let rest = REST, tried = 0; ; rest = Math.min(LONGEST, rest * 2)) {
         try {
-          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: call, staleTime: 0, gcTime: 0 })).payload;
+          // Before the picture stands the tries are counted here, not by the cache too.
+          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: call, staleTime: 0, gcTime: 0, ...(!held && { retry: false }) })).payload;
         } catch (error) {
-          if (error instanceof SignedOut || error instanceof Refused || !looked()) throw error;
+          if (!held && passing(error) && tried < AGAIN.length) {
+            await new Promise((go) => setTimeout(go, AGAIN[tried++]));
+            continue;
+          }
+          if (!passing(error) || !looked()) throw error;
           better?.();
           better = says(error instanceof Part);
           await new Promise((go) => setTimeout(go, rest));
@@ -105,21 +114,30 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   /** Every row of some stretches, oldest first in each, and whether that is all. A few pages are read side by side, whichever unit they are of. */
   async function rows(stretches: Stretch[]): Promise<{ found: Found[]; whole: boolean }> {
     const parts = units.flatMap((unit) => stretches.map((stretch) => ({ unit, stretch, found: [] as Found[] }))), left = [...parts];
-    let whole = true;
+    let whole = true, answered = false, lost = 0, why: unknown;
     async function some() {
       for (let one; (one = left.shift());) {
-        for (let cursor: string | null = null; ;) {
-          const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: PAGE });
-          for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
-          if (!all(got) && !cuts(got!)) whole = false;
-          if (!held) coming.set(coming.get() + (got?.items.length ?? 0));
-          if (!(cursor = got?.next_cursor ?? null)) break;
+        try {
+          for (let cursor: string | null = null; ;) {
+            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: PAGE });
+            answered = true;
+            for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
+            if (!all(got) && !cuts(got!)) whole = false;
+            if (!held) coming.set(coming.get() + (got?.items.length ?? 0));
+            if (!(cursor = got?.next_cursor ?? null)) break;
+          }
+        } catch (error) {
+          // The first picture is drawn of what did come, and says that something is missing. Where nothing comes at all there is none.
+          if (held || !passing(error) || (!answered && ++lost >= SIDE)) throw error;
+          whole = false;
+          why = error;
         }
         one.found.reverse();
       }
     }
     // Once one cannot be read, nobody waits for the rest.
     await Promise.all(Array.from({ length: SIDE }, () => some().catch((error: unknown) => { left.length = 0; throw error; })));
+    if (!answered && why) throw why;
     return { found: parts.flatMap((p) => p.found), whole };
   }
   /** The days from one to another in slices that follow each other without a gap. The newest has no end. */
@@ -130,13 +148,16 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
 
   const [first, older] = await Promise.all([
     rows([...slices(-WINDOW, 0), { open: true }]),
-    // Whether there is anything to go back to.
-    Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }))),
+    // Whether there is anything to go back to. Where that cannot be asked there may be.
+    Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }).then(
+      (got) => !!got?.items.length || !all(got),
+      (error: unknown) => { if (!passing(error)) throw error; return true; },
+    ))),
   ]);
   const { graph, every, stale, enter, weave, drop: take } = weaver(zero, me);
   const drop = async (ids?: string[]) => { await take(ids); onward(); };
   whole = first.whole;
-  await weave(first.found, { since: older.some((o) => o?.items.length || !all(o)) ? -WINDOW : -FARTHEST, whole }, true);
+  await weave(first.found, { since: older.some(Boolean) ? -WINDOW : -FARTHEST, whole }, true);
 
   /** Those that a whole answer did not have, so they are not there, or not any more. */
   const gone = new Set<string>();
