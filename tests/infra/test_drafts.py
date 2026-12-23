@@ -594,10 +594,10 @@ async def test_an_ended_draft_is_kept_for_thirty_days_and_one_still_open_is_not_
     await world.say()
     world.now = T0 + KEPT_FOR - timedelta(seconds=1)
     waiting = await world.propose()
-    assert await world.drafts.prune_all(now=world.now) == 0
+    assert await world.drafts.prune_ended(now=world.now) == 0
     assert (await world.shown(ended))["state"] == "sent"
     world.now = T0 + KEPT_FOR
-    assert await world.drafts.prune_all(now=world.now) == 1
+    assert await world.drafts.prune_ended(now=world.now) == 1
     assert await world.shown(ended) is None
     assert (await world.shown(waiting))["state"] == "waiting"
 
@@ -697,5 +697,5 @@ async def test_every_change_tells_the_asker_alone(world, monkeypatch):
     await world.say()
     assert told == [draft_change(ADA)] * 6  # made, lapsed
     world.now += KEPT_FOR
-    await world.drafts.prune_all(now=world.now)
+    await world.drafts.prune_ended(now=world.now)
     assert told == [draft_change(ADA)] * 7  # both removed

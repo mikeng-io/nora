@@ -141,7 +141,7 @@ class SqlDrafts:
             await _change(conn, these, _D.state == "approved",
                           state="sent", claimed_at=now, settled_at=now)
 
-    async def prune_all(self, *, now: datetime | None = None) -> int:
+    async def prune_ended(self, *, now: datetime | None = None) -> int:
         """Remove the drafts that ended longer than `KEPT_FOR` ago."""
         ended = sa.func.coalesce(_D.settled_at, _D.claimed_at, _D.approved_at, _D.open_until)
         return await self._remove(ended <= (now or datetime.now(UTC)) - KEPT_FOR)
