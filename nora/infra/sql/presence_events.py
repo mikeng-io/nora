@@ -179,13 +179,12 @@ async def record_presence_events(
             graph_id = planes["graph_id"]
             if not healthy:
                 continue
-            if stimulate:
-                if is_news(event, observed_ms=observed_ms):
-                    await raise_presence_stimulus(
-                        conn, unit=unit, graph_id=graph_id, at=stim_at,
-                        subject_id=event.subject_id, kind=event.kind,
-                        emission=registration.emission,
-                    )
+            if stimulate and is_news(event, observed_ms=observed_ms):
+                await raise_presence_stimulus(
+                    conn, unit=unit, graph_id=graph_id, at=stim_at,
+                    subject_id=event.subject_id, kind=event.kind,
+                    emission=registration.emission,
+                )
             elif registration.emission.stimulates(PRESENCE_EVENT.name, event_kind=event.kind):
                 await queue_replay_input(conn, GraphStimulus(
                     unit, "presence_change", graph_id, stim_at, PRESENCE_EVENT.name,

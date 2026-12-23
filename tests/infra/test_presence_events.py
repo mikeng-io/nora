@@ -304,6 +304,9 @@ async def test_a_window_replay_finds_each_boundary_at_the_fix_that_showed_it_liv
         ("trip_began", 68), ("trip_ended", 74), ("stay_began", back),
     }
 
+    # It is an input for a history replay all the same, as a rebuild would make it.
+    assert len(await _ready(record)) == len(seen) + 1
+
     async with engine.begin() as conn:
         await conn.execute(sa.delete(GRAPH_STIMULUS))
         await conn.execute(sa.text(

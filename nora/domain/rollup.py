@@ -409,8 +409,7 @@ def colocations(
             saved_place_id=saved[0] if saved else None,
             at_home_of=tuple(at_home), homes_unknown=tuple(unknown),
             stay_count=len(spans),
-            # One person still there is not together with anyone.
-            open=sum(s.open and s.ended_ts >= end for s in spans) > 1,
+            open=any(ordered[e[0]].open and ordered[e[1]].open for e in group_edges),
             # The row's OWN newest evidence, never the unit's clock: a clock
             # stamp would rewrite every unit rollup row on every run.
             as_of_ms=max(s.ended_ts for s in spans),
