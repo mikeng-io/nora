@@ -114,6 +114,11 @@ shown nor sent while anyone else is signed in. One she would not take stays with
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 
+**The browser's own history holds no name and no words either.** A tab is called after the place
+that is open, never after a person, a room or a thread. A document alone is called by its title,
+because a saved print takes its name from there. What a chat shows of a link says that it leads to the
+portal, and nothing of what is behind it.
+
 How the portal looks on that device is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
 stays when they sign out.

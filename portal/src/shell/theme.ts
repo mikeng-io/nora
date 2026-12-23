@@ -11,6 +11,11 @@ function saved(): Theme {
 function apply(theme: Theme) {
   if (theme === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
+  // The browser's own bar takes the colour of the page, whatever the device asks for.
+  for (const bar of document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")) {
+    const { in: of } = bar.dataset;
+    bar.setAttribute("media", theme === "auto" ? `(prefers-color-scheme: ${of})` : theme === of ? "all" : "not all");
+  }
 }
 
 /** The colour scheme chosen on this device; it is a device setting, never Nora's. */

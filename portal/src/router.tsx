@@ -11,6 +11,7 @@ import { RoomPage } from "./rooms/RoomPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { Frame } from "./shell/Frame";
 import { Broken, NoPage } from "./shell/Lost";
+import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { Weave } from "./thread/Weave";
@@ -24,22 +25,23 @@ const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
-const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
+const root = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <><Weave /><Outlet /></>; } });
 
 /* Without signing in: sign-in, approving a client, and the fixed legal text. */
-const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", component: SignIn });
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", component: Approve });
-const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", component: () => <Legal page="privacy" /> });
-const terms = createRoute({ getParentRoute: () => root, path: "/terms", component: () => <Legal page="terms" /> });
+const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", staticData: { called: "signin.go" }, component: SignIn });
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, component: Approve });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
 
 /* Signed in: every place inside the frame. */
-const frame = createRoute({ getParentRoute: () => root, id: "frame", component: Frame });
+const frame = createRoute({ getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame });
 
 /** Which of their groups a page shows. */
 const ofUnit = (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {});
 const threads = createRoute({
   getParentRoute: () => frame,
   path: "/",
+  staticData: { called: "nav.threads" },
   validateSearch: ofUnit,
   component: function Threads() {
     return <ThreadsPage unit={threads.useSearch().unit} />;
@@ -48,6 +50,7 @@ const threads = createRoute({
 const thread = createRoute({
   getParentRoute: () => frame,
   path: "/threads/$id",
+  staticData: { called: "nav.threads" },
   component: function Thread() {
     const { id } = thread.useParams();
     return <ThreadPage key={id} id={id} />;
@@ -56,6 +59,7 @@ const thread = createRoute({
 const circle = createRoute({
   getParentRoute: () => frame,
   path: "/circle",
+  staticData: { called: "nav.circle" },
   validateSearch: (s: Record<string, unknown>): CircleSearch =>
     Object.fromEntries((["who", "place", "event", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
   component: function Circle() {
@@ -67,6 +71,7 @@ let before = "/";
 const graph = createRoute({
   getParentRoute: () => frame,
   path: "/graph",
+  staticData: { called: "nav.graph" },
   loader: () => GraphPage.preload?.(),
   validateSearch: (s: Record<string, unknown>): { row?: string; tell?: string } =>
     Object.fromEntries((["row", "tell"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
@@ -77,6 +82,7 @@ const graph = createRoute({
 const person = createRoute({
   getParentRoute: () => frame,
   path: "/people/$id",
+  staticData: { called: "nav.circle" },
   component: function Person() {
     const { id } = person.useParams();
     return <PersonPage key={id} id={id} />;
@@ -85,16 +91,18 @@ const person = createRoute({
 const room = createRoute({
   getParentRoute: () => frame,
   path: "/rooms/$id",
+  staticData: { called: "nav.circle" },
   component: function Room() {
     const { id } = room.useParams();
     return <RoomPage key={id} id={id} />;
   },
 });
-const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
-const music = createRoute({ getParentRoute: () => frame, path: "/music", validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
+const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
+  staticData: { called: "nav.documents" },
   loader: () => DocumentsPage.preload?.(),
   validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
   component: function Documents() {
@@ -104,6 +112,7 @@ const documents = createRoute({
 const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
+  staticData: { called: "nav.documents" },
   loader: () => DocumentPage.preload?.(),
   validateSearch: readingOf,
   component: function Document() {
@@ -112,11 +121,12 @@ const document_ = createRoute({
     return <DocumentPage key={id} id={id} version={version} slide={slide} />;
   },
 });
-const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
-const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
+const you = createRoute({ getParentRoute: () => frame, path: "/you", staticData: { called: "nav.you" }, component: YouPage });
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
 const manage = createRoute({
   getParentRoute: () => frame,
   path: "/manage",
+  staticData: { called: "nav.manage" },
   loader: () => ManagePage.preload?.(),
   validateSearch: (s: Record<string, unknown>): { view?: View } => { const view = VIEWS.find((v) => v === s.view && v !== "people"); return view ? { view } : {}; },
   component: function Manage() {

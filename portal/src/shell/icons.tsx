@@ -19,3 +19,14 @@ export function Arches() {
     </svg>
   );
 }
+
+/** Three loose threads, one of them knotted: what opens the places on a phone. */
+export function Strands() {
+  return (
+    <svg className="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6c4-2 6 2 10 .5S18 5 21 6M3 18c3 1 4-1 8-.5s6 2 10 0" />
+      <path d="M3 12h18" />
+      <circle cx="12" cy="12" r="3" style={{ fill: "var(--copper)", stroke: "none" }} />
+    </svg>
+  );
+}
