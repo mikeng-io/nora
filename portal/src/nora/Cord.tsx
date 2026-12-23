@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { drawn, turned, type Point } from "./way";
+import { flushSync } from "react-dom";
+import { course, drawn, type Station } from "./way";
 
-/** How far outside of the words it runs, how far from the edge of a phone at least, and where in what hangs on it the knot is. */
-const OUT = 14, CLEAR = 8, KNOT = { x: 32, y: -1 };
+/** How far outside of the words it runs, and how far from the edge of a phone at least. */
+const OUT = 14, CLEAR = 8;
 
 /** Her thread down her page. It leaves the rosette, carries what she can do, runs down beside the rest, and ends at the ways on.
     What it is led by says so in `data-on`; it lies behind all of it and says nothing by itself. */
@@ -11,29 +12,13 @@ export function Cord() {
   useLayoutEffect(() => {
     const el = svg.current!, page = el.parentElement!;
     const measure = () => {
-      const box = el.getBoundingClientRect(), left = Math.max(CLEAR - box.left, -OUT), right = Math.min(box.width + OUT, innerWidth - CLEAR - box.left), points: Point[] = [];
-      const lies = (e: Element) => { const r = e.getBoundingClientRect(); return { left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height }; };
-      const all = [...page.querySelectorAll<HTMLElement>("[data-on]")], of = (on: string) => all.filter((e) => e.dataset.on === on).map(lies);
-      const middle = (b: ReturnType<typeof lies>) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
-      const hooks = turned(of("hook").map((b) => ({ x: b.left + KNOT.x, y: b.top + KNOT.y }))), ends = of("end").map(middle), beside = ends.length > 1 && Math.abs(ends[0]!.y - ends[1]!.y) < 8;
-      for (const e of all) {
-        const b = lies(e);
-        if (e.dataset.on === "clasp") {
-          // On a phone her name stands under the clasp, so it goes past that as well.
-          const hail = lies(e.parentElement!);
-          points.push({ x: b.left + b.width * 0.1, y: b.top + b.height * 0.52, way: "down" }, { x: left, y: hail.top + hail.height, way: "down" });
-        }
-        if (e.dataset.on === "past") for (const y of [b.top + 16, b.top + b.height]) points.push({ x: left, y, way: "down" });
-        if (e.dataset.on === "hung") {
-          points.push(...hooks);
-          // Where the last row leads to the right, it comes back under all of it.
-          if (hooks.at(-1)?.way === "right") points.push({ x: b.left + b.width / 2, y: b.top + b.height + 8, way: "left" });
-        }
-      }
-      points.push(...ends.map((end) => ({ ...end, way: beside ? "right" as const : "down" as const })));
-      set({ d: drawn(points, { left, right }), from: points[0]?.y ?? 0 });
+      const box = el.getBoundingClientRect(), edge = { left: Math.max(CLEAR - box.left, -OUT), right: Math.min(box.width + OUT, innerWidth - CLEAR - box.left) };
+      const stations = [...page.querySelectorAll<HTMLElement>("[data-on]")].map((e): Station => { const b = e.getBoundingClientRect(); return { on: e.dataset.on as Station["on"], left: b.left - box.left, top: b.top - box.top, width: b.width, height: b.height }; });
+      const points = course(stations, edge);
+      set({ d: drawn(points, edge), from: points[0]?.y ?? 0 });
     };
-    const seen = new ResizeObserver(measure);
+    // While something opens the page grows with every picture, and a thread that came one later would leave its knots.
+    const seen = new ResizeObserver(() => flushSync(measure));
     measure();
     seen.observe(page);
     return () => seen.disconnect();

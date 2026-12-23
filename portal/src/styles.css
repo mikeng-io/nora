@@ -103,7 +103,7 @@ p.danger { color: var(--bad); }
 .cord stop { stop-color: var(--petal); } .cord stop:first-child { stop-opacity: 0; } .cord stop:last-child { stop-color: var(--copper); }
 .hail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
 .hail > [data-on] { display: grid; margin-left: -28px; }
-.hail > div { flex: 1 1 280px; min-width: 0; display: grid; justify-items: start; }
+.hail > div { flex: 1 1 280px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; justify-items: start; }
 .hail h1 { font-size: clamp(56px, 8vw, 104px); line-height: .92; letter-spacing: calc(-.045em * var(--tight)); margin-bottom: 14px; }
 .hail p { font-size: 17px; }
 .hail a { max-width: 44ch; margin-top: 2px; line-height: 1.5; }
@@ -127,22 +127,22 @@ p.danger { color: var(--bad); }
 .hung [aria-expanded=true] .bob { background: var(--indigo); border-color: var(--indigo); color: var(--p1); }
 .hung .why { grid-column: 1 / -1; }
 .within { margin-bottom: 40px; padding: 14px 20px; columns: 2 240px; column-gap: 32px; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); }
-.why .within li { position: relative; margin: 0; padding: 5px 0 5px 18px; break-inside: avoid; font-size: 14px; line-height: 1.45; }
+.why .within li { position: relative; overflow-wrap: anywhere; margin: 0; padding: 5px 0 5px 18px; break-inside: avoid; font-size: 14px; line-height: 1.45; }
 .within li::before { content: ""; position: absolute; left: 1px; top: 12px; width: 6px; height: 6px; border-radius: 99px; background: var(--copper); }
 @keyframes swing { 0%, 100% { rotate: 0deg; } 18% { rotate: 11deg; } 40% { rotate: -8deg; } 62% { rotate: 5deg; } 82% { rotate: -2deg; } }
 .about-her .sec { padding: 24px 0 0; }
-.knotted { display: grid; gap: 40px; margin-top: 16px; }
+.knotted { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; margin-top: 16px; }
 .knotted > li { position: relative; }
 .knots { position: absolute; left: -20px; top: 11px; display: grid; gap: 7px; }
 .knots i { width: 12px; height: 12px; border-radius: 99px; border: 2px solid var(--copper); background: var(--copper); }
 .knots[data-state=new] i { background: var(--canvas); }
 .knots[data-state=weakened] i { border-color: var(--p8); background: var(--p8); }
-.knotted > li > div { display: grid; justify-items: start; gap: 4px; }
-.knotted p { font: 550 clamp(22px, 3.4cqi, 30px)/1.22 var(--display); letter-spacing: calc(-.02em * var(--tight)); text-wrap: balance; overflow-wrap: anywhere; }
+.knotted > li > div { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; justify-items: start; gap: 4px; }
+.knotted p { font: 550 clamp(22px, 3.4cqi, 30px)/1.22 var(--display); letter-spacing: calc(-.02em * var(--tight)); text-wrap: balance; }
 .knotted p + span { margin-top: 6px; } .knotted span:not(.soft, .tag, .knots) { font-weight: 500; }
 .knotted .tag { margin-right: 10px; }
 .written { columns: 2 260px; column-gap: 40px; margin-top: 16px; }
-.written li { display: grid; gap: 2px; padding: 14px 0; border-bottom: 1px solid var(--p6); break-inside: avoid; }
+.written li { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 2px; padding: 14px 0; border-bottom: 1px solid var(--p6); break-inside: avoid; }
 .written b { font-weight: 600; }
 .onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 72px; }
 .onward a { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 16px 20px; border: 1px solid var(--p6); border-radius: 20px; background: var(--raised); transition: border-color .16s var(--in), box-shadow .24s var(--in); }

@@ -43,17 +43,29 @@ const inRooms = (...of: [unit: string, name: string][]) => client.setQueryData(q
 test("what she can do is told in a few groups, each with a line only where she has what it speaks of", async () => {
   can([{ group: "social" }, { group: "web", id: "web_search" }, { group: "web", id: "web_fetch" }, { group: "places", id: "location_read" }, { group: "jobs" }, { group: "tomorrow" as never }]);
   await show();
-  expect(said(".hung button")).toEqual(["Finds places", "Looks things upShe searches the web and reads what she finds.", "Works things out"]);
+  expect(said(".hung button")).toEqual(["Knows her way around", "Looks things upShe searches the web and reads what she finds.", "Works things out"]);
+});
+
+test("a public place is looked up only with a way to find one, and the web only by searching it", async () => {
+  // As it is with shared locations on and routes off, and with nothing but the posts of others to read.
+  can([{ group: "places", id: "place_read" }, { group: "places", id: "location_read" }, { group: "social", id: "social_read" }, { id: "math_run" }]);
+  await show();
+  expect(said(".hung button")).toEqual(["Knows her way around", "Works things out"]);
+  await act(async () => root.unmount());
+  client = newCache();
+  can([{ group: "places", id: "place_read" }, { group: "places", id: "route_search" }]);
+  await show();
+  expect(said(".hung button")).toEqual(["Knows her way aroundShe looks up where something is and when it opens."]);
 });
 
 test("opened, it says each thing in the words it is served with, by its title where there are none, and never by the name of the code", async () => {
-  can([{ group: "social", id: "social_search", description: "Searches a network." }, { group: "web", id: "web_search", title: "Search the web", description: null }, { group: "chat", id: "message_send" }]);
+  can([{ group: "social", id: "social_search", description: "Searches a network." }, { group: "web", id: "web_fetch", description: "Reads a page." }, { group: "web", id: "web_search", title: "Search the web", description: null }, { group: "chat", id: "message_send" }]);
   await show();
   const web = box.querySelectorAll<HTMLButtonElement>(".hung button")[1]!, list = () => document.getElementById(web.getAttribute("aria-controls")!)!;
   expect([web.getAttribute("aria-expanded"), list().hasAttribute("inert")]).toEqual(["false", true]);
   await act(async () => web.click());
   expect([web.getAttribute("aria-expanded"), list().hasAttribute("inert")]).toEqual(["true", false]);
-  expect([...list().querySelectorAll("li")].map((e) => e.textContent)).toEqual(["Search the web", "Searches a network."]);
+  expect([...list().querySelectorAll("li")].map((e) => e.textContent)).toEqual(["Reads a page.", "Search the web", "Searches a network."]);
   expect(box.textContent).not.toMatch(/web_search|social_search/);
   // One is open at a time.
   await act(async () => box.querySelector<HTMLButtonElement>(".hung button")!.click());
@@ -66,8 +78,8 @@ test("what she learned stands under the rooms it belongs to, by when she uses it
   await show();
   expect(said(".sec")).toEqual(["Hikers", "Flat · Garden"]);
   expect(said(".knotted li")).toEqual([
-    "When ferry-times.ferry timesNot used yetRests on 2 things she did or was told. Last changed 3 days ago.",
-    "Split billOften failsRests on 1 thing she did or was told. Last changed 3 days ago.",
+    "When ferry-times.ferry timesNewRests on 2 things she did or was told. Last changed 3 days ago.",
+    "Split billFailed more than it workedRests on 1 thing she did or was told. Last changed 3 days ago.",
   ]);
   expect([...box.querySelectorAll(".knots")].map((k) => k.childElementCount)).toEqual([2, 1]);
   expect(box.querySelector(".nothing")).toBeNull();
@@ -79,7 +91,7 @@ test("that she learned nothing is said once for all rooms, and only when each ha
   inRooms(["a", "Hikers"], ["b", "Flat"]);
   knows({ a: [], b: null, written: [skill("navigation", { kind: "authored" })] });
   await show();
-  expect(said(".nothing")).toEqual(["She has no skill of her own here yet. It takes doing the same thing more than once."]);
+  expect(said(".nothing")).toEqual(["There is no skill of her own to show you here yet. She learns one by doing the same thing more than once."]);
   await act(async () => root.unmount());
   client = newCache();
   inRooms(["a", "Hikers"], ["b", "Flat"]);
@@ -96,6 +108,18 @@ test("where Nora serves none of it yet, she herself and the ways on are there, w
   await show();
   expect([said("h1"), said("h2"), said(".note, .nothing, .tacked"), said(".unserved")]).toEqual([["Nora"], [], [], ["What she can do and what she has learned can't be shown here yet."]]);
   expect([...box.querySelectorAll(".onward a")].map((a) => a.getAttribute("href"))).toEqual(["/you", "/status"]);
+});
+
+test("the thread is drawn anew in the very picture in which the page grows, so that it never leaves its knots", async () => {
+  const told: (() => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class { constructor(tell: () => void) { told.push(tell); } observe() {} unobserve() {} disconnect() {} });
+  let down = 0;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return { left: 0, top: this.matches(".cord") ? 0 : down, width: 100, height: 100 } as DOMRect; });
+  await show();
+  const way = () => box.querySelector(".cord path")!.getAttribute("d"), before = way();
+  down = 40;
+  told.forEach((tell) => tell());
+  expect(way()).not.toBe(before);
 });
 
 const NEXT = '.hail a[href^="/threads/"]';
@@ -125,6 +149,6 @@ test("why she cannot answer stands beside it and leads to Status, and while she 
   expect(await why(part("model", "unavailable"), part("messages", "ok"))).toEqual(["Can't answer right now", "Her AI model is down."]);
   expect(await why(part("model", "degraded"), part("messages", "ok"))).toEqual(["Awake", "Her AI model is slow."]);
   // A part that has nothing to do with answering is told on Status alone.
-  expect(await why(part("model", "ok"), part("files", "unavailable"))).toEqual(["Awake", undefined]);
+  expect(await why(part("model", "ok"), part("files", "degraded"))).toEqual(["Awake", undefined]);
   await show();
 });

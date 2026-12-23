@@ -55,7 +55,7 @@ function Hail() {
   const why = health && state !== "silent" && faults(hers(atPresent(health, now))).find((f) => state !== "awake" || f.state === "degraded")?.parts[0];
   const next = all ? stepsAhead(items, now)[0] : undefined;
   return (
-    <div className="hail">
+    <div className="hail" data-on="hail">
       <span data-on="clasp"><Rosette size={260} /></span>
       <div>
         <h1>Nora</h1>

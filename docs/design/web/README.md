@@ -54,7 +54,7 @@ can read without signing in.
 
 **Nora's own page is about somebody, and is no catalogue.** It shows, in this order, how she is and
 what she does next for the one who looks; what she can do, in the few groups that people think in;
-what she learned with the people here, under the rooms where she uses it; what was written for her;
+what she learned with the people here, under the rooms of the group she learned it in; what was written for her;
 and the ways on to You and Status. One thread runs through all of it, from her rosette to those ways.
 What she learned is told large, by when she does it, with a knot on the thread for each time it rests on.
 A group and a skill that comes with Nora have the portal's own words. What a group is made of, and a
