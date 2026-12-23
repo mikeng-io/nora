@@ -158,11 +158,11 @@ class _World:
         assert status == 200
         return browser
 
-    async def second_account(self, name: str) -> str:
+    async def second_account(self, name: str, which: str = "second") -> str:
         """Another chat account of the person's own."""
         person = await self.bindings.person(name)
         assert person is not None
-        account = f"second-{name}"
+        account = f"{which}-{name}"
         await self.bindings.register(person=person, account=self._account(name, account))
         return account
 
@@ -627,6 +627,9 @@ async def test_a_proof_goes_with_the_account_it_came_through_and_so_does_what_it
     opened = world.stranger()
     await _sign_in(opened, first)
     let_in = await _add_passkey(opened, label="let in by the first")
+    await world.unlink(name, await world.second_account(name, "third"))
+    for stays in (first, let_in):
+        assert (await _sign_in(world.stranger(), stays))[0] == 200
     other = await world.through(name, second)
     await _prove(other, first)
     kept = await _add_passkey(other, label="through the other account")
