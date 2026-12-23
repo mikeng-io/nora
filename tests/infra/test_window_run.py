@@ -610,14 +610,14 @@ async def test_window_fails_closed_when_failed_review_retry_falls_past_last_grid
 
 
 async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
-    # tick=120s (last_tick=+240s), Observe 1-min tick publishes review_time at +300s, until=+330s.
+    # tick=120s (last_tick=+240s), Observe 1-min tick publishes a deadline at +300s, until=+330s.
     since = AT
-    review_at = since + timedelta(seconds=300)
+    due_at = since + timedelta(seconds=300)
     until = since + timedelta(seconds=330)
-    await _create_intention(scenario, "offgrid-review-intent", since, review_time=review_at)
+    await _create_intention(scenario, "offgrid-deadline-intent", since, deadline=due_at)
     cfg = _config(
         tick_seconds=120, quiet_seconds=1, cue_quiet_seconds=1,
-        max_age_seconds=1, cooldown_seconds=60, sweep_seconds=1,
+        max_age_seconds=1, cooldown_seconds=60,
     )
     clock = moving_semantic_clock(since)
     advances: list[tuple[datetime, str]] = []
@@ -628,14 +628,14 @@ async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
         advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
     )
 
-    assert (review_at, "clock_publication") in advances
+    assert (due_at, "clock_publication") in advances
     assert result.wakes == ()
     assert wake_pass.claimed == []
-    assert result.unclaimed_context == 1
+    assert result.unclaimed_context == 2  # the deadline and the outcome it settled
     async with scenario.engine.connect() as conn:
         published = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_STIMULUS).where(
-            GRAPH_STIMULUS.c.unit == UNIT, GRAPH_STIMULUS.c.kind == "review_time",
-            GRAPH_STIMULUS.c.graph_id == "offgrid-review-intent",
+            GRAPH_STIMULUS.c.unit == UNIT, GRAPH_STIMULUS.c.kind == "deadline",
+            GRAPH_STIMULUS.c.graph_id == "offgrid-deadline-intent",
         ))
     assert published == 1
 

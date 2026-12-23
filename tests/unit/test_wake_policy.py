@@ -143,7 +143,8 @@ def test_a_due_look_joins_the_next_wake_and_starts_one_only_after_the_sweep(kind
     assert decide_wake((*looks, item), WakeHistory(), NOW, policy, attempts=0).reason is None
     due, = signals(("deadline", 0))
     assert decide_wake((*looks, due), WakeHistory(), NOW, policy, attempts=0).reason == "clock"
-    assert looks[0] in claim_batch((*looks, due), policy, "default")
+    # They are older, yet a full batch keeps the deadline that started it.
+    assert claim_batch((*looks, due), policy, "default") == (*looks[:2], due)
 
 
 def test_live_config_waits_for_ten_items_or_a_day():

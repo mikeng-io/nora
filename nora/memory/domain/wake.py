@@ -323,12 +323,15 @@ def claim_batch(
 ) -> tuple[GraphStimulus, ...]:
     """Take the triggering group first, then the rest, each oldest first; keep arrival order.
 
+    Due looks come last in the triggering group: they are older than what started the wake.
     `eligible` is in arrival order. What the emission policy now withholds is left out.
     """
     eligible = [s for s in eligible if not policy.suppresses(s)]
     keys = [policy.rule_of(s) for s in eligible]
     triggering = [key == trigger_rule and rule.disposition != "ride_along" for key, rule in keys]
-    order = sorted(range(len(eligible)), key=lambda i: not triggering[i])
+    order = sorted(range(len(eligible)), key=lambda i: (
+        not triggering[i], eligible[i].kind in WAITING_CLOCK_KINDS,
+    ))
     return tuple(eligible[i] for i in sorted(order[:policy.batch_max]))
 
 
