@@ -16,11 +16,12 @@ const ABILITIES = [
   { id: "work", of: ["computer", "jobs", "other"], Icon: Monitor, needs: ["math_run", "subagent_create"] },
 ] as const satisfies { id: string; of: Tool["group"][]; Icon: ComponentType<{ className?: string }>; needs: string[] }[];
 
-/** The abilities that she has here, with what each is made of. A tool of a group that is not known yet goes with the last, and reading what others post is not yet looking things up. */
+/** The abilities that she has here, with what each is made of. A tool of a group that is not known yet goes with the last, and so does reading what others post where she cannot search the web. */
 export function abilities(tools: Tool[]) {
-  const at = (of: readonly string[], tool: Tool) => of.indexOf(tool.group), place = (tool: Tool) => ABILITIES.find(({ of }) => at(of, tool) >= 0) ?? ABILITIES.at(-1)!;
+  const at = (of: readonly string[], tool: Tool) => of.indexOf(tool.group), has = (needs: readonly string[]) => needs.every((id) => tools.some((tool) => tool.id === id));
+  const place = (tool: Tool) => ABILITIES.find(({ id, of, needs }) => at(of, tool) >= 0 && (id !== "web" || has(needs))) ?? ABILITIES.at(-1)!;
   return ABILITIES.map((ability) => {
     const hers = tools.filter((tool) => place(tool) === ability).sort((a, b) => at(ability.of, a) - at(ability.of, b));
-    return { ...ability, tools: hers, told: ability.needs.every((id) => hers.some((tool) => tool.id === id)) };
-  }).filter(({ id, tools: hers, told }) => (id === "web" ? told : hers.length));
+    return { ...ability, tools: hers, told: has(ability.needs) };
+  }).filter(({ tools: hers }) => hers.length);
 }

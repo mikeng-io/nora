@@ -4,11 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
-import { Unserved } from "../api/client";
+import { Unavailable, Unserved } from "../api/client";
 import { proposed, type Page, type Skill, type Tool } from "../api/proposed";
 import { q } from "../api/queries";
 import { ago, ok, page, people, rooms } from "../api/sample/common";
 import { askAgain, present } from "../shell/session";
+import { stirred } from "../thread/mood";
 import { NoraPage } from "./NoraPage";
 
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
@@ -24,7 +25,7 @@ beforeEach(() => {
   client = newCache();
   document.body.append((box = document.createElement("div")));
 });
-afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.restoreAllMocks(); health.of = undefined; vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.restoreAllMocks(); health.of = undefined; stirred.set(null); vi.unstubAllGlobals(); });
 
 async function show() {
   const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: NoraPage });
@@ -48,9 +49,11 @@ test("what she can do is told in a few groups, each with a line only where she h
 
 test("a public place is looked up only with a way to find one, and the web only by searching it", async () => {
   // As it is with shared locations on and routes off, and with nothing but the posts of others to read.
-  can([{ group: "places", id: "place_read" }, { group: "places", id: "location_read" }, { group: "social", id: "social_read" }, { id: "math_run" }]);
+  can([{ group: "places", id: "place_read" }, { group: "places", id: "location_read" }, { group: "social", id: "social_read", description: "Reads what others post." }, { id: "math_run" }]);
   await show();
   expect(said(".hung button")).toEqual(["Knows her way around", "Works things out"]);
+  // They are told all the same, with the rest.
+  expect(said("#can-work li")).toEqual(["Reads what others post.", "Does something."]);
   await act(async () => root.unmount());
   client = newCache();
   can([{ group: "places", id: "place_read" }, { group: "places", id: "route_search" }]);
@@ -137,7 +140,7 @@ test("her next step is told once every group of rooms was read, with the way to 
 });
 
 test("why she cannot answer stands beside it and leads to Status, and while she is well nothing does", async () => {
-  const part = (id: string, state: "ok" | "degraded" | "unavailable") => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null });
+  const part = (id: string, state: "ok" | "degraded" | "unavailable" | "unknown") => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null });
   const why = async (...parts: ReturnType<typeof part>[]) => {
     health.of = ok(page(parts, "id"));
     client = newCache();
@@ -150,5 +153,16 @@ test("why she cannot answer stands beside it and leads to Status, and while she 
   expect(await why(part("model", "degraded"), part("messages", "ok"))).toEqual(["Awake", "Her AI model is slow."]);
   // A part that has nothing to do with answering is told on Status alone.
   expect(await why(part("model", "ok"), part("files", "degraded"))).toEqual(["Awake", undefined]);
+  expect(await why(part("model", "unknown"), part("messages", "ok"))).toEqual(["State unknown", "Her AI model can't be checked."]);
+  // While she is seen to answer she is awake, and what nobody could tell of a part is no longer said.
+  stirred.set("spoke");
+  expect(await why(part("model", "unknown"), part("messages", "ok"))).toEqual(["Awake", undefined]);
+  stirred.set(null);
+  // Where she gives no answer at all, what was read of her before is no reason.
+  health.of = ok(page([part("model", "degraded")], "id"));
+  client = newCache();
   await show();
+  expect(box.querySelector('.hail a[href="/status"]')).not.toBeNull();
+  await act(async () => { client.getQueryCache().find({ queryKey: q.health.queryKey })!.setState({ status: "error", error: new Unavailable() }); await new Promise((r) => setTimeout(r)); });
+  expect([box.querySelector(".hail p")!.textContent, box.querySelector('.hail a[href="/status"]')]).toEqual(["Doesn't answer", null]);
 });
