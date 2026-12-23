@@ -28,7 +28,8 @@ export async function standing(resource: string): Promise<Statement[]> {
 /** Those who hold something within a place, some at a time, anyone first and then by name; or only those with some letters in their name. */
 export const holders = (within: string, named: string, cursor: string | null) =>
   // A name is never written into an address, for those are logged.
-  read(named ? api.POST("/v1/management/queries", { body: { collection: "subjects", within, q: named, cursor, person: null, ...most } }) : api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
+  // One path answers for every collection there is a search in, so what comes back is said to be of the one asked for.
+  read<Schemas["subjects.list"]>(named ? (api.POST("/v1/management/queries", { body: { collection: "subjects", within, q: named, cursor, person: null, ...most } }) as Promise<{ data?: Schemas["subjects.list"]; error?: unknown; response: Response }>) : api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
 
 /** Everybody who was given a management action within a place, with those statements alone. */
 export const keepers = (within: string) =>
