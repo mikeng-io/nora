@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
@@ -38,11 +38,14 @@ class HttpStatus(Enum):
 @dataclass(frozen=True)
 class HttpResult:
     """One answered call: the mapped status, the parsed JSON body when one
-    validated, and a machine-readable detail for the failure statuses."""
+    validated, a machine-readable detail for the failure statuses, and where an
+    answer the caller declared points: its `Location` and its `Link` (never logged)."""
 
     status: HttpStatus
     body: Any = None
     detail: str = ""
+    location: str | None = field(default=None, repr=False)
+    link: str | None = field(default=None, repr=False)
 
 
 async def request(
@@ -87,12 +90,15 @@ async def request(
         ) as response:
             status = response.status
             raw = await response.read()
+            location, link = response.headers.get("Location"), response.headers.get("Link")
     except (TimeoutError, aiohttp.ClientError, ConnectionError, OSError) as exc:
         return HttpResult(
             HttpStatus.UNAVAILABLE, detail=f"transport:{type(exc).__name__}"
         )
 
     if 300 <= status < 400:
+        if status in expected_map:  # read, never followed; its body is a page for a person
+            return HttpResult(expected_map[status], detail=f"status:{status}", location=location)
         return HttpResult(HttpStatus.UNAVAILABLE, detail=f"redirect:{status}")
 
     body: Any = None
@@ -105,4 +111,4 @@ async def request(
     mapped = expected_map.get(status)
     if mapped is None:
         return HttpResult(HttpStatus.UNAVAILABLE, body=body, detail=f"status:{status}")
-    return HttpResult(mapped, body=body, detail=f"status:{status}")
+    return HttpResult(mapped, body=body, detail=f"status:{status}", link=link)

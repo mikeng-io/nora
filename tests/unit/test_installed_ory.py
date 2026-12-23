@@ -16,7 +16,7 @@ import yaml
 from pydantic import ValidationError
 
 from nora.config_identity import IdentityBackendConfig
-from scripts import komodo_deploy, release_bundle
+from scripts import komodo_deploy, release_bundle, secret_delivery
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY_SECRETS = {
@@ -116,6 +116,46 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
         content = model["configs"][identifier]["content"].replace("$$", "$").encode()
         assert hashlib.sha256(content).digest() == hashlib.sha256(
             (ROOT / "deploy/ory" / source).read_bytes()).digest()
+
+
+@DOCKER_CLI
+def test_the_discord_file_changes_only_what_the_installed_kratos_needs(
+    release, tmp_path, monkeypatch,
+):
+    path, _, runtime, variables = release
+    control = tmp_path / "control"
+    control.mkdir()
+    monkeypatch.setattr(komodo_deploy, "__file__", str(control / "komodo_deploy.py"))
+    client = {"DISCORD_CLIENT_ID": "generated-id", "DISCORD_CLIENT_SECRET": "generated-secret"}
+    (runtime / "secret.toml").write_text("[credentials]\n" + "".join(
+        f'{name} = "{value}"\n' for name, value in (variables | ORY_SECRETS | client).items()))
+
+    def installed() -> dict:
+        prefix = ["docker", "compose", "-p", "ory-discord-model", "-f", str(path),
+                  *secret_delivery.prepare(runtime, {}, output_directory=control)]
+        return json.loads(komodo_deploy.run(
+            [*prefix, *komodo_deploy.ory_overlay(prefix, control), "config", "--format", "json"],
+            stage="render-discord", output=True))
+
+    without = installed()
+    (runtime / "compose.d").mkdir()
+    shutil.copy(ROOT / "deploy/ory/sign-in-discord.compose.yaml", runtime / "compose.d")
+    model = installed()
+
+    kratos = model["services"]["kratos"]
+    assert set(kratos["networks"]) == {"ory", "kratos-out"}
+    assert not model["networks"].pop("kratos-out").get("internal", False)
+    del kratos["networks"]["kratos-out"]
+    settings = {name: kratos["environment"].pop(name)
+                for name in set(kratos["environment"]) - set(
+                    without["services"]["kratos"]["environment"])}
+    # The way out is Kratos's alone, and nothing else of the installation moved.
+    assert model == without
+    [provider] = json.loads(settings["SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS"])
+    assert (provider["client_id"], provider["client_secret"]) == tuple(client.values())
+    assert provider["pkce"] == "force"
+    assert settings["SELFSERVICE_FLOWS_REGISTRATION_ENABLED"] == "false"
+    assert settings["SQA_OPT_OUT"] == "true"
 
 
 def _policy_mounts(model: dict) -> list[dict]:

@@ -57,6 +57,10 @@ class PersonDirectory(Protocol):
         unknown person, and aliases resolve before the read."""
         ...
 
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        """Every bound account on one platform whose person is active."""
+        ...
+
     async def canonical_person(self, person_id: str) -> str | None:
         """The surviving person id `person_id` resolves to through the alias
         chain, or `None` when no such person exists."""

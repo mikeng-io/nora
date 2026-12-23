@@ -226,6 +226,10 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
+  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
+  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
+  first. The door gives Kratos the accounts itself, at its start and every minute.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
   runner answers it. Every Nora runs these turns; no setting turns them off. They
   need a primary unit in the policy, and without one a message is unavailable and
