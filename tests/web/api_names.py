@@ -18,8 +18,9 @@ DESIGN = ROOT / "docs" / "design" / "api"
 
 #: Every name that departs from the vocabulary, with the reason it must. One that nothing needs
 #: any more is a fault as well. `field Shape.field` covers its name, its shape and its choices,
-#: and `shape Shape` the shape itself.
+#: `shape Shape` the shape itself, and `id Shape.field` the length of an id inside a body.
 EXCEPTIONS: dict[str, str] = {
+    "id About.id": "a thread's address holds its unit and its row: it is as long as a cursor",
     "filter graph/holdings open": "the design's one exception: thousands of rows, asked for whole",
     "filter graph/holdings ids": "the design's one exception: rows are named to get their words",
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
@@ -326,6 +327,11 @@ class _Reading:
             self._fault(where, f"what `{kind}` is about is its `subject`")
         for name, schema in fields.items():
             self._short_id(f"{where} {kind}", name, schema)
+            for shape in filter(None, self._refs(schema.get("items", schema))):
+                for inner, value in self._schemas[shape].get("properties", {}).items():
+                    before = len(self.faults)
+                    self._short_id(f"{shape}.{inner}", inner, value)
+                    self._unless_excepted(f"id {shape}.{inner}", before)
 
     def _read_back(self, where: str, operation: Mapping[str, Any]) -> None:
         envelope = operation["responses"]["200"]["content"]["application/json"]["schema"]

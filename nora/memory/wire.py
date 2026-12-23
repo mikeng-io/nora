@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable, Set
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -7,6 +8,7 @@ from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.domain.live import LiveSet
+from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
 from nora.domain.time_text import ZONE
@@ -89,12 +91,15 @@ from nora.memory.adapters.watch_results import (
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.app.asked_about import AskedAboutRows
 from nora.memory.app.condition_matcher import DeliveryAudiences
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.graph_clock import GraphClock
+from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.sightings import AdmittedSightings
+from nora.memory.app.threads import ThreadReads
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
@@ -126,6 +131,18 @@ def graph_query_engine(
     *, viewer_access: MemberAccess | None = None,
 ) -> SqlGraphQueryEngine:
     return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access)
+
+
+def asked_about(
+    graph: SqlGraphQueryEngine, *, bindings: BindingStore, viewer_access: MemberAccess,
+    primary_unit: Callable[[], str | None], screen: Callable[[str], str | None],
+) -> AskedAboutRows:
+    """The threads and rows a portal message may be asked about, over an engine that holds the
+    same `viewer_access`."""
+    shared: dict[str, Any] = {"graph": graph, "bindings": bindings,
+                              "viewer_access": viewer_access, "screen": screen}
+    return AskedAboutRows(threads=ThreadReads(**shared), holdings=HoldingReads(**shared),
+                          primary_unit=primary_unit, graph=graph)
 
 
 def tool_specs(deps):

@@ -1,6 +1,35 @@
 {
  "components": {
   "schemas": {
+   "About": {
+    "additionalProperties": false,
+    "description": "What the person had open when they wrote, by the id the API gives it: a thread's address, a\nholding's id, a person's, a place's or a document's. It is checked for its shape alone; Nora\nresolves it when she takes the message up, under what the person may see.",
+    "properties": {
+     "id": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "thread",
+       "person",
+       "place",
+       "document",
+       "row"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "id"
+    ],
+    "title": "About",
+    "type": "object"
+   },
    "AccountItem": {
     "description": "One platform account bound to the asking person: carries no identifier.",
     "properties": {
@@ -1655,6 +1684,45 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MessageAbout": {
+    "description": "What a person's portal line was asked about, as it was sent.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "thread",
+       "person",
+       "place",
+       "document",
+       "row"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called now: a thread's sentence, a row's words or a document's title, cut short; null when the reader may not see it, it is gone, it has no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has none; a document has one wherever the reader may read it. A person and a place have no name here yet.",
+      "title": "Name"
+     }
+    },
+    "required": [
+     "kind",
+     "id"
+    ],
+    "title": "MessageAbout",
+    "type": "object"
+   },
    "MessageAnswer": {
     "description": "Where the answer a person's portal line is owed stands; never why it ended.",
     "properties": {
@@ -1717,6 +1785,17 @@
    "MessageItem": {
     "description": "One line of the direct room that was read: the viewer's or Nora's.",
     "properties": {
+     "about": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageAbout"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "answer": {
       "anyOf": [
        {
@@ -7062,6 +7141,17 @@
     "additionalProperties": false,
     "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
     "properties": {
+     "about": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/About"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "id": {
       "format": "uuid",
       "title": "Id",

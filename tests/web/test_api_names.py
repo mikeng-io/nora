@@ -117,6 +117,9 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
     "an id of a body that is too long": (
         _put("intake_operations.dispute", "subject", {"type": "string", "maxLength": 256}),
         "the id `subject` has at most 128"),
+    "an id inside a body's own shape that is too long": (
+        _put("ReplyTo", "unit", {"type": "string", "maxLength": 256}),
+        "ReplyTo.unit: the id `unit` has at most 128"),
     "another word for a name": (_rename("IdentityItem", "name", "display_name"), "call it `name`"),
     "a person of a route's own": (_own_person, "use `PersonRef` or `RoomRef`"),
     "a person of a route's own that says more": (
@@ -254,7 +257,8 @@ def test_what_the_vocabulary_allows_is_no_fault(add: Callable[[Document], None])
     (_own_person, "shape MusicPerson"),
     (_put("ThreadItem", "owner", _TEXT), "field ThreadItem.owner"),
     (_put("ClaimItem", "tone", {"type": "string", "enum": ["Warm"]}), "field ClaimItem.tone"),
-], ids=["a shape", "a field", "a choice"])
+    (_put("ReplyTo", "unit", {"type": "string", "maxLength": 256}), "id ReplyTo.unit"),
+], ids=["a shape", "a field", "a choice", "an id"])
 def test_an_exception_that_is_written_down_holds(
     break_it: Callable[[Document], None], key: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

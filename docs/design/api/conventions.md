@@ -63,7 +63,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
   below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
   and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
   has at most 128 characters. A direct room has no id, so its holder names it by the closed word
-  for which of theirs it is.
+  for which of theirs it is. A thread's id is its address, which holds its unit: where a message
+  names what it is about, an id is as long as a cursor may be.
 
 | what | is called | shape |
 |---|---|---|

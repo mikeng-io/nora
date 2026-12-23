@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
+from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem, installations_route
@@ -411,22 +412,20 @@ def public_routes(
                 screen=screen, room_label=room_label, primary_room=primary_room,
             )
         )
-    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
-        if direct_access is None or primary_unit is None or transcript is None or screen is None:
-            raise ValueError(
-                "direct_access, primary_unit, transcript and screen must be provided together"
-            )
-        routes.append(messages_route(
-            access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
-            turns=owed_turns,
-        ))
+    graph = None
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        graph = thread_graph(access)
         routes += _member_graph_routes(
-            graph=thread_graph(access), access=access, bindings=bindings, screen=screen,
+            graph=graph, access=access, bindings=bindings, screen=screen,
             room_label=room_label, primary_room=primary_room, herself=herself)
+    routes += _message_routes(
+        direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
+        screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
+        bindings=bindings, topology=topology, authority=authority,
+    )
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
@@ -434,6 +433,27 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _message_routes(
+    *, direct_access: DirectAccess | None, primary_unit: Callable[[], str | None] | None,
+    transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
+    owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
+    bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """A person's own messages with Nora, or none where the door has no transcript."""
+    if direct_access is None and transcript is None and owed_turns is None:
+        return ()
+    if direct_access is None or primary_unit is None or transcript is None or screen is None:
+        raise ValueError(
+            "direct_access, primary_unit, transcript and screen must be provided together"
+        )
+    return (messages_route(
+        access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+        turns=owed_turns, about_names=door_names(
+            graph=graph, documents=documents, bindings=bindings, topology=topology,
+            authority=authority, primary_unit=primary_unit, screen=screen),
+    ),)
 
 
 def _member_graph_routes(

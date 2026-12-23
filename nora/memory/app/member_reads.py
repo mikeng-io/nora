@@ -21,6 +21,8 @@ from nora.memory.domain.query_engine import (
 
 T = TypeVar("T")
 
+NORA = "nora"
+
 _REASONING = frozenset({"told", "deduced", "induced", "abduced"})
 _ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
 
@@ -88,6 +90,24 @@ def row_identities(row: GraphRow) -> Iterable[str]:
 def row_people(row: GraphRow, people: Mapping[str, ActivePerson]) -> tuple[ActivePerson, ...]:
     found = (people[p] for p in row_identities(row) if p in people)
     return tuple({person.id: person for person in found}.values())
+
+
+def owed_to(row: GraphRow, people: Mapping[str, ActivePerson]) -> str | None:
+    """Whom an intention is owed to: a person's id or `nora`; None when they cannot be named."""
+    raw = _owed(row)
+    return raw if raw == NORA else people[raw].id if raw in people else None
+
+
+def _owed(row: GraphRow) -> str:
+    raw = (row.image or {}).get("owed_to") if row.kind == "intention" else None
+    return raw if isinstance(raw, str) else ""
+
+
+def named_people(row: GraphRow) -> Iterable[str]:
+    """Everyone a row's shape names: `row_identities`, and whom an intention is owed to."""
+    yield from row_identities(row)
+    if (raw := _owed(row)) and raw != NORA:
+        yield raw
 
 
 def reasoning(row: GraphRow) -> str | None:
