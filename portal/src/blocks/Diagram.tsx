@@ -29,9 +29,11 @@ export function passive(source: string): Element | null {
 
 /** A colour of the page in the theme that is drawn for, which on paper is not the page's own. */
 export const token = (name: string) => {
-  const probe = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true }));
+  const probe = Object.assign(document.createElement("i"), { hidden: true });
+  // Before it is on the page: the glass watches that for a change of theme.
   probe.dataset.theme = isDark() ? "dark" : "light";
   probe.style.color = `var(${name})`;
+  document.body.append(probe);
   const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g)!.map(Number) as [number, number, number];
   probe.remove();
   return `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
