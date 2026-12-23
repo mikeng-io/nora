@@ -9,7 +9,7 @@ import logging
 import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -27,10 +27,11 @@ from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
+from .app.telegram_inside import TelegramInside
 from .app.work_door import PORT as WORK_DOOR_PORT
 from .app.work_door import WorkDoorProcess
 from .app.work_upkeep import keeps_horizons
-from .config import ConfigError
+from .config import Config, ConfigError
 from .infra.queue_message import unwrapped
 from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
@@ -68,7 +69,11 @@ def _read_config(path: Path) -> bytes:
     return Path(path).expanduser().resolve().read_bytes()
 
 
-async def build_app(config_path: Path, *, loops: bool = True) -> App:
+async def build_app(
+    config_path: Path, *, loops: bool = True,
+    beside: Callable[[Config], Awaitable[None]] | None = None,
+) -> App:
+    """`beside` opens what composing Nora already asks for in this process."""
     try:  # one read: the bytes parsed are the bytes the boot revision records
         source = await asyncio.to_thread(_read_config, config_path)
         cfg = config.load(config_path, source=source, starting=True)
@@ -102,6 +107,8 @@ async def build_app(config_path: Path, *, loops: bool = True) -> App:
         cfg.obs.tracing, service_name="nora", service_version=_release,
         environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
+    if beside is not None:
+        await beside(cfg)
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
     except ModelChoiceError as exc:
@@ -455,14 +462,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def work_door_process(config_path: Path, *, port: int, **ports: int) -> WorkDoorProcess:
+async def work_door_process(
+    config_path: Path, *, port: int, telegram: TelegramInside | None = None, **ports: int,
+) -> WorkDoorProcess:
     """Nora composed without her loops, behind the door that asks her for work."""
-    app = await build_app(config_path, loops=False)
+    telegram = telegram or TelegramInside()
+    app = None
     try:
-        return WorkDoorProcess(
-            app.cfg, app.deps, app.services, unwrap=unwrapped, port=port, **ports)
-    except StartupError:
-        await app.shutdown()
+        app = await build_app(config_path, loops=False, beside=telegram.open)
+        return WorkDoorProcess(app.cfg, app.deps, app.services, unwrap=unwrapped, port=port,
+                               telegram=telegram, **ports)
+    except BaseException:
+        if app is not None:
+            await app.shutdown()
+        await telegram.close()
         raise
 
 

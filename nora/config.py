@@ -43,6 +43,7 @@ from nora.config_plugins import (
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
+from nora.config_telegram import TelegramPlatformConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
@@ -127,17 +128,6 @@ class InstagramPlatformConfig(BaseModel):
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
     mode: Literal["direct", "bridge"] = "direct"
-    account_key: str = "default"
-
-
-class TelegramPlatformConfig(BaseModel):
-    """Telegram runs only through its bridge, which holds the bot token; the app never does."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    base_url: str = "http://telegram-bridge:18094"
-    mode: Literal["bridge"] = "bridge"
     account_key: str = "default"
 
 

@@ -19,6 +19,7 @@ from aiohttp import web
 from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
 from nora.app.startup import StartupError
+from nora.app.telegram_inside import TelegramInside
 from nora.app.work_upkeep import Upkeep
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
@@ -189,7 +190,7 @@ class WorkDoorProcess:
 
     def __init__(
         self, cfg: Any, deps: Any, services: Services, *, unwrap: Unwrap, port: int,
-        private_port: int = PRIVATE_API_PORT,
+        private_port: int = PRIVATE_API_PORT, telegram: TelegramInside,
     ) -> None:
         for name in ("subagent", "computer"):
             if getattr(cfg, name).enabled:
@@ -198,6 +199,7 @@ class WorkDoorProcess:
                     "and the work door keeps none")
         self.deps, self._unwrap, self._asked = deps, unwrap, port
         self._services, self._private_port = services, private_port
+        self._telegram = telegram
         self._token = cfg.credentials.get(OPERATOR_TOKEN_ENV, "")
         self.private: web.AppRunner | None = None
         self._door = WorkDoor(
@@ -218,6 +220,7 @@ class WorkDoorProcess:
         app.router.add_post(WORK_PATH, self._work)
         self.private = await open_private_door(
             self.deps, token=self._token, services=self._services, port=self._private_port)
+        await self._telegram.listen(self.deps.bridge_runtime.store)
         self._runner = await serve(app, self._asked, host=HOST)
         log.info("work door listening on port %s", self.port)
 
@@ -231,6 +234,7 @@ class WorkDoorProcess:
         await asyncio.gather(*self._calls, return_exceptions=True)
         await self.deps.wake_poller.stop()
         await close_dependencies(self.deps, health_runner=self._runner, api_runner=self.private)
+        await self._telegram.close()
 
     async def _live(self, _request: web.Request) -> web.Response:
         return web.json_response({"live": True})
