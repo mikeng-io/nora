@@ -37,7 +37,8 @@ HOST, PORT = "127.0.0.1", 9112
 SETTLE_SECONDS = 5.0
 #: Between two tries for work that is due but that another call is just taking.
 _RETRY_SECONDS = 0.25
-#: One try to bring back a platform that did not answer when this process started.
+#: One try to bring back a platform that did not answer when this process started, and the rest
+#: after it, so that a sweep over its rooms waits for it once.
 _PLATFORM_SECONDS = 10.0
 
 State = Literal["done", "later", "unavailable"]
@@ -76,6 +77,7 @@ class WorkDoor:
         self._deps, self._nudges, self._settle = deps, nudges, settle_seconds
         self._upkeep = upkeep
         self._rooms = deps.bridge_runtime.runner
+        self._away_until: dict[str, float] = {}
         reminders, jobs = deps.proactive_poller, deps.job_results.poller
         self._kinds = {
             WorkKind.ROOM: _Kind(self._room, self._room_left),
@@ -98,7 +100,6 @@ class WorkDoor:
             asked = self._kinds[kind]
             try:
                 await self._deps.config_reload.apoll()
-                await self._recover_platforms()
                 await asked.look(key)
             finally:
                 await self._deps.background.drain()
@@ -147,7 +148,7 @@ class WorkDoor:
     async def _room(self, key: str) -> None:
         """The room's arrivals in order, then at most one turn; soon-due work is waited for."""
         platform, _, conversation = key.partition(":")
-        if platform != PORTAL and not self._deps.registry.is_live(platform):
+        if platform != PORTAL and not await self._live(platform):
             raise PlatformAwayError(platform)
         until = monotonic() + self._settle
         while True:
@@ -170,10 +171,15 @@ class WorkDoor:
             platform, conversation)
         return due
 
-    async def _recover_platforms(self) -> None:
-        with suppress(TimeoutError):
-            async with asyncio.timeout(_PLATFORM_SECONDS):
-                await self._deps.registry.recover_forever()
+    async def _live(self, platform: str) -> bool:
+        registry = self._deps.registry
+        if (platform in registry and not registry.is_live(platform)
+                and monotonic() >= self._away_until.get(platform, 0.0)):
+            with suppress(TimeoutError):
+                async with asyncio.timeout(_PLATFORM_SECONDS):
+                    await registry.recover(platform)
+            self._away_until[platform] = monotonic() + _PLATFORM_SECONDS
+        return bool(registry.is_live(platform))
 
 
 class WorkDoorProcess:

@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import re
 import tomllib
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 
@@ -54,24 +56,9 @@ async def make(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_conf
     return world
 
 
-#: Every place where Nora starts work that runs beside her, whatever the settings turn on.
-STARTED_AT_HOME = {
-    "heartbeat", "runtime.event_loop_lag_loop", "record_model_forever",
-    "deps.proactive_poller.run", "deps.graph_observe.run", "deps.owed_readings.run",
-    "runtime.prune_loop", "deps.otp.send_forever", "notice_sender().send_forever",
-    "deps.drafts.send_forever", "self._record_revisions", "self._update_last_event_age",
-    "self._adopt_pending", "runtime.graph_embed_loop", "deps.wake_poller.run", "activity.run",
-    "deps.social_poller.run", "beside.run", "deps.story_expiry.run", "loop.run",
-    "runtime.computer_sweep_loop", "runtime.computer_probe_loop", "runtime.debounce_sweep_loop",
-    "bridge.run", "bridge.inspect_forever", "record_messages_forever",
-    "deps.managed_services.run_reconciliation", "deps.onboarding.run",
-    "self.deps.registry.recover_forever",
-    # In `nora.app`: what composition starts, and what the parts above start in turn.
-    "keep_leases", "compute_poller.run", "_tell_about_lost_jobs", "_presence_preflight",
-    "reload_files.run", "_persist_discovered_rooms", "channel_directory.run",
-    "summons_consumer.run", "self.run", "supervise_adapter", "computer_sweep_loop",
-    "computer_queue_loop", "computer_browser_sweep_loop", "self._engagement.run",
-}
+#: Every place in the source that starts work beside her, one a line: the file, what it starts and
+#: every condition around it. A line changes only when a home start is meant to.
+STARTED_AT_HOME = Path(__file__).with_name("home_start_sites.txt")
 
 #: What then runs, and how many of each, with three bridges and every setting on that needs no
 #: service the test lacks: those are managed identity, the computer, cards, recognition and MCP.
@@ -97,13 +84,41 @@ def _named(call: ast.expr) -> str:
     return f"{_named(call.func)}()" if isinstance(call, ast.Call) else ast.unparse(call)
 
 
-def _started_in_the_source() -> set[str]:
+def _starts(call: ast.Call) -> str | None:
+    """What this call starts: the work it spawns, or the part it hands the background to."""
+    if not call.args:
+        return None
+    if _named(call.func).split(".")[-1] in ("spawn", "loop") and isinstance(call.args[0], ast.Call):
+        return _named(call.args[0].func)
+    handed = any(re.fullmatch(r".*\bbackground(\.spawn)?", ast.unparse(arg)) for arg in call.args)
+    return _named(call.func) if handed else None
+
+
+def _sites(node: ast.AST, around: tuple[str, ...] = ()) -> Iterator[str]:
+    if isinstance(node, ast.Call) and (started := _starts(node)):
+        yield " ".join((started, *around))
+    for name, value in ast.iter_fields(node):
+        within = around
+        if isinstance(node, ast.If) and name in ("body", "orelse"):
+            within += (f"{'if' if name == 'body' else 'unless'} {ast.unparse(node.test)}",)
+        elif isinstance(node, ast.For) and name == "body":
+            within += (f"for each of {ast.unparse(node.iter)}",)
+        held = value if isinstance(value, list) else [value]
+        for at, child in enumerate(held):
+            if isinstance(child, ast.AST):
+                yield from _sites(child, within)
+            # What follows a guard that returns runs only where the guard did not hold.
+            if (isinstance(child, ast.If) and at + 1 < len(held)
+                    and isinstance(child.body[-1], ast.Return) and not child.orelse):
+                within += (f"unless {ast.unparse(child.test)}",)
+
+
+def _started_in_the_source() -> str:
     source = Path(nora.__file__).parent
-    return {_named(node.args[0].func)
-            for path in (source / "__main__.py", *(source / "app").glob("*.py"))
-            for node in ast.walk(ast.parse(path.read_text()))
-            if isinstance(node, ast.Call) and _named(node.func).split(".")[-1] in ("spawn", "loop")
-            and node.args and isinstance(node.args[0], ast.Call)}
+    return "".join(f"{line}\n" for line in sorted(
+        f"{path.relative_to(source)}: {site}"
+        for path in (source / "__main__.py", *(source / "app").glob("*.py"))
+        for site in _sites(ast.parse(path.read_text()))))
 
 
 def _tasks_beside(before: set[asyncio.Task]) -> Counter[str]:
@@ -116,7 +131,7 @@ def _tasks_beside(before: set[asyncio.Task]) -> Counter[str]:
 async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch, redis_client):
     """A task left out at home raises nothing, so each is named here: a new one is added on
     purpose, and a missing one is a fault."""
-    assert _started_in_the_source() == STARTED_AT_HOME
+    assert _started_in_the_source() == STARTED_AT_HOME.read_text()
     at = redis_client.connection_pool.connection_kwargs
     monkeypatch.setenv("NORA_REDIS_URL", f"redis://{at['host']}:{at['port']}/0")
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
