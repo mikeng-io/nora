@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
-from nora.domain.mobility import DWELL_CAP_MS
+from nora.domain.mobility import CHUNK_GAP_MS
 from nora.domain.past_days import (
     AudienceSpan,
     EpisodeTarget,
@@ -38,6 +38,7 @@ from nora.location.domain.days import (
     Told,
     allowed_times,
     past_days,
+    reaching,
     staying_now,
     together,
     told,
@@ -182,22 +183,27 @@ class PastDayReads:
             EpisodeTarget(p.person_id, p.subject_ids, circle, unit)
             for p in people.values() for circle in p.circles for _, unit in p.rooms
         }, key=_target_order)
-        oldest = min(_ms(position.taken_at) for position in recent.values()) - DWELL_CAP_MS
-        found = await self._sources.episodes.episodes(asked, oldest - 1, _ms(now), trips=False)
-        start = max(min((row.started_ms for row in found.stays), default=oldest),
-                    _ms(now - _SINCE_WITHIN))
+        taken = {one: _ms(recent[one].taken_at) for one in people}
+        found = await self._sources.episodes.episodes(
+            asked, min(taken.values()) - CHUNK_GAP_MS - 1, _ms(now), trips=False)
+        reached = {one: reaching(
+            (row for row in found.stays if row.person_id == one),
+            (recent[one].latitude, recent[one].longitude), at) for one, at in taken.items()}
+        # Each person's positions are read from the beginning of their own stay only.
+        begun = {one: max(min(row.started_ms for row in holding or ended),
+                          _ms(now - _SINCE_WITHIN))
+                 for one, (holding, ended) in reached.items() if holding or ended}
+        start = min(*taken.values(), *begun.values(), _ms(now))
         spans = await self._sources.audiences(
             sorted({room for p in people.values() for room, _ in p.rooms}), start, _ms(now) + 1)
         asker = everyone.get(viewer) or await self._asker(viewer)
-        times = await self._told(asker, people, spans, now, start, _ms(now) + 1)
+        times = await self._told(asker, people, spans, now, start, _ms(now) + 1, begun)
         out: dict[str, StayingNow] = {}
         unread: set[str] = set()
-        for person_id, person in people.items():
-            position = recent[person_id]
+        for person_id in people:
             staying, unknown = staying_now(
-                person, (row for row in found.stays if row.person_id == person_id),
-                times[person_id], (position.latitude, position.longitude),
-                _ms(position.taken_at), reached=found.reached.get(person_id))
+                *reached[person_id], times[person_id], taken[person_id],
+                reached=found.reached.get(person_id))
             if staying is not None:
                 out[person_id] = staying
             elif unknown or person_id in unsure:
@@ -297,6 +303,7 @@ class PastDayReads:
     async def _told(
         self, asker: PastPerson, people: Mapping[str, PastPerson],
         spans: Sequence[AudienceSpan], now: datetime, from_ms: int, to_ms: int,
+        seen_from: Mapping[str, int] | None = None,
     ) -> dict[str, Told]:
         """Of each person, when all of it holds: granted, shared and read."""
         kept = _ms(now - self._sources.kept)
@@ -304,7 +311,7 @@ class PastDayReads:
                    for one, person in people.items()}
         readings = await self._sources.episodes.readings(
             _targets(people, allowed), from_ms, to_ms, now_ms=_ms(now),
-            poll_gap_ms=self._sources.poll_gap_ms)
+            poll_gap_ms=self._sources.poll_gap_ms, seen_from=seen_from)
         return {one: told(allowed[one], person, readings) for one, person in people.items()}
 
     async def _asker(self, viewer: str) -> PastPerson:

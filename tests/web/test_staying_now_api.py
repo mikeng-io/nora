@@ -14,7 +14,7 @@ from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location.domain.places import place_handle
 from nora.memory.wire import SqlPastDays
-from tests.web.past_days_world import HEADERS, NOW, ROAD, World, build_world, hour
+from tests.web.past_days_world import HEADERS, NOW, ROAD, World, build_world, hour, ms
 
 LAST = NOW - timedelta(minutes=10)
 HOME = {"id": place_handle("c1", "p1"), "name": "Bob's", "kind": "home"}
@@ -61,7 +61,28 @@ async def test_a_position_says_where_it_is_and_since_when(
     assert (bob["place"], _since(bob), source["complete"]) == (HOME, hour(20), True)
 
 
-@pytest.mark.parametrize("why", ["elsewhere", "long_unseen"])
+async def _quiet_before(world: World, last: datetime) -> datetime:
+    """Bob rests at home, and between `left` and `last` his phone says nothing."""
+    left = last - timedelta(milliseconds=DWELL_CAP_MS + 60_000)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "DELETE FROM presence_fixes WHERE person_id = 'bob' AND ts > :left"),
+            {"left": ms(left)})
+    await world.fixes("bob", left, left)
+    await world.fixes("bob", last, last)
+    await world.staying("bob", hour(20), left)
+    return left
+
+
+async def test_a_quiet_phone_at_rest_is_still_there(aiohttp_client: Any, engine: Any) -> None:
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    await _quiet_before(world, NOW - timedelta(minutes=1))
+    bob, source = await _bob(aiohttp_client, world)
+    assert (bob["place"], _since(bob), source["failed"]) == (HOME, hour(20), [])
+
+
+@pytest.mark.parametrize("why", ["elsewhere", "heard_elsewhere", "ended"])
 async def test_somebody_who_may_have_moved_on_is_at_no_place(
     aiohttp_client: Any, engine: Any, why: str,
 ) -> None:
@@ -70,14 +91,18 @@ async def test_somebody_who_may_have_moved_on_is_at_no_place(
     last = NOW - timedelta(minutes=1)
     if why == "elsewhere":
         await world.fixes("bob", last, last, spot=ROAD)
-    else:  # a gap longer than a stay may have, where another's older position is read too
-        await world.fixes("carol", hour(20), hour(48))
-        left = last - timedelta(milliseconds=DWELL_CAP_MS + 1)
-        await world.fixes("bob", left, left)
-        await world.fixes("bob", last, last)
-        await world.staying("bob", hour(20), left)
-    bob, _ = await _bob(aiohttp_client, world)
+    else:  # after a quiet in which another circle heard them, or that ended the stay
+        left = await _quiet_before(world, last)
+        if why == "heard_elsewhere":
+            await world.fixes("bob", left + timedelta(minutes=9), last, circle="c2")
+        else:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("UPDATE rollup_fold_state SET open_stay = NULL"))
+            await world.stay("bob", hour(20), left, seen_by=())
+    bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], bob["since"]) == (None, None)
+    # Back at home the stay may go on or not, which is said; on the way there is none.
+    assert source["failed"] == ([] if why == "elsewhere" else ["presence.stays"])
 
 
 async def test_since_goes_back_only_as_far_as_the_audience_of_that_time(

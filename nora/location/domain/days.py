@@ -4,14 +4,15 @@ unknown. An unknown time is told apart from one in which nothing happened."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
-from itertools import combinations, pairwise
+from itertools import islice, pairwise
 from zoneinfo import ZoneInfo
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
-from nora.domain.mobility import DWELL_CAP_MS
+from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS
 from nora.domain.observations import object_handle
 from nora.domain.past_days import (
     AudienceSpan,
@@ -369,26 +370,35 @@ def together(
     """Time together, worked out from what the viewer sees and nothing else: cut wherever a stay
     begins or ends, a part names only people all there for the whole of it and all near one
     another."""
-    # Passing by is not being together.
     near: dict[str, set[str]] = {stay.id: set() for stay in stays}
-    for one, other in combinations(stays, 2):
-        if (one.person.person_id != other.person.person_id
-                and min(one.to_ms, other.to_ms) - max(one.from_ms, other.from_ms) >= min_overlap_ms
-                and haversine_distance_m(one.row.lat, one.row.lng, other.row.lat, other.row.lng)
-                <= radius_m):
-            near[one.id].add(other.id)
-            near[other.id].add(one.id)
-    met = [stay for stay in stays if near[stay.id]]
+    ordered = sorted(stays, key=lambda stay: stay.from_ms)
+    for i, one in enumerate(ordered):
+        for other in islice(ordered, i + 1, None):
+            # Passing by is not being together.
+            if other.from_ms > one.to_ms - min_overlap_ms:
+                break
+            if (one.person.person_id != other.person.person_id
+                    and other.to_ms - other.from_ms >= min_overlap_ms
+                    and haversine_distance_m(
+                        one.row.lat, one.row.lng, other.row.lat, other.row.lng) <= radius_m):
+                near[one.id].add(other.id)
+                near[other.id].add(one.id)
+    by_id = {stay.id: stay for stay in ordered if near[stay.id]}
+    begins, ends = defaultdict[int, set[str]](set), defaultdict[int, set[str]](set)
+    for stay in by_id.values():
+        begins[stay.from_ms].add(stay.id)
+        ends[stay.to_ms].add(stay.id)
+    here: set[str] = set()
     open_: dict[frozenset[str], int] = {}
-    out: list[tuple[frozenset[str], int, int]] = []
-    for at in sorted({t for stay in met for t in (stay.from_ms, stay.to_ms)}):
-        here = {stay.id for stay in met if stay.from_ms <= at < stay.to_ms}
+    out: list[ShownTogether] = []
+    for at in sorted({*begins, *ends}):
+        here = (here - ends[at]) | begins[at]
         groups = set(_groups(here, near))
-        out += [(ids, open_.pop(ids), at) for ids in [*open_] if ids not in groups]
+        for ids in [ids for ids in open_ if ids not in groups]:
+            out.append(_met([by_id[one] for one in sorted(ids)], open_.pop(ids), at))
         for ids in groups:
             open_.setdefault(ids, at)
-    by_id = {stay.id: stay for stay in met}
-    return tuple(_met([by_id[one] for one in sorted(ids)], start, end) for ids, start, end in out)
+    return tuple(out)
 
 
 def _groups(here: set[str], near: Mapping[str, set[str]]) -> Iterable[frozenset[str]]:
@@ -414,31 +424,48 @@ def _met(stays: Sequence[ShownStay], start: int, end: int) -> ShownTogether:
         people=tuple(people), place=places[0] if places else None, from_ms=start, to_ms=end)
 
 
-def staying_now(
-    person: PastPerson, rows: Iterable[StayRow], times: Told, at: tuple[float, float],
-    at_ms: int, *, reached: int | None,
-) -> tuple[StayingNow | None, bool]:
-    """The newest stay that holds the position received at `at_ms`, and whether that could not be
-    told. A stay holds it that was computed with it, or that is in progress and reaches it with
-    no longer gap than a stay may have; it goes back as far as it may be told without a break."""
-    held: dict[int, list[StayRow]] = {}
+def reaching(
+    rows: Iterable[StayRow], at: tuple[float, float], at_ms: int,
+) -> tuple[list[StayRow], list[StayRow]]:
+    """The stays that hold the position received at `at_ms`: computed with it, or in progress
+    where it was received; and those that ended there before it, which may go on or not."""
+    holding: list[StayRow] = []
+    ended: list[StayRow] = []
     for row in rows:
-        if row.started_ms <= at_ms and (row.ended_ms >= at_ms or (
-            row.ongoing and at_ms - row.ended_ms <= DWELL_CAP_MS and (
-                haversine_distance_m(row.lat, row.lng, *at) <= max(row.radius_m, REACH_M)))):
-            held.setdefault(row.started_ms, []).append(row)
-    for started in sorted(held, reverse=True):
-        parts = [
-            (row, (max(g.from_ms, row.seen_from), min(g.to_ms, max(row.ended_ms, at_ms) + 1)))
-            for row in held[started] if row.seen_from is not None and not row.held
+        if row.started_ms > at_ms:
+            continue
+        if row.ended_ms >= at_ms:
+            holding.append(row)
+        elif at_ms - row.ended_ms <= CHUNK_GAP_MS and haversine_distance_m(
+                row.lat, row.lng, *at) <= max(row.radius_m, REACH_M):
+            (holding if row.ongoing else ended).append(row)
+    return holding, ended
+
+
+def staying_now(
+    holding: Sequence[StayRow], ended: Sequence[StayRow], times: Told, at_ms: int, *,
+    reached: int | None,
+) -> tuple[StayingNow | None, bool]:
+    """The newest stay `holding` the position received at `at_ms`, back as far as it may be told
+    without a break, and whether none could be told although there may be one."""
+    def parts(row: StayRow) -> list[Interval]:
+        first = row.seen_from
+        return [] if first is None else [
+            (max(g.from_ms, first), min(g.to_ms, max(row.ended_ms, at_ms) + 1))
             for g in times.shown if (g.circle_id, g.unit) == (row.circle_id, row.unit)
             and g.from_ms <= row.ended_ms]
-        since = next((a for a, b in merged(part for _, part in parts) if a <= at_ms <= b), None)
+
+    for started in sorted({row.started_ms for row in holding}, reverse=True):
+        rows = [r for r in holding if r.started_ms == started and not r.held and parts(r)]
+        since = next((a for a, b in merged(part for row in rows for part in parts(row))
+                      if a <= at_ms <= b), None)
         if since is not None:
-            return StayingNow(_place(row for row, _ in parts),
-                              datetime.fromtimestamp(since / 1000, tz=UTC)), False
-    unsure = any(row.held for group in held.values() for row in group) or any(
-        a <= at_ms <= b for a, b in times.unknown)
+            return StayingNow(
+                _place(rows), datetime.fromtimestamp(since / 1000, tz=UTC)), False
+    unsure = any(row.held for row in (*holding, *ended)) or any(
+        a <= at_ms <= b for a, b in times.unknown) or any(
+        a <= row.ended_ms <= b for row in (*holding, *ended) if row.ended_ms < at_ms
+        for a, b in parts(row))
     return None, unsure or reached is None or reached < at_ms - SETTLING_MS
 
 

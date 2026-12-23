@@ -59,7 +59,8 @@ class Readings:
     states: Mapping[tuple[str, str], tuple[tuple[int, WireState], ...]]
     #: While the circle was read with no longer gap than a healthy source leaves.
     polled: Mapping[str, tuple[Interval, ...]]
-    #: While the circle's own positions of the person followed one another.
+    #: While the circle received the person's positions. A quiet between two of them parts it
+    #: only where another circle received one inside: that somebody was elsewhere is not told.
     seen: Mapping[tuple[str, str, str], tuple[Interval, ...]]
 
 
@@ -127,9 +128,10 @@ class PastDayStore(Protocol):
 
     async def readings(
         self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, now_ms: int,
-        poll_gap_ms: int,
+        poll_gap_ms: int, seen_from: Mapping[str, int] | None = None,
     ) -> Readings:
-        """What was recorded of the targets' people and circles over the interval."""
+        """What was recorded of the targets' people and circles over the interval. With
+        `seen_from`, `seen` is read of the people it names, each from their own time."""
         ...
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:

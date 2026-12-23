@@ -308,6 +308,42 @@ async def test_a_place_only_another_circle_saved_is_not_named(
     assert "Grandma" not in str(payload)
 
 
+@pytest.mark.parametrize("elsewhere", [False, True])
+async def test_a_quiet_phone_parts_nothing_unless_another_circle_heard_it(
+    aiohttp_client: Any, world: World, elsewhere: bool,
+) -> None:
+    """A resting phone may say nothing for longer than half an hour."""
+    await world.stay("bob", hour(0), hour(8), seen_by=())
+    for start, end in ((hour(0), hour(3)), (hour(3.55), hour(8))):
+        await world.fixes("bob", start, end)
+    trip = await world.trip("bob", hour(9), hour(10), seen_by=())
+    for at in (hour(9), hour(9.1), hour(9.7), hour(10)):
+        await world.fixes("bob", at, at, spot=ROAD)
+    if elsewhere:
+        for at in (hour(3.2), hour(9.4)):
+            await world.fixes("bob", at, at, circle="c2")
+    _, stays = await _ask(aiohttp_client, world)
+    _, trips = await _ask(aiohttp_client, world, "trips")
+    assert trips is not None
+    if elsewhere:
+        assert _spans(stays) == [("bob", hour(3.55), hour(8)), ("bob", hour(0), hour(3))]
+        assert trips["items"] == []
+    else:
+        assert _spans(stays) == [("bob", hour(0), hour(8))]
+        assert [i["id"] for i in trips["items"]] == [trip]
+
+
+async def test_positions_that_are_all_far_apart_are_not_an_empty_day(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.stay("bob", hour(1), hour(8), seen_by=())
+    for n in range(13):
+        at = hour(1) + timedelta(minutes=35 * n)
+        await world.fixes("bob", at, at)
+    _, payload = await _ask(aiohttp_client, world)
+    assert _spans(payload) == [("bob", hour(1), hour(8))]
+
+
 async def test_a_pause_of_sharing_is_no_part_of_a_day(aiohttp_client: Any, world: World) -> None:
     """Bob paused from three to nine: what was computed across it is not told there."""
     await world.shares("bob", WireState.SHARING_OFF, at=hour(3))

@@ -7,7 +7,7 @@ unit that they do not name, and none is written per stay (location/README.md «T
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import sqlalchemy as sa
@@ -28,7 +28,7 @@ from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_from_json
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable, build_needs_rebuild
 from nora.infra.sql.fix_admission import admitted_fix
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, visible_unregistered_row
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.schema import (
@@ -88,15 +88,17 @@ class SqlPastDays:
 
     async def readings(
         self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, now_ms: int,
-        poll_gap_ms: int,
+        poll_gap_ms: int, seen_from: Mapping[str, int] | None = None,
     ) -> Readings:
         states: dict[tuple[str, str], list[tuple[int, int, WireState]]] = {}
         polled: dict[str, list[Interval]] = {}
         seen: dict[tuple[str, str, str], list[Interval]] = {}
         if targets:
             async with self._engine.connect() as conn:
-                rows = (await conn.execute(
-                    _recorded(targets, from_ms, to_ms, poll_gap_ms))).all()
+                rows = (await conn.execute(_recorded(
+                    targets, from_ms, to_ms, poll_gap_ms, {
+                        t.person_id: from_ms - DWELL_CAP_MS for t in targets
+                    } if seen_from is None else seen_from))).all()
             for r in rows:
                 if r.state is not None:
                     states.setdefault((r.person_id, r.circle_id), []).append(
@@ -275,6 +277,7 @@ def _place(found: Any, build: int) -> Any:
 
 def _recorded(
     targets: Sequence[EpisodeTarget], lo: int, hi: int, poll_gap_ms: int,
+    seen_from: Mapping[str, int],
 ) -> sa.CompoundSelect[Any]:
     """`Readings` as rows: a change of sharing has its `state`, with its order in `to_ms`."""
     asked = _asked("asked", targets)
@@ -300,21 +303,60 @@ def _recorded(
         health.event == "poll", health.outcome == "ok", collector_readings(),
         health.at_ms.between(lo - poll_gap_ms, hi + poll_gap_ms),
     )
+    named = [t for t in targets if t.person_id in seen_from]
+    whose = _columns("whose", [
+        *((column, sa.Text, [getattr(t, column) for t in named for _ in t.subject_ids])
+          for column in ("person_id", "circle_id", "unit")),
+        ("subject_id", sa.Text, [subject for t in named for subject in t.subject_ids]),
+        ("first", sa.BigInteger, [seen_from[t.person_id] for t in named for _ in t.subject_ids]),
+    ])
+    # A position has no graph id, so this is all its visibility, asked once and not of each row.
+    # The offset keeps every person's read on the index, however little the planner expects.
+    received = sa.select(fix.ts.label("at")).where(
+        fix.circle_id == whose.c.circle_id, fix.person_id == whose.c.subject_id,
+        fix.unit == whose.c.unit, fix.ts.between(whose.c.first, hi + DWELL_CAP_MS),
+        admitted_fix(), visible_unregistered_row(PRESENCE_FIXES),
+    ).offset(0).correlate(whose).lateral("received")
     positions = sa.select(
-        asked.c.person_id, asked.c.circle_id, asked.c.unit, fix.ts.label("at"),
-    ).select_from(asked.join(PRESENCE_FIXES, sa.and_(
-        fix.circle_id == asked.c.circle_id, fix.person_id == asked.c.subject_id,
-        fix.unit == asked.c.unit, fix.ts.between(lo - DWELL_CAP_MS, hi + DWELL_CAP_MS),
-    ))).where(admitted_fix(), graph_visible(PRESENCE_FIXES))
-    return sa.union_all(changes, _joined(polls, poll_gap_ms), _joined(positions, DWELL_CAP_MS))
+        whose.c.person_id, whose.c.circle_id, whose.c.unit, received.c.at,
+    ).select_from(whose.join(received, sa.true()))
+    return sa.union_all(changes, _joined(polls, poll_gap_ms), _joined(
+        positions, DWELL_CAP_MS, _seen_elsewhere(_asked("family", targets))))
 
 
-def _joined(moments: sa.Select[Any], gap_ms: int) -> sa.Select[Any]:
-    """The moments of each key as intervals, parted where more than `gap_ms` lies between."""
-    m = moments.subquery().c
+def _seen_elsewhere(family: Any) -> Callable[[Any], sa.ColumnElement[bool]]:
+    """Whether another circle received a position of a person in a quiet of one circle."""
+    fix, following = PRESENCE_FIXES.c, PRESENCE_FIXES.alias("following").c
+    # Each circle once, by the index that begins with it.
+    circle = sa.select(sa.func.min(fix.circle_id).label("id")).cte("circle", recursive=True)
+    circle = circle.union_all(sa.select(
+        sa.select(sa.func.min(following.circle_id)).where(
+            following.circle_id > circle.c.id).scalar_subquery(),
+    ).where(circle.c.id.is_not(None)))
+
+    def inside(quiet: Any) -> sa.ColumnElement[bool]:
+        return sa.exists().where(
+            family.c.person_id == quiet.person_id, circle.c.id != quiet.circle_id,
+            fix.circle_id == circle.c.id, fix.person_id == family.c.subject_id,
+            fix.ts > quiet.before, fix.ts < quiet.at, admitted_fix(),
+            graph_visible(PRESENCE_FIXES))
+
+    return inside
+
+
+def _joined(
+    moments: sa.Select[Any], gap_ms: int,
+    parts: Callable[[Any], sa.ColumnElement[bool]] = lambda _: sa.true(),
+) -> sa.Select[Any]:
+    """The moments of each key as intervals, parted where more than `gap_ms` lies between two
+    and `parts` holds of that gap."""
+    given = moments.subquery().c
+    key = (given.person_id, given.circle_id, given.unit)
+    m = sa.select(*key, given.at, sa.func.lag(given.at).over(
+        partition_by=key, order_by=given.at).label("before")).subquery().c
     key = (m.person_id, m.circle_id, m.unit)
-    parted = sa.case((m.at - sa.func.lag(m.at).over(
-        partition_by=key, order_by=m.at) <= gap_ms, 0), else_=1)
+    parted = sa.case(
+        (m.before.is_(None), 1), (m.at - m.before <= gap_ms, 0), (parts(m), 1), else_=0)
     marked = sa.select(*key, m.at, parted.label("parted")).subquery().c
     key = (marked.person_id, marked.circle_id, marked.unit)
     numbered = sa.select(*key, marked.at, sa.func.sum(marked.parted).over(
