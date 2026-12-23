@@ -56,6 +56,9 @@ class DraftItem(BaseModel):
     until: datetime
     approved_at: datetime | None = None
     settled_at: datetime | None = None
+    #: The caller's own line of the portal room it was asked for in, by its `graph` `messages` id;
+    #: null where it was asked for elsewhere.
+    message: str | None = None
 
 
 class ApproveDraftOperation(BaseModel):
@@ -89,7 +92,8 @@ def _to_item(shown: ShownDraft) -> DraftItem:
         room=None if shown.room is None else RoomRef(id=shown.room[0], name=shown.room[1]),
         state=shown.state, reason=shown.reason, made_at=draft.made_at,
         until=draft.open_until, approved_at=draft.approved_at,
-        settled_at=draft.settled_at)
+        settled_at=draft.settled_at,
+        message=None if draft.message is None else str(draft.message))
 
 
 def _to_approval(approval: Approval) -> ApprovalOperationItem:

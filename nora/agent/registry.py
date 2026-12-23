@@ -193,8 +193,7 @@ class ToolRegistry:
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
         intention_admission: Any = None,
-        # `graph_dispute` writes through the first, `recognition_cancel` through the second, which
-        # is None while nobody is recognised; None withholds its tool from every turn.
+        # None withholds `graph_dispute`, or `recognition_cancel` while nobody is recognised.
         memory_intake: Any = None, recognition_off: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
         observations: Any = None,

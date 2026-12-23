@@ -410,6 +410,42 @@ def public_routes(
                 room_label=room_label,
             )
         )
+    routes += _own_routes(
+        direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
+        screen=screen, owed_turns=owed_turns, drafts=drafts, topology=topology,
+        authority=authority, room_label=room_label,
+    )
+    if thread_graph is not None:
+        if screen is None or topology is None or authority is None:
+            raise ValueError("thread_graph, screen, topology and authority go together")
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        graph = thread_graph(access)
+        for route in (threads_route, holdings_route):
+            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
+                                screen=screen, room_label=room_label))
+    routes += _management_routes(
+        bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+        recorded_health=recorded_health,
+    )
+    routes.extend(music_routes(music.reads) if music is not None else ())
+    return tuple(routes)
+
+
+def _own_routes(
+    *,
+    direct_access: DirectAccess | None,
+    primary_unit: Callable[[], str | None] | None,
+    transcript: TranscriptRows | None,
+    screen: Callable[[str], str | None] | None,
+    owed_turns: OwedTurns | None,
+    drafts: Drafts | None,
+    topology: TopologySource | None,
+    authority: AuthorityService | None,
+    room_label: Callable[[str, str], str] | None,
+) -> list[CollectionRoute[Any]]:
+    """What a person reads of their own conversation: its lines and the drafts made in it."""
+    routes: list[CollectionRoute[Any]] = []
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
@@ -426,21 +462,7 @@ def public_routes(
             drafts=drafts, access=direct_access, screen=screen, room_label=room_label,
             viewer_access=functools.partial(
                 viewer_scopes, topology=topology, authority=authority)))
-    if thread_graph is not None:
-        if screen is None or topology is None or authority is None:
-            raise ValueError("thread_graph, screen, topology and authority go together")
-        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        graph = thread_graph(access)
-        for route in (threads_route, holdings_route):
-            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
-                                screen=screen, room_label=room_label))
-    routes += _management_routes(
-        bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health,
-    )
-    routes.extend(music_routes(music.reads) if music is not None else ())
-    return tuple(routes)
+    return routes
 
 
 def _management_routes(

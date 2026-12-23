@@ -24,6 +24,7 @@ def upgrade() -> None:
         sa.Column("said_as", sa.Text, nullable=False),
         sa.Column("source_platform", sa.Text, nullable=False),
         sa.Column("source_conversation_id", sa.Text, nullable=False),
+        sa.Column("message_id", sa.BigInteger),
         sa.Column("platform", sa.Text, nullable=False),
         sa.Column("conversation_id", sa.Text, nullable=False),
         sa.Column("body", sa.Text, nullable=False),
@@ -58,6 +59,8 @@ def upgrade() -> None:
                     postgresql_where=sa.text("approval_id IS NOT NULL"))
     op.create_index("idx_drafts_owed", "drafts", ["approved_at"],
                     postgresql_where=sa.text("state IN ('approved', 'sending')"))
+    op.create_index("idx_drafts_waiting", "drafts", ["open_until"],
+                    postgresql_where=sa.text("state = 'waiting'"))
 
 
 def downgrade() -> None:

@@ -34,7 +34,7 @@ def _draft(row: Any) -> Draft:
         room=DraftRoom(row.platform, row.conversation_id), text=row.body, made_at=row.made_at,
         open_until=row.open_until, state=row.state, reason=row.reason,
         approval_id=row.approval_id, approved_at=row.approved_at, claimed_at=row.claimed_at,
-        settled_at=row.settled_at)
+        settled_at=row.settled_at, message=row.message_id)
 
 
 async def _change(
@@ -88,7 +88,7 @@ class SqlDrafts:
                           *(_D[name] == value for name, value in room.items()),
                           state="lapsed", reason="replaced", settled_at=now)
             row = (await conn.execute(sa.insert(DRAFTS).values(
-                id=uuid4(), said_as=new.said_as, body=new.text, made_at=now,
+                id=uuid4(), said_as=new.said_as, body=new.text, message_id=new.message, made_at=now,
                 open_until=now + WAITS_FOR, **room).returning(DRAFTS))).one()
             await publish(conn, draft_change(new.asker))
         return _draft(row)
@@ -104,8 +104,11 @@ class SqlDrafts:
 
     async def owed(self, *, now: datetime, limit: int) -> tuple[Draft, ...]:
         """The approved drafts to say, oldest first, once those that waited too long are ended:
-        one never claimed was not said, one claimed and never settled may have been."""
+        one never claimed was not said, one claimed and never settled may have been. Ending one
+        tells its asker, as any change does."""
         async with self._engine.begin() as conn:
+            await _change(conn, _D.state == "waiting", _D.open_until <= now,
+                          state="lapsed", reason="expired", settled_at=now)
             await _change(conn, _D.state == "approved", _D.approved_at <= now - SENDS_WITHIN,
                           state="refused", reason="unreachable", settled_at=now)
             await _change(conn, _D.state == "sending", _D.claimed_at <= now - SEND_LOST_AFTER,

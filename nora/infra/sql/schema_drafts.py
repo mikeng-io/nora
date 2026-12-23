@@ -17,6 +17,8 @@ DRAFTS = sa.Table(
     # Where it was asked, and the room it is for, each by platform and primary conversation id.
     sa.Column("source_platform", sa.Text, nullable=False),
     sa.Column("source_conversation_id", sa.Text, nullable=False),
+    # The portal line it was asked for in; empty where it was asked elsewhere.
+    sa.Column("message_id", sa.BigInteger),
     sa.Column("platform", sa.Text, nullable=False),
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("body", sa.Text, nullable=False),
@@ -53,3 +55,5 @@ UQ_DRAFTS_APPROVAL = sa.Index(
 IDX_DRAFTS_OWED = sa.Index(
     "idx_drafts_owed", DRAFTS.c.approved_at,
     postgresql_where=DRAFTS.c.state.in_(("approved", "sending")))
+IDX_DRAFTS_WAITING = sa.Index(
+    "idx_drafts_waiting", DRAFTS.c.open_until, postgresql_where=DRAFTS.c.state == "waiting")

@@ -10,7 +10,8 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.conversation.domain.drafts import DRAFT_MAX_CHARS, DraftRoom, NewDraft
 from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
+from nora.domain.lineage import PORTAL, room_key
+from nora.domain.models import EditTarget
 
 log = logging.getLogger("nora.tools")
 
@@ -41,6 +42,16 @@ def _make_draft_create(deps):
         _record(metrics, "draft_create", result["status"], chars=len(text or ""))
         return result
 
+    async def _line() -> int | None:
+        """The portal line this is asked in, None for one asked elsewhere or not found."""
+        message = deps.message
+        if deps.relay_platform != PORTAL or message is None:
+            return None
+        found = await deps.store.find_edited(
+            conversation_id=message.conversation_id, sender_id=message.sender_id,
+            target=EditTarget(message_id=message.message_id))
+        return found.id if found is not None and not found.is_nora else None
+
     async def _create(room: str, text: str) -> dict:
         if relay is None or relay.drafts is None:
             return {"status": "unavailable", "note": _UNAVAILABLE}
@@ -51,7 +62,7 @@ def _make_draft_create(deps):
         if len(words) > DRAFT_MAX_CHARS:
             return {"status": "refused",
                     "note": f"Keep a draft within {DRAFT_MAX_CHARS} characters. Nothing was saved."}
-        cleared = await relay.clear(
+        cleared = await relay.clear_to_send(
             room=room, text=words, requester=deps.relay_requester,
             from_platform=deps.relay_platform, from_conversation_id=deps.conversation_id,
             draft=True)
@@ -66,7 +77,8 @@ def _make_draft_create(deps):
             await relay.drafts.add(NewDraft(
                 asker=cleared.requester.person_id, said_as=cleared.requester.name,
                 source=DraftRoom(source.platform, source.primary_id),
-                room=DraftRoom(to.platform, to.primary_id), text=words), now=deps.now_fn())
+                room=DraftRoom(to.platform, to.primary_id), text=words, message=await _line()),
+                now=deps.now_fn())
         except Exception as exc:  # noqa: BLE001 — never claimed as saved, and never logged
             log.error("draft_create failed: %s", type(exc).__name__)
             return {"status": "unavailable", "note": _UNAVAILABLE}

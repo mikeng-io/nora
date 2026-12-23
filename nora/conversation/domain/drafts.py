@@ -43,6 +43,7 @@ class NewDraft:
     source: DraftRoom
     room: DraftRoom
     text: str
+    message: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,8 @@ class Draft:
     approved_at: datetime | None = None
     claimed_at: datetime | None = None
     settled_at: datetime | None = None
+    #: The asker's portal line it was asked for in.
+    message: int | None = None
 
 
 def standing(draft: Draft, now: datetime) -> tuple[DraftState, DraftReason | None]:

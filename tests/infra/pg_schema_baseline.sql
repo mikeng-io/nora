@@ -2501,6 +2501,7 @@ CREATE INDEX idx_documents_creator ON public.documents USING btree (created_by);
 CREATE INDEX idx_documents_room ON public.documents USING btree (platform, conversation_id);
 CREATE INDEX idx_drafts_asker ON public.drafts USING btree (asker, made_at DESC, id DESC);
 CREATE INDEX idx_drafts_owed ON public.drafts USING btree (approved_at) WHERE (state = ANY (ARRAY['approved'::text, 'sending'::text]));
+CREATE INDEX idx_drafts_waiting ON public.drafts USING btree (open_until) WHERE (state = 'waiting'::text);
 CREATE INDEX idx_edge_dst ON public.edge USING btree (dst_id, type);
 CREATE INDEX idx_edge_src ON public.edge USING btree (src_id, type);
 CREATE INDEX idx_entity_name_trgm ON public.legacy_entity USING gin (name public.gin_trgm_ops);
@@ -5689,6 +5690,7 @@ mentions_json text,
 merged_into text
 message_id bigint CONSTRAINT graph_arrival_message_id_not_null NOT NULL,
 message_id bigint NOT NULL,
+message_id bigint,
 message_id bigint,
 message_id integer NOT NULL,
 message_id integer NOT NULL,

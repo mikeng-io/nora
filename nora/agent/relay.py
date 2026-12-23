@@ -143,7 +143,7 @@ class Relay:
             )
         return None
 
-    async def clear(
+    async def clear_to_send(
         self,
         *,
         room: str,
@@ -254,7 +254,7 @@ class Relay:
         """Relay words their requester approved: the same checks as `send`, made again now, then
         `say` in the destination's slot, with no model. What `say` returned, else why it was not
         asked: a refusal's code, `transport_down` or `busy`."""
-        cleared = await self.clear(
+        cleared = await self.clear_to_send(
             room=room, text=text, requester=requester, from_platform=from_platform,
             from_conversation_id=from_conversation_id, draft=True)
         if isinstance(cleared, Refusal):
@@ -277,7 +277,7 @@ class Relay:
         from_conversation_id: str,
     ) -> dict:
         """Relay `text` into the named room of the source unit, as `requester`."""
-        cleared = await self.clear(
+        cleared = await self.clear_to_send(
             room=room, text=text, requester=requester, from_platform=from_platform,
             from_conversation_id=from_conversation_id)
         if isinstance(cleared, Refusal):

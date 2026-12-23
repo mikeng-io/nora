@@ -825,6 +825,18 @@
       "title": "Made At",
       "type": "string"
      },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
      "reason": {
       "anyOf": [
        {

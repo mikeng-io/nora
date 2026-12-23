@@ -11,6 +11,7 @@ import functools
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -46,7 +47,7 @@ from nora.domain.changes import draft_change
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
-from nora.domain.models import PersonRef
+from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import SendResult
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, viewer_scopes
@@ -336,6 +337,9 @@ async def test_a_draft_and_an_approval_each_lapse(world):
     assert await world.drafts.approve(
         frozenset({BEN}), late.id, approval_id=uuid4(), now=world.now) is None
 
+    await world.say()
+    assert (await world.drafts.find(frozenset({ADA}), draft.id)).settled_at == world.now
+
     draft = await world.propose()
     await world.approve(draft)
     world.platform.state = "reconnecting"
@@ -437,11 +441,18 @@ async def test_every_change_tells_the_asker_alone(world, monkeypatch):
     await world.approve(draft)
     await world.say()
     assert told == [draft_change(ADA)] * 4  # made, approved, taken, sent
+    await world.propose()
+    world.now += WAITS_FOR
+    await world.say()
+    assert told == [draft_change(ADA)] * 6  # made, lapsed
 
 
 def _tool(world: World, *, tagger: str | None = ADA, platform: str = "signal",
-          conversation: str = HERE, relay_turn: bool = False) -> Any:
+          conversation: str = HERE, relay_turn: bool = False, line: str = "") -> Any:
     class Deps:
+        store = world.records
+        message = SimpleNamespace(conversation_id=conversation, sender_id=conversation,
+                                  message_id=line) if line else None
         metrics, relay, grant = world.metrics, world.relay(), None
         relay_requester = PersonRef(tagger, tagger.title()) if tagger else None
         relay_platform, conversation_id = platform, conversation
@@ -461,11 +472,17 @@ async def test_the_tool_saves_plain_words_and_sends_nothing(world):
 
 
 async def test_a_draft_asked_for_in_the_portal_can_be_approved(world):
-    result = await _tool(world, platform=PORTAL, conversation=ADA)(
+    line = await world.records.append(message=NormalizedMessage(
+        platform=PORTAL, conversation_id=ADA, conversation_type="dm", sender_id=ADA,
+        sender_name="Ada", body="Generated words", timestamp=1, raw={},
+        message_id="generated-operation"), person_id=ADA)
+    result = await _tool(world, platform=PORTAL, conversation=ADA, line="generated-operation")(
         room=room_handle(f"signal:{THERE}"), text=WORDS)
     assert result["status"] == "ok"
     _, body = await world.ask("GET", "/v1/graph/drafts")
-    await world.approve(UUID(body["payload"]["items"][0]["id"]))
+    (item,) = body["payload"]["items"]
+    assert item["message"] == str(line)
+    await world.approve(UUID(item["id"]))
     await world.say()
     assert world.heard() == [(THERE, f"{ADA.title()}: {WORDS}")]
 

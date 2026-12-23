@@ -101,6 +101,7 @@ chose it.
 
 When someone asks Nora to tell a room something, she can show the words first. A
 draft is the exact text and the room it is for. Only the person who asked reads it.
+One asked for in the portal names the line that asked, so it is shown in its place.
 
 - Approving it is that person's instruction to send those words. The fire path
   delivers them unchanged, as a [relay](../identity/rooms.md#addressing-and-relay)
