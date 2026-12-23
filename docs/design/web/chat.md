@@ -63,6 +63,16 @@ Code resolves the reference under what that person may see, and it anchors the
 pass the way a quoted message does. So *why?* and *move it an hour* have a subject,
 and Nora is never asked to guess what the screen showed.
 
+- **It resolves when the turn runs, never when it is sent.** A message about something
+  its sender may not see is taken like one about something that is not there, so the
+  answer tells neither. It resolves only where both the person may see it and the portal room may
+  show it; a row revised since is read at its current revision.
+- **A document crosses as [boundaries](../cognition/boundaries.md#scope) say**: one of
+  the portal room does, and one that belongs to another room does not, though the person
+  may read it there.
+- The line read back carries the reference with what the thing is called now, for whoever
+  reads it. Without that right, there is no name.
+
 In the message box, typing `@` names a thread, a person, a place or a document out of
 what the person may see, and sets the same reference. The words themselves carry no
 code for it.

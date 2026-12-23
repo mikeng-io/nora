@@ -221,6 +221,31 @@ class HoldingReads:
 
         return await self._guard.answer(_answer)
 
+    async def current_words(
+        self, viewer: str, *, unit: str, ids: tuple[str, ...],
+    ) -> Read[Mapping[str, ShownHolding]]:
+        """The words of the current revision of each of `ids` the viewer may see, by the id
+        asked, so that a row revised since still answers to the id it had."""
+        heads: dict[str, str] = {}
+
+        async def _work(read: MemberRead) -> _Found:
+            reached = await read.current(ids)
+            if reached.status != "ok":
+                raise Unsettled
+            heads.update((key, row.graph_id) for key, row in reached.values)
+            opened = await read.open_rows(tuple(dict.fromkeys(heads.values())))
+            if opened.status != "ok":
+                raise Unsettled
+            return await self._found(
+                read, GraphReadResult("ok", _sendable(opened.values)), len(ids))
+
+        async def _answer() -> Mapping[str, ShownHolding]:
+            found, people = await self._read(viewer, unit, _work)
+            shown = {row.id: row for row in self._render(found, people, words=True)}
+            return {key: shown[head] for key, head in heads.items() if head in shown}
+
+        return await self._guard.answer(_answer)
+
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
         """One row's shape, words and thread, found in whichever unit the viewer may read. An id
         is one row in one unit, so a unit that could not be read leaves the answer unavailable

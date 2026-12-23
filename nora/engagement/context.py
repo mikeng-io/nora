@@ -16,6 +16,7 @@ from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
+from nora.domain.asked_about import AboutReader, AskedAbout
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
 from nora.domain.identity import sender_handle
@@ -117,8 +118,11 @@ class TranscriptInjection:
         rosters: Mapping[str, RosterSource] | None = None,
         self_ids: Set[str] = frozenset(),
         observations: Any = None, access: Any = None, portal_lines: Any = None,
+        asked_about: AboutReader | None = None,
     ) -> None:
         self._portal_lines = portal_lines
+        # What a portal message was asked about. `None` leaves every reference unavailable.
+        self._about_reader = asked_about
         self._rosters = rosters or {}
         self._self_ids = self_ids
         # The typed platform-observation Record (`ObservationStore`): the
@@ -175,10 +179,10 @@ class TranscriptInjection:
         ref = await self._access.resolve_ref(
             msg.platform, msg.sender_id, scope=self._room_scope(msg))
 
-        reads, quoted = await asyncio.gather(asyncio.gather(
+        reads, quoted, asked_about = await asyncio.gather(asyncio.gather(
             self._recent(msg), self._presence(msg), self._computer(msg),
             self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
-        ), self._portal_quoted(msg))
+        ), self._portal_quoted(msg), self._asked_about(msg, ref))
         transcript, presence, computer, documents, subagents, observations = reads
         if self._as_of is not None:
             transcript = _trigger_once(transcript, msg)
@@ -198,6 +202,7 @@ class TranscriptInjection:
             computer=computer, documents=documents, subagents=subagents,
             source_events=events, source_reads_failed=failed, source_events_more=more,
             room_members=await self._room_members(msg), quoted=quoted,
+            asked_about=asked_about,
         )
 
     async def _room_members(self, msg: NormalizedMessage) -> tuple[PersonRef, ...]:
@@ -357,6 +362,30 @@ class TranscriptInjection:
         return next((hit.row for hit in hits if hit.row.id == row_id
                      and hit.row.body and hit.row.is_nora and not hit.deleted
                      and hit.row.delivery_status is DeliveryStatus.SENT), None)
+
+    async def _asked_about(
+        self, msg: NormalizedMessage, ref: PersonRef | None,
+    ) -> AskedAbout | None:
+        """What a portal message was asked about, as its person may see it now; None when it did
+        not resolve. A replay has none: what they could see then cannot be asked any more."""
+        about = msg.about
+        if msg.platform != PORTAL or about is None or ref is None or self._as_of is not None:
+            return None
+
+        async def _read() -> AskedAbout | None:
+            try:
+                if self._about_reader is None:
+                    raise LookupError("unwired")
+                return await self._about_reader(ref.person_id, msg.conversation_id, about)
+            except Exception as error:  # noqa: BLE001 — a span records the message, which can name the person
+                log.warning("asked-about read failed (%s)", type(error).__name__)
+                raise LookupError(type(error).__name__) from None
+
+        try:
+            return await traced_read("asked_about", "read", _read())
+        except LookupError:
+            self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+            return None
 
     async def _observation_reads(
         self, msg: NormalizedMessage,

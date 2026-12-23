@@ -247,8 +247,7 @@ class DirectTranscriptReads:
     async def _about(
         self, viewer: str, hits: list[RecordHit],
     ) -> tuple[dict[int, ShownAbout], bool]:
-        """What the person's portal lines were asked about, and whether its names were read: in
-        half the page's time, so that a slow one leaves the lines standing."""
+        """What the person's portal lines were asked about, and whether its names were read."""
         refs = {h.row.id: ref for h in hits if h.platform == PORTAL and not h.row.is_nora
                 and (ref := read_about(h.row.raw_json)) is not None}
         if not refs:
@@ -256,6 +255,7 @@ class DirectTranscriptReads:
         names = None
         if self._about_names is not None:
             try:
+                # In half the page's time, so that a slow one leaves the lines standing.
                 async with asyncio.timeout(self._read_timeout / 2):
                     names = await self._about_names(viewer, frozenset(refs.values()))
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log what was asked
@@ -296,10 +296,9 @@ class DirectTranscriptReads:
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
-        """The next `limit` lines older than `cursor`, each as it is now; the cursor's place keeps
-        the walk stable. The page is incomplete while a line the viewer wrote has no recorded
-        owner, and the read also while their portal lines' answers, or the names of what they
-        were asked about, cannot be read."""
+        """The next `limit` lines older than `cursor`, each as it is now. The page is incomplete
+        while a line the viewer wrote has no recorded owner, the read also while their portal
+        lines' answers, or the names of what they were asked about, cannot be read."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 

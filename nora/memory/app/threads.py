@@ -258,6 +258,30 @@ class ThreadReads:
 
         return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
+    async def name_threads(
+        self, viewer: str, *, unit: str, ids: tuple[str, ...],
+    ) -> Read[Mapping[str, str]]:
+        """The sentence of each thread of `unit` among the addresses `ids` that the viewer may
+        see, by the address asked; at most `THREAD_BUDGET.anchors` of them."""
+        asked = {key: held[1] for key in ids
+                 if (held := parse_address(key)) is not None and held[0] == unit}
+
+        async def _work(read: MemberRead, walk: _Walk) -> dict[str, str]:
+            reached = dict(walk.take(await read.current(tuple(dict.fromkeys(asked.values())))))
+            rows = walk.take(await read.open_rows(tuple(dict.fromkeys(
+                row.graph_id for row in reached.values()))))
+            threads = await _threads_among(read, rows)
+            if not walk.complete:
+                raise Unsettled
+            texts = {row.graph_id: self._text(row) for row in rows if row.graph_id in threads}
+            return {key: text for key, anchor in asked.items()
+                    if anchor in reached and (text := texts.get(reached[anchor].graph_id))}
+
+        async def _answer() -> Mapping[str, str]:
+            return (await self._read(viewer, unit, _work, lambda _: ()))[0] if asked else {}
+
+        return await self._guard.answer(_answer)
+
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],
         names: Callable[[T], Iterable[str]],
@@ -406,16 +430,23 @@ async def _nothing() -> ShownThread:
 
 
 async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
-    """The address of the thread `row` anchors, or anchored when it ended, else None; a
-    bound that stops the walk to what it serves leaves it unknown, never absent."""
-    shape = _Walk()
-    parents, resting = await _shape(read, shape, (row,), content=True)
-    if not shape.complete:
-        raise Unsettled
-    mine = parents.get(row.graph_id, ()), resting.get(row.graph_id, ())
-    if not (is_anchor(row, *mine) or was_anchor(row, *mine)):
+    """The address of the thread `row` anchors, or anchored when it ended, else None."""
+    if row.graph_id not in await _threads_among(read, (row,)):
         return None
     return thread_address(read.scope.unit, row.graph_id)
+
+
+async def _threads_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozenset[str]:
+    """Which of `rows` anchor a thread, or anchored one when they ended; a bound that stops the
+    walk to what they serve leaves it unknown, never absent."""
+    shape = _Walk()
+    parents, resting = await _shape(read, shape, rows, content=True)
+    if not shape.complete:
+        raise Unsettled
+    return frozenset(
+        row.graph_id for row in rows
+        if (mine := (parents.get(row.graph_id, ()), resting.get(row.graph_id, ())))
+        and (is_anchor(row, *mine) or was_anchor(row, *mine)))
 
 
 async def _shape(

@@ -54,3 +54,12 @@ class AboutReader(Protocol):
     async def __call__(
         self, viewer: str, room: str, about: AboutReference,
     ) -> AskedAbout | None: ...
+
+
+_NAME_CHARS = 160
+
+
+def short_name(text: str) -> str | None:
+    """`text` as a name: one line, cut short; None when it says nothing."""
+    line = " ".join(text.split())
+    return (line if len(line) <= _NAME_CHARS else line[:_NAME_CHARS - 1].rstrip() + "…") or None

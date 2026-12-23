@@ -149,6 +149,7 @@ class EngagementGraph:
             AnchorItem(trigger_graph_id, msg.body,
                        tuple(dict.fromkeys(people))),
             ids.get(quote_id) if quote_id is not None else None,
+            ctx.asked_about.graph_id if ctx.asked_about is not None else None,
         )
 
     async def _read_ids(self, scope: PassScope, ids: tuple[int, ...]) -> dict[int, str]:

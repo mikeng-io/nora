@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
+from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
@@ -405,6 +406,12 @@ def public_routes(
                 room_label=room_label,
             )
         )
+    graph = None
+    if thread_graph is not None:
+        if screen is None or topology is None or authority is None:
+            raise ValueError("thread_graph, screen, topology and authority go together")
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        graph = thread_graph(access)
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
@@ -412,13 +419,11 @@ def public_routes(
             )
         routes.append(messages_route(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
-            turns=owed_turns,
+            turns=owed_turns, about_names=door_names(
+                graph=graph, documents=documents, bindings=bindings, topology=topology,
+                authority=authority, primary_unit=primary_unit, screen=screen),
         ))
-    if thread_graph is not None:
-        if screen is None or topology is None or authority is None:
-            raise ValueError("thread_graph, screen, topology and authority go together")
-        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        graph = thread_graph(access)
+    if graph is not None and screen is not None:
         for route in (threads_route, holdings_route):
             routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
                                 screen=screen, room_label=room_label))

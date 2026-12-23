@@ -8,6 +8,7 @@ from datetime import datetime
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
 from nora.config import Config
+from nora.domain.asked_about import AboutReader
 from nora.domain.live import LiveSequence
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import (
@@ -58,6 +59,7 @@ def build_assembler(
     observations: object = None,
     access: object = None,
     portal_lines: object = None,
+    asked_about: AboutReader | None = None,
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, persons=persons,
@@ -100,7 +102,7 @@ def build_assembler(
         observations=observations,
         # A portal room's own lines, read by their person's ids (`SqlTranscriptHistory`). `None`
         # leaves a portal turn an empty window, as any history outage does.
-        portal_lines=portal_lines,
+        portal_lines=portal_lines, asked_about=asked_about,
         # The selected backend's identity+access facade (`nora.access`).
         # `None` builds a file-mode facade over `persons`/`policy`.
         access=access,
