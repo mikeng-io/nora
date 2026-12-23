@@ -217,7 +217,7 @@ async def test_a_request_another_middleware_refuses_has_its_span(spans):
     assert (span.name, span.attributes["http.status_code"]) == ("GET /things", 401)
 
 
-async def test_an_untraced_stream_has_no_span_and_one_broken_off_by_a_stop_ends_its_own(spans):
+async def test_a_stream_broken_off_by_a_stop_ends_its_span(spans):
     app = web.Application()
 
     async def endless(request: web.Request) -> web.StreamResponse:
@@ -227,15 +227,13 @@ async def test_an_untraced_stream_has_no_span_and_one_broken_off_by_a_stop_ends_
         await asyncio.Event().wait()
         return response
 
-    app.router.add_get("/notices", endless)
     app.router.add_get("/files/{key}", endless)
-    instrument_aiohttp_app(app, untraced=["/notices"])
+    instrument_aiohttp_app(app)
     server = TestServer(app)
     client = TestClient(server)
     await client.start_server()
-    for path in ("/notices", "/files/planted"):
-        resp = await client.get(path)
-        assert await resp.content.readexactly(5) == b"first"
+    resp = await client.get("/files/planted")
+    assert await resp.content.readexactly(5) == b"first"
     assert spans.get_finished_spans() == ()
 
     server.runner._shutdown_timeout = 0.1

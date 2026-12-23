@@ -34,7 +34,7 @@ from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
 from nora.infra.version import VersionManifest
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import build_sampler, setup_process_tracing
+from nora.obs.tracing import build_sampler, join_no_callers_trace, setup_process_tracing
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 from nora.web.v1.responses import unavailable_auth
@@ -65,6 +65,7 @@ class PublicDoorStartupError(Exception):
 def start_tracing(cfg: Config) -> None:
     """Send the door's server spans where `[obs.tracing]` says, as the service `public-door`. A
     fault costs the traces, never the door."""
+    join_no_callers_trace()  # first: an answer names its trace while none is sent as well
     tracing = cfg.obs.tracing
     if not tracing.enabled:
         return
