@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
-  Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
+  Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -318,29 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async tools(): Promise<Read<Tool[]>> {
-    return read([
-      { name: "Search the web", description: "Finds pages and reads them, through Nora's own fetcher." },
-      { name: "Places and routes", description: "Looks up a place and how long it takes to get there." },
-      { name: "Documents", description: "Writes and revises the documents shown in the portal." },
-      { name: "Reminders", description: "Schedules a message for later, and withdraws it when it is no longer needed." },
-      { name: "Send a message", description: "The one way she speaks, in the room she was asked in." },
-    ]);
-  },
-  async skills(): Promise<Read<Skill[]>> {
-    return read([
-      { name: "Plan a group meal", when: "Someone asks for a place for several people", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Follow up a repair", when: "A repair is booked at home", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Check the trail before a hike", when: "The hikers plan a walk", kind: "learned", learned_at: ago(24 * 12), rests_on: 4, standing: "holding" },
-      { name: "Ferry times to the islands", when: "Someone asks how to get to an island", kind: "learned", learned_at: ago(24 * 3), rests_on: 2, standing: "new" },
-    ]);
-  },
-  async lessons(): Promise<Read<Lesson[]>> {
-    return read([
-      { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "three plans that settled after nine at night", times_borne_out: 3 },
-      { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "answers to five reminders", times_borne_out: 5 },
-    ]);
   },
 
   async clients(): Promise<Read<ClientGrant[]>> {

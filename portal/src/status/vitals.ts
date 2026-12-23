@@ -38,13 +38,16 @@ export const atPresent = ({ when, payload }: Schemas["health.list"], now: number
 /** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
 export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
 
+/** What decides whether she can answer people: her model and her work on messages, as far as each is there. */
+export const hers = (parts: HealthPart[]) => parts.filter((p) => p.id === "model" || p.id === "messages");
+
 /** How she is as a whole: whether she can answer people, that nobody can say, or that she gives no answer at all. */
 export type HerState = "awake" | "unavailable" | "unknown" | "silent";
-/** Told from whether her model answers and whether she works on messages, as far as each is there; null while that is being read. */
+/** Told from what decides that; null while it is being read. */
 export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {
   if (error) return silent(error) ? "silent" : "unknown";
   if (!data) return null;
-  const parts = atPresent(data, now).filter((p) => p.id === "model" || p.id === "messages");
+  const parts = hers(atPresent(data, now));
   if (parts.some((p) => p.state === "unavailable")) return "unavailable";
   return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";
 }
