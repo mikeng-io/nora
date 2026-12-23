@@ -50,7 +50,7 @@ body { font: 400 15px/1.6 var(--body); color: var(--ink); -webkit-font-smoothing
 body:lang(zh) { line-height: 1.75; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
-button:disabled { cursor: not-allowed; opacity: .55; }
+button:disabled, :is(.b, .chip, .opt)[aria-disabled=true] { cursor: not-allowed; opacity: .55; }
 a { color: inherit; text-decoration: none; }
 ul, ol { list-style: none; padding: 0; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -556,11 +556,14 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .opts.seen .opt { flex-direction: column; align-items: stretch; gap: 0; padding: 0; border-radius: 16px; overflow: hidden; }
 .opts.seen .picture { height: 168px; }
 .opts.seen .ol { padding: 12px 16px; min-height: 68px; }
-.opt b { font-weight: 500; display: block; }
+.opt b { font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.opt b .i { width: 16px; height: 16px; }
+.opts + p { margin-top: 8px; }
 .opt .av { box-shadow: 0 0 0 2px var(--raised); }
 .quickopts { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { min-height: 40px; max-width: 100%; padding: 4px 16px; border-radius: 24px; border: 1px solid var(--p7); background: var(--raised); font-weight: 500; line-height: 1.35; display: inline-flex; align-items: center; gap: 8px; transition: background-color .1s var(--in), border-color .16s var(--in); }
 .chip:hover { background: var(--p4); }
+.chip .i { width: 16px; height: 16px; }
 .chip[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* a thread */
@@ -573,6 +576,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .ev .ask { color: var(--soft); opacity: .75; width: 36px; height: 36px; }
 .ev .ask:hover { opacity: 1; }
 .acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--p6); }
+.acts .leave { flex-basis: 100%; margin-top: 0; }
 .acts .b { max-width: 100%; padding-block: 6px; border-radius: 24px; line-height: 1.35; white-space: normal; }
 .gone { text-decoration: line-through; color: var(--soft); }
 
@@ -653,6 +657,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card:has(> .bk-compare) .bleed { margin: 0; border: 1px solid var(--p6); border-radius: 16px; overflow: clip; }
 .card .bk-compare > li { background: var(--raised); } .card .bk-compare > li > :is(img, .bk-gone) { height: 78px; } .card .bk-compare > li > div { padding: 10px 12px; } .card .bk-compare .bk-facts > div { font-size: 13px; padding: 4px 0; gap: 0 8px; } .card .bk-compare > li > .b { margin: 0 12px 12px; padding: 0 10px; }
 .card blockquote { margin: 0; }
+.card blockquote b { font-weight: 600; }
+.card .st { align-items: flex-start; white-space: normal; }
+.card .st svg { flex: none; margin-top: 2px; }
 .card .to { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -8px -4px; padding: 0 8px; border-radius: 10px; }
 .card .to:hover { background: var(--p4); }
 .card .to > span:nth-child(2) { flex: 1; min-width: 0; }

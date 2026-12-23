@@ -82,7 +82,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
     const id = `draft-${seq}`;
-    drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
+    drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
@@ -179,13 +179,14 @@ export const sampleProposed = {
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },
-  /** Sends exactly the words that were read, once. */
+  /** Takes the yes to exactly the words that were read, once. They are sent a moment later. */
   async approveDraft(id: string): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
     const draft = drafts.get(id);
     if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
-    drafts.set(id, { ...draft, state: "sent" });
-    announce("conversation");
+    const stands = (state: Draft["state"]) => (drafts.set(id, { ...draft, state }), announce("conversation"));
+    stands("approved");
+    void pause(1500).then(() => stands("sent"));
     return complete;
   },
 
@@ -195,7 +196,6 @@ export const sampleProposed = {
       thread: id,
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
-      stopped: sampleState.stopped.has(id),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {
