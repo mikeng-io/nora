@@ -8,8 +8,9 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** Which list of its document or card this is, and whether no other one there has its title and lines. */
 export type Kept = { at: string; alone: boolean };
 
-/** Gives each list that can be ticked its place: the headings over it, its title, and which of several alike it is. */
+/** Gives each list that can be ticked its place: the headings over it and its title, with its lines where others have those too. */
 export function placed(root: Root): Root {
+  const whole = JSON.stringify(root);
   const lists: { props: { kept?: Kept }; at: string; alike: string }[] = [];
   const walk = (nodes: Node[], over: string[]) => {
     let heading = "";
@@ -26,7 +27,12 @@ export function placed(root: Root): Root {
     }
   };
   walk(root.children, []);
-  const at = lineKeys(lists.map((l) => l.at));
+  // Order must not say which list is which, or one put before another takes its ticks. Lists with the same
+  // lines too cannot be told apart, so theirs last only while the whole document is as it was.
+  const at = lineKeys(lists.map((l) => {
+    const here = lists.filter((o) => o.at === l.at);
+    return here.length === 1 ? l.at : l.at + l.alike + (here.filter((o) => o.alike === l.alike).length > 1 ? whole : "");
+  }));
   lists.forEach((l, i) => { l.props.kept = { at: at[i]!, alone: lists.filter((o) => o.alike === l.alike).length === 1 }; });
   return root;
 }

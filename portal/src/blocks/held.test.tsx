@@ -7,6 +7,7 @@ import { writtenBy } from "../conversation/unsent";
 import { parseBlocks, type Node } from "./blocks";
 import { Drawn } from "./registry";
 import { Past, Reading } from "./shared";
+import { lineKeys } from "./ticks";
 
 let box: HTMLElement, root: Root;
 const show = async (...parts: [string, object][]) => {
@@ -45,6 +46,7 @@ afterEach(async () => {
   writtenBy(null);
   localStorage.clear();
   document.body.replaceChildren();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -81,6 +83,44 @@ test.each([
   await open();
   await read(after);
   expect(ticked()).toEqual([false]);
+});
+
+/** A list under one heading with others, told from them by nothing but the words before it. */
+const whose = (name: string, ...lines: string[]) => [{ type: "Text", props: { text: `${name}:` } }, list(lines.length ? lines : ["Passport"])];
+const [ann, ben, cy] = [whose("Ann"), whose("Ben"), whose("Cy")];
+const anns = whose("Ann", "Passport", "Charger");
+
+test.each([
+  ["one put before another", [ann], [cy, ann], [false, false]],
+  ["a third put before two", [ann, ben], [cy, ann, ben], [false, false, false]],
+  ["the first of two taken out", [ann, ben], [ben], [false]],
+  ["two that change places", [ann, ben], [ben, ann], [false, false]],
+  ["two with lines of their own that change places", [anns, ben], [ben, anns], [false, true, false]],
+])("lists with one heading and title pass no tick to one another: %s", async (_, before, after, then) => {
+  await read(before.flat());
+  await tick(0);
+  await open();
+  await read(after.flat());
+  expect(ticked()).toEqual(then);
+});
+
+test("a tick keeps those made meanwhile in another tab", async () => {
+  await read([list(["A", "B", "C"])]);
+  await tick(0);
+  const key = Object.keys(localStorage).find((k) => k.includes("nora:ticks:"))!;
+  localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key)!), lineKeys(["B"])[0]]));
+  await tick(2);
+  await open();
+  await read([list(["A", "B", "C"])]);
+  expect(ticked()).toEqual([true, true, true]);
+});
+
+test("a device that keeps nothing still shows what was ticked", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  await read([list(["A", "B"])]);
+  await tick(0);
+  await tick(1);
+  expect(ticked()).toEqual([true, true]);
 });
 
 test("ticks kept by position are taken over by the list they were made in", async () => {

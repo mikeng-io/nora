@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, CircleDashed, Clock, Phone, X } from "lucide-react";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { checklistKey } from "../../../app/src/components/documents/checklist-state";
 import { telHref } from "../../../app/src/components/documents/contact-phone";
 import { ownStorage } from "../conversation/unsent";
@@ -33,14 +33,20 @@ function useTicks(title: string | undefined, kept: Kept | undefined, groups: { t
   const [ticked, setTicked] = useState(read);
   const turn = made.use();
   useEffect(() => { if (key) setTicked(read()); }, [key, lines, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lost = useRef(false);
   const flip = (i: number) => {
-    const line = lines[i]!;
+    const line = lines[i]!, on = !ticked.has(line);
+    // From what the device holds, so that another tab's ticks stay. A device that keeps nothing still
+    // shows the tick while the page is open.
+    const held = lost.current ? ticked : readLines(ownStorage, key);
     // A tick in the document as it is now forgets those of lines it no longer has.
-    const next = new Set(past ? ticked : lines.filter((l) => ticked.has(l)));
-    if (!next.delete(line)) next.add(line);
+    const next = new Set(past ? held : lines.filter((l) => held.has(l)));
+    if (on) next.add(line);
+    else next.delete(line);
     setTicked(next);
-    // A device that keeps nothing still shows the tick while the page is open.
-    if (writeLines(ownStorage, key, next) && readLines(ownStorage, key).size === next.size) made.set(turn + 1);
+    const wrote = writeLines(ownStorage, key, next) ? readLines(ownStorage, key) : null;
+    lost.current = !wrote || wrote.size !== next.size || ![...next].every((l) => wrote.has(l));
+    if (!lost.current) made.set(turn + 1);
   };
   return { done: lines.filter((l) => ticked.has(l)).length, count: lines.length, ticked: (i: number) => ticked.has(lines[i]!), flip };
 }
