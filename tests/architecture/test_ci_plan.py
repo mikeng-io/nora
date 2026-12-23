@@ -28,6 +28,9 @@ def _explicit_event_environment(monkeypatch):
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
+        *(([f"deploy/aws/{name}"], {"terraform"}, set(ci_plan.JOBS) - {"terraform", "contracts"})
+          for name in ("main.tf", ".terraform.lock.hcl", "tests/aws.tftest.hcl")),
+        (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
         *[
             ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
             for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")

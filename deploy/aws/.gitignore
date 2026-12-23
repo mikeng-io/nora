@@ -1,0 +1,6 @@
+# An installer's own: where the state is kept, the state itself and their values.
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+backend.tf

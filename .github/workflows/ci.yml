@@ -284,6 +284,31 @@ jobs:
       - run: go test ./...
         working-directory: ${{ matrix.module }}
 
+  terraform:
+    needs: classify
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['terraform']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    defaults:
+      run:
+        working-directory: deploy/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Terraform
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://releases.hashicorp.com/terraform/1.14.3/terraform_1.14.3_linux_amd64.zip \
+            -o "$RUNNER_TEMP/terraform.zip"
+          echo "178b2a602251bb68b94732aceca2cc1023d87597cb83dba92cab31b6689edb4d  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/terraform"
+          echo "$RUNNER_TEMP/terraform" >> "$GITHUB_PATH"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test
+
   dependency-review:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
@@ -691,7 +716,7 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' && 5 ||
           github.event_name == 'push' && 3 || 1 }}
     if: ${{ always() && inputs.level != 'named' }}
-    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, terraform, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     permissions:
       contents: read
