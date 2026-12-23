@@ -17,6 +17,7 @@ import { parts, t } from "../i18n";
 import { Avatar, hue, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
+import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 
@@ -43,7 +44,8 @@ export function PersonPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={people.error} what={t("read.people")} />
-      {people.data && !person && <p className="soft">{t("person.notThere")}</p>}
+      {people.isPending && <Waiting what={t("read.people")} like="page" many={4} />}
+      {people.data && !person && <NotThere>{t("person.notThere")}</NotThere>}
       {person && name && (
         <>
           <div className="top" style={{ alignItems: "center" }}>
@@ -68,6 +70,7 @@ export function PersonPage({ id }: { id: string }) {
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
                 <ReadNotice error={threads.error} what={t("read.threads")} />
+                {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
                 {threads.all && theirs.length === 0 && <p className="soft">{t("person.noThreads")}</p>}
                 <ThreadLinks threads={theirs} />
               </section>
@@ -83,6 +86,8 @@ export function PersonPage({ id }: { id: string }) {
               <section className="blk">
                 <h2>{t(id === me ? "circle.rooms" : "person.rooms")}</h2>
                 <ReadNotice error={rooms.error ?? members.find((m) => m.error)?.error} what={t("read.rooms")} />
+                {!shared.length && !rooms.error && (rooms.isPending || members.some((m) => m.isPending)) && <Waiting what={t("read.rooms")} many={1} />}
+                {!shared.length && rooms.data && members.every((m) => m.data) && <p className="soft">{t("read.nothing")}</p>}
                 <ul className="list">
                   {shared.map((r) => (
                     <li key={r.id}>

@@ -24,15 +24,19 @@ it](#who-sees-what).
 
 ## What it says first
 
-One sentence: that all of her works, or what does not, the worst first. Then every part, in the
+One sentence: that every part on the page works, or what does not, the worst first. While nobody
+checks whether her model answers, it says that too, for it decides whether she can. Then every part, in the
 groups people think in and not in the ones she is deployed in:
 
 | group | parts |
 |---|---|
 | **hears and answers** | each platform she is on, with its bridge; [whether she works on messages](#connected-is-not-answering); voice, and writing down what was spoken |
-| **thinks and remembers** | the way to her model, and reflection |
+| **thinks and remembers** | [whether her model answers](#whether-her-model-answers), and reflection |
 | **reaches further** | where people are, what they are doing online, files, the computer |
 | **lets people in** | sign-in |
+
+While something is wrong, the place has a mark in the menu beside every other page, with the same
+sentence for whoever cannot see it. While all is well, or nothing is known, it has none.
 
 A part that is switched off is not there. Nobody has to wonder about something she never had. Her
 database is not there either: without it there is no answer to show, and the page says that. Social
@@ -45,7 +49,7 @@ So a part shows them only what is about Nora and about no person.
 
 | part | everyone signed in | whoever may manage |
 |---|---|---|
-| a platform, work on messages | how it is, and since when | the same, and its days before |
+| a platform, work on messages, her model | how it is, and since when | the same, and its days before |
 | where people are | how it is | the same, why, since when, and its days before |
 | what people are doing online | nothing: the part is not there | how it is, why, since when, and its days before |
 
@@ -105,8 +109,29 @@ messages are taken up and worked on, and down when that has ended or cannot reac
 are kept. It is recorded by something that goes on without it, or its end would go unsaid.
 
 It does not say that her model answers, nor that anybody got an answer. While the model fails, every
-message fails and this part still reads as working: the way to her model is a part of its own. An
-installation none of whose platforms has a bridge of its own does not have this part.
+message fails and this part still reads as working: [her model](#whether-her-model-answers) is a part
+of its own. An installation none of whose platforms has a bridge of its own does not have this part.
+
+## Whether her model answers
+
+She is well and connected, takes every message up, and still answers nobody while the model that she
+answers people with does not answer her. It is told from what she asks it anyway, and never from a
+question asked only to find out: that would cost, and that its address can be reached says nothing of
+the model.
+
+- **What counts is a turn that ended without an answer because the model failed.** An answer she did
+  not want to give, one that was cut short and a tool that failed are answers of the model. A request
+  that was turned down for what is in it says nothing either way, or one person's message could make
+  the page say that she is down. So a gateway that begins to turn down everything as a faulty request
+  goes on reading as working.
+- **One failure is not an outage.** She tries again by herself. It is down when a few minutes after the
+  first failure no answer has come. It works again at the first answer. When nobody else asks, one
+  person's message that failed is enough for everyone to see that she is down.
+- **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
+  was. Only after a start nothing is known until she asks for the first time, however long that takes.
+- **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
+  It does not say who, or where. Somebody who keeps watching can tell about when a message went
+  unanswered and when one was answered again, never whose or where.
 
 ## The days before
 

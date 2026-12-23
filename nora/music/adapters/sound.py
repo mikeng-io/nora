@@ -38,6 +38,7 @@ _REFUSALS = 3
 _RANGE = 10 * 1024 * 1024
 _FETCH = aiohttp.ClientTimeout(total=60, sock_connect=10, sock_read=20)
 _ENCODE_SECONDS = 100.0
+_PROBE_SECONDS = 10.0
 _PER_SECOND = 22_050
 #: How many times a second each band's power reaches Python; ffmpeg averages it down.
 POWER_RATE = 500
@@ -85,7 +86,7 @@ _LAYOUT = "FL+FR+FC+LFE+BL+BR+SL+SR+TC"
 _WHOLE = len(BANDS)
 
 
-def _filters() -> str:
+def _filters(*, encoded: bool) -> str:
     n = _WHOLE + 1
     names = "".join(f"[b{i}]" for i in range(n))
     passes = [f"bandpass=f={hz}:width_type=q:width=1.4," for hz in BANDS] + [""]
@@ -93,17 +94,27 @@ def _filters() -> str:
                       f"[x{i}][y{i}]amultiply,aresample={POWER_RATE}[p{i}]"
                       for i, band in enumerate(passes))
     joined = "".join(f"[p{i}]" for i in range(n))
-    return (f"[0:a:0]asplit=2[o][m];[m]aresample={_PER_SECOND},"
+    split = "[0:a:0]asplit=2[o][m];[m]" if encoded else "[0:a:0]"
+    return (f"{split}aresample={_PER_SECOND},"
             f"aformat=sample_fmts=flt:channel_layouts=mono,asplit={n}{names};"
             f"{powers};{joined}join=inputs={n}:channel_layout={_LAYOUT}[p]")
 
 
-def encode_command(ffmpeg: str, source: Path, target: Path) -> list[str]:
-    """One ffmpeg run: the sound as AAC in MP4, which every phone plays, and each band's power."""
+def probe_command(ffprobe: str, source: Path) -> list[str]:
+    """Says the codec and profile of the source's sound."""
+    return [ffprobe, "-v", "error", *_INPUT_GUARD, "-select_streams", "a:0",
+            "-show_entries", "stream=codec_name,profile", "-of", "csv=p=0", str(source)]
+
+
+def encode_command(ffmpeg: str, source: Path, target: Path, *, as_is: bool) -> list[str]:
+    """One ffmpeg run: the sound as AAC in MP4, which every phone plays, and each band's power.
+    `as_is` for a sound that is such AAC already: made again it would be larger and no better."""
+    sound = (["-map", "0:a:0", "-c:a", "copy"] if as_is else
+             ["-map", "[o]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k"])
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_INPUT_GUARD,
-            "-t", str(LONGEST_SECONDS), "-i", str(source), "-filter_complex", _filters(),
-            "-map", "[o]", "-vn", "-c:a", "aac", "-aac_coder", "fast",
-            "-b:a", "160k", "-movflags", "+faststart",
+            "-t", str(LONGEST_SECONDS), "-i", str(source),
+            "-filter_complex", _filters(encoded=not as_is),
+            *sound, "-vn", "-movflags", "+faststart",
             "-f", "mp4", str(target), "-map", "[p]", "-f", "f32le", "pipe:1"]
 
 
@@ -136,11 +147,11 @@ class SourceSounds:
 
     def __init__(
         self, tracks: Tracks, session: aiohttp.ClientSession | None = None, *,
-        ffmpeg: str = "ffmpeg",
+        ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe",
     ) -> None:
         self._tracks = tracks
         self._session = session
-        self._ffmpeg = ffmpeg
+        self._ffmpeg, self._ffprobe = ffmpeg, ffprobe
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._fetching_pictures = asyncio.Semaphore(PICTURES_AT_ONCE)
 
@@ -256,9 +267,28 @@ class SourceSounds:
             return "failed"
         return "never"
 
+    async def _plays_as_is(self, source: Path) -> bool:
+        """Whether the sound is AAC-LC. Not known, it is not, and is made so."""
+        try:
+            run = await asyncio.create_subprocess_exec(
+                *probe_command(self._ffprobe, source), stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError:
+            return False
+        try:
+            said, _ = await asyncio.wait_for(run.communicate(), _PROBE_SECONDS)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                run.kill()
+            await run.wait()
+            return False
+        return run.returncode == 0 and said.strip() == b"aac,LC"
+
     async def _encode(self, source: Path, target: Path) -> Made | NotMade:
+        as_is = await self._plays_as_is(source)
         run = await asyncio.create_subprocess_exec(
-            *encode_command(self._ffmpeg, source, target),
+            *encode_command(self._ffmpeg, source, target, as_is=as_is),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )

@@ -6,6 +6,7 @@ import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
+import { NotThere, Waiting } from "../shell/states";
 import { useOwnName } from "../shell/tab";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
@@ -53,8 +54,8 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
         {t("documents.title")}
       </Link>
       <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
-      {read.data?.outcome === "nothing_found" && <p className="soft">{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</p>}
-      {read.isPending && <div className="docsheet waiting" role="status"><span className="sr">{t("document.opening")}</span></div>}
+      {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
+      {read.isPending && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
       {shown && (
         <>
           <div className="meta tools">
@@ -94,6 +95,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
               <section className="blk">
                 <h2>{t("document.versions")}</h2>
                 <ReadNotice error={revisions.error} what={t("document.versions")} />
+                {revisions.isPending && <Waiting what={t("document.versions")} />}
                 <ol className="line">
                   {revisions.data?.payload?.items.map((r) => {
                     const today = r.revision === d?.revision;

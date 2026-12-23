@@ -93,7 +93,7 @@ class FetchingLoop:
     async def run(self) -> None:
         """Fetches until cancelled; the session closes with it."""
         async with aiohttp.ClientSession() as session:
-            sounds = SourceSounds(YtDlpSource(), session)
+            sounds = SourceSounds(YtDlpSource(aac_first=True), session)
             fetching = Fetching(store=SqlMusicStore(self.engine), maker=sounds, source=sounds,
                                 blobs=self.blobs)
             await fetching.run(interval_seconds=FETCH_INTERVAL_SECONDS)

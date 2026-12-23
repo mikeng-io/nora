@@ -20,6 +20,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
@@ -133,10 +134,11 @@ const manage = createRoute({
     return <ManagePage view={manage.useSearch().view ?? "people"} />;
   },
 });
+const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => StatusPage.preload?.(), component: () => <StatusPage /> });
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage, status]),
 ]);
 
 export const router = createRouter({

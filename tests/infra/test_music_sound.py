@@ -16,7 +16,9 @@ from aiohttp import web
 
 from nora.infra.blocking import NoThreadFreeError
 from nora.infra.music.ytdlp_source import YtDlpSource
+from nora.music import wire
 from nora.music.adapters.sound import MOST_BYTES, SourceSounds
+from nora.music.app.fetching import Fetching
 from nora.music.domain.model import BANDS, LONGEST_SECONDS
 from nora.music.domain.ports import Made, NotMade
 
@@ -53,12 +55,26 @@ def _source(stream: str, allowed: str, seconds: int = 7) -> tuple[_Local, _Extra
 
 
 def _tones(path: Path, *parts: str) -> None:
-    """Writes Opus in WebM, as the source often serves: `parts` are lavfi sources, in turn."""
+    """Writes `parts`, lavfi sources in turn: Opus in WebM or AAC in M4A, by the path."""
+    codec = ["aac", "-b:a", "128k"] if path.suffix == ".m4a" else ["libopus"]
     inputs = [arg for part in parts for arg in ("-f", "lavfi", "-i", part)]
     joined = "".join(f"[{i}]" for i in range(len(parts)))
     subprocess.run(  # noqa: S603 — a fixed command over generated inputs
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex",
-         f"{joined}concat=n={len(parts)}:v=0:a=1", "-c:a", "libopus", str(path)], check=True)
+         f"{joined}concat=n={len(parts)}:v=0:a=1", "-c:a", *codec, str(path)], check=True)
+
+
+def _packets(path: Path) -> str:
+    """The sound's own packets, whatever they are wrapped in."""
+    return subprocess.run(  # noqa: S603 — a fixed command over a generated file
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a", "-c", "copy", "-f", "md5", "-"],
+        check=True, capture_output=True, text=True).stdout
+
+
+def _codec(path: Path) -> str:
+    return subprocess.run(  # noqa: S603 — a fixed command over a generated file
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,profile", "-of",
+         "csv=p=0", str(path)], check=True, capture_output=True, text=True).stdout.strip()
 
 
 async def _serve(aiohttp_server: Any, body: bytes = b"", *, refuse: bool = False,
@@ -82,10 +98,11 @@ async def _serve(aiohttp_server: Any, body: bytes = b"", *, refuse: bool = False
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("kind", ["webm", "m4a"])
 async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
-    aiohttp_server: Any, tmp_path: Path,
+    aiohttp_server: Any, tmp_path: Path, kind: str,
 ) -> None:
-    source = tmp_path / "source.webm"
+    source, sent = tmp_path / f"source.{kind}", tmp_path / "sent.m4a"
     _tones(source, "anullsrc=r=48000:cl=mono:d=1", "sine=frequency=60:duration=2",
            "anullsrc=r=48000:cl=mono:d=0.5", "sine=frequency=7000:duration=2",
            "anullsrc=r=48000:cl=mono:d=1.5")
@@ -102,6 +119,57 @@ async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
     low = [made.levels[f * n] for f in range(25 * 1 + 5, 25 * 3 - 5)]
     high = [made.levels[f * n + 7] for f in range(25 * 1 + 5, 25 * 3 - 5)]
     assert min(low) > 200 and max(high) < 30
+    sent.write_bytes(made.data)
+    assert _codec(sent) == "aac,LC"
+    # What every phone plays already is sent as it came, and nothing else is.
+    assert (_packets(sent) == _packets(source)) is (kind == "m4a")
+    assert made.data.index(b"moov") < made.data.index(b"mdat")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("says", [
+    None, "echo aac,HE-AAC", "echo aac,LC; exit 1", "sleep 4; echo aac,LC"])
+async def test_a_sound_not_known_to_be_what_every_phone_plays_is_converted(
+    aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str | None,
+) -> None:
+    source, sent, probe = (tmp_path / n for n in ("source.m4a", "sent.m4a", "ffprobe"))
+    if says is not None:
+        probe.write_text(f"#!/bin/sh\n{says}\n")
+        probe.chmod(0o755)
+    monkeypatch.setattr("nora.music.adapters.sound._PROBE_SECONDS", 1.0)
+    _tones(source, "sine=frequency=440:duration=2")
+    server, _ = await _serve(aiohttp_server, source.read_bytes())
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}song", base)[0], session,
+                                  ffprobe=str(probe)).make(LOCATOR)
+    assert isinstance(made, Made)
+    sent.write_bytes(made.data)
+    assert _codec(sent) == "aac,LC" and _packets(sent) != _packets(source)
+
+
+@needs_ffmpeg
+async def test_what_was_fetched_cannot_name_another_file_to_look_at(tmp_path: Path) -> None:
+    _tones(tmp_path / "other.m4a", "sine=frequency=440:duration=1")
+    fetched = tmp_path / "source"
+    fetched.write_text("ffconcat version 1.0\nfile other.m4a\n")
+    sounds = SourceSounds(_source("", "")[0])
+    assert await sounds._plays_as_is(tmp_path / "other.m4a")
+    assert not await sounds._plays_as_is(fetched)
+
+
+async def test_the_music_pages_fetching_asks_for_the_aac(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[Fetching] = []
+
+    async def _once(self: Fetching, *, interval_seconds: float) -> None:
+        built.append(self)
+
+    monkeypatch.setattr(Fetching, "run", _once)
+    await wire.fetching(object(), blobs=None).run()
+    asked = built[0]._maker._tracks._extractor._build()  # type: ignore[attr-defined]
+    assert "mp4a.40.2" in asked.params["format"]
 
 
 @needs_ffmpeg

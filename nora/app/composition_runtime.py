@@ -7,6 +7,7 @@ from typing import Any
 
 from nora.app.runtime import BackgroundTasks
 from nora.config_reload import POLL_SECONDS
+from nora.domain.model_answers import ModelAnswers
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
@@ -25,6 +26,7 @@ class TasksWiring:
     background: Any
     debounce: Any
     llm_state: Any
+    model_answers: ModelAnswers
 
 
 async def tasks(
@@ -60,7 +62,8 @@ async def tasks(
     # itself. It also prunes the rows whose window has already elapsed, which
     # is what bounds the table without a sweep loop of its own.
     await debounce.hydrate()
-    return TasksWiring(background=background, debounce=debounce, llm_state=llm_state)
+    return TasksWiring(background=background, debounce=debounce, llm_state=llm_state,
+                       model_answers=ModelAnswers())
 
 
 async def _persist_discovered_rooms(

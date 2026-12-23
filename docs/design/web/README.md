@@ -71,7 +71,9 @@ among others: it has no route of its own, and a screen puts together what it rea
   asking, and an identity the browser names is ignored.
 - **Reads go through the [query engine](../cognition/query-engine.md#authority)**
   under the member or subject authority, inside one unit.
-- **Each read answers ok, nothing found or unavailable**, and a page shows which.
+- **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
+  answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
+  What cannot be read can be asked for again.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
   it once, and it ends in one of the closed outcomes.
 - **Live, without a second read path.** An open portal is sent

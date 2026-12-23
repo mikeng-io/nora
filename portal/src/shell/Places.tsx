@@ -5,9 +5,10 @@ import type { ReactNode, TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { talk } from "../conversation/state";
 import { t, type MessageKey } from "../i18n";
-import { Arches, Spool, Strands } from "./icons";
+import { Lamp } from "../status/Lamp";
+import { Arches, Reaching, Spool, Strands } from "./icons";
 
-type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
+type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage" | "/status"; label: MessageKey; icon: ReactNode; under: string[] };
 
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 export const PLACES: Place[] = [
@@ -18,6 +19,7 @@ export const PLACES: Place[] = [
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
+  { to: "/status", label: "nav.status", icon: <Reaching />, under: [] },
 ];
 
 /** Whether a page is this place or one of those under it. */
@@ -31,7 +33,7 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
   const navigate = useNavigate();
   const places = PLACES.filter((p) => p.to !== "/manage" || manages);
   // The library's rows take no state of their own, so which one is open is also said in words.
-  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
+  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{label === "nav.status" && <Lamp />}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
   return (
     <div onTouchEnd={onlyOnce}>
       <Menu

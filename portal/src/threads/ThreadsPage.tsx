@@ -9,6 +9,7 @@ import { AnswerChips, useInvite } from "../circle/Events";
 import { OfferChips } from "../cards/OfferChips";
 import { listed, t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
+import { Nothing, Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
@@ -31,8 +32,9 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         {units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
       <ReadNotice error={rooms.error} what={t("read.rooms")} />
+      {rooms.isPending && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {rooms.data && units.length === 0 && <p className="soft">{t("threads.noRooms")}</p>}
+      {rooms.data && units.length === 0 && <Nothing>{t("threads.noRooms")}</Nothing>}
     </div>
   );
 }
@@ -63,7 +65,8 @@ function UnitThreads({ unit }: { unit: Unit }) {
   return (
     <>
       {items.length > 0 && <Ahead threads={items} />}
-      {threads.data && !items.some((th) => th.next_delivery_at) && <p className="soft">{t("threads.nothingPlanned")}</p>}
+      {threads.isPending && <Waiting what={t("read.threads")} like="rows" />}
+      {items.length > 0 && !items.some((th) => th.next_delivery_at) && <p className="soft">{t("threads.nothingPlanned")}</p>}
       <ReadNotice error={threads.error} what={t("read.threads")} shownAt={threads.data ? threads.dataUpdatedAt : undefined} />
       {waiting && (
         <p className="note" role="status">
@@ -71,7 +74,7 @@ function UnitThreads({ unit }: { unit: Unit }) {
           <button className="b sm" onClick={takeNewOrder}>{t("threads.show")}</button>
         </p>
       )}
-      {threads.data && items.length === 0 && <p className="soft">{t("threads.none")}</p>}
+      {threads.data && items.length === 0 && <Nothing>{t("threads.none")}</Nothing>}
       {items.length > 0 && <h2 className="going">{t("threads.goingOn")}</h2>}
       <ol className="line threads">
         {items.map((th, i) => <ThreadRow key={th.id} thread={th} first={!i} last={i === items.length - 1} />)}

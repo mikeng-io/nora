@@ -90,6 +90,7 @@ a song that is already here sounds first while the one that has not come stays n
 songs further down too. One that does not come though others do is gone past, and is not said to have
 been played.
 A song has a longest length.
+A sound that every phone can play is sent as it came; any other is converted first.
 She also works out where it is first and last heard, and the silence at its two ends is not played.
 Nothing is kept once it is played.
 

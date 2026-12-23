@@ -8,6 +8,7 @@ import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
+import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, type Who } from "./access";
 import { Board, called, nameOf } from "./Board";
@@ -15,16 +16,15 @@ import { Opened } from "./Opened";
 import { ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
-import { Lamp, Status } from "./Status";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
 const NONE: never[] = [];
 
-/** For those who look after a unit: what was given to whom in it, its rooms, and whether Nora's parts work. */
+/** For those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: View }) {
-  const managed = useQuery(q.places), health = useQuery(q.health);
+  const managed = useQuery(q.places);
   const [chosen, setChosen] = useState<string | null>(null);
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
@@ -45,15 +45,10 @@ export function ManagePage({ view }: { view: View }) {
         {VIEWS.map((v) => (
           <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
-            {v === "status" && health.data && <Lamp read={health.data} />}
           </Link>
         ))}
       </nav>
-      {view === "status"
-        ? <Held read={health} what={t("read.health")} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
-        : (
-          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
-        )}
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
     </div>
   );
 }
@@ -111,6 +106,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         )}
         {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
         {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(called) : [called(unit)]) })}</p>}
+        {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
         {!sampled && ready && (rooms.length > 0 || people.length > 0) && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {ready && (rooms.length > 0 || people.length > 0) && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
