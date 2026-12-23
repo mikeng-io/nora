@@ -1267,6 +1267,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .slip .whence { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .slip .whence svg.i { width: 14px; height: 14px; }
 .slip .whence .ago { margin-left: auto; white-space: nowrap; }
+.slip .forgets { margin-top: 10px; }
 .slip .r { display: flex; flex-wrap: wrap; align-items: center; margin: 10px -12px 0; }
 .slip .r .sp { flex: 1; }
 .slip .r .b { color: var(--soft); }
@@ -1345,6 +1346,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 /* whether Nora may learn a face: over the foot of a page, or in its place under You */
 .faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
+:root:has(dialog[open]) .faceask { visibility: hidden; }
 .faceask header { display: flex; align-items: center; gap: 10px; }
 .faceask header > .i { color: var(--soft); }
 .faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }

@@ -315,6 +315,8 @@ test("forgetting is asked once more, with the keyboard on the safe answer, and g
   const { sent } = await open(off, [], [TEA]);
   await press(inSlip(TEA.text!, "Forget"));
   expect(document.activeElement).toBe(inSlip(TEA.text!, "Keep it"));
+  // By this name the question about faces knows that something is being asked.
+  expect(box.querySelectorAll(".forgets")).toHaveLength(1);
   await press(inSlip(TEA.text!, "Keep it"));
   expect(document.activeElement).toBe(inSlip(TEA.text!, "Forget"));
   expect(sent).toEqual([]);

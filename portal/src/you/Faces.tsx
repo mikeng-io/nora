@@ -42,7 +42,7 @@ export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean;
 }
 
 /** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, and beside anything else that waits for an answer or says what happened. */
-const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave";
+const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave, .forgets";
 
 /** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. */
 function useRoom() {

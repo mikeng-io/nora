@@ -17,7 +17,7 @@ vi.mock("glisse", () => ({
 }));
 
 /** What waits for an answer on a page, or says there what happened. */
-const BESIDE = ["undone", "drafts", "renewed", "leave"];
+const BESIDE = ["undone", "drafts", "renewed", "leave", "forgets"];
 let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {

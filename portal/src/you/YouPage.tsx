@@ -197,7 +197,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
           </button>}
         </div>
       </div>
-      {forgetting && <p className="small soft">{t("you.forgetNote")}</p>}
+      {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
       {failure}
       <div className="r">
         <button aria-describedby={said} className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
