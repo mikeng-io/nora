@@ -381,6 +381,24 @@ test("an event at a spot with no name asks what it is called, and Nora is told t
   expect(button("Open the conversation").tagName).toBe("BUTTON");
 });
 
+test("while no saved place is known, an event asks for no pin, and Nora is told it in the person's own words", async () => {
+  const page = await load(), said: string[] = [];
+  await hearing(said);
+  await show(page);
+  await says("Theo");
+  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set(null); });
+  await says("Move the map until the pin");
+  expect([!!box.querySelector(".map[data-adding]"), button("Tell Nora").disabled]).toEqual([true, true]);
+  await settled();
+  await act(async () => void client.setQueryData(["map", "places"], (was: { payload: { items: object[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: [] } })));
+  await vi.waitFor(() => act(async () => expect([words().includes("pin"), box.querySelector(".map[data-adding]")]).toEqual([false, null])));
+  await type("#add-name", "Picnic");
+  await type("#add-where", "the old reservoir");
+  await press(button("Tell Nora"));
+  await says("Nora has it");
+  expect(said).toEqual([expect.stringMatching(/at the old reservoir, for Sunday hikers/)]);
+});
+
 test("what is asked for in a room names no place that only another circle keeps", async () => {
   const page = await load(), { samplePlace } = await sample();
   const said: string[] = [];

@@ -24,6 +24,7 @@ export const hans: Catalogue = {
   "jump.place": "地点",
   "jump.document": "文档",
   "jump.add": "在地图上添加活动或地点",
+  "jump.addEvent": "在地图上添加活动",
   "jump.light": "切换到浅色",
   "jump.dark": "切换到深色",
 

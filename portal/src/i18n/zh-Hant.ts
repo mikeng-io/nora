@@ -24,6 +24,7 @@ export const hant: Catalogue = {
   "jump.place": "地點",
   "jump.document": "文件",
   "jump.add": "在地圖上新增活動或地點",
+  "jump.addEvent": "在地圖上新增活動",
   "jump.light": "轉為淺色",
   "jump.dark": "轉為深色",
 

@@ -5,7 +5,7 @@ import { Check, ChevronRight, Copy, Reply, X } from "lucide-react";
 import { LONGEST, type PortalLine } from "../api/messages";
 import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
-import { DraftsFor } from "../cards/Drafts";
+import { DraftsFor, DraftsUnread } from "../cards/Drafts";
 import { parts, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { useOffline } from "../shell/online";
@@ -57,6 +57,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
+          {!room.error && <DraftsUnread lines={lines} />}
           {doing && <Working {...doing} />}
         </ThreadPrimitive.Viewport>
         <SelectionToolbarPrimitive.Root className="onsel">

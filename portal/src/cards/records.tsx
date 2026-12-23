@@ -120,14 +120,14 @@ export function DraftWords({ id, known, knownAt, listed = false }: { id: string;
         </button>
       )}
       {!(pressed && end) && failure}
-      {pressed && !listed && draft.reason === "replaced" && draft.room && <Newer room={draft.room.id} />}
+      {pressed && !listed && draft.reason === "replaced" && draft.room && <Newer room={draft.room.id} than={id} />}
     </>
   );
 }
 
 /** The words that took the place of those somebody wanted to send: nothing went out, and these need a yes of their own. */
-function Newer({ room }: { room: string }) {
-  const read = useQuery(q.drafts), draft = read.data?.payload?.items.find((d) => d.state === "waiting" && d.room?.id === room);
+function Newer({ room, than }: { room: string; than: string }) {
+  const read = useQuery(q.drafts), draft = read.data?.payload?.items.find((d) => d.id !== than && d.state === "waiting" && d.room?.id === room);
   if (!draft) return read.error ? <Missing error={read.error} answered={false} what={t("read.words")} /> : null;
   return <><b>{t("draft.newer")}</b><DraftWords id={draft.id} /></>;
 }

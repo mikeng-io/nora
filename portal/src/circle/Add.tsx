@@ -45,12 +45,16 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [told, setTold] = useState(false);
   const { act, busy, failure } = useAct();
   // What is asked for in a room names no place that only another circle knows.
-  const near = at && nearest(kind === "event" ? week.read.places.filter(knownTo(room)) : week.read.places, at);
+  const places = kind === "event" ? week.read.places.filter(knownTo(room)) : week.read.places;
+  const near = at && nearest(places, at);
+  // An event is told in words, so where no place is known to tell it by, the pin would change nothing.
+  const pinned = kind === "place" || places.length > 0;
   const known = near && near.away < NEAR ? near.place : null;
 
   const save = async () => {
-    if (!at || !room || !name.trim()) return;
+    if ((pinned && !at) || !room || !name.trim()) return;
     if (kind === "place") {
+      if (!at) return;
       await act(async () => {
         const saved = await proposed.addPlace({ name: name.trim(), note: note.trim(), at, room: room.id });
         if (saved.outcome === "complete") {
@@ -86,10 +90,12 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2 tabIndex={-1}>{t("add.title")}</h2>
       {sampled && <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
-      <p className="small soft">{t("add.how")}</p>
-      <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
-        {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
-      </p>
+      {pinned && <>
+        <p className="small soft">{t("add.how")}</p>
+        <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
+          {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
+        </p>
+      </>}
       <div className="field">
         <label htmlFor="add-name">{t(kind === "event" ? "add.what" : "add.name")}</label>
         <input id="add-name" className="input" value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
@@ -145,7 +151,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       <p className="small soft">{t(kind === "event" ? "add.eventNote" : "add.placeNote", { room: room?.name ?? t("room.unnamed") })}</p>
       {failure}
       <div className="quickopts">
-        <button className="b pri" disabled={busy || !at}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>
+        <button className="b pri" disabled={busy || (pinned && !at)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>
         <button type="button" className="b q" onClick={showEveryone}>{t("add.cancel")}</button>
       </div>
     </form>

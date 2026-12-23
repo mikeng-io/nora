@@ -39,7 +39,9 @@ export function CityMap() {
   const offline = useOffline();
   const waits = !!failed && offline;
   const adding = sampled || v.adding === "event" ? v.adding : null;
-  const named = t(adding ? "circle.mapPin" : "circle.mapName");
+  // Until a place is known, no words tell where the pin is.
+  const pin = adding === "place" || week.read.places.length ? adding : null;
+  const named = t(pin ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
   useEffect(() => {
@@ -87,12 +89,12 @@ export function CityMap() {
   useEffect(() => city?.name(named), [city, named]);
 
   return (
-    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!adding || undefined}>
+    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
       <div className="ground" ref={floor} />
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
       {isPending && <Waiting like="map" many={7} />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
-      {!failed && <Marks week={week} together={together} adding={adding} onPick={() => drawn.current?.turn()} />}
+      {!failed && <Marks week={week} together={together} adding={pin} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />

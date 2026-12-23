@@ -23,6 +23,7 @@ export const en = {
   "jump.place": "Place",
   "jump.document": "Document",
   "jump.add": "Add an event or a place to the map",
+  "jump.addEvent": "Add an event to the map",
   "jump.light": "Switch to light",
   "jump.dark": "Switch to dark",
 

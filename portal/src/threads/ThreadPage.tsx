@@ -18,7 +18,7 @@ import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { eventOf, type Event } from "./event";
-import { useThreadPlaces } from "./places";
+import { useOnMap, useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
 
@@ -39,7 +39,7 @@ export function ThreadPage({ id }: { id: string }) {
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
   const title = head?.text ?? t("threads.untitled");
-  const places = useThreadPlaces(head), event = head ? eventOf(head) : null;
+  const places = useThreadPlaces(head), onMap = useOnMap(id, places), event = head ? eventOf(head) : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
@@ -100,7 +100,7 @@ export function ThreadPage({ id }: { id: string }) {
             {event && (
               <div className="side">
                 {places.length > 0 && (
-                  <Link className="scene" to="/circle" search={event.date ? { event: id } : { place: places[0]!.id }} viewTransition>
+                  <Link className="scene" to="/circle" search={onMap} viewTransition>
                     <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} closest={16} margin={32} foot={places.length === 1 ? 32 : 60} />
                     <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
                   </Link>

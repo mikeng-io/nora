@@ -8,3 +8,9 @@ export function useThreadPlaces(thread: ThreadItem | undefined): MapPlace[] {
   const week = useWeek(), event = thread ? eventOf(thread) : null;
   return event ? placesOf(event).flatMap((id) => week.placeOf(id) ?? []) : [];
 }
+
+/** Where the map opens for a thread at these places: its event while that is still to come there, and after that the place. */
+export function useOnMap(thread: string, places: MapPlace[]) {
+  const coming = useWeek().events.some((c) => c.event.thread === thread);
+  return coming ? { event: thread } : { place: places[0]?.id };
+}

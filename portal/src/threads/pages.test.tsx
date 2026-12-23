@@ -251,6 +251,25 @@ test("where a place is still open, both are named, and one that cannot be told i
   expect(box.querySelector(".side")!.textContent).not.toContain("Harbour Lane");
 });
 
+test("a thread that is open after its event ended leads to the place, for the map has the event no more", async () => {
+  const dinner = sample("thread-dinner"), leads = (link: string) => box.querySelector(link)?.getAttribute("href");
+  const pages = async (coming: ThreadDetail[]) => {
+    answers((path, query) => (path === LIST ? ok(page("since" in query ? coming : [dinner])) : undefined));
+    const all = [];
+    for (const [what, link] of [[() => <ThreadsPage />, ".thumb"], [() => <ThreadPage id="thread-dinner" />, ".scene"]] as const) {
+      await show(what);
+      await sees(() => expect(leads(link)).toContain(coming.length ? "event=" : "place="));
+      all.push(leads(link));
+      await act(async () => root.unmount());
+    }
+    vi.restoreAllMocks();
+    return all;
+  };
+  expect(await pages([dinner])).toEqual(Array(2).fill("/circle?event=thread-dinner"));
+  expect(await pages([])).toEqual(Array(2).fill("/circle?place=place-pier"));
+  await show(() => <ThreadsPage />);
+});
+
 test("a question put to others does not ask the viewer in the list", async () => {
   answers((path) => (path === LIST ? ok(page([{ ...sample("thread-dinner"), offer: { ...offerItem("offer-dinner")!, can_pick: false } }])) : undefined));
   await show(() => <ThreadsPage />);

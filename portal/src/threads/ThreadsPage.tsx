@@ -20,7 +20,7 @@ import { Ahead } from "./Ahead";
 import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
-import { useThreadPlaces } from "./places";
+import { useOnMap, useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
@@ -120,7 +120,7 @@ function UnitThreads({ unit }: { unit: Unit }) {
 function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: number; first: boolean; last: boolean }) {
   const offer = useAsked(th.offer), waits = useWaits(offer);
   const names = useNames();
-  const places = useThreadPlaces(th);
+  const places = useThreadPlaces(th), onMap = useOnMap(th.id, places);
   const [step] = stepsOf(th, now);
   return (
     <li className={`row${step?.at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
@@ -139,7 +139,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
           </span>
         </Link>
         {places.length > 0 && (
-          <Link className="thumb" to="/circle" search={th.event?.since || th.event?.date ? { event: th.id } : { place: places[0]!.id }} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
+          <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
         )}

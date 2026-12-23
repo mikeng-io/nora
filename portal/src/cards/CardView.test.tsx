@@ -145,6 +145,20 @@ test("words that newer ones replaced are refused, and the new ones are shown wit
   await shows(() => expect(sent.map((s) => s.subject)).toEqual(["d", "e"]));
 });
 
+test("a list that still holds the replaced words as waiting does not offer them again as the newer ones", async () => {
+  let old = DRAFT_ITEM;
+  nora({
+    get: (path) => (path === DRAFT ? old : path === DRAFTS ? page([DRAFT_ITEM]) : undefined),
+    post: () => { old = { ...old, state: "lapsed", reason: "replaced" }; return { outcome: "rejected", kind: "approval", reason: "draft_not_waiting", state: "lapsed" }; },
+  });
+  await open(draftCard);
+  await shows(() => expect(box.querySelectorAll("button")).toHaveLength(1));
+  await act(async () => box.querySelector("button")!.click());
+  await shows(() => expect(status()).toBe("Newer words took its place, so it was not sent."));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect([box.querySelectorAll("blockquote").length, box.textContent!.includes("These are Nora's words now")]).toEqual([1, false]);
+});
+
 test("a yes that got no answer is not shown as sent, and the same one can be given again", async () => {
   let lost = true;
   const sent = nora({ get: (path) => (path === DRAFT ? DRAFT_ITEM : undefined), post: () => { const gone = lost; lost = false; return gone ? null : { outcome: "denied" }; } });
