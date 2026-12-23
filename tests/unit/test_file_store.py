@@ -162,6 +162,19 @@ async def test_a_bucket_that_cannot_be_used_stops_the_start(
     assert not (tmp_path / "data").exists()
 
 
+@pytest.mark.parametrize(("name", "says"), [
+    ("BOTO_CONFIG", "[Credentials]\naws_access_key_id = LEFTOVER\naws_secret_access_key = old\n"),
+    ("AWS_CREDENTIAL_FILE", "AWSAccessKeyId=LEFTOVER\nAWSSecretKey=old\n"),
+])
+def test_a_key_file_left_by_an_older_tool_is_not_signed_in_with(
+        aws, by_role, monkeypatch, tmp_path, name, says):
+    left = tmp_path / "left-over"
+    left.write_text(says)
+    monkeypatch.setenv(name, str(left))
+    files_client(by_role).head_bucket(Bucket=BUCKET)
+    assert "Credential=ROLE1/" in aws.sent[-1].headers["authorization"]
+
+
 async def test_no_sign_in_stops_the_start(aws, by_role, monkeypatch, tmp_path):
     monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
     with pytest.raises(StartupError, match="cannot sign in to AWS"):

@@ -14,4 +14,8 @@ def aws_session(region: str) -> boto3.Session:
     core.set_config_variable("ignore_configured_endpoint_urls", True)
     # AWS's client monitoring sends the session token in clear to whatever host it names.
     core.set_config_variable("csm_enabled", False)
+    # Files that AWS's first tools left on a machine would be taken before its own role.
+    providers = core.get_component("credential_provider")
+    for left_over in ("ec2-credentials-file", "boto-config"):
+        providers.remove(left_over)
     return boto3.Session(botocore_session=core, region_name=region)

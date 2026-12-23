@@ -319,8 +319,8 @@ bucket = "my-nora-files"
 
 No AWS key is written anywhere: `access_key_env` and `secret_key_env` are not read, and
 Nora signs in the way AWS's library does, renewing credentials that end. That library also
-reads the shared files of the user she runs as (`~/.aws`, `/etc/boto.cfg`, `~/.boto`) and takes
-what it finds there before the machine's role, so leave none there.
+reads the shared files of the user she runs as (`~/.aws`) and takes what it finds there before
+the machine's role, so leave none there. The older `~/.boto` and `/etc/boto.cfg` are not read.
 
 - **It is all or nothing.** `region` without `enabled` or `bucket`, or beside `endpoint`, is
   refused. No media key, no sign-in, or a bucket that is missing, refused or in another
