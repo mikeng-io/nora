@@ -34,18 +34,15 @@ test", not "no schema".
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any, Protocol
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.decision_log import REASON_MAX_CHARS, DecisionRow
 from nora.infra.sql.decision_log import SqlDecisionLogStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing import InMemoryDecisionLogStore
 
 NOW = 1_757_000_000_000
@@ -65,26 +62,8 @@ class _DecisionStore(Protocol):
 
 
 @pytest.fixture(scope="module")
-def _decision_db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_declog_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _decision_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture(params=["memory", "sql"])

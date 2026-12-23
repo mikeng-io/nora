@@ -11,11 +11,16 @@ if TYPE_CHECKING:
 
     from nora.config_identity import ManagedOryConfig
     from nora.domain.managed import ObservationFreshness
-    from nora.domain.managed_ports import LinkChallengeDelivery
+    from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
+    from nora.infra.ory import OrySession
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.managed_authority import AuthorityService
+    from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import SessionAuthority, SessionOpener
     from nora.policy import Policy
+    from nora.web.v1 import CollectionRoute
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
@@ -129,17 +134,34 @@ def file_services(persons, policy):
     )
 
 
+async def ory_session(managed: ManagedOryConfig, session: ClientSession) -> OrySession:
+    """What Ory's clients call with: `session`, or with a `region` one that signs each call as this
+    process's role. `OrySignInError` names the setting when AWS gives it no sign-in."""
+    if not managed.region:
+        return session
+    from nora.infra.aws import AwsSignInError, role_signer
+    from nora.infra.ory import OrySignInError, SignedSession
+
+    try:
+        return SignedSession(session, await role_signer(managed.region, "execute-api"))
+    except AwsSignInError as exc:
+        raise OrySignInError(
+            f'[identity.managed] region "{managed.region}" cannot be used: {exc}') from None
+
+
 def managed_services(
-    *, managed: ManagedOryConfig, session: ClientSession, policy: Policy,
+    *, managed: ManagedOryConfig, session: OrySession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
+    lock_engine: AsyncEngine | None = None,
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
-    environment overrides included. Policy keeps topology because Nora owns configuration. Leaving
-    a unit, or a link to an id that is off, erases what `recognition_erasers` learned."""
+    """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials,
+    environment overrides included. Leaving a unit, or a link to an id that is off, erases what
+    `recognition_erasers` learned. A small `engine` needs a one-connection `lock_engine` beside."""
+    # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
@@ -177,6 +199,7 @@ def managed_services(
         bindings=SqlBindingStore(
             engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
             linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
+            lock_engine=lock_engine,
         ),
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
@@ -205,3 +228,37 @@ def holder_links(
         services.registration,
         signal_delivery=signal_delivery,
     )
+
+
+def manage_people_routes(
+    *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
+    sessions: SessionAuthority, services: Mapping[str, frozenset[str]] | None,
+) -> list[CollectionRoute[Any]]:
+    """Who is within a resource somebody manages, and what changed in who holds it."""
+    from nora.people.adapters.management_people_api import access_changes_route, people_route
+
+    return [
+        people_route(topology=topology, authority=authority, reads=reads, sessions=sessions,
+                     services=services),
+        access_changes_route(topology=topology, authority=authority, reads=reads,
+                             services=services),
+    ]
+
+
+def provider_sign_in(
+    services: ManagedServices, *, cfg: Any, session: OrySession, sessions: SessionAuthority,
+    opener: SessionOpener, admin_key: str | None,
+) -> ProviderSignIn:
+    """Signing in at the platforms this configuration names, through its Kratos."""
+    from nora.infra.ory import KratosProviderClient
+    from nora.people.app.authentication import AccountSessions
+    from nora.people.app.provider_sign_in import ProviderSignIn
+
+    ory = cfg.identity.managed
+    return ProviderSignIn(
+        providers=ory.sign_in_providers, sessions=sessions, opener=opener,
+        authority=KratosProviderClient(
+            session, ory.kratos_public_url, ory.kratos_admin_url,
+            timeout_seconds=ory.timeout_seconds, api_key=admin_key),
+        account_sessions=AccountSessions(services.bindings, services.registry),
+        bindings=services.bindings, portal_origin=cfg.api.public.portal_origin)

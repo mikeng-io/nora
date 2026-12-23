@@ -25,6 +25,12 @@ from .telemetry import (
 log = logging.getLogger("nora.platform.bridge.inspection")
 
 CONSUMER_GROUP = "nora-v1"
+_BACKLOG_GAUGES = (
+    "nora_bridge_queue_waiting_entries", "nora_bridge_queue_waiting_oldest_seconds",
+    "nora_bridge_queue_pending_entries", "nora_bridge_queue_pending_oldest_seconds",
+    "nora_bridge_deferred_work_entries", "nora_bridge_retained_work_entries",
+    "nora_bridge_retained_actions",
+)
 _STREAM_PREFIX = "nq:in:"
 
 #: `bridge_work` states that mean unfinished obligations (deferred depth) vs
@@ -303,11 +309,21 @@ class QueueInspector:
 
     # ---- publication ---------------------------------------------------------
 
+    def forget(self, platform: str) -> None:
+        """Drop the platform's backlog: a value no longer measured would pass for the present."""
+        if self._metrics is not None:
+            for name in _BACKLOG_GAUGES:
+                self._metrics.forget_gauge(name, platform=platform)
+
     def _publish(self, inspection: QueueInspection) -> None:
         """Publish only complete aggregates because missing measurements cannot stand for zero."""
         if self._metrics is None:
             return
         m, platform = self._metrics, inspection.platform
+        # A scan that hit its cap found more than it can count: the last whole reading stands, or
+        # the alerts on a backlog would end where it is largest.
+        if not inspection.truncated or inspection.db_status == "unavailable":
+            self.forget(platform)
         if inspection.status != "unavailable":
             if inspection.waiting_entries is not None:
                 m.gauge("nora_bridge_queue_waiting_entries",

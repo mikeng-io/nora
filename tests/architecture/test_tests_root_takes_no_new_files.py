@@ -131,7 +131,6 @@ _ALLOWED: frozenset[str] = frozenset(
         "test_tool_contract_metadata.py",
         "test_tool_logging.py",
         "test_tool_surface_policy.py",
-        "test_tools.py",
         "test_tracing.py",
         "test_turn_budget.py",
         "test_version_stamp_build.py",

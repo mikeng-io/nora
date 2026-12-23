@@ -4,13 +4,16 @@ route of the door's own."""
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from aiohttp import web
 
 from nora.app import public_door_process
-from nora.app.public_door import close_each
+from nora.app.public_door import PublicDoorError, close_each
 from nora.app.public_door_process import (
     LIVE_PATH,
     READY_PATH,
@@ -18,9 +21,12 @@ from nora.app.public_door_process import (
     Readiness,
     with_health,
 )
+from nora.obs.health import serve
 
 
-async def test_a_close_that_fails_does_not_skip_the_others_and_is_raised() -> None:
+async def test_a_close_that_fails_does_not_skip_the_others_and_raises_fixed_words(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     closed: list[str] = []
 
     async def first() -> None:
@@ -28,15 +34,20 @@ async def test_a_close_that_fails_does_not_skip_the_others_and_is_raised() -> No
 
     async def failing() -> None:
         closed.append("failing")
-        raise OSError("generated close failure")
+        raise OSError("generated close failure at postgresql://door:generated-secret@db")
 
     async def last() -> None:
         closed.append("last")
 
-    with pytest.raises(OSError, match="generated close failure"):
+    with pytest.raises(PublicDoorError) as raised:
         await close_each((first, failing, last))
 
     assert closed == ["first", "failing", "last"]
+    # Its own message may name a host or a key: only its class is said, and fixed words raised.
+    assert str(raised.value) == "a part of the public door did not close"
+    assert raised.value.__cause__ is None and raised.value.__context__ is None
+    logged = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert logged == ["public door: a close failed (OSError)"]
 
 
 @pytest.mark.parametrize("path", [LIVE_PATH, READY_PATH])
@@ -78,7 +89,12 @@ async def _stopped_run(
         return None
 
     monkeypatch.setattr(public_door_process, "door_settings", lambda _cfg: (None, ""))
+    async def _no_providers() -> None:
+        return None
+
     monkeypatch.setattr(PublicDoorProcess, "start", _started)
+    monkeypatch.setattr(PublicDoorProcess, "parts", SimpleNamespace(
+        providers=SimpleNamespace(run=_no_providers)))
     process = PublicDoorProcess(None)  # type: ignore[arg-type]
     process.reload, process.readiness = object(), probing  # type: ignore[assignment]
     running = asyncio.ensure_future(process.run())
@@ -116,3 +132,76 @@ async def test_stopping_ends_though_a_connection_never_closes(
         await process.shutdown()
 
     assert probing.ended == "interrupted"
+
+
+async def test_a_start_that_fails_cleans_its_runner_up_though_undoing_the_start_fails() -> None:
+    cleaned: list[str] = []
+    app = web.Application()
+
+    async def _starting(_app: web.Application) -> None:
+        raise RuntimeError("generated start failure")
+
+    async def _undoing(_app: web.Application) -> None:
+        raise OSError("generated shutdown failure")
+
+    async def _held(_app: web.Application) -> AsyncIterator[None]:
+        yield  # opened before the start fails, as the change listener is
+        cleaned.append("cleaned")
+
+    app.cleanup_ctx.append(_held)
+    app.on_startup.append(_starting)
+    app.on_shutdown.append(_undoing)
+    with pytest.raises(OSError, match="generated shutdown failure"):
+        await serve(app, 0, host="127.0.0.1")
+    assert cleaned == ["cleaned"]
+
+
+def _asking(probing: _Probing) -> Readiness:
+    """A check of two questions: one stops at once, the other closes as `probing` does."""
+    async def _closing() -> bool:
+        await probing.run(0)
+        return True
+
+    async def _at_once() -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    async def _never() -> None:
+        return None
+
+    return Readiness({"quick": _at_once, "database": _closing}, boot=_never, timeout=60.0)
+
+
+async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
+    probing = _Probing()
+    checking = asyncio.ensure_future(_asking(probing).check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    await probing.closing.wait()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not checking.done()
+
+    probing.answers.set()
+    with pytest.raises(asyncio.CancelledError):
+        await checking
+    assert probing.ended == "closed"
+
+
+async def test_a_cancelled_check_ends_though_a_question_never_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door may be stopped while it opens, where only the check itself bounds the wait."""
+    probing = _Probing()
+    monkeypatch.setattr(public_door_process, "LOOP_CLOSE_SECONDS", 0.01)
+    checking = asyncio.ensure_future(_asking(probing).check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    try:
+        done, _ = await asyncio.wait({checking}, timeout=5)
+        assert done and checking.cancelled()
+        assert probing.ended == "interrupted"
+    finally:
+        probing.answers.set()

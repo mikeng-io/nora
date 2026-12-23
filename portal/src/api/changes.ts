@@ -1,12 +1,23 @@
 // Nora's change notices. A notice says that something changed and never what, so the page reads again.
 import type { QueryClient } from "@tanstack/react-query";
 import { attempt, store } from "../shell/store";
+import { readNewest } from "./newest";
+import { DAYS } from "./queries";
 
+const ROOMS = ["rooms"], CLAIMS = ["claims"], LINES = ["portal-lines"];
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
-  "graph/messages": [["portal-lines"]],
-  "graph/holdings": [["graph"]],
+  "graph/messages": [LINES],
+  // A skill she learned goes with what it was learned from.
+  "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
+  "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
+  "presence/positions": [["positions"]],
+  "presence/places": [["map", "places"]],
+  "management/identities": [["people"], ["looks"], ["recognition"], ["rooms"], ["room-people"], ["room-threads"]],
+  "system/health": [["health"]],
+  "music/lists": [["music"]],
+  "music/songs": [["music-songs"], ["music-loudness"]],
 };
 
 /** An install may serve no notices at all, so a page that is refused soon asks for them only now and then. */
@@ -24,18 +35,45 @@ function rereading(client: QueryClient) {
     if (busy) return;
     do {
       // A read that is going on already may have been answered before the change. One that nobody watches is not waited for, so counting it would go round without end.
-      going.set(key, client.isFetching({ queryKey, type: "active" }) > 0);
-      await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      going.set(key, queryKey !== LINES && client.isFetching({ queryKey, type: "active" }) > 0);
+      await (queryKey === LINES ? readNewest(client) : client.invalidateQueries({ queryKey }, { cancelRefetch: false }));
     } while (going.get(key));
     going.delete(key);
   };
 }
 
+/** How long what Nora believes may stay without an answer once something was lost. */
+const DOUBT = 2_000;
+/** Reads the beliefs again before they go, because somebody's own forgetting sends the same notice and the page they did it on has to stand. */
+function doubted(client: QueryClient) {
+  const cache = client.getQueryCache();
+  client.removeQueries({ queryKey: CLAIMS, type: "inactive" });
+  for (const query of cache.findAll({ queryKey: CLAIMS })) {
+    const drop = () => void client.resetQueries({ queryKey: query.queryKey, exact: true });
+    if (!navigator.onLine || query.state.data === undefined) { drop(); continue; }
+    const end = () => { clearTimeout(timer); off(); };
+    const timer = setTimeout(() => { end(); drop(); }, DOUBT);
+    const off = cache.subscribe((e) => {
+      if (e.query !== query || e.type !== "updated") return;
+      // What the page itself puts there is no answer of hers.
+      if (e.action.type === "success" && !e.action.manual) end();
+      else if (e.action.type === "error") { end(); drop(); }
+    });
+    void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+  }
+}
+
 function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>, data: string) {
   const notice = attempt(() => JSON.parse(data) as { contract?: string; collection?: string; kind?: string }, {});
-  for (const queryKey of READS[`${notice.contract}/${notice.collection}`] ?? []) {
-    // What may no longer be seen goes at once; what only changed stays until the new answer is there.
-    void (notice.kind === "access_changed" ? client.resetQueries({ queryKey }) : again(queryKey));
+  const named = READS[`${notice.contract}/${notice.collection}`] ?? [];
+  // What may no longer be seen goes at once; what only changed stays until the new answer is there.
+  if (notice.kind !== "access_changed") for (const queryKey of named) void again(queryKey);
+  else {
+    // No notice names the rooms or the days of the map, though they go with whatever else was lost.
+    for (const queryKey of [...named, ROOMS, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // The words it rested on may be gone from the conversation too, which no notice says.
+    if (!named.includes(LINES)) void client.invalidateQueries({ queryKey: LINES });
+    doubted(client);
   }
 }
 
@@ -51,7 +89,7 @@ export function listen(client: QueryClient): () => void {
     mine.onopen = () => {
       wait = 1_000;
       live.set(true);
-      for (const queryKey of Object.values(READS).flat()) void client.invalidateQueries({ queryKey });
+      for (const queryKey of [...Object.values(READS).flat(), ROOMS]) void client.invalidateQueries({ queryKey });
     };
     mine.onmessage = (e: MessageEvent<string>) => told(client, reread, e.data);
     mine.onerror = () => {

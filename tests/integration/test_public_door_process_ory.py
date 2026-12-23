@@ -1,5 +1,5 @@
 """Integration tests: the public door's own process over real Postgres and the pinned Ory stack:
-readiness, a dependency that fails, a schema behind its head, a policy reload, its share of the
+readiness, a dependency that fails, a schema behind or ahead, a policy reload, its share of the
 database, and what it logs."""
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,10 +19,16 @@ import sqlalchemy as sa
 from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
-from nora.app.public_door_process import PublicDoorProcess
+from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
+from nora.domain.identity import Identifier
+from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.infra.ory import KratosClient, KratosProviderClient
+from nora.infra.sql import engine as engine_module
 from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
+from tests.builders import override_config
 from tests.integration.managed_ory import _docker
 from tests.integration.public_door_world import (
     POLICY,
@@ -80,6 +87,43 @@ async def test_a_database_down_at_start_leaves_the_door_listening_and_not_ready(
             assert resp.status == 503
 
 
+async def test_the_running_process_gives_kratos_the_accounts_that_sign_people_in(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = door_config(example_config, tmp_path, ory)
+    cfg = override_config(cfg, {"identity.managed": cfg.identity.managed.model_copy(
+        update={"sign_in_providers": ("discord",)})})
+    person, account = f"generated-{uuid.uuid4().hex[:8]}", str(uuid.uuid4().int)[:18]
+    async with aiohttp.ClientSession() as http:
+        _, identity = await KratosClient(http, ory.kratos_admin).create_identity(
+            external_id=person, traits={"display_name": person})
+        assert identity is not None
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            await SqlBindingStore(engine).register(
+                person=ManagedPerson(person, PersonLifecycle.ACTIVE,
+                                     kratos_identity_id=identity.kratos_identity_id),
+                account=ManagedAccount(
+                    account_id=str(uuid.uuid4()), person_id=person, platform="discord",
+                    identifiers=frozenset({Identifier("discord", "user_id", account)}),
+                    state=AccountState.BOUND))
+        finally:
+            await engine.dispose()
+        held = KratosProviderClient(http, ory.kratos_public, ory.kratos_admin)
+
+        async def _given() -> bool:
+            _, found = await held.accounts_of(person)
+            return found is not None and found.accounts == {("discord", account)}
+
+        process = PublicDoorProcess(cfg)
+        running = asyncio.ensure_future(process.run())
+        try:
+            await _until(_given)
+        finally:
+            await process.shutdown()
+            await asyncio.gather(running, return_exceptions=True)
+
+
 async def test_a_discord_server_without_a_listing_is_said_once_naming_no_server(
     example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -102,6 +146,60 @@ persons = []
 
     assert len(said) == 1
     assert guild not in said[0]
+
+
+async def test_a_discord_server_a_reload_adds_is_said_once_naming_no_server(
+    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, second = "100000000000000204", "100000000000000205"
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
+    cfg = door_config(example_config, tmp_path, ory)
+    caplog.set_level(logging.INFO)
+    process = PublicDoorProcess(cfg, readiness_seconds=60.0, reload_seconds=0.05)
+    running = asyncio.ensure_future(process.run())
+
+    def _said() -> list[str]:
+        return [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+
+    async def _reloaded(**servers: str) -> None:
+        """Name `servers`, by label, in the policy and wait for the process's own loop."""
+        cfg.policy_file.write_text(POLICY + "".join(f"""
+[[conversations]]
+platform = "discord"
+guild = "{guild}"
+unit = "family"
+label = "{label}"
+persons = []
+""" for label, guild in servers.items()), encoding="utf-8")
+
+        async def _taken_in() -> bool:
+            assert process.reload is not None
+            return set(servers) <= {r.label for r in process.reload.policy.conversations}
+
+        await _until(_taken_in)
+
+    try:
+        async def _listening() -> bool:
+            return process.listening
+
+        await _until(_listening)
+        assert _said() == []
+        await _reloaded(Zone=first)
+        await _reloaded(Renamed=first)  # the same server is not said again
+        await _reloaded(Renamed=first, Other=second)
+
+        async def _both() -> bool:
+            return len(_said()) >= 2
+
+        await _until(_both)
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        await process.shutdown()
+
+    assert len(_said()) == 2
+    assert not any(guild in said for guild in (first, second) for said in _said())
 
 
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])
@@ -133,9 +231,9 @@ async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_r
             assert (status, [d["title"] for d in body["payload"]["items"]]) == (200, ["Plans"])
 
 
-@pytest.mark.fresh_database
 async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     head = head_revision()
     behind = ScriptDirectory.from_config(alembic_config(clean_pg_url)).get_revision(head)
@@ -146,10 +244,74 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
             async with engine.begin() as conn:
                 await conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"),
                                    {"v": behind.down_revision})
-            assert not await process.readiness.check()
+            for _ in range(3):
+                assert not await process.readiness.check()
             assert await _ready_answer(process) == (503, {"ready": False})
+        assert sum("run `nora migrate`" in r.getMessage() for r in caplog.records) == 1
     finally:
         await engine.dispose()
+
+
+async def test_a_schema_ahead_of_the_door_is_ready_and_said_once(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A deploy migrates first: the door it has not replaced yet keeps serving."""
+    engine = create_sql_engine(clean_pg_url)
+    newer = "9999_from_a_newer_build"
+    try:
+        async with started(door_config(example_config, tmp_path, ory)) as process:
+            assert await process.readiness.check()
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"),
+                                   {"v": newer})
+            for _ in range(3):
+                assert await process.readiness.check()
+            assert await _ready_answer(process) == (200, {"ready": True})
+            async with engine.connect() as conn:
+                found = await conn.scalar(sa.text("SELECT version_num FROM alembic_version"))
+            assert found == newer
+        assert [r.levelno for r in caplog.records if newer in r.getMessage()] == [logging.WARNING]
+    finally:
+        await engine.dispose()
+
+
+async def test_every_pool_of_the_door_closes_its_connections_after_use_when_told(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every engine the door opens is caught as it is made, so a new pool is held to it too."""
+    monkeypatch.setenv("NORA_OTP_SECRET", "generated-otp-secret-0123456789")
+    create, made = engine_module.create_async_engine, []
+
+    def caught(*args: Any, **kwargs: Any) -> Any:
+        made.append(create(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(engine_module, "create_async_engine", caught)
+    cfg = override_config(door_config(example_config, tmp_path, ory), {
+        "store.keep_connections": False, "otp.enabled": True})
+    async with started(cfg):
+        names = set()
+        for engine in made:
+            used = []
+            for _ in range(2):
+                async with engine.connect() as conn:
+                    used.append((await conn.execute(sa.text(
+                        "SELECT pg_backend_pid(), current_setting('application_name')"))).one())
+            assert used[0][0] != used[1][0], used[0][1]
+            names.add(used[0][1])
+    assert {"nora_public_door", "nora_public_door_ready", "nora_public_door_lock"} < names
+    assert len(names) == len(made) == 4
+
+
+def test_the_door_refuses_an_address_it_cannot_read_without_repeating_it(
+    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:open@hunter2@db/nora")
+    with pytest.raises(PublicDoorStartupError, match="%40") as refusal:
+        PublicDoorProcess(door_config(example_config, tmp_path, ory))
+    assert "hunter2" not in str(refusal.value)
 
 
 async def test_a_policy_change_is_seen_without_a_restart(

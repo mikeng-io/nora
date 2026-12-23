@@ -10,7 +10,15 @@ import sqlalchemy as sa
 
 from nora import memory
 from nora.access import IdentityAccess
-from nora.domain.activity import MAX_GAP_MS, POLL_SECONDS, ActivitySource, Session
+from nora.app.source_health import written_in_time
+from nora.domain.activity import (
+    MAX_GAP_MS,
+    POLL_SECONDS,
+    ActivitySource,
+    Session,
+    SourceAnswer,
+    round_outcome,
+)
 from nora.domain.lineage import LiveRoom
 from nora.domain.source_coverage import judge
 from nora.infra.sql.activity import SqlActivityStore, digest, instant, reference
@@ -50,15 +58,30 @@ class DigitalActivity:
         accounts: set[str] = set()
         linked: set[str] = set()
         for ref in await self._access.person_refs():
-            if await self._store.registration.scope.person_units(ref.person_id):
+            units = await self._store.registration.scope.known_person_units(ref.person_id)
+            if units is None:
+                # Not knowing who belongs here is neither «nobody to ask» nor «everybody left».
+                log.warning("Digital activity not read for %s: membership unavailable",
+                            source.source)
+                return
+            if units:
                 ids = await self._access.platform_ids(source.source, ref.person_id)
                 accounts.update(ids)
                 linked.update(digest(source.source, account, ref.person_id) for account in ids)
-        await self._store.retire_unlinked(source.source, linked)
-        if accounts:
-            async for item in source.observations(frozenset(accounts)):
-                if item.source == source.source and item.account_id in accounts:
-                    await self._store.record(item)
+        # With nobody to ask, nothing the source should do is failing.
+        answers = [] if accounts else [SourceAnswer("ok")]
+        try:
+            await self._store.retire_unlinked(source.source, linked)
+            if accounts:
+                async for item in source.observations(frozenset(accounts)):
+                    if isinstance(item, SourceAnswer):
+                        answers.append(item)
+                    elif item.source == source.source and item.account_id in accounts:
+                        await self._store.record(item)
+        finally:
+            if outcome := round_outcome(answers):
+                await written_in_time(self._store.record_source(source.source, outcome),
+                                      f"activity.{source.source}")
 
     async def room_members(self, platform: str, room: str, unit: str) -> set[str]:
         """Intersect live membership with the same room authority the graph uses."""

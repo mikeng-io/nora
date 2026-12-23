@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 
 import sqlalchemy as sa
 
-from nora.agent.surface import DISCORD_ONLY_TOOLS
+from nora.agent.surface import MUSIC_TOOLS
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.secret import credentials
 
@@ -109,7 +109,7 @@ async def main() -> int:
     parser.add_argument("--match-seconds", type=int, default=180)
     parser.add_argument("--json", action="store_true", help="also print the counts as JSON")
     parser.add_argument(
-        "--group", default=",".join(sorted(DISCORD_ONLY_TOOLS)),
+        "--group", default=",".join(sorted(MUSIC_TOOLS)),
         help="comma-separated tools counted together (default: the music verbs)",
     )
     parser.add_argument(

@@ -133,6 +133,13 @@ const ATTACH_DIR = process.env.NORA_BRIDGE_ATTACH_DIR
 // is the deployed legacy fallback, dropped once root projections rename.
 const DATABASE_URL = process.env.DATABASE_URL || process.env.NORA_DATABASE_URL || '';
 
+// The driver takes an address without a server name, which `URL` refuses to read.
+const NAMED_ADDRESS = DATABASE_URL.replace('@/', '@x/');
+if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' && URL.canParse(NAMED_ADDRESS)
+    && new URL(NAMED_ADDRESS).searchParams.has('sslmode')) {
+  console.error('[bridge] NODE_TLS_REJECT_UNAUTHORIZED=0 turns off the server check DATABASE_URL asks for; refusing to start');
+  process.exit(2);
+}
 if (!PAIR_MODE && !BRIDGE_TOKEN) {
   console.error('[bridge] NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge');
   process.exit(2);

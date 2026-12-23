@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { cityStyle } from "../map/paper";
-import { age, clock } from "../time";
+import { age, clock, writtenDay } from "../time";
 import { inLanguage, language, LANGUAGES, listed, parts, setLanguage, spoken, t, tn, type Language, type MessageKey } from ".";
 import { en } from "./en";
 import { hans } from "./zh-Hans";
@@ -24,8 +24,8 @@ function script(encoding: string, first: number, last: number): Set<string> {
 }
 
 test.each([
-  // Hong Kong's own two are not in the encoding, which was made in Taiwan.
-  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱"],
+  // Hong Kong's own are not in the encoding, which was made in Taiwan.
+  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱脷"],
   ["Simplified", hans, script("gbk", 0xb0, 0xf7), ""],
 ])("the %s catalogue is written in its own script alone", (_, words, known, besides) => {
   const used = new Set(Object.values(words).join("").match(/\p{Script=Han}/gu));
@@ -35,6 +35,12 @@ test.each([
 test("the device's own language decides until one is chosen", () => {
   expect([["zh-HK"], ["zh-TW"], ["yue"], ["zh-CN"], ["zh"], ["zh-Hans-HK"], ["fr", "zh-HK", "en"], ["fr"], ["not a tag", "en-GB"], []].map(spoken))
     .toEqual(["zh-Hant-HK", "zh-Hant-HK", "zh-Hant-HK", "zh-Hans", "zh-Hans", "zh-Hans", "zh-Hant-HK", "en", "en", "en"]);
+});
+
+test("a language chosen on another open page is taken up", () => {
+  localStorage.setItem("nora.language", "zh-Hans");
+  dispatchEvent(new StorageEvent("storage", { key: "nora.language" }));
+  expect([language.get(), document.documentElement.lang]).toEqual(["zh-Hans", "zh-Hans"]);
 });
 
 test("words, counts, times and lists follow the language chosen, and the page says which it is", () => {
@@ -47,6 +53,16 @@ test("words, counts, times and lists follow the language chosen, and the page sa
   expect(said("zh-Hant-HK")).toEqual(["zh-Hant-HK", "事情", "1小時", "週一 09:00", "昨日", "剛剛", "A、B", "A，B"]);
   expect(said("zh-Hans")).toEqual(["zh-Hans", "事情", "1小时", "周一 09:00", "昨天", "刚刚", "A、B", "A，B"]);
   expect(localStorage.getItem("nora.language")).toBe("zh-Hans");
+});
+
+test("a written date is read in the reader's words, with its year unless it is this one", () => {
+  const now = new Date(2026, 11, 22);
+  const said = (l: Language) => { setLanguage(l); return [writtenDay("2026-12-27", true, now), writtenDay("2027-03-14", false, now)]; };
+  expect(said("en")).toEqual(["Sunday 27 December", "14 March 2027"]);
+  expect(said("zh-Hant-HK")).toEqual(["12月27日星期日", "2027年3月14日"]);
+  expect(said("zh-Hans")).toEqual(["12月27日星期日", "2027年3月14日"]);
+  // No calendar has these, so nobody is told another day.
+  expect(["2027-02-31", "2027-13-01"].map((d) => writtenDay(d, false, now))).toEqual(["2027-02-31", "2027-13-01"]);
 });
 
 test("the map names a place in the reader's language first and the other one beneath", () => {

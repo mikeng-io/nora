@@ -97,7 +97,9 @@ its own file beside it. Nothing nests deeper than one level. Operations and engi
 procedure, so they are plain files (`docs/operations/runbook.md`), with no bundle directories.
 
 - A bundle is a code area, named exactly as its package `nora/<area>/`, or a cross-cutting subject
-  on the closed list in the bundle map. Adding a cross-cutting subject needs the operator.
+  on this closed list: `system`, `cognition`, `appearance`, `security`. Adding one needs the
+  operator. Two bundles keep a name their package does not have: `identity` (`nora/people/`) and
+  `api` (`nora/web/`).
 - Names are nouns, never numbered, dated or project words (`-adoption`, `-integration`, `-loop`).
 - Siblings share a shape: one file per platform under `platform/`, each with the same sections in
   the same order.

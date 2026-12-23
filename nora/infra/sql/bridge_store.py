@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL
+from nora.domain.turn_step import TurnStep
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
 
@@ -246,10 +247,11 @@ class SqlBridgeStore:
                          conversation_id: str | None = None,
                          kinds: frozenset[str] | tuple[str, ...] | None = None,
                          platforms: frozenset[str] | None = None,
+                         portal: bool | None = None,
                          ) -> BridgeWork | None:
-        """Claim the earliest unlocked due work. Carry its generation through completions and
-        actions because a reclaimed lease invalidates its prior owner.
-        """
+        """Claim the earliest unlocked due work, of the portal alone or without it as `portal`
+        says. Carry its generation through completions and actions because a reclaimed lease
+        invalidates its prior owner."""
         earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
@@ -269,6 +271,9 @@ class SqlBridgeStore:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
             # platform's work waits, pending, for its promotion.
             cond += [BRIDGE_WORK.c.platform.in_(tuple(sorted(platforms)))]
+        if portal is not None:
+            cond += [(BRIDGE_WORK.c.platform == PORTAL) if portal
+                     else (BRIDGE_WORK.c.platform != PORTAL)]
         if platform is not None:
             cond += [BRIDGE_WORK.c.platform == platform]
         if conversation_id is not None:
@@ -359,6 +364,20 @@ class SqlBridgeStore:
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
 
+    async def record_step(self, work_id: int, generation: int, step: TurnStep | None) -> bool:
+        """Keep the step of the run that holds this turn, and tell its person. False, and nothing
+        written, once that run has ended or another has taken over."""
+        work = BRIDGE_WORK.c
+        async with self._engine.begin() as conn:
+            held = await conn.execute(sa.update(BRIDGE_WORK).where(
+                work.id == work_id, work.generation == generation, work.state == "running").values(
+                result=sa.func.coalesce(work.result, sa.cast({}, pg.JSONB)).concat(
+                    sa.cast({"step": {"at": step, "generation": generation}}, pg.JSONB)))
+                .returning(work.kind, work.platform, work.conversation_id))
+            told = held.mappings().all()
+            await _tell_of_turns(conn, *told)
+            return bool(told)
+
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
         """Boot-scan + sweep source: work a dead owner left non-terminal.
         `running` rows whose lease expired are re-claimable."""
@@ -382,6 +401,8 @@ class SqlBridgeStore:
                 " AND NOT EXISTS ("
                 "   SELECT 1 FROM pg_locks l"
                 "   WHERE l.locktype = 'advisory' AND l.granted"
+                "     AND l.database = (SELECT oid FROM pg_database"
+                "                        WHERE datname = current_database())"
                 "     AND l.objsubid = 2"  # the two-int advisory form
                 "     AND l.classid = hashtext(:ns)::oid"
                 "     AND l.objid = hashtext("

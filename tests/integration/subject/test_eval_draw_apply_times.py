@@ -2,8 +2,6 @@
 
 from datetime import UTC, datetime
 
-import pytest
-
 from evals.outcome import PASS
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.schema import ROW_HISTORY
@@ -17,7 +15,6 @@ from tests.integration.subject.test_eval_index_restore import (
 )
 
 #: The trial restores a registered template, as the module it borrows from does.
-pytestmark = pytest.mark.fresh_database
 
 
 async def test_a_trial_draw_records_the_sandbox_apply_times_once(

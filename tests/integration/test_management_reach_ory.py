@@ -1,5 +1,6 @@
 """Integration test: the public door over real Postgres and the pinned Keto serves `management`
-`resources`, `statements` and `subjects`, each administrator seeing exactly their part."""
+`resources`, `statements`, `subjects`, `people` and `changes`, each administrator seeing exactly
+their part."""
 
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
 )
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -346,3 +348,41 @@ async def test_a_cursor_naming_whom_the_question_does_not_find_is_refused_alike_
                    for holder in ("carol", "nobody-known", "quiet", "bob", "ann" + chr(0))}
         assert refused["carol"][0] == 400
         assert len(set(refused.values())) == 1, refused
+
+
+async def test_people_and_changes_over_postgres_say_nothing_of_what_is_out_of_reach(
+    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+) -> None:
+    async with _served(tmp_path, clean_pg_url, keto_module) as door:
+        for person in ("wsadmin", "unitadmin", "ann", "bob", "eve"):
+            await door.person(person, person.title())
+        for person, room in (("ann", "sig-north"), ("eve", "sig-desk")):
+            await door.bindings.set_membership(
+                person_id=person, scope=Scope(ScopeKind.ROOM, f"signal/{room}"), member=True,
+                source="registration")
+        held = _allow("bob", Action.VIEW, NORTH)
+        await door.add(
+            *(_allow(p, a, ADMINS[p][0]) for p in ("wsadmin", "unitadmin") for a in ADMINS[p][1]),
+            held, _allow("bob", Action.VIEW, NORTH, derived_from(ROSTER)))
+        assert (await door.statements.change(
+            release=(held,), operation_id="op-back")).status is OutcomeStatus.COMPLETE
+        get = _getter(door.client)
+        rid = await ids_of(get)
+        paths = (f"/v1/management/people?within={rid[FAMILY]}",
+                 f"/v1/management/changes?resource={rid[NORTH]}")
+        people, changes = [await get(path, "unitadmin") for path in paths]
+        assert [(p["id"], [a["platform"] for a in p["accounts"]])
+                for p in people["payload"]["items"]] == [("ann", ["signal"]), ("bob", [])]
+        assert [(c["kind"], c["subject"]["id"], c["source"])
+                for c in changes["payload"]["items"]] == [
+            ("taken_back", "bob", {"kind": "authored"}),
+            ("given", "bob", {"kind": "authored"}),
+            ("given", "bob", {"kind": "member_list", "resource": rid[SPACE]})]
+
+        await door.add(_allow("eve", Action.VIEW, HOME), _allow("eve", Action.SPEAK, DESK),
+                       _allow("eve", Action.DELEGATE, FAMILY), _allow("ann", Action.VIEW, DESK))
+
+        again = [await get(path, "unitadmin") for path in paths]
+        assert [a["payload"] for a in again] == [people["payload"], changes["payload"]]
+        elsewhere = await get(f"/v1/management/people?within={rid[DESK]}", "wsadmin")
+        assert [p["id"] for p in elsewhere["payload"]["items"]] == ["ann", "eve"]

@@ -11,7 +11,7 @@ links:
 
 Scans and finding triage start from the [threat model](../design/security/README.md).
 
-Scope: runtime code only: `nora/`, `app/`, `deploy/`, `docker-compose.yml`,
+Scope: runtime code only: `nora/`, `app/`, `portal/`, `plugins/`, `deploy/`, `docker-compose.yml`,
 `Dockerfile`. Not `evals/`, `tests/`,
 `voice-lab/`, `docs/`, `docs/design/`. Infrastructure is the in-repo
 `docker-compose.yml`, `Dockerfile` and `deploy/`; there is no separate
@@ -24,7 +24,8 @@ Related: `SECURITY.md` (reporting; experimental, best-effort, operator owns cred
 | Component | Code it covers | Trust boundary |
 |---|---|---|
 | **Portal** | `app/` (Next.js, NextAuth: Discord OAuth + one-time code), `nora/web/` (`/app/v1/*` aiohttp routes on :9100), `nora/app/otp*` | Internet → portal (authenticated, roster allowlist from `identity.toml`); portal → `/app/v1` over the private `nora` network, which trusts the portal to supply `personId` |
-| **Messaging ingress** | `nora/platform/`, `nora/ingest/`, `nora/engagement/`, `nora/persons*.py`, `nora/policy.py`, `nora/tag.py`, `deploy/signal-cli`, `deploy/whatsapp-bridge`, `deploy/instagram-bridge`, `deploy/voice-*`, `deploy/stt`, `nora/web/voice.py` | Chat-platform users (roster and non-roster) → Nora; bridges ↔ Nora with `NORA_BRIDGE_TOKEN` (`nora/infra/service_auth.py`) |
+| **Public API door** | `nora/web/v1/`, `nora/app/public_door*.py`, `nora/app/api.py`, `nora/people/`, `nora/infra/ory/`, `deploy/ory/`, `portal/` (a static caller that holds no secret) | Internet → public door: a person's session or an approved client sign-in, checked on every request; Kratos and Keto on a private network |
+| **Messaging ingress** | `nora/platform/`, `nora/ingest/`, `nora/engagement/`, `nora/persons*.py`, `nora/policy.py`, `nora/tag.py`, `deploy/signal-bridge`, `deploy/discord-bridge`, `deploy/whatsapp-bridge`, `deploy/instagram-bridge`, `deploy/telegram-bridge`, `deploy/bridge-projection`, `deploy/voice-*`, `deploy/stt`, `nora/web/voice.py` | Chat-platform users (roster and non-roster) → Nora; bridges ↔ Nora with `NORA_BRIDGE_TOKEN` (`nora/infra/service_auth.py`) |
 | **Agent runtime** | `nora/agent/`, `nora/app/`, `nora/language/`, `nora/doctrine/`, `nora/instructions/`, `nora/skills/`, `nora/prompts/reflection/`, `nora/subagent/`, `nora/subject/` | Untrusted message/web text → LLM → tool calls with side effects; egress/disclosure guards (`nora/agent/egress.py`, `security.py`, `guards.py`) |
 | **Computer sandbox** | `deploy/computer/` (computerd, sbx microVM), `nora/infra/computer/`, `nora/infra/social/` (OpenCLI bridge to host Chrome), `nora/agent/web_browse.py` | Nora → computerd at `172.17.0.1:18765` with `NORA_COMPUTER_TOKEN`; sandbox egress `**` with private ranges denied; vault fill broker for credentials (ADR 0022) |
 | **Data stores** | `nora/infra/sql/` (+ Alembic), `nora/memory/`, `nora/infra/blobs/`, `nora/infra/embedder.py`, `nora/documents/`, `nora/infra/external_files/` | Postgres (:5435 loopback), RustFS, embedder |
@@ -35,4 +36,4 @@ Related: `SECURITY.md` (reporting; experimental, best-effort, operator owns cred
 ## Finding tags for scans
 
 - **CVE**: the CVE id, for dependency findings.
-- **Platform**: `signal`, `discord`, `whatsapp`, `instagram` or `portal`, when a finding is specific to one surface.
+- **Platform**: `signal`, `discord`, `whatsapp`, `instagram`, `telegram` or `portal`, when a finding is specific to one surface.

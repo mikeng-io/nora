@@ -29,10 +29,12 @@ from nora.app.public_door import (
 from nora.config import ConfigError, load
 from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import head_revision
+from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
+from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
+from nora.infra.version import VersionManifest
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import build_sampler, join_no_callers_trace, setup_process_tracing
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 from nora.web.v1.responses import unavailable_auth
@@ -60,6 +62,25 @@ class PublicDoorStartupError(Exception):
     """The door will not start with this configuration; the message names the setting."""
 
 
+def start_tracing(cfg: Config) -> None:
+    """Send the door's server spans where `[obs.tracing]` says, as the service `public-door`. A
+    fault costs the traces, never the door."""
+    join_no_callers_trace()  # first: an answer names its trace while none is sent as well
+    tracing = cfg.obs.tracing
+    if not tracing.enabled:
+        return
+    try:
+        running = VersionManifest().current().entry
+        setup_process_tracing(
+            sampler=build_sampler(), service_name="public-door", exporter=tracing.exporter,
+            endpoint=tracing.endpoint, headers_env=tracing.headers_env,
+            credentials=cfg.credentials,
+            service_version=running.version if running is not None else "",
+            environment=cfg.obs.errors.environment, strangers_call=True)
+    except Exception as exc:  # noqa: BLE001 — its own words may hold the address
+        log.warning("public door: tracing is off, its setup failed (%s)", type(exc).__name__)
+
+
 def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
     """The `[api.public]` settings and the database URL, or a refusal naming what is missing."""
     door = cfg.api.public
@@ -75,6 +96,10 @@ def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
         raise PublicDoorStartupError("the variable [store] database_url_env names is unset")
+    try:
+        database_address(database_url)
+    except DatabaseRefusedError as exc:
+        raise PublicDoorStartupError(str(exc)) from None
     return door, database_url
 
 
@@ -94,7 +119,14 @@ class Readiness:
     async def check(self) -> bool:
         """Ask every probe at once, then the boot reads once they pass; publish the answer."""
         names = tuple(self._probes)
-        answers = await asyncio.gather(*(self._ask(self._probes[name]) for name in names))
+        asked = [asyncio.ensure_future(self._ask(self._probes[name])) for name in names]
+        try:
+            answers = await asyncio.gather(*asked)
+        except asyncio.CancelledError:
+            # The gather ends with the first question that stops; another may be closing its
+            # connection still.
+            await asyncio.wait(asked, timeout=LOOP_CLOSE_SECONDS)
+            raise
         failing = tuple(name for name, ok in zip(names, answers, strict=True) if not ok)
         if not failing and not self._booted:
             self._booted = await self._ask(self._booted_now)
@@ -158,11 +190,23 @@ def health_gate(readiness: Readiness) -> Middleware:
 def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str, Probe]:
     """Readiness's questions; the database is asked on `probe_engine`, never the requests' pool."""
     managed = parts.shared.managed
+    usable = told = (head,)
 
     async def _schema() -> bool:
+        nonlocal usable, told
         async with probe_engine.connect() as conn:
             found = (await conn.execute(sa.text("SELECT version_num FROM alembic_version"))).all()
-        return [row[0] for row in found] == [head]
+        tips = tuple(row[0] for row in found)
+        if tips != usable:  # judged once: it reads the migration files, and warns of a newer one
+            try:
+                refuse_schema_behind(tips)
+            except DatabaseRefusedError as exc:
+                if tips != told:  # once for each schema found, however often the door asks
+                    log.warning("public door: %s", exc)
+                told = tips
+                raise
+            usable = tips
+        return True
 
     async def _kratos_admin() -> bool:
         state = await managed.registry.identity_state(external_id="readiness-probe")
@@ -204,6 +248,7 @@ class PublicDoorProcess:
         self.reload: ReloadFiles | None = None
         self._running: _Running | None = None
         self._tasks: tuple[asyncio.Task[None], ...] = ()
+        self._servers: frozenset[str] = frozenset()
 
     @property
     def parts(self) -> DoorParts:
@@ -230,12 +275,11 @@ class PublicDoorProcess:
         except (PolicyError, PersonsError, ValueError) as exc:
             raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
                                          ) from None
-        if any(room.guild for room in self.reload.policy.conversations):
-            log.warning("public door: the policy names a Discord server, whose channels only a "
-                        "running Nora lists; reads that need rooms answer unavailable")
+        self._say_new_servers(self.reload)
         timeout = cfg.identity.managed.timeout_seconds
         engine = create_sql_engine(
             self._database_url, pool_size=door.pool_size,
+            keep_connections=cfg.store.keep_connections,
             pool_timeout=door.statement_timeout_seconds,
             session_settings={
                 "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
@@ -244,6 +288,7 @@ class PublicDoorProcess:
         )
         probe_engine = create_sql_engine(
             self._database_url, pool_size=1, pool_timeout=timeout,
+            keep_connections=cfg.store.keep_connections,
             session_settings={"statement_timeout": str(int(timeout * 1000)),
                               "application_name": "nora_public_door_ready"},
         )
@@ -283,19 +328,30 @@ class PublicDoorProcess:
         log.info("public door listening on port %s", self.port)
 
     async def run(self) -> None:
-        """Start, then reload policy and identity and ask readiness again until cancelled."""
+        """Start, then reload policy and identity, ask readiness again and keep the accounts that
+        sign people in, until cancelled."""
         await self.start()
         if self.reload is None or self.readiness is None:
             raise RuntimeError("the public door did not start")
         loop = asyncio.get_running_loop()
         self._tasks = (loop.create_task(self._reloading(self.reload)),
-                       loop.create_task(self.readiness.run(self._readiness_seconds)))
+                       loop.create_task(self.readiness.run(self._readiness_seconds)),
+                       loop.create_task(self.parts.providers.run()))
         await asyncio.gather(*self._tasks)
 
     async def _reloading(self, reload: ReloadFiles) -> None:
         while True:
             await asyncio.sleep(self._reload_seconds)
             await reload.apoll()
+            self._say_new_servers(reload)
+
+    def _say_new_servers(self, reload: ReloadFiles) -> None:
+        """Warn, naming none, when the policy names a Discord server it did not name before."""
+        servers = frozenset(room.guild for room in reload.policy.conversations if room.guild)
+        if servers - self._servers:
+            log.warning("public door: the policy names a Discord server, whose channels only a "
+                        "running Nora lists; reads that need rooms answer unavailable")
+        self._servers = servers
 
     async def shutdown(self) -> None:
         """Close the streams with the listener, then what the parts built, then the pool."""

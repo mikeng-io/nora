@@ -1,0 +1,32 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { t } from "../i18n";
+
+/** Since when something on the page is still to come. What takes the place of another goes on in its beat, instead of beginning anew. */
+let began = 0, there = 0;
+
+/** The shape of what Nora is still asked for, tacked where it will be. It shows itself only after a moment, so an answer that is quick is not announced.
+    The shape of a whole page is announced to those who cannot see it; a part of one says what it waits for only where it is come upon. */
+export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }: { what?: string; like?: "list" | "rows" | "leaves" | "words" | "talk" | "page" | "map"; many?: number }) {
+  const [since] = useState(() => {
+    if (!there) began = performance.now();
+    return Math.round(began - performance.now());
+  });
+  useEffect(() => { there++; return () => { there--; }; }, []);
+  return (
+    <div className="tacked" data-like={like} style={{ "--since": `${since}ms` } as CSSProperties}>
+      {what && <span className="sr" role={like === "page" ? "status" : undefined}>{t("read.coming", { what })}</span>}
+      {Array.from({ length: many }, (_, i) => <i key={i} style={{ "--n": i } as CSSProperties} />)}
+    </div>
+  );
+}
+
+const Thread = ({ d }: { d: string }) => <svg viewBox="0 0 96 36" fill="none" aria-hidden="true"><path d={d} /></svg>;
+
+/** A thread that was cut. */
+export const Cut = () => <Thread d="M2 24C14 6 24 30 38 18m0 0 5-5m-5 5 7 1M94 14C82 28 72 8 58 20m0 0-5 5m5-5-7-1" />;
+
+/** Nora answered, and there is nothing: a thread with nothing on it, or what else is `drawn`. A whole page that is empty is drawn large (./First.tsx). */
+export const Nothing = ({ children, drawn }: { children: ReactNode; drawn?: ReactNode }) => <div className="nothing">{drawn ?? <Thread d="M2 24C16 4 28 34 44 20S68 4 78 16s-10 16-14 6 14-14 30-8" />}<div className="soft">{children}</div></div>;
+
+/** What was asked for by its address is not there, or not for this person. */
+export const NotThere = ({ children }: { children: ReactNode }) => <div className="nothing"><Cut /><div className="soft">{children}</div></div>;

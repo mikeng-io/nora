@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
-from nora.domain.api import InvalidCursorError, Page, Read
+from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read
 from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
@@ -27,13 +27,15 @@ from nora.memory.app.api_reads import (
     now_utc,
 )
 from nora.memory.app.member_reads import (
+    NORA,
     MemberAccess,
     MemberGraph,
     ending,
+    named_people,
+    owed_to,
     raw_text,
     read_twice,
     reasoning,
-    row_identities,
     row_people,
 )
 from nora.memory.app.threads import thread_of
@@ -71,7 +73,7 @@ HOLDING_BUDGET = GraphReadBudget(
 _CONFIDENCE = frozenset({"low", "medium", "high"})
 _FORMS = frozenset({"achieve", "maintain"})
 #: `by` for what Nora said or did herself, and for a person who can no longer be named.
-NORA, UNNAMED = "nora", "unnamed"
+UNNAMED = "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
 #: The items that give words by id. An exchange gives none: its lines name its messages,
@@ -82,12 +84,6 @@ HoldingKind = Literal["item", "aggregate", "claim", "intention"]
 #: What `text` holds: the words, words not sent in this answer, words that stay in a direct
 #: room, or no words to give.
 Words = Literal["sent", "not_sent", "direct_room", "none"]
-
-
-@dataclass(frozen=True)
-class ShownRoom:
-    id: str
-    name: str | None
 
 
 @dataclass(frozen=True)
@@ -106,7 +102,7 @@ class ShownHolding:
     at: datetime | None
     by: str | None
     people: tuple[ActivePerson, ...]
-    room: ShownRoom | None
+    room: NamedRoom | None
     state: HoldingState | None
     reasoning: str | None
     confidence: str | None
@@ -118,6 +114,8 @@ class ShownHolding:
     text: str | None = None
     thread: str | None = None
     unit: str | None = None
+    #: Whom an intention is owed to: a person's id or `nora`.
+    owed_to: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,10 +124,12 @@ class _Found:
 
     rows: tuple[GraphRow, ...]
     lines: Mapping[str, tuple[GraphEdge, ...]]
-    rooms: Mapping[str, ShownRoom]
+    rooms: Mapping[str, NamedRoom]
     now: datetime
     complete: bool = True
     more: bool = False
+    #: The walk spent its bound before its end, or an id asked for was not read.
+    stopped: bool = False
     threads: Mapping[str, str | None] = field(default_factory=dict)
     #: Of each message the rows name: whether it is Nora's, and whether it stands removed.
     messages: Mapping[int, tuple[bool, bool]] = field(default_factory=dict)
@@ -215,9 +215,40 @@ class HoldingReads:
         async def _answer() -> Page[ShownHolding]:
             found, people = await self._read(viewer, unit, _work)
             return Page(items=self._render(found, people, words=True), order="ids",
-                        complete=found.complete)
+                        complete=found.complete and not found.stopped)
 
         return await self._guard.answer(_answer)
+
+    async def current_words(
+        self, viewer: str, *, unit: str, ids: tuple[str, ...],
+    ) -> Read[Mapping[str, ShownHolding]]:
+        """The words of the current revision of each of `ids` the viewer may see, by the id
+        asked, so that a row revised since still answers to the id it had. It is incomplete when
+        a bound left one of them out, and only that one is missing."""
+        heads: dict[str, str] = {}
+        read_so: list[_Found] = []
+
+        async def _work(read: MemberRead) -> _Found:
+            reached = await read.current(ids)
+            if reached.status == "unavailable":
+                raise Unsettled
+            heads.update((key, row.graph_id) for key, row in reached.values)
+            opened = await read.open_rows(tuple(dict.fromkeys(heads.values())))
+            if opened.status == "unavailable":
+                raise Unsettled
+            return await self._found(read, GraphReadResult(
+                "ok", _sendable(opened.values)) if reached.status == opened.status == "ok"
+                else GraphReadResult("partial", _sendable(opened.values),
+                                     reached.stop or opened.stop), len(ids))
+
+        async def _answer() -> Mapping[str, ShownHolding]:
+            found, people = await self._read(viewer, unit, _work)
+            read_so.append(found)
+            shown = {row.id: row for row in self._render(found, people, words=True)}
+            return {key: shown[head] for key, head in heads.items() if head in shown}
+
+        return await self._guard.answer(
+            _answer, complete=lambda: not any(found.stopped for found in read_so))
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
         """One row's shape, words and thread, found in whichever unit the viewer may read. An id
@@ -265,8 +296,11 @@ class HoldingReads:
         async def _answer() -> Page[ShownHolding]:
             found, people = await self._read(viewer, unit, work)
             last = found.rows[-1] if found.rows else None
-            follows = last is not None and (found.more or not found.complete)
-            return Page(items=self._render(found, people), order=order, complete=found.complete,
+            follows = last is not None and (
+                found.more or found.stopped or not found.complete)
+            # A walk that stopped is not a gap where the cursor goes on from its last row.
+            return Page(items=self._render(found, people), order=order,
+                        complete=found.complete and not (found.stopped and last is None),
                         next_cursor=place(last).token() if follows and last else None)
 
         return await self._guard.answer(_answer)
@@ -301,22 +335,22 @@ class HoldingReads:
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
-            complete=result.status == "ok" and lines.status == "ok",
-            more=len(result.values) > limit,
+            complete=lines.status == "ok",
+            more=len(result.values) > limit, stopped=result.status != "ok",
             messages={key: (nora, gone) for key, nora, gone in
                       (messages.values if messages else ())},
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
 
-    def _rooms(self, read: MemberRead, rows: Iterable[GraphRow]) -> dict[str, ShownRoom]:
+    def _rooms(self, read: MemberRead, rows: Iterable[GraphRow]) -> dict[str, NamedRoom]:
         # Only a shared room the viewer may view now is named, under the rooms list's id.
-        rooms: dict[str, ShownRoom] = {}
+        rooms: dict[str, NamedRoom] = {}
         for ref in {row.origin_room for row in rows if row.origin_room}:
             place = place_room(read.scope, ref)
             if place is None or place[1] is not None or place[0] not in read.scope.rooms:
                 continue
-            name = self._guard.room_name(ref, read.snapshot.rooms, self._room_label)
-            rooms[ref] = ShownRoom(room_handle(place[0]), name)
+            named = self._guard.room(ref, read.snapshot.rooms, self._room_label)
+            rooms[ref] = NamedRoom(room_handle(place[0]), named.name if named else None)
         return rooms
 
     def _render(
@@ -348,6 +382,7 @@ class HoldingReads:
                 lines=tuple(ShownLine(edge.type, edge.target)
                             for edge in found.lines.get(row.graph_id, ())),
                 words=said, text=text, thread=found.threads.get(row.graph_id),
+                owed_to=owed_to(row, people),
             ))
         return tuple(shown)
 
@@ -414,7 +449,7 @@ def _by(author: str | None, people: Mapping[str, ActivePerson]) -> str | None:
 def _identities(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> Iterable[str]:
     """Whom a row names: as threads name a claim or an intention; else identities and author."""
     if row.kind in ("claim", "intention"):
-        yield from row_identities(row)
+        yield from named_people(row)
         return
     listed = (row.image or {}).get("identities")
     if isinstance(listed, list | tuple):

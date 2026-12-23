@@ -24,7 +24,7 @@ class DiscordVoicePresence:
         self, *, member_ids: frozenset[str],
     ) -> dict[str, VoiceChannelRef] | None:
         """Live voice memberships for `member_ids`, keyed by Discord user
-        id. None when there is no live client or the scan failed; a member
+        id. None when the gateway is not connected or the scan failed; a member
         not in any voice channel is simply absent."""
         if not member_ids:
             return {}
@@ -35,7 +35,7 @@ class DiscordVoicePresence:
             return None
 
     def _scan(self, *, member_ids: frozenset[str]) -> dict[str, VoiceChannelRef] | None:
-        client = self._adapter.current_client()
+        client = self._adapter.live_client()
         members = find_members(
             client, member_ids,
             accepts=lambda member: (

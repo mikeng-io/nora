@@ -2,17 +2,19 @@
 
 Each read caps the rows it examines before the member rule admits them; a cap filled by rows
 the viewer could never be shown would make their own read partial or push out their rows.
+A matter that does reach a bound costs only itself.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 
-from nora.domain.api import ReadOutcome
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
+from nora.domain.api import NamedRoom, ReadOutcome
+from nora.domain.identity import room_handle
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.threads import thread_address
 from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, B, _Graph, _reads
@@ -86,8 +88,78 @@ async def test_a_thread_names_its_room_only_to_who_may_view_it(world, scenario):
     await world.situation("Open plans", ROOM, (await world.message("msg-open", "Open plans"),))
     mine = await world.message("msg-direct", "My plans", room=DM_A)
     await world.situation("My plans", DM_A, (mine,))
-    reads = _reads(_Graph(scenario))
+    # The rooms list gives each of these rooms by another id than the one its rows were said in.
+    reads = _reads(_Graph(scenario), primary_room=lambda _platform, room: f"listed-{room}")
     seen = {who: {t.text: t.room for t in (await reads.list_threads(who, unit=UNIT)).payload.items}
             for who in (A, B)}
-    assert seen[A]["Open plans"] == "Friday crew" and seen[A]["My plans"] is None
-    assert seen[B]["Hidden plans"] == "Hidden room" and "Hidden plans" not in seen[A]
+    assert seen[A]["Open plans"] == NamedRoom(
+        room_handle(f"signal:listed-{ROOM}"), "Friday crew")
+    assert seen[A]["My plans"] is None
+    assert seen[B]["Hidden plans"] == NamedRoom(
+        room_handle(f"signal:listed-{OTHER_ROOM}"), "Hidden room")
+    assert "Hidden plans" not in seen[A]
+
+
+async def _revised(world, text: str, times: int) -> tuple[str, str]:
+    first = latest = await world.intention(ROOM, content=text)
+    for index in range(times):
+        latest = await world.intention(ROOM, op="revise", base=latest, content=f"{text} {index}")
+    return first, latest
+
+
+async def test_an_anchor_past_the_revision_bound_is_unavailable_never_absent(world, scenario):
+    first, _ = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, first))
+    assert result.outcome is ReadOutcome.UNAVAILABLE
+
+
+async def test_a_thread_whose_shape_a_bound_stopped_is_unavailable(world, scenario):
+    parent, _ = await _revised(world, "Parent plan", THREAD_BUDGET.revision_hops + 1)
+    child = await world.intention(ROOM, content="Child step", serves=[parent])
+    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, child))
+    assert result.outcome is ReadOutcome.UNAVAILABLE
+
+
+async def test_a_matter_past_a_bound_takes_nothing_from_the_threads_beside_it(world, scenario):
+    deep, _ = await _revised(world, "Deep plan", THREAD_BUDGET.revision_hops + 1)
+    await world.intention(ROOM, content="Deep step", serves=[deep])
+    plan = await world.intention(ROOM, content="Plain plan")
+    step = await world.intention(ROOM, content="Plain step", serves=[plan])
+    ids = tuple(thread_address(UNIT, key) for key in (deep, plan, step))
+    reads = _reads(_Graph(scenario))
+
+    listed = (await reads.list_threads(A, unit=UNIT)).payload
+    named = (await reads.name_threads(A, unit=UNIT, ids=ids)).payload
+
+    # The plain step still belongs to its plan, and the plan still has its name.
+    assert "Plain plan" in {t.text for t in listed.items} and not listed.complete
+    assert "Plain step" not in {t.text for t in listed.items}
+    assert {key: thread.text for key, thread in named.items()} == {ids[1]: "Plain plan"}
+
+
+async def test_a_busy_matter_loses_only_its_own_name(world, scenario):
+    busy = await world.intention(ROOM, content="Busy plan")
+    quiet = [await world.intention(ROOM, content=f"Quiet plan {n}") for n in range(3)]
+    now = datetime.now(UTC)
+    # More lines than one read of the graph's edges takes, all of them on one matter.
+    for index in range(min(THREAD_BUDGET.anchors, THREAD_BUDGET.edges) + 1):
+        await intention(scenario, f"step:{index:04d}", origin_room=f"signal:{ROOM}",
+                        exposure="external", owed_to=A, identities=[A])
+        await scenario.graph.create(EDGE, {
+            "id": f"edge:step:{index:04d}", "unit": UNIT, "kind": "edge", "basis": "computed",
+            "state": "live", "exposure": "external", "writer": "fixture", "type": "serves",
+            "src_id": f"step:{index:04d}", "dst_id": busy, "asserted_at": now})
+    ids = tuple(thread_address(UNIT, key) for key in (quiet[0], busy, *quiet[1:]))
+
+    read = await _reads(_Graph(scenario)).name_threads(A, unit=UNIT, ids=ids)
+
+    assert {thread.text for thread in read.payload.values()} == {
+        f"Quiet plan {n}" for n in range(3)}
+
+
+async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario):
+    # From the newest revision the walk back over earlier ones stops at its hop bound.
+    _, latest = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+    reads = _reads(_Graph(scenario))
+    result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))
+    assert result.outcome is ReadOutcome.OK and not result.complete

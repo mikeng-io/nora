@@ -1,16 +1,19 @@
 // What the graph's tests share: rows made in hours before one moment, somebody who answers for
 // them, and something to draw them on.
-import type { Holding, Holdings, HoldingsAsked, HoldingWhole, Read } from "../api/proposed";
 import { newCache } from "../api/cache";
+import { Refused, Unavailable } from "../api/client";
+import { LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { weaver } from "./weave";
 
 export const NOW = Date.parse("2026-05-10T12:00:00Z");
 export const hours = (n: number) => new Date(NOW + n * 3_600_000).toISOString();
 export const ann = { id: "ann", name: "Ann" }, ben = { id: "ben", name: "Ben" }, room = { id: "room", name: "Room" };
 
+/** What has words of its own; the rest is only that it happened or was counted. */
+const WORDED = ["message", "media"];
 /** A row, said by somebody when it is an item, so many hours ago. */
-export const row = (id: string, kind: Holding["kind"], form: Holding["form"], ago: number, more: Partial<Holding> = {}): Holding => ({
-  id, kind, form, text: `words of ${id}`, by: null, people: [ann, ben].filter((p) => p.id === more.by), room, at: hours(-ago), ended_at: null, due_at: null,
+export const row = (id: string, kind: Holding["kind"], form: string, ago: number, more: Partial<Holding> = {}): Holding => ({
+  id, kind, form, ...(kind === "claim" || kind === "intention" || WORDED.includes(form) ? { text: `words of ${id}`, words: "sent" } : { text: null, words: "none" }), by: null, people: [ann, ben].filter((p) => p.id === more.by), room, at: hours(-ago), ended_at: null, due_at: null,
   reasoning: null, confidence: null, state: null, ending: null, lines: [], ...more,
 });
 export const line = (type: Holding["lines"][number]["type"], ...to: string[]) => to.map((id) => ({ type, to: id }));
@@ -32,7 +35,7 @@ export async function graphOf(rows: Holding[], me = "ben") {
   return graph.get();
 }
 
-/** Whoever answers for the rows, a few to a page, and what was asked: of the shape, of words and of single rows. */
+/** Whoever answers for the rows as they were when asked, a few to a page, and what was asked: of the shape, of words and of single rows. */
 const fresh = {
   page: 1_000, whole: true,
   /** How many rows come at once when they are asked for by name, and which are left out of an answer that says it is not whole. */
@@ -43,39 +46,64 @@ const fresh = {
   units: {} as Record<string, string>,
   /** What is not answered, by what is asked for. */
   silent: null as "shapes" | "words" | null,
+  /** Whether every question is refused, or those of the shape alone from so many hours before on. */
+  refuses: false, shut: Infinity,
+  /** Which questions for the shape are not answered. */
+  broken: null as ((asked: HoldingsAsked) => boolean) | null,
+  /** How much longer an answer for the shape takes, in ms. */
+  lag: null as ((asked: HoldingsAsked) => number) | null,
+  /** Whether what is not answered says nothing at all, not even when it was tried. */
+  silence: false,
+  /** How often it was asked at once, now and at most. */
+  out: 0, most: 0,
 };
 export const nora = {
   ...fresh, rows: [] as Holding[], shapes: [] as HoldingsAsked[], words: [] as string[][], ones: [] as string[],
   begin(rows: Holding[]) { Object.assign(nora, { ...fresh, rows, shapes: [], words: [], ones: [] }); },
 };
-const ok = <T>(payload: T): Read<T> => ({ outcome: "ok", when: hours(0), payload });
+const ok = <T>(payload: T) => ({ outcome: "ok" as const, when: hours(0), from: { source: "test", complete: true }, trace: null, scope: null, payload });
 /** Some rows, from one on and so many at a time, without those that are left out. */
-function answer(rows: Holding[], from: number, many: number): Read<Holdings> {
+function answer(rows: Holding[], from: number, many: number, order = "at desc,id") {
   const items = rows.filter((r) => !nora.lacks.includes(r.id)), to = from + many;
-  return ok({ items: items.slice(from, to), order: "newest", complete: nora.whole && items.length === rows.length, next_cursor: to < items.length ? String(to) : null });
+  const sent = items.slice(from, to).map((r) => ({ ...r, lines: r.lines.slice(0, LINES) })), cut = items.slice(from, to).some((r) => r.lines.length > LINES);
+  // By name there is no way to go on, so what does not fit is missing.
+  const short = order === "ids" && to < items.length;
+  return ok<Holdings | null>({ items: sent, order, complete: nora.whole && !cut && !short && items.length === rows.length, next_cursor: to < items.length && !short ? String(to) : null });
 }
-const away: Read<never> = { outcome: "unavailable", when: hours(0), payload: null };
+const away = () => { throw new Unavailable(nora.silence ? undefined : hours(0)); };
 const unitOf = (r: Holding) => nora.units[r.id] ?? "unit";
-const taking = async () => { if (nora.takes) await new Promise((go) => setTimeout(go, nora.takes)); };
+const taking = async () => {
+  if (nora.refuses) throw new Refused();
+  nora.most = Math.max(nora.most, ++nora.out);
+  if (nora.takes) await new Promise((go) => setTimeout(go, nora.takes));
+  else await Promise.resolve();
+  nora.out--;
+};
 export const answers = {
-  async holdings(asked: HoldingsAsked): Promise<Read<Holdings>> {
+  async holdings(asked: HoldingsAsked) {
     nora.shapes.push(asked);
+    const { rows } = nora;
     await taking();
-    if (nora.silent === "shapes") return away;
-    const all = nora.rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at >= asked.since && (!asked.until || r.at < asked.until)))
-      .sort((a, b) => b.at.localeCompare(a.at)).map((r) => ({ ...r, text: null }));
+    if (nora.lag) await new Promise((go) => setTimeout(go, nora.lag!(asked)));
+    if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
+    if (nora.silent === "shapes" || nora.broken?.(asked)) return away();
+    const all = rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
+      .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent" }));
     return answer(all, Number(asked.cursor ?? 0), Math.min(asked.limit, nora.page));
   },
-  async holdingWords(unit: string, ids: string[]): Promise<Read<Holdings>> {
+  async holdingWords(unit: string, ids: string[]) {
     nora.words.push(ids);
+    const { rows } = nora;
     await taking();
-    return nora.silent === "words" ? away : answer(nora.rows.filter((r) => unitOf(r) === unit && ids.includes(r.id)), 0, nora.gives);
+    return nora.silent === "words" ? away() : answer(rows.filter((r) => unitOf(r) === unit && ids.includes(r.id)), 0, nora.gives, "ids");
   },
-  async holding(id: string): Promise<Read<HoldingWhole>> {
+  async holding(id: string) {
     nora.ones.push(id);
-    if (nora.silent === "words") return away;
-    const r = nora.rows.find((o) => o.id === id);
-    return ok(r ? { ...r, unit: unitOf(r), thread: r.id === "aim" ? "thread-of-aim" : null } : null) as Read<HoldingWhole>;
+    const { rows } = nora;
+    await taking();
+    if (nora.silent === "words") return away();
+    const r = rows.find((o) => o.id === id);
+    return ok<HoldingWhole | null>(r ? { ...r, lines: r.lines.slice(0, LINES), unit: unitOf(r), thread: r.id === "aim" ? "thread-of-aim" : null } : null);
   },
 };
 /** Somebody's own memory of the page, who is in one room of each unit. */

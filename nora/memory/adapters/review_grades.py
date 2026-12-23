@@ -8,10 +8,16 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.source_coverage import HEALTHY_OUTCOMES
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION_VERDICT, LESSON_TALLY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    GRAPH_EXCHANGE,
+    INTENTION_VERDICT,
+    LESSON_TALLY,
+)
 from nora.infra.sql.cognitive_graph_store import RowData, visible_to_reads
 from nora.infra.sql.source_coverage import epoch_millis, latest_outcome
-from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.lesson_tally import resting_verdict_paths
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionWriteRefusedError
@@ -106,7 +112,11 @@ async def _healthy_evidence(
         at = row.get("occurred_at") or row["asserted_at"]
         if at < end:
             continue
-        sources = await resolver.aggregate_sources(table, row)
+        # An exchange is its own platform's record. The resolver names no source for one.
+        sources: set[Source] = (
+            {(row["platform"], "")} if table is GRAPH_EXCHANGE
+            else await resolver.aggregate_sources(table, row)
+        )
         if sources and all([await _healthy_at(conn, unit, *source, at) for source in sources]):
             return True
     return False

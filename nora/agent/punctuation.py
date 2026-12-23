@@ -14,6 +14,9 @@ from .eval_span import capture_active
 from .replay_capture import model_attempt
 from .run_budget_transport import bounded_http_client, gate_client
 
+#: Replayed as they were: her past tool calls, and reasoning, which AWS wants back unmodified.
+_VERBATIM = ("tool_calls", "arguments", "toolUse", "reasoningContent")
+
 
 def _clean(value: Any) -> Any:
     """Preserve historical tool arguments verbatim because the SDK replays their JSON."""
@@ -22,7 +25,7 @@ def _clean(value: Any) -> Any:
     if isinstance(value, list):
         return [_clean(v) for v in value]
     if isinstance(value, dict):
-        return {k: (v if k in ("tool_calls", "arguments") else _clean(v))
+        return {k: (v if k in _VERBATIM else _clean(v))
                 for k, v in value.items()}
     return value
 

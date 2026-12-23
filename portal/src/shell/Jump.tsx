@@ -1,15 +1,19 @@
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { sampled } from "../api/demo";
 import { startAdding } from "../circle/moment";
-import { askAbout, talk } from "../conversation/state";
-import { say } from "../conversation/unsent";
+import { askAbout, toTalk } from "../conversation/state";
+import { add } from "../conversation/unsent";
 import { t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
-import { Arches, Spool } from "./icons";
-import { matching, useRecords } from "./records";
-import { useManages } from "./session";
+import { Arches, Reaching, Spool } from "./icons";
+import { composing } from "./keys";
+import { matching, useNamed, type Known } from "./records";
+import { ReadNotice } from "../threads/ReadNotice";
+import { useManageNamed, useMe } from "./session";
+import { Nothing, Waiting } from "./states";
 import { store } from "./store";
 import { setTheme } from "./theme";
 
@@ -19,7 +23,7 @@ type Item = { id: string; name: string; note?: string; mark: ReactNode; go: () =
 
 const icon = (I: typeof Search) => <I className="i" aria-hidden="true" />;
 
-/** One box that goes anywhere: a page, a person, a thread, a place or a document, or asks Nora. */
+/** One box that goes anywhere: a page, a person, a thread, a place or a document. It sends nothing: what is not found can be put into the message to Nora. */
 export function Jump() {
   const open = jump.use();
   const box = useRef<HTMLDialogElement>(null);
@@ -45,17 +49,20 @@ export function Jump() {
 
 function Box() {
   const [text, setText] = useState("");
-  const [at, setAt] = useState(0);
-  const items = useItems();
+  /** The row that was gone to with the arrows or pointed at. Until then it is the first that was found, and never the one that writes to Nora. */
+  const [at, setAt] = useState<number | null>(null);
+  const { known, waits, error } = useNamed(), { pages, records } = useItems(known);
+  const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
-  const found = matching(items, said).slice(0, said ? 8 : 9);
-  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
-  const chosen = Math.min(at, shown.length - 1);
+  // Of two that match alike the page goes first, for there are few of them and nothing else leads there by its name.
+  const found = said ? matching([...pages, ...records], said).slice(0, 8) : [...records.filter((r) => r.kind === "person").slice(0, 4), ...records.filter((r) => r.kind !== "person"), ...pages].slice(0, 9);
+  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { add(said); toTalk(); } }] : found;
+  const chosen = at === null ? Math.min(0, found.length - 1) : Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
-  const take = (i: Item | undefined) => {
+  const take = (i: Item) => {
     jump.set(false);
-    i?.go();
+    i.go();
   };
   return (
     <>
@@ -63,13 +70,14 @@ function Box() {
         {icon(Search)}
         <span className="sr">{t("jump.label")}</span>
         <input
-          autoFocus role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={shown[chosen] ? `jump-${shown[chosen].id}` : undefined}
+          ref={field} autoFocus role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={shown[chosen] ? `jump-${shown[chosen].id}` : undefined}
           placeholder={t("jump.placeholder")} value={text}
-          onChange={(e) => (setText(e.target.value), setAt(0))}
+          onChange={(e) => (setText(e.target.value), setAt(null))}
           onKeyDown={(e) => {
+            if (composing(e.nativeEvent)) return;
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (step) (e.preventDefault(), setAt((chosen + step + shown.length) % shown.length));
-            else if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.preventDefault(), take(shown[chosen]));
+            else if (e.key === "Enter") { e.preventDefault(); if (shown[chosen]) take(shown[chosen]); }
           }}
         />
         <kbd>esc</kbd>
@@ -83,18 +91,24 @@ function Box() {
           </li>
         ))}
       </ul>
+      {/* Whoever asks again goes on typing. */}
+      {(waits || !!error || (said && !found.length)) && (
+        <div className="jumpsays" onClick={() => field.current?.focus()}>
+          {waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : <Nothing>{t("documents.noneFound")}</Nothing>}
+        </div>
+      )}
     </>
   );
 }
 
-function useItems(): Item[] {
-  const navigate = useNavigate();
-  const manages = useManages();
-  const records = useRecords();
+function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known, "kind">)[] } {
+  const navigate = useNavigate(), me = useMe()?.person.id;
+  const manages = useManageNamed();
   return useMemo(() => {
     const viewTransition = true;
-    return [
-      ...records.map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) })),
+    // The one who looks is found as the page of their own.
+    const records = known.filter((r) => r.kind !== "person" || r.id !== me).map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) }));
+    const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
@@ -102,11 +116,13 @@ function useItems(): Item[] {
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
       { id: "you", name: t("nav.you"), mark: icon(UserRound), go: () => void navigate({ to: "/you", viewTransition }) },
       ...(manages ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),
+      { id: "status", name: t("nav.status"), note: t("status.lede"), mark: <Reaching />, go: () => void navigate({ to: "/status", viewTransition }) },
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
-      { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
+      ...(sampled ? [{ id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) }] : []),
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
-  }, [records, manages, navigate]);
+    return { pages, records };
+  }, [known, me, manages, navigate]);
 }

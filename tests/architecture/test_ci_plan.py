@@ -28,6 +28,9 @@ def _explicit_event_environment(monkeypatch):
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
+        (["deploy/aws/app.py"], {"aws", "contracts"}, set(ci_plan.JOBS) - {"aws", "contracts"}),
+        (["deploy/aws/uv.lock"], {"aws", "dependency-review"}, {"python", "ory"}),
+        (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
         *[
             ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
             for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")
@@ -462,20 +465,6 @@ def test_non_pr_classifier_preserves_all_targets_for_manual_acceptance(
     assert json.loads(values["readers"]) == "ALL"
 
 
-def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
-    tmp_path, monkeypatch,
-):
-    def broken(event, repo):
-        raise RuntimeError("object not found")
-    monkeypatch.setattr(ci_plan, "changed_paths", broken)
-    monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: None)
-    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures", lambda repo: None)
-    lines = ci_plan._escape(tmp_path, {"before": "a", "after": "b"})
-    assert lines[0] == "### Escape report"
-    assert "unavailable" in lines[1]
-    assert "object not found" in lines[1]
-
-
 @pytest.mark.parametrize("event_name", ["pull_request", "push", "workflow_dispatch"])
 def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
     tmp_path, monkeypatch, event_name,
@@ -603,6 +592,26 @@ def test_affected_plan_answers_all_without_a_record_or_a_working_selector(
     plan, _ = _affected_plan(tmp_path, selection, missing=missing)
     assert plan["selection"] == "ALL" and plan["cause"] == cause
     assert _planned(plan) == SUITE
+
+
+@pytest.mark.parametrize(("edits", "missing", "asked"), [
+    ({"portal/page.ts": "export {}\n"}, ["dependency record", "fixture record"], True),
+    ({"portal/page.ts": "export {}\n"}, ["dependency record"], False),
+    ({"portal/page.ts": "export {}\n"}, ["fixture record"], False),
+    ({"nora/feature.py": "VALUE = 2\n"}, ["dependency record", "fixture record"], False),
+])
+def test_only_a_diff_without_recorded_python_uses_the_record_of_earlier_dependencies(
+    tmp_path, edits, missing, asked,
+):
+    from scripts import ci_affected
+
+    fetched: list[Path] = []
+    plan = ci_affected.plan(tmp_path, _affected_event(tmp_path, edits), ci_affected.Sources(
+        fetch_records=lambda repo: list(missing), fetch_earlier=fetched.append,
+        select=lambda paths, repo: SUITE[:1], durations=lambda repo: RECORDED,
+    ))
+    assert fetched == ([tmp_path] if asked else [])
+    assert plan["selection"] == ("ALL" if "nora/feature.py" in edits else SUITE[:1])
 
 
 def _unreachable(repo):

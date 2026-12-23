@@ -10,13 +10,21 @@ import binascii
 import os
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers import AEADDecryptionContext, Cipher
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.ciphers.algorithms import AES
+from cryptography.hazmat.primitives.ciphers.modes import CTR, GCM
 
 __all__ = ["BlobCipher", "InvalidTag"]
 
 # AES-256 requires a 32-byte key. GCM uses a 12-byte nonce.
 KEY_BYTES = 32
 NONCE_BYTES = 12
+#: The authentication tag `seal` leaves at the end.
+TAG_BYTES = 16
+_BLOCK_BYTES = 16
+#: GCM opens the text's first block with this counter; the one before it masks the tag.
+_FIRST_COUNTER = 2
 
 
 class BlobCipher:
@@ -30,6 +38,7 @@ class BlobCipher:
                 f"blob encryption key must be {KEY_BYTES} bytes, got {len(key)}"
             )
         self._aead = AESGCM(key)
+        self._key = AES(key)
 
     @classmethod
     def from_base64(cls, value: str) -> BlobCipher:
@@ -59,3 +68,17 @@ class BlobCipher:
             raise ValueError("sealed blob is too short to contain a nonce")
         nonce, ciphertext = sealed[:NONCE_BYTES], sealed[NONCE_BYTES:]
         return self._aead.decrypt(nonce, ciphertext, None)
+
+    def checking(self, nonce: bytes) -> AEADDecryptionContext:
+        """Opens a sealed text in order, a part at a time. Nothing it gives is authentic until
+        `finalize_with_tag` accepts the tag; it raises `InvalidTag` otherwise."""
+        return Cipher(self._key, GCM(nonce)).decryptor()
+
+    def open_part(self, nonce: bytes, offset: int, part: bytes) -> bytes:
+        """The text at `offset` for `part` of the ciphertext. It authenticates nothing: use it
+        only on what is checked in another way."""
+        skipped = offset % _BLOCK_BYTES
+        counter = _FIRST_COUNTER + offset // _BLOCK_BYTES
+        opening = Cipher(self._key, CTR(nonce + counter.to_bytes(4, "big"))).decryptor()
+        opening.update(bytes(skipped))
+        return opening.update(part)

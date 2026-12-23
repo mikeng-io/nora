@@ -89,7 +89,6 @@ def boundary_apps(cfg, received, payloads):
     return apps
 
 
-@pytest.mark.fresh_database
 @pytest.mark.parametrize("exit_mode", ["success", "case_error", "startup_error", "missing_token"])
 async def test_cold_composition_preserves_features_and_closes_owned_resources(
     clean_pg_url, evaluation_config, tmp_path, monkeypatch, exit_mode,

@@ -23,20 +23,28 @@ BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for diges
 ))
 
 _PHYSICAL_SINKS = {
-    _READER: "4fbfb8f49ad750801c4d",
+    _READER: "3cd7f026adf6fbe7a0b7",
     "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
     "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",
     "nora.social.adapters.tools.web._web_fetch__guards": "19823540f236ad5cb57a",
+    "nora.music.adapters.store.SqlMusicStore.key_in_use": "c88a6d3d0b5507f9f557",
+    "nora.music.app.fetching.Fetching._drop": "ae797638c96f1826f41d",
 }
 _DIRECT = Counter({
     (_READER, "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere"): 1,
     (_READER, "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired"): 1,
+    (_READER, "nora.music.adapters.store.SqlMusicStore.key_in_use"): 1,
 })
 _PORTS = Counter({
     ("held_elsewhere", "nora.app.social_expiry.StoryMediaExpiry._delete"): 1,
+    ("key_in_use", "nora.music.app.fetching.Fetching._drop"): 1,
     ("purge_expired", "nora.social.adapters.tools.web._web_fetch__guards"): 1,
 })
+
+
+#: The names a store offers that read under, wherever it is called from.
+_PORT_NAMES = ("held_elsewhere", "purge_expired", "key_in_use")
 
 
 def _port_name(node: ast.AST) -> str | None:
@@ -79,7 +87,7 @@ def _require_boundary(modules: list[tuple[str, str, ast.Module]]) -> None:
             if name == _READER:
                 _require_supplied_key(owner)
             for node in _scoped_nodes(owner):
-                if (port := _port_name(node)) in ("held_elsewhere", "purge_expired"):
+                if (port := _port_name(node)) in _PORT_NAMES:
                     ports[port, name] += 1
     assert direct == _DIRECT
     assert ports == _PORTS
@@ -88,7 +96,7 @@ def _require_boundary(modules: list[tuple[str, str, ast.Module]]) -> None:
 
 @cache
 def require_blob_custody_boundary() -> None:
-    _require_boundary(production_modules(("held_elsewhere", "purge_expired", "getattr")))
+    _require_boundary(production_modules((*_PORT_NAMES, "getattr")))
 
 
 def test_blob_custody_returns_supplied_keys_to_deletion_only():
@@ -96,7 +104,7 @@ def test_blob_custody_returns_supplied_keys_to_deletion_only():
 
 
 def test_blob_custody_refuses_extra_payload_or_caller():
-    modules = production_modules(("held_elsewhere", "purge_expired", "getattr"))
+    modules = production_modules((*_PORT_NAMES, "getattr"))
     modified = []
     for module, package, tree in modules:
         if module == _MODULE:

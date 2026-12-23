@@ -29,6 +29,7 @@
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
 | API conventions |  |  | [design/api/conventions.md](design/api/conventions.md) |
 | API doors | the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
+| API names | the one word every contract uses for the same thing, in paths, filters, fields and operations |  | [design/api/conventions.md](design/api/conventions.md) |
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |
@@ -114,7 +115,8 @@
 | DM admission |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | doctrine | the authored law, seed and practice kept outside the graph and changed only by the operator, which learned content never loosens |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | document | a small closed JSON specification the portal renders with its own primitives and theme |  | [design/documents/README.md](design/documents/README.md) |
-| document catalog | the one source of the envelope, the component vocabulary, the checker, the renderer and the model's guidance |  | [design/documents/catalog.md](design/documents/catalog.md) |
+| document block | one kind of content a document or a card may hold, with a purpose, closed typed inputs and one way to be drawn |  | [design/documents/catalog.md](design/documents/catalog.md) |
+| document catalog | the closed vocabulary a document is written in, with the one definition its checker, its guidance and its drawing all read |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | document check | the container-side pipeline that normalises then validates a document before anything is stored |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | document class |  |  | [engineering/documents.md](engineering/documents.md) |
 | document frontmatter |  |  | [engineering/documents.md](engineering/documents.md) |
@@ -169,7 +171,7 @@
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
-| intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
 | issuer | Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, and asks Nora who is signed in |  | [design/api/callers.md](design/api/callers.md) |
@@ -194,6 +196,7 @@
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
+| main process | the one process that takes in events, runs both loops and delivers; called Nora wherever no other process is meant |  | [design/system/README.md](design/system/README.md) |
 | Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
@@ -226,9 +229,11 @@
 | operation kind | one named change a contract offers, with one owner, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | operation table | a bridge's closed list of the platform operations it will forward, and of the parameters each may be given |  | [design/platform/administration.md](design/platform/administration.md) |
+| optional part | a process an installation may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest |  | [design/system/README.md](design/system/README.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
 | paper and thread | the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes |  | [design/appearance/README.md](design/appearance/README.md) |
 | pass | one run of a loop's stages, started by one trigger that supplies its input |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | pass@k | the statistic for whether at least one of k trials passes |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -332,7 +337,7 @@
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
-| status place | the part of Manage that shows every part of Nora that is switched on as working, slow, down or not to be checked |  | [design/web/status.md](design/web/status.md) |
+| status place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
@@ -361,13 +366,14 @@
 | trace roots own their stages | one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly |  | [design/obs/README.md](design/obs/README.md) |
 | track source |  |  | [design/voice/music.md](design/voice/music.md) |
 | train ride on the map | a ride worked out from stations, drawn along the rail line and never past the next station |  | [design/web/map.md](design/web/map.md) |
+| translator | the total reading of a stored document into blocks, which refuses nothing the checker accepted and loses nothing |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | travel mode |  |  | [design/presence/README.md](design/presence/README.md) |
 | trial | one execution of one case under one run plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | trial roll-up | the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | turn | one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | unavailable world response | a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | undeclared config-path dependency | a configured dependency call without a case binding or a declared route, making the trial ERROR |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates |  | [design/identity/resources.md](design/identity/resources.md) |
+| unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates | circle | [design/identity/resources.md](design/identity/resources.md) |
 | unit window | a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -378,6 +384,7 @@
 | wake gate |  |  | [design/voice/README.md](design/voice/README.md) |
 | watch | an outside source polled on behalf of a maintain intention while it holds, its results recorded as items |  | [design/agenda/README.md](design/agenda/README.md) |
 | wayfinding |  |  | [design/location/README.md](design/location/README.md) |
+| ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |

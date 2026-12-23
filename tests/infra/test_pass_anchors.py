@@ -53,14 +53,16 @@ async def pointers(scenario: Scenario) -> None:
         await scenario.entity(key, pointer_kind=kind, pointer_ref=ref)
 
 
-async def test_called_anchors_its_item_quote_room_and_resolved_people(scenario) -> None:
+async def test_called_anchors_its_item_quote_subject_room_and_resolved_people(scenario) -> None:
     await pointers(scenario)
     await scenario.entity("stray-identity", pointer_kind="identity", pointer_ref="unresolved")
-    data = CalledInput(AnchorItem("addressing", "Own question", (PERSON, "unresolved")), "quote")
+    data = CalledInput(
+        AnchorItem("addressing", "Own question", (PERSON, "unresolved")), "quote", "asked-about")
     result = await reader(scenario).build(declaration("called"), data, SCOPE, NOW)
     assert result.cause is None
     assert result.anchors == RetrievalAnchors(
-        ("addressing", "quote", "room-here", "person-here"), query="Own question",
+        ("addressing", "quote", "asked-about", "room-here", "person-here"),
+        query="Own question",
     )
     assert [subject.pointer_ref for subject in result.people] == [PERSON]
 

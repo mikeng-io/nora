@@ -668,6 +668,21 @@ func (f *fakeCompat) Emit(e any)       { f.mu.Lock(); f.emitted = append(f.emitt
 func (f *fakeCompat) HasClients() bool { return true }
 func (f *fakeCompat) count() int       { f.mu.Lock(); defer f.mu.Unlock(); return len(f.emitted) }
 
+// stopSink ends a started sink and waits for both its lanes: one may still write
+// to the journal, whose directory the test removes.
+func stopSink(cancel context.CancelFunc, s *Sink) {
+	cancel()
+	<-s.done
+}
+
+// startSink starts the sink or fails the test: one that did not start never ends its lanes.
+func startSink(t *testing.T, ctx context.Context, s *Sink) {
+	t.Helper()
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newTestSink(t *testing.T, q *fakeQueue, compat *fakeCompat, projDir string) *Sink {
 	t.Helper()
 	j, err := OpenJournal(filepath.Join(t.TempDir(), "j.log"), 0)
@@ -730,10 +745,8 @@ func TestSinkEmitEnqueuesThenCompat(t *testing.T) {
 		return nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	if !s.UpstreamOK() {
 		t.Fatal("gate must open with journal + valid projection")
 	}
@@ -778,10 +791,8 @@ func TestSinkAdmissionDenied(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent())
 	time.Sleep(200 * time.Millisecond)
 	if q.count() != 0 || compat.count() != 0 {
@@ -826,10 +837,8 @@ func TestSinkRestartReplay(t *testing.T) {
 		Compat: &fakeCompat{}})
 	s.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	deadline := time.Now().Add(3 * time.Second)
 	for q.count() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -853,10 +862,8 @@ func TestSinkJournalFailureHalts(t *testing.T) {
 	halted := make(chan string, 1)
 	s.onHalt = func(r string) { halted <- r }
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	// Break the journal: unlink the file and put a DIRECTORY at its path —
 	// open(O_CREATE|O_APPEND) fails with EISDIR for any uid. A mode-bit
 	// trick would be bypassed by CAP_DAC_OVERRIDE when the image build
@@ -886,8 +893,8 @@ func TestTransitionSeqGrounded(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	react := func(removed bool, seq int64) {
 		s.Emit(map[string]any{
 			"kind": "reaction", "room_id": "r", "message_id": "mid-1",
@@ -941,7 +948,7 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 		Compat: &fakeCompat{}, Actions: newFakeActions()})
 	s1.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
-	s1.Start(ctx)
+	startSink(t, ctx, s1)
 	react(s1, false, 5)
 	react(s1, true, 6)
 	deadline := time.Now().Add(3 * time.Second)
@@ -949,10 +956,10 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if q1.count() != 2 {
-		cancel()
+		stopSink(cancel, s1)
 		t.Fatalf("boot-1 enqueued %d, want 2", q1.count())
 	}
-	cancel()
+	stopSink(cancel, s1)
 
 	// Boot 2: same journal. The two events carry `enqueued` records, so no
 	// enqueue replay is owed. A delayed add@5 must STILL be suppressed —
@@ -965,8 +972,8 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 		Compat: &fakeCompat{}, Actions: newFakeActions()})
 	s2.projection.Poll(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
-	defer cancel2()
-	s2.Start(ctx2)
+	startSink(t, ctx2, s2)
+	defer stopSink(cancel2, s2)
 	react(s2, false, 5) // delayed redelivery — suppressed by rebuilt ledger
 	react(s2, false, 7) // genuine re-add — emitted
 	deadline = time.Now().Add(3 * time.Second)
@@ -989,8 +996,8 @@ func TestClocklessAmbiguousTransition(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	react := func(removed bool) {
 		s.Emit(map[string]any{
 			"kind": "reaction", "room_id": "r", "message_id": "mid-1",
@@ -1035,10 +1042,8 @@ func TestSinkDrainsAllAfterOutage(t *testing.T) {
 	q.down.Store(true) // redis down for the whole emit burst
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	for i := 0; i < total; i++ {
 		ev := msgEvent()
 		ev["message_id"] = fmt.Sprintf("mid-%d", i)
@@ -1106,10 +1111,8 @@ func TestSinkReceiptRecoveryAfterKill(t *testing.T) {
 		return nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
@@ -1161,8 +1164,8 @@ func TestReceiptSuppressedAcrossRotation(t *testing.T) {
 		return nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 
 	src := SourceKey("instagram", "acct", "room-1", "message", "mid:m1")
 	env1 := &Envelope{V: 1, Platform: "instagram", AccountKey: "acct", Kind: KindMessage,
@@ -1258,8 +1261,8 @@ func TestReceiptLaneRetriesReserveFailure(t *testing.T) {
 		return nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent()) // message_id mid-1; its receipt hits the reserve failure
 	// Later traffic enqueues despite the receipt still retrying.
 	for i := 0; i < 3; i++ {
@@ -1398,10 +1401,8 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	})}
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { return nil })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent()) // receipt intent (granted + addressed) → bridge.receipt root
 	mev := msgEvent()
 	mev["message_id"] = "mid-media"
@@ -1531,8 +1532,8 @@ func TestReceiptDeniedSenderMentioningNora(t *testing.T) {
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent()) // sender fb-9, mentions fb-1 — addressed, NOT granted
 	deadline := time.Now().Add(3 * time.Second)
 	for q.count() == 0 && time.Now().Before(deadline) {
@@ -1574,8 +1575,8 @@ func TestReceiptRoomMemberNoDMGrant(t *testing.T) {
 		return nil
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent()) // fb-9, mentions fb-1 — granted AND addressed
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -1611,8 +1612,8 @@ func TestReceiptWildcardUnmappedAddressed(t *testing.T) {
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { mu.Lock(); calls++; mu.Unlock(); return nil })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	ev := msgEvent()
 	ev["sender"] = map[string]any{"fbid": "stranger-77", "username": "x"}
 	s.Emit(ev)
@@ -1645,8 +1646,8 @@ func TestReceiptGrantedButUnaddressed(t *testing.T) {
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	ev := msgEvent()
 	delete(ev, "mentions") // nobody mentioned; body is "hello @alice" — no trigger
 	s.Emit(ev)
@@ -1684,10 +1685,8 @@ func TestReceiptRevokedBeforeEffect(t *testing.T) {
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(msgEvent()) // granted + addressed at capture → intent persisted
 	deadline := time.Now().Add(3 * time.Second)
 	for q.count() == 0 && time.Now().Before(deadline) {
@@ -1762,6 +1761,34 @@ func TestCanonicalDSNStripsDialect(t *testing.T) {
 	}
 	if _, err := pgxpool.ParseConfig(canonicalDSN("postgresql+asyncpg://u:p@localhost:5432/db")); err != nil {
 		t.Fatalf("dialect URL must parse after normalisation: %v", err)
+	}
+}
+
+func TestAMalformedAddressIsRefusedWithoutRepeatingIt(t *testing.T) {
+	for _, dsn := range []string{
+		"postgresql+asyncpg://nora:hunter2",
+		"postgresql+asyncpg://nora:hunter2/db",
+		"postgresql+asyncpg://nora:hunter2@h:54x2/db",
+	} {
+		_, err := NewActionStore(context.Background(), dsn, "instagram", "a")
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("want a refusal in fixed words, got %v", err)
+		}
+	}
+}
+
+func TestCanonicalDSNKeepsTheServerCheck(t *testing.T) {
+	cfg, err := pgxpool.ParseConfig(canonicalDSN(
+		"postgresql+asyncpg://u:p@h/db?sslmode=verify-full"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := cfg.ConnConfig.TLSConfig
+	if check == nil || check.InsecureSkipVerify || check.ServerName != "h" {
+		t.Fatalf("the server must prove its certificate and name, got %+v", check)
+	}
+	if len(cfg.ConnConfig.Fallbacks) != 0 {
+		t.Fatal("no unencrypted attempt may follow a refused one")
 	}
 }
 
@@ -1884,8 +1911,8 @@ func TestObservationRoomReviseABA(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(roomReviseEvent("Alpha", 0))
 	s.Emit(roomReviseEvent("Alpha", 0)) // identical redelivery — replay
 	s.Emit(roomReviseEvent("Beta", 0))  // genuine change
@@ -1913,8 +1940,8 @@ func TestObservationRoomReviseSeqWatermark(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(roomReviseEvent("Alpha", 5)) // genuine
 	s.Emit(roomReviseEvent("Alpha", 5)) // identical redelivery — replay
 	s.Emit(roomReviseEvent("Beta", 6))  // genuine
@@ -1943,8 +1970,8 @@ func TestObservationMemberSnapshotABA(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(memberSnapEvent(0, "fb-1", "fb-2"))
 	s.Emit(memberSnapEvent(0, "fb-1", "fb-2"))         // redelivery — replay
 	s.Emit(memberSnapEvent(0, "fb-1", "fb-2", "fb-3")) // join — genuine
@@ -1973,8 +2000,8 @@ func TestObservationMemberLeaveRejoinLeave(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(memberLeaveEvent("fb-9", "fb-9", 0)) // self-departure — genuine
 	s.Emit(memberLeaveEvent("fb-9", "fb-9", 0)) // identical redelivery — replay
 	s.Emit(memberSnapEvent(0, "fb-1", "fb-9"))  // rejoin snapshot — genuine
@@ -2000,8 +2027,8 @@ func TestObservationAdminSnapshotABA(t *testing.T) {
 	q, compat := &fakeQueue{}, &fakeCompat{}
 	s := newTestSink(t, q, compat, dir)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(adminSnapEvent(0, "ig-1"))
 	s.Emit(adminSnapEvent(0, "ig-1", "ig-2"))
 	s.Emit(adminSnapEvent(0, "ig-1")) // clockless return — ambiguous
@@ -2035,7 +2062,7 @@ func TestObservationTransitionsSurviveRestart(t *testing.T) {
 		Compat: &fakeCompat{}, Actions: newFakeActions()})
 	s1.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
-	s1.Start(ctx)
+	startSink(t, ctx, s1)
 	s1.Emit(roomReviseEvent("Alpha", 5))
 	s1.Emit(roomReviseEvent("Beta", 6))
 	deadline := time.Now().Add(3 * time.Second)
@@ -2043,10 +2070,10 @@ func TestObservationTransitionsSurviveRestart(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if q1.count() != 2 {
-		cancel()
+		stopSink(cancel, s1)
 		t.Fatalf("boot-1 enqueued %d, want 2", q1.count())
 	}
-	cancel()
+	stopSink(cancel, s1)
 
 	j2, _ := OpenJournal(jpath, 0)
 	q2 := &fakeQueue{}
@@ -2055,8 +2082,8 @@ func TestObservationTransitionsSurviveRestart(t *testing.T) {
 		Compat: &fakeCompat{}, Actions: newFakeActions()})
 	s2.projection.Poll(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
-	defer cancel2()
-	s2.Start(ctx2)
+	startSink(t, ctx2, s2)
+	defer stopSink(cancel2, s2)
 	s2.Emit(roomReviseEvent("Alpha", 4)) // stale below rebuilt watermark — replay
 	s2.Emit(roomReviseEvent("Beta", 6))  // delayed committed redelivery — replay
 	s2.Emit(roomReviseEvent("Gamma", 7)) // genuine new state — emits
@@ -2100,8 +2127,8 @@ func TestMultiMediaTwoAttachmentsSpoolInOrder(t *testing.T) {
 			Header:        http.Header{"Content-Type": []string{ct}}}, nil
 	})}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(map[string]any{
 		"kind": "message", "room_id": "r", "is_group": true,
 		"message_id": "mid.$mm1", "timestamp_ms": float64(1790002800000),
@@ -2187,8 +2214,8 @@ func TestMultiMediaPartialCustodyFailure(t *testing.T) {
 			Header:        http.Header{"Content-Type": []string{"image/png"}}}, nil
 	})}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s.Start(ctx)
+	startSink(t, ctx, s)
+	defer stopSink(cancel, s)
 	s.Emit(map[string]any{
 		"kind": "message", "room_id": "r", "is_group": true,
 		"message_id": "mid.$mm2", "timestamp_ms": float64(1790002800000),

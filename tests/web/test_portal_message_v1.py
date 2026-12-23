@@ -109,6 +109,7 @@ class World:
     access: Access
     lines: SqlPortalLines
     metrics: Metrics
+    persons: Persons
     unit: list[str | None] = field(default_factory=lambda: [UNIT])
     turn_fails: list[bool] = field(default_factory=lambda: [False])
 
@@ -156,7 +157,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
         ),
         metrics=metrics, bindings=bindings, sessions=sessions,
     )
-    world = World(await aiohttp_client(app), engine, access, lines, metrics)
+    world = World(await aiohttp_client(app), engine, access, lines, metrics, persons)
     world_box.append(world)
     return world
 
@@ -211,11 +212,11 @@ async def test_a_person_sends_and_their_portal_room_holds_one_owned_line_with_it
 
     assert status == 200 and body["outcome"] == "complete", body
     payload = body["payload"]
-    assert set(payload) == {"id", "kind", "message_id", "recorded_at"}
+    assert set(payload) == {"id", "kind", "subject", "outcome", "recorded_at"}
     assert (payload["id"], payload["kind"]) == (op_id, "message")
     shown = await portal_lines(world)
-    assert [(m["id"], m["text"], m["said_by"], m["person_id"]) for m in shown] == [
-        (payload["message_id"], TEXT, "person", PERSON)]
+    assert [(m["id"], m["text"], m["author"]) for m in shown] == [
+        (payload["subject"], TEXT, "person")]
     assert await portal_lines(world, OTHER) == []
     async with world.engine.connect() as conn:
         line = (await conn.execute(sa.select(MESSAGES))).one()
@@ -232,7 +233,7 @@ async def test_a_person_sends_and_their_portal_room_holds_one_owned_line_with_it
     assert (message.platform, message.conversation_id, message.conversation_type,
             message.sender_id, message.body, message.message_id, message.timestamp) == (
         PORTAL, PERSON, "dm", PERSON, TEXT, op_id, line.ts)
-    assert turn["message_row_id"] == line.id == int(payload["message_id"])
+    assert turn["message_row_id"] == line.id == int(payload["subject"])
     assert turn["decision"]["engage"] is True and turn["occasion"] == "tag"
     assert turn["admission"] is None and turn["stream"] is None and turn["tag_id"]
     assert (await read_back(world, op_id))["payload"] == payload
@@ -324,12 +325,16 @@ def _holder_unread(world: World) -> None:
     world.access.holder_unread = True
 
 
+def _person_unlinked(world: World) -> None:
+    world.persons.by_person.pop(PERSON)
+
+
 def _turn_row_fails(world: World) -> None:
     world.turn_fails[0] = True
 
 
 @pytest.mark.parametrize(
-    "fault", [_access_down, _no_primary_unit, _holder_unread, _turn_row_fails])
+    "fault", [_access_down, _no_primary_unit, _holder_unread, _person_unlinked, _turn_row_fails])
 async def test_what_cannot_be_asked_or_written_is_unavailable_and_leaves_nothing(
     world: World, fault: Callable[[World], None],
 ) -> None:
@@ -418,7 +423,7 @@ async def test_another_persons_operation_id_is_nothing_found_and_theirs_when_the
 
     assert back["outcome"] == "nothing_found" and back["payload"] is None
     assert status == 200 and theirs["outcome"] == "complete"
-    assert theirs["payload"]["message_id"] != mine[1]["payload"]["message_id"]
+    assert theirs["payload"]["subject"] != mine[1]["payload"]["subject"]
     assert [m["text"] for m in await portal_lines(world, OTHER)] == ["Generated other words"]
     assert [m["text"] for m in await portal_lines(world)] == [TEXT]
 

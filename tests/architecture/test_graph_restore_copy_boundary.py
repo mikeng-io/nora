@@ -97,7 +97,7 @@ _COPY_BODIES = {
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "2e40344388fb5a62934b",
     f"{_REGISTRATION}._seal_moment": "3b1a5597c72a0dd239a4",
-    f"{_REGISTRATION}._vacuum_moment": "3bafb80188d2f7c24142",
+    f"{_REGISTRATION}._vacuum_moment": "6bffd68e579d10aac200",
     f"{_TEMPLATES}._measure_and_seal": "6ff21227a78acb3076a3",
     f"{_TEMPLATES}._ready_kept_moment": "d6ecbd62b0cac6bb3d93",
     f"{_TEMPLATES}.moment_verified_at_build": "816b6da6e7f61fe90607",
@@ -119,7 +119,7 @@ _COPY_BODIES = {
     _SEED: "27b8100901e211582bf5",
     f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
     "nora.app.cli.cmd_snapshot": "319e52a559599e2fde2e",
-    "nora.subject.sandbox_restore.sandbox_as_of": "0d96f9bea8995c917daa",
+    "nora.subject.sandbox_restore.sandbox_as_of": "f125baf955859ebad335",
 }
 
 

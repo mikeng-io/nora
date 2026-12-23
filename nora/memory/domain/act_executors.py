@@ -31,6 +31,7 @@ EXECUTORS = MappingProxyType({
     "voice.control": Executor("effect", "unknown"),
     "voice.speech": Executor("delivery", "unknown"),
     "music.queue": Executor("effect", "unknown"),
+    "music.group": Executor("effect", "unknown"),
     "bridge.music": Executor("effect", "unknown"),
     "bridge.speech": Executor("delivery", "unknown"),
     "discord.music_notice": Executor("delivery", "unknown"),

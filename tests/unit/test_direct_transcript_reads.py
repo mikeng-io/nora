@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from nora.conversation.app.direct_transcript import DirectTranscriptReads
-from nora.conversation.domain.direct_transcript import OwedTurn
+from nora.conversation.app.asked_about import about_names, about_reader
+from nora.conversation.app.direct_transcript import DirectTranscriptReads, ShownAbout
+from nora.conversation.domain.direct_transcript import OwedTurn, ShownAnswer
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
+from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -19,6 +22,7 @@ from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.transcript_history import RecordHit
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+ROW_ABOUT = AboutReference("row", "claim:1")
 TS = int(NOW.timestamp() * 1000) - 60_000
 PNG = '[{"sha256": "' + "a" * 64 + '", "media_type": "image/png", "size": 3}]'
 
@@ -264,7 +268,7 @@ async def _answers(*hits: RecordHit, turns: FakeOwedTurns | None, room="portal",
     read = await _reads(FakeTranscriptRows(hits), FakeDirectAccess(former=("old",)),
                         turns=turns).list_messages("alice", room=room, **kw)
     assert read.payload is not None
-    return read, {int(m.id): m.answer for m in read.payload.items}
+    return read, {int(m.id): m.answer and m.answer.state for m in read.payload.items}
 
 
 async def test_without_a_turn_reader_the_persons_portal_lines_are_unknown_and_the_page_partial():
@@ -317,6 +321,18 @@ async def test_a_portal_lines_answer_follows_its_newest_turn_and_her_lines(turn,
     assert answers[1] == state
 
 
+async def test_only_an_answer_she_works_on_has_a_step() -> None:
+    lines = {1: OwedTurn(7, working=True, ended=False, step="looking"),
+             2: OwedTurn(8, working=False, ended=False, step="looking"),
+             3: OwedTurn(9, working=False, ended=True, step="writing")}
+    read = await _reads(FakeTranscriptRows(tuple(map(portal_hit, lines))),
+                        turns=FakeOwedTurns(lines)).list_messages("alice", room="portal")
+
+    assert read.payload is not None and {m.id: m.answer for m in read.payload.items} == {
+        "1": ShownAnswer("working", "looking"), "2": ShownAnswer("waiting"),
+        "3": ShownAnswer("ended")}
+
+
 async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:
     """The state is read from her lines of the turn, wherever they lie, so neither a page's edge nor
     a cursor a caller makes up tells when a turn ended."""
@@ -331,7 +347,7 @@ async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() 
         cursor = encode_cursor({"v": 1, "t": TS + offset, "id": 1})
         read = await reads.list_messages("alice", room="portal", cursor=cursor)
         assert read.payload is not None
-        seen.append({m.id: m.answer for m in read.payload.items if m.said_by == "person"})
+        seen.append({m.id: m.answer.state for m in read.payload.items if m.said_by == "person"})
 
     assert seen == [{"1": "answered", "2": "ended"}] * 9
     # A line of hers is looked for from the oldest line asked about, a minute of clocks apart.
@@ -350,7 +366,7 @@ async def test_her_lines_that_cannot_be_read_leave_the_answers_unknown(handle: s
         {1: OwedTurn(7, working=False, ended=True)})).list_messages("alice", room="portal")
 
     assert read.outcome is ReadOutcome.OK and read.payload is not None
-    assert [m.answer for m in read.payload.items] == ["unknown"]
+    assert [m.answer for m in read.payload.items] == [ShownAnswer("unknown")]
     assert read.complete is False and read.failed_sources == ("graph.messages.answers",)
 
 
@@ -362,3 +378,69 @@ async def test_no_line_of_hers_is_asked_for_while_no_turn_has_ended() -> None:
 
     assert rows.turns_asked == []
 
+
+
+def about_hit(row_id: int, kind: str, key: str, *, nora: bool = False) -> RecordHit:
+    held = portal_hit(row_id, nora=nora)
+    return replace(held, row=replace(held.row, raw_json=json.dumps(
+        {"digest": "d", "about": {"kind": kind, "id": key}})))
+
+
+async def _abouts(names, *hits: RecordHit, **kw):
+    read = await _reads(FakeTranscriptRows(hits), turns=FakeOwedTurns(), about_names=names,
+                        **kw).list_messages("alice", room="portal")
+    assert read.payload is not None
+    return read, {int(m.id): m.about for m in read.payload.items}
+
+
+async def test_the_names_of_a_page_are_asked_once_for_the_viewer_and_a_missing_one_is_null():
+    asked = []
+
+    async def names(viewer, about):
+        asked.append((viewer, about))
+        return {ROW_ABOUT: "Fixture supper"}
+
+    read, about = await _abouts(
+        names, about_hit(1, "row", "claim:1"), about_hit(2, "thread", "t"), portal_hit(3),
+        about_hit(4, "row", "claim:1", nora=True))
+
+    assert asked == [("alice", frozenset({ROW_ABOUT, AboutReference("thread", "t")}))]
+    assert about == {1: ShownAbout("row", "claim:1", "Fixture supper"),
+                     2: ShownAbout("thread", "t", None), 3: None, 4: None}
+    assert read.complete and read.failed_sources == ()
+
+
+async def _fails(_viewer, _about):
+    raise ConnectionError("alice claim:1")
+
+
+async def _hangs(_viewer, _about):
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("names", [None, _fails, _hangs])
+async def test_names_that_cannot_be_read_leave_the_lines_and_make_the_page_partial(names, caplog):
+    read, about = await _abouts(names, about_hit(1, "row", "claim:1"), read_timeout=1.0)
+
+    assert read.outcome is ReadOutcome.OK and about == {1: ShownAbout("row", "claim:1", None)}
+    assert not read.complete and read.failed_sources == ("graph.messages.about",)
+    assert "claim:1" not in caplog.text and "alice" not in caplog.text
+
+
+async def test_a_page_about_nothing_asks_for_no_name():
+    read, about = await _abouts(_fails, portal_hit(1))
+
+    assert read.complete and about == {1: None}
+
+
+async def test_a_kind_with_no_owner_wired_fails_and_a_person_or_a_place_has_no_name_yet():
+    names = about_names({})
+
+    assert await names("alice", frozenset({
+        AboutReference("person", "bob"), AboutReference("place", "p")})) == {}
+    with pytest.raises(LookupError):
+        await names("alice", frozenset({ROW_ABOUT}))
+    with pytest.raises(LookupError):
+        await about_reader({})("alice", "alice", ROW_ABOUT)
+    assert await about_reader({})("alice", "alice", AboutReference("place", "p")) == AskedAbout(
+        missing="nothing_to_read")

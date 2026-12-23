@@ -127,7 +127,7 @@ addopts = "-m 'not network'"
 markers = [
     "network: requires a live external service (OmniRoute, signal-cli, Honcho); excluded by default",
     "integration: spins disposable containers (Postgres/Redis) via testcontainers",
-    "fresh_database: changes schema or database-level state; requires a dedicated migrated DB",
+    "own_postgres: changes or reads server-wide PostgreSQL state; the module gets the run's own server",
 ]
 
 [tool.mypy]
@@ -156,7 +156,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = [
     "nora.domain.*", "nora.config", "nora.config_google_cloud", "nora.config_identity",
-    "nora.config_plugins", "nora.config_search", "nora.config_skills",
+    "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake", "nora.config_api",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
@@ -180,7 +180,8 @@ target-version = "py311"
 
 [tool.ruff.lint]
 # TID is deliberately omitted: relative imports inside nora/ are house style.
-select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", "RUF",
+          "G004"]  # an error report sends a log line's wording and leaves its values out
 
 [tool.ruff.lint.per-file-ignores]
 # Test-only allowances: S101 tests assert; S104/S311 fixtures bind all interfaces
@@ -211,7 +212,7 @@ source_modules = [
     "nora.domain",
     "nora.agenda.domain", "nora.computer.domain", "nora.conversation.domain",
     "nora.documents.domain", "nora.location.domain", "nora.media.domain",
-    "nora.memory.domain", "nora.people.domain", "nora.social.domain",
+    "nora.memory.domain", "nora.music.domain", "nora.people.domain", "nora.social.domain",
     "nora.subagents.domain", "nora.voice.domain",
 ]
 forbidden_modules = ["aiohttp", "strands", "sqlalchemy", "pydantic", "prometheus_client", "opentelemetry", "yaml", "openai"]
@@ -301,7 +302,7 @@ type = "forbidden"
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake", "nora.config_api",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
@@ -309,7 +310,7 @@ forbidden_modules = [
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
     "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
     "nora.agenda", "nora.computer", "nora.conversation", "nora.location",
-    "nora.media", "nora.memory", "nora.people", "nora.social",
+    "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
 allow_indirect_imports = "True"
@@ -330,7 +331,7 @@ source_modules = [
     "nora.skills", "nora.instructions", "nora.documents",
 ]
 forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake", "nora.config_api",
 ]
 # An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
@@ -348,7 +349,7 @@ type = "forbidden"
 # packages, which sidesteps that overlap rule and actually checks nora/__init__.py.
 source_modules = ["nora"]
 forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake", "nora.config_api",
 ]
 as_packages = false
@@ -397,6 +398,7 @@ containers = [
     "nora.location",
     "nora.media",
     "nora.memory",
+    "nora.music",
     "nora.people",
     "nora.social",
     "nora.subagents",
@@ -459,6 +461,14 @@ protected_modules = [
     "nora.memory.domain", "nora.memory.app", "nora.memory.adapters", "nora.memory.wire",
 ]
 allowed_importers = ["nora.memory"]
+
+[[tool.importlinter.contracts]]
+name = "nora.music is reachable only through its root"
+type = "protected"
+protected_modules = [
+    "nora.music.domain", "nora.music.app", "nora.music.adapters", "nora.music.wire",
+]
+allowed_importers = ["nora.music"]
 
 [[tool.importlinter.contracts]]
 name = "nora.people is reachable only through its root"

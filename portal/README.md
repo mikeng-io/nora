@@ -37,7 +37,10 @@ its own origin.
 What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
 proposal for the API, answered from the sample. When a route merges, the screen moves
 to the generated types and its entry there goes. With `VITE_NORA_DATA=api` none of these is
-answered, so a screen says it could not be read and never shows an invented answer.
+answered, so a screen says quietly that it can't be shown yet and never shows an invented answer.
+
+What somebody does goes out through `submit` in `src/api/submit.ts`, which keeps the id of a try that got no answer,
+inside `useAct`, which says why something was not done. Afterwards the page reads again what it changed.
 
 Settings has switches for the sample: another person answering an offer, a phone losing
 signal, location stopping, and going offline, so each state a screen must show can be
@@ -52,10 +55,11 @@ device and in the page's colours. A person's id decides it until they choose ano
 
 `src/thread/` is everything that moves by itself or answers a hand, by the rules in
 [motion](../docs/design/appearance/motion.md). `Weave.tsx` draws the one ribbon behind every page and
-`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp and `mood.ts`
-says what she is doing; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
+`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp, `her.ts` tells how
+she is from Status and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
 two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
-is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
+is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.tsx`, and the ribbon begins at the `.tie` in it.
+`pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
 ## Glass
@@ -68,12 +72,19 @@ the pane itself is the glass. `pace.ts` turns all of it solid on a device that f
 
 ## Documents, cards and the conversation
 
-A document and the card on a message are specifications Nora writes, drawn by json-render. What a
-document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
-reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
-`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
-catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
-imports at this folder's packages until then.
+A document and the card on a message are drawn from one set of blocks
+([design](../docs/design/documents/catalog.md)). `src/blocks/blocks.ts` defines them all, what each takes and
+which a card alone may hold; `parseBlocks` refuses whatever is not in it, and `registry.tsx` gives each block what
+draws it, in the portal's look and with json-render.
+
+Nora writes documents in an older form, which `../app/src/lib/documents/catalog.ts` checks. `src/documents/translate.ts`
+turns it into blocks, and nothing else knows it. Its checker moves here when the old portal goes; `tsconfig.json`
+and `vite.config.ts` point its imports at this folder's packages until then. The tests of the translator write
+documents from the definition itself (`testing.ts`), so a component added there without a translation fails them.
+
+`DocumentPage.tsx` is a document's page, in any of its versions; `Deck.tsx` its slides, `paper.ts` its print and
+`Contents.tsx` the list of a long one. What is far away is not laid out, and a map, a chart or a diagram is not
+drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/records.tsx` draws what names a record.
 
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
@@ -83,28 +94,30 @@ yet, such as what it is about, is offered on the sample only (`refers`). Diagram
 
 ## Music
 
-`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
-as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
-plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
-
-```bash
-export VITE_NORA_MUSIC=1
-npm run build && npm run preview
-```
-
-`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
-It asks nobody who they are, so it is for this machine or a private network only.
+`src/music/data.ts` reads and changes [a group's music](../docs/design/web/music.md) through Nora's API, `speaker.ts`
+is this device as the one that plays, and `Dance.tsx` draws the song from its loudness, which Nora works out beforehand.
+The sample plays invented tunes on a list that follows the same rules as hers (`queue.ts`), checked by one set of cases.
 
 ## On the device
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+kept once one has been seen. The worker never keeps an answer from `/v1`, and answers with the kept page where
+the server, or what stands before it, says that it is away. `theme.js` sets light or dark before anything is drawn, and
+`src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
+where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
 `src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it. Whatever
 signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,
 so that every open page of the device asks again.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
+
+## When a page breaks
+
+`src/reports.ts` [tells Nora](../docs/design/web/README.md#when-a-page-breaks) at `POST /v1/system/page-faults`. `watched`
+starts it before the first page is drawn, and `send` is the only way out; over the sample it sends nothing. A new
+field is a new disclosure: `reports.test.ts` compares the whole of what is sent, `main.test.tsx` opens the real
+app. Only files of the built app that the page asked for count as places, so the dev server reports next to nothing.
 
 ## Language
 
@@ -124,8 +137,8 @@ its place, `cloth.ts` turns rows into numbers, one layer for each stretch, and `
 `eye.ts` is where it is looked at from, both ways: a row to its point on the page and a point to its day.
 `scene.ts` holds the camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does
 not move is drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never
-in the drawing. The rows are read from a proposal until a route serves them; `src/api/sample/graph.ts` tells a
-year of them from a fixed seed.
+in the drawing. `src/api/holdings.ts` asks Nora's route for the rows, 125 to a page, so that no page runs out
+of room for their lines; `src/api/sample/graph.ts` tells a year of them from a fixed seed.
 
 ## The map
 

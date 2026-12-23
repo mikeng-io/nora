@@ -187,7 +187,8 @@ async def test_subjects_come_anyone_first_then_by_name_case_ignored_nameless_las
     whole = (await _getter(client)(_subjects(rid[HALL]), "roomadmin"))["payload"]["items"]
     assert [_subject(item) for item in whole] == [
         "anyone", "p-a1", "p-a2", "bob", "p-same1", "p-same2", "ghost", "p-blank"]
-    assert [item["subject"] for item in whole[-2:]] == [{"id": "ghost"}, {"id": "p-blank"}]
+    assert [item["subject"] for item in whole[-2:]] == [
+        {"id": "ghost", "name": None}, {"id": "p-blank", "name": None}]
     assert await _walk(client, "roomadmin", _subjects(rid[HALL], "&limit=1")) == whole
     bob = next(item for item in whole if _subject(item) == "bob")
     assert bob["subject"] == {"id": "bob", "name": "Bob"}
@@ -238,9 +239,9 @@ async def test_each_filter_alone_and_together(aiohttp_client: Any, tmp_path: Any
     assert await holders("&person=bob&action=speak") == []
     assert await holders("&person=carol") == []
     for q, found in (("%_", ["pct"]), ("50", ["pct", "plain"]), ("XY", ["plain"])):
-        status, body = await _query(client, "spaceadmin", within=hall, q=q)
+        status, body = await _query(client, "spaceadmin", within=hall, words=q)
         assert status == 200 and [_subject(i) for i in body["payload"]["items"]] == found, q
-    status, body = await _query(client, "spaceadmin", within=hall, q="50", action=["view"])
+    status, body = await _query(client, "spaceadmin", within=hall, words="50", action=["view"])
     assert [_subject(i) for i in body["payload"]["items"]] == ["plain"]
     bob = (await get(_subjects(hall, "&action=view&person=bob"), "spaceadmin"))["payload"]
     assert {s["action"] for item in bob["items"] for s in item["statements"]} == {"view"}
@@ -259,15 +260,15 @@ async def test_a_bad_filter_or_a_cursor_minted_for_another_filter_is_refused(
         _subjects(rid[HALL], f"&limit=1&action=view&cursor={cursor}"),
         _subjects(rid[SPACE], f"&limit=1&cursor={cursor}"),
         _subjects(rid[HALL], f"&limit=1&person=bob&cursor={cursor}"),
-        _subjects(rid[HALL], "&q=bob"), _subjects(rid[HALL], "&person=a&person=b"),
+        _subjects(rid[HALL], "&words=bob"), _subjects(rid[HALL], "&person=a&person=b"),
         _subjects(rid[HALL], "&action=fly"), "/v1/management/subjects",
         _subjects(rid[HALL], "&person=%00"),
         _subjects(rid[HALL], f"&limit=1&cursor={_cursor_after(cursor, 'bob' + chr(0))}"),
     ):
         response = await client.get(path, headers=_h("spaceadmin"))
         assert response.status == 400, path
-    for body in ({"within": rid[HALL], "q": "b", "cursor": cursor},
-                 {"within": rid[HALL], "q": ""}, {"within": rid[HALL], "q": "x" * 65}):
+    for body in ({"within": rid[HALL], "words": "b", "cursor": cursor},
+                 {"within": rid[HALL], "words": ""}, {"within": rid[HALL], "words": "x" * 65}):
         status, _ = await _query(client, "spaceadmin", **body)
         assert status == 400, body
     following = _subjects(rid[HALL], f"&limit=1&cursor={cursor}")
@@ -340,6 +341,19 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
     north = await get(_subjects(rid[NORTH]), "wsadmin")
     assert north["outcome"] == "ok" and north["from"]["complete"] is True
     assert north["payload"]["complete"] is True
+    await world.person("quiet", "Quiet")
+    # Nobody found there is not nobody, and reads alike for a known and an unknown name.
+    nobody = [await get(_subjects(rid[FAMILY], f"&person={name}"), "wsadmin")
+              for name in ("quiet", "nobody-known")]
+    assert [(a["outcome"], a["payload"]["items"], a["payload"]["complete"], a["from"])
+            for a in nobody] == [
+        ("ok", [], False, family["from"])] * 2
+    whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
+    assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
+    # An action lost while it was asked releases not even that.
+    world.grants.lose = _allow("wsadmin", Action.MANAGE_GRANTS, HOME)
+    refused = await get(_subjects(rid[FAMILY], "&person=nobody-known"), "wsadmin")
+    assert (refused["outcome"], refused["payload"]) == ("unavailable", None)
 
 
 async def test_an_action_lost_before_release_releases_nothing(

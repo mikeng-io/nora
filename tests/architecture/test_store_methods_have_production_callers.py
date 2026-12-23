@@ -237,13 +237,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     {
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
-        "account_for", "account_record", "accounts_for",
+        "account_for", "account_record", "accounts_for", "accounts_on",
         "add_alias", "all_statements", "begin_commit",
         "bind_identifiers", "blocked_subjects", "canonical_person",
         "challenge", "change", "clear_blocks", "consolidate",
         "correlate_kratos", "decide", "drop_membership_support",
         "expire", "former_persons", "hold_identity",
-        "identity_held", "incomplete_operations", "latest_profile_operation",
+        "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
         "mutation", "observation_for", "operation",
         "person", "person_lifecycle", "persons",
@@ -258,6 +258,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
+        # A group's music's list change and its store share these with other stores.
+        "remember", "write",
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.
@@ -328,7 +330,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
         "changes.py", "decision_log.py", "documents.py",
-        "fetched_pages.py",
+        "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",
         "graph_read.py", "graph_search_embed.py", "mobility.py",
@@ -340,7 +342,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
-        "activity.py", "source_health.py", "tag_debounce.py",
+        "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",
         "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
         "video_readings.py",
     }

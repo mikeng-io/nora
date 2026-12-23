@@ -12,8 +12,7 @@ secret scanning/push protection, private vulnerability reports, branch protectio
 and tag rules. No paid Advanced Security subscription, larger runner, external
 scanner subscription or deployment runner is required. Standard public runner
 minutes are free; Actions artifacts/cache and larger runners have separate billing.
-The site build retains its artifact for seven days; no custom
-dependency caches are uploaded. GitGuardian is an existing
+No custom dependency caches are uploaded. GitGuardian is an existing
 optional integration, not a required paid dependency.
 
 References: [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
@@ -52,7 +51,7 @@ selects Python checks; scanning runs when source or analysis inputs change.
 Executable MDX follows its component. The `portal` job runs npm check/build and
 `portal-browser` its browser journey. The Ory, browser and graph-reader jobs run when
 [their paths](../engineering/test-selection.md#what-a-path-reaches) are hit; the Go bridge runs vet/test with its module
-toolchain. Manifest changes also require dependency review, blocking
+toolchain, and `aws` tests the template `deploy/aws/` writes, with no AWS account. Manifest changes also require dependency review, blocking
 high/critical vulnerable dependency introductions on PRs. A master push or
 manual dispatch selects every component, docs-only pushes included; graph-reader
 pins run on PRs only.

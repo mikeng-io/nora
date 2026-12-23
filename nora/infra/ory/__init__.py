@@ -2,7 +2,15 @@
 transport or decoding failures.
 """
 
-from nora.infra.ory.http import HttpResult, HttpStatus, OryTransportError, request
+from nora.infra.ory.http import (
+    HttpResult,
+    HttpStatus,
+    OrySession,
+    OrySignInError,
+    OryTransportError,
+    SignedSession,
+    request,
+)
 from nora.infra.ory.hydra import HydraClient
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.infra.ory.kratos import (
@@ -12,6 +20,7 @@ from nora.infra.ory.kratos import (
     KratosRecoveryCode,
     KratosSession,
 )
+from nora.infra.ory.kratos_providers import KratosProviderClient
 
 __all__ = [
     "DEFAULT_MAX_BATCH_CHECK_SIZE",
@@ -21,10 +30,14 @@ __all__ = [
     "KetoClient",
     "KratosClient",
     "KratosIdentity",
+    "KratosProviderClient",
     "KratosPublicClient",
     "KratosRecoveryCode",
     "KratosSession",
+    "OrySession",
+    "OrySignInError",
     "OryTransportError",
     "RelationTuple",
+    "SignedSession",
     "request",
 ]

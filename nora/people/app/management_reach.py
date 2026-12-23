@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
+from typing import TypeVar
 from urllib.parse import unquote
 
 from nora.domain.access_contract import (
@@ -20,6 +21,7 @@ from nora.domain.access_contract import (
     RegisteredResource,
     ResourceAddress,
     ResourceKind,
+    Source,
     SourceKind,
     Subject,
 )
@@ -48,6 +50,8 @@ from nora.people.app.managed_authority import AuthorityService
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.management_reach")
+
+T = TypeVar("T")
 
 _ASKED = tuple(sorted(MANAGEMENT_ACTIONS, key=lambda action: action.value))
 _ACCESS = frozenset({Action.SPEAK, Action.VIEW})
@@ -89,6 +93,8 @@ class ReachedResource:
     address: ResourceAddress
     #: For a unit only: whether it is the primary unit, where `direct` is decided.
     primary: bool | None = None
+    #: Every scope a membership here may be stored under: a room has one for each of its ids.
+    scopes: frozenset[Scope] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -158,6 +164,14 @@ def _scope_of(address: ResourceAddress) -> Scope | None:
         return None
 
 
+def _scopes_of(address: ResourceAddress, entry: Conversation | None) -> frozenset[Scope]:
+    own = _scope_of(address)
+    scopes = set() if own is None else {own}
+    if address.kind is ResourceKind.GROUP_ROOM and entry is not None:
+        scopes |= {Scope(ScopeKind.ROOM, room_scope_id(entry.platform, cid)) for cid in entry.ids}
+    return frozenset(scopes)
+
+
 def _settings(entry: Conversation | None) -> RoomSettings | None:
     if entry is None:
         return None
@@ -193,6 +207,7 @@ def _describe(
         listed=listing not in unlisted, settings=_settings(entry) if room else None,
         address=held.address,
         primary=held.address == primary if kind is ResourceKind.UNIT else None,
+        scopes=_scopes_of(held.address, entry),
     )
 
 
@@ -280,6 +295,23 @@ async def still_held(reach: Reach, *, authority: AuthorityService) -> bool:
     return tuple(result.verdict for result in results) == reach.verdicts
 
 
+async def read_by_management(
+    caller: Caller, read: Callable[[bool], Awaitable[T]], *, topology: TopologySource,
+    authority: AuthorityService,
+) -> tuple[Outcome, T | None]:
+    """What `read` finds, told whether the caller holds a management action anywhere. What it finds
+    for one who does is released only if they still hold it; when nobody can tell, nothing is
+    read."""
+    outcome, reach = await read_reach(caller, topology=topology, authority=authority)
+    if reach is None:
+        return outcome, None
+    manages = bool(reach.resources)
+    found = await read(manages)
+    if manages and not await still_held(reach, authority=authority):
+        return unavailable("reach-changed"), None
+    return complete(), found
+
+
 _SEEN = frozenset({Action.MANAGE_GRANTS, Action.DELEGATE})
 
 
@@ -311,22 +343,30 @@ def below(top: ReachedResource, reach: Reach) -> tuple[ReachedResource, ...]:
     return tuple(found)
 
 
-def _source(
-    raw: HeldStatement, reach: Reach, services: Mapping[str, frozenset[str]],
-) -> ShownSource:
-    """A member list is named only on the one platform its sync service stands for."""
-    source = raw.statement.source
-    if source.kind is SourceKind.AUTHORED:
-        return ShownSource("authored")
+def member_list_of(
+    source: str, services: Mapping[str, frozenset[str]],
+) -> tuple[str, str] | None:
+    """The one platform a member list's sync service stands for, and the list's own id there;
+    None for any other source, or a service of several platforms."""
     try:
-        prefix, _, body = (source.roster or "").partition(":")
+        prefix, _, body = source.partition(":")
         service, collection = json.loads(body) if prefix == "sync" else (None, None)
     except (ValueError, TypeError):
-        service, collection = None, None
+        return None
     platforms = services.get(service, frozenset()) if isinstance(service, str) else frozenset()
-    places: tuple[ResourceAddress, ...] = ()
-    if len(platforms) == 1 and isinstance(collection, str):
-        places = reach.lists.get((next(iter(platforms)), collection), ())
+    if len(platforms) != 1 or not isinstance(collection, str):
+        return None
+    return next(iter(platforms)), collection
+
+
+def shown_source(
+    source: Source, reach: Reach, services: Mapping[str, frozenset[str]],
+) -> ShownSource:
+    """A member list is named only on the one platform its sync service stands for."""
+    if source.kind is SourceKind.AUTHORED:
+        return ShownSource("authored")
+    named = member_list_of(source.roster or "", services)
+    places = () if named is None else reach.lists.get(named, ())
     return ShownSource("member_list", reach.id_of(places[0]) if len(places) == 1 else None)
 
 
@@ -384,7 +424,7 @@ def shown_on(
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
     shown = []
     for (holder, action, effect), held in grouped.items():
-        sources = {_source(row, reach, services) for row in held}
+        sources = {shown_source(row.statement.source, reach, services) for row in held}
         shown.append(ShownStatement(
             holder=holder, name=held[0].name, action=action, effect=effect,
             sources=tuple(sorted(sources, key=_source_order)),

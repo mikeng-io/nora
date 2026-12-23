@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from nora.domain.blobs import CheckedBlob, HeldBlob
 from nora.domain.browser_tasks import BrowserTab
 from nora.domain.compute import (
     ComputeJob,
@@ -790,6 +791,10 @@ class FakeBlobStore:
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
             raise ValueError("blob key must be a lowercase sha256 hex digest")
         return self.blobs.get(key)
+
+    async def open(self, *, key: str) -> CheckedBlob | None:
+        data = await self.get(key=key)
+        return None if data is None else HeldBlob.checked(key, data)
 
     async def delete(self, *, key: str, idle_seconds: float) -> BlobDeletion:
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):

@@ -8,8 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import aiohttp
-
 from nora.domain.managed import (
     CheckResult,
     Outcome,
@@ -19,7 +17,7 @@ from nora.domain.managed import (
     complete,
     unavailable,
 )
-from nora.infra.ory.http import HttpStatus, request
+from nora.infra.ory.http import HttpStatus, OrySession, request
 
 #: Matches `limit.max_batch_check_size` in dev and release Keto configs (v26.2.0 default is 10).
 DEFAULT_MAX_BATCH_CHECK_SIZE = 256
@@ -129,7 +127,7 @@ class KetoClient:
     accidentally confer access.
     """
 
-    session: aiohttp.ClientSession
+    session: OrySession
     read_url: str
     write_url: str
     timeout_seconds: float = 5.0

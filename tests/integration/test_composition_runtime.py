@@ -11,6 +11,7 @@ import nora.documents
 from nora.agent import tool_choice
 from nora.app.composition import build_dependencies
 from nora.app.startup import StartupError
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.platform.instagram.media import InstagramMediaSource
 from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
@@ -463,3 +464,21 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     result = await tools["transcript_search"](words="checked the venue")
     assert result["status"] == "ok"
     assert result["said_by"] == [{"who": "AgentAlpha", "line": "I checked the venue"}]
+
+
+async def test_the_reader_that_marks_arrivals_is_the_one_that_reads_what_is_owed(
+    cfg, monkeypatch,
+):
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    deps = await build_dependencies(cfg)
+    try:
+        assert isinstance(deps.owed_readings._owed, SqlOwedReadings)
+        assert deps.ingest._comprehension is deps.owed_readings
+    finally:
+        await deps.background.cancel_all()
+
+
+@pytest.mark.parametrize("served", [True, False])
+async def test_a_groups_music_is_asked_for_in_a_chat_only_where_its_list_is_served(cfg, served):
+    deps = await build_dependencies(override_config(cfg, {"api.public.enabled": served}))
+    assert (deps.engagement._tool_registry._music.group is not None) is served

@@ -587,7 +587,6 @@ async def test_access_changing_or_unreachable_makes_the_read_unavailable(world, 
     assert (await timed.list_threads(A, unit=UNIT)).outcome is ReadOutcome.UNAVAILABLE
 
 
-@pytest.mark.fresh_database
 async def test_a_missing_deed_table_makes_the_read_unavailable(world, scenario):
     await world.intention(ROOM, content="Shared errand")
     async with scenario.engine.begin() as conn:
@@ -748,34 +747,6 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
         sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
     assert {name for name, _ in asked} >= {"platform_ids", "person"}
     assert [(name, open_) for name, open_ in asked if open_] == []
-
-
-async def _revised(world, text: str, times: int) -> tuple[str, str]:
-    first = latest = await world.intention(ROOM, content=text)
-    for index in range(times):
-        latest = await world.intention(ROOM, op="revise", base=latest, content=f"{text} {index}")
-    return first, latest
-
-
-async def test_an_anchor_past_the_revision_bound_is_unavailable_never_absent(world, scenario):
-    first, _ = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
-    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, first))
-    assert result.outcome is ReadOutcome.UNAVAILABLE
-
-
-async def test_a_thread_whose_shape_a_bound_stopped_is_unavailable(world, scenario):
-    parent, _ = await _revised(world, "Parent plan", THREAD_BUDGET.revision_hops + 1)
-    child = await world.intention(ROOM, content="Child step", serves=[parent])
-    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, child))
-    assert result.outcome is ReadOutcome.UNAVAILABLE
-
-
-async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario):
-    # From the newest revision the walk back over earlier ones stops at its hop bound.
-    _, latest = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
-    reads = _reads(_Graph(scenario))
-    result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))
-    assert result.outcome is ReadOutcome.OK and not result.complete
 
 
 async def test_words_with_no_room_never_show_even_through_their_lineage(world, scenario):

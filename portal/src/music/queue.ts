@@ -1,5 +1,5 @@
-// The rules of a group's music: one device plays, everyone adds, and it goes on by itself.
-// They know nothing of the page or the network, so whoever holds the music runs the same ones.
+// The rules of a group's music for the sample: one device plays, everyone adds, and it goes on by itself.
+// Nora's own are `nora/music/domain/rules.py`; the same cases check both.
 
 export type Person = { id: string; name: string };
 /** A song somebody could add. `track` is what the audio is asked for by. */

@@ -7,11 +7,14 @@ import binascii
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Generic, TypeVar
+
+from nora.domain.identity import room_handle
+from nora.domain.rollup import room_key
 
 T = TypeVar("T")
 
@@ -28,6 +31,7 @@ class ContractName(StrEnum):
     PLATFORM = "platform"
     SOURCES = "sources"
     VOICE = "voice"
+    MUSIC = "music"
     COMPUTER = "computer"
 
 
@@ -94,11 +98,33 @@ def decode_cursor(token: str) -> dict[str, Any]:
     return parsed
 
 
+@dataclass(frozen=True)
+class NamedRoom:
+    """A shared room the reader may view now, under the id the rooms list gives it; `name` is None
+    when it cannot be told."""
+
+    id: str
+    name: str | None
+
+    @classmethod
+    def of(
+        cls, room: tuple[str, str], label: Callable[[str, str], str] | None,
+        primary_room: Callable[[str, str], str] | None,
+    ) -> NamedRoom:
+        """`room` by the one id it is listed under, whichever of its ids it was stored with."""
+        platform, stored = room
+        own = primary_room(platform, stored) if primary_room is not None else stored
+        name = label(platform, stored) if label is not None else ""
+        return cls(room_handle(room_key(platform, own)), name or None)
+
+
 class SignInStepName(StrEnum):
     """Closed set of unauthenticated sign-in steps on the public door."""
 
     CODE = "code"
     SESSION = "session"
+    PROVIDER = "provider"
+    PROVIDER_SESSION = "provider-session"
 
 
 class FreshProofStep(StrEnum):
@@ -271,12 +297,14 @@ class Scope:
 @dataclass(frozen=True)
 class Page(Generic[T]):
     """Ordered slice of items with an opaque cursor; `complete` is false only when something is
-    missing that following `next_cursor` will not bring."""
+    missing that following `next_cursor` will not bring. `covers` is the time the items speak for,
+    from and until, where the answer states one."""
 
     items: tuple[T, ...]
     order: str
     next_cursor: str | None = None
     complete: bool = True
+    covers: tuple[datetime, datetime] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.items, tuple):
@@ -384,6 +412,8 @@ class OperationAnswer(Generic[T]):
     scope: Scope
     failed_sources: tuple[str, ...] = ()
     complete: bool = True
+    ended_own_session: bool = False
+    """The session the request came with is over, so the browser is told to drop its cookie."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, OperationOutcome):

@@ -1,11 +1,9 @@
-import pytest
 import sqlalchemy as sa
 from alembic import command
 
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 
 
-@pytest.mark.fresh_database
 def test_retiring_the_cursor_closes_its_history(empty_pg_url):
     cfg = alembic_config(empty_pg_url)
     previous = "0164_resource_registry"

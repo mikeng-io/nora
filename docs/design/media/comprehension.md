@@ -55,6 +55,13 @@ item was in before it, so a reading that lands late or never makes nothing
 untrue. Reading inline would also stall the whole room behind a video. The
 reader fetches the bytes from custody, which is also what the handle promised.
 
+**A reading is owed until it is stored or given up.** The debt is marked on the
+item before the message is recorded, so neither a stop nor an outage forgets it.
+One process at a time takes a turn at it, and a failed turn is tried again
+later, for a bounded number of tries and days. An item given up keeps its
+reason, and «not read yet» and «could not be read» stay two different answers.
+An item that carries no mark is not owed: history is never read by itself.
+
 **A voice note's words are the exception.** They are conversation content, not
 a description, so they are recorded as the item arrives, never queued behind a
 later pass. The pass that follows adds a title and a description from those

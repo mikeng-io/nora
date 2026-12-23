@@ -27,6 +27,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "self_tension": {"source": "lesson"},
     "standing_thread": {"status": "open"},
     "standing_thread_revision": {"status": "open"},
+    "music_operations": {"kind": "add", "outcome": "complete"},
     "messages": {"platform": "signal", "conversation_type": "group"},
     "media_item": {"media_type": "image/png"},
     "reminders": {"platform": "signal", "conversation_type": "group", "state": "pending"},

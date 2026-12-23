@@ -4,7 +4,6 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-import pytest
 import sqlalchemy as sa
 
 from nora.app.graph_observe import graph_observe
@@ -145,7 +144,6 @@ async def test_operator_verdict_is_rebuilt_without_publishing_a_stimulus(engine)
     assert {s.graph_id for s in await _stimuli(engine)} == {expected["due"]["graph_id"]}
 
 
-@pytest.mark.fresh_database
 async def test_verdict_and_stimulus_rollback_together_on_publish_failure(engine):
     await _clock_end(engine)
     now = datetime.now(UTC)

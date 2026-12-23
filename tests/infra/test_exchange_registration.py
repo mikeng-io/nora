@@ -10,8 +10,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from tests.infra.test_item_registration import _registration, _Writer
 
-pytestmark = pytest.mark.fresh_database
-
 
 @pytest.fixture
 async def engine(clean_pg_url):

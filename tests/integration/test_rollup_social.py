@@ -29,11 +29,9 @@ from nora.infra.sql.social_stream import SqlSocialStreamStore
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 CFG = RollupConfig(
-    tick_seconds=120, safety_lag=600, settled_seconds=900,
-    max_age_seconds=86_400, batch_limit=200, backfill_batch_limit=20_000,
-    backfill_threshold=4_000, grace_seconds=60, stay_radius_m=120,
-    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=2,
-    min_nights=1, min_weekdays=1, label_freshness_days=45,
+    tick_seconds=120, batch_limit=200, grace_seconds=60, stay_radius_m=120,
+    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=2, min_nights=1,
+    min_weekdays=1, label_freshness_days=45,
 )
 UNITS = UnitConfig()
 ROOM = ("signal", "group-1")

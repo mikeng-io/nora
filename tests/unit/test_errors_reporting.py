@@ -9,12 +9,13 @@ alongside `nora.obs.tracing`.
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 
 import pytest
 
-from nora.obs.errors import setup_errors
+from nora.obs.errors import _plain_crumb, setup_errors
 
 
 def test_it_is_off_when_disabled(monkeypatch):
@@ -115,6 +116,10 @@ def test_it_reports_errors_without_starting_a_second_tracing_pipeline(monkeypatc
         "send_default_pii would put broader request/user PII on a "
         "third-party wire — the same class R-18 keeps off every other exit"
     )
+    crumb = captured["before_breadcrumb"]({  # type: ignore[operator]
+        "category": "httplib", "data": {"url": "https://a.example/watch", "http.query": "v=x"},
+    }, {})
+    assert "a.example" not in str(crumb), "a breadcrumb would carry an address that was fetched"
     assert captured["environment"] == "test-env"
     assert captured["auto_enabling_integrations"] is False, (
         "the SDK will scan for installed packages and wire a framework "
@@ -157,3 +162,69 @@ def test_a_logged_exception_is_the_shape_the_integration_captures():
     assert len(records) == 1
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
+
+
+def test_an_outgoing_request_leaves_no_address_on_an_error():
+    crumb = {"type": "http", "category": "httplib", "data": {
+        "url": "https://www.youtube.com/results", "http.query": "search_query=private",
+        "http.method": "GET", "http.response.status_code": 200}}
+    assert _plain_crumb(crumb, {}) == {"type": "http", "category": "httplib", "data": {
+        "http.method": "GET", "http.response.status_code": 200}}
+    ran = {"type": "subprocess", "category": "subprocess", "message": "play private"}
+    assert "private" not in str(_plain_crumb(ran, {}))
+
+
+#: Put together here, because an event quotes the source lines around its place.
+WORDS = "-".join(("what", "somebody", "wrote"))
+
+
+@pytest.fixture()
+def sent(monkeypatch):
+    """What `setup_errors` lets leave, through the SDK's own client and a transport in memory."""
+    sentry_sdk = pytest.importorskip("sentry_sdk")
+    events: list[dict] = []
+
+    class _Memory(sentry_sdk.transport.Transport):
+        def capture_envelope(self, envelope) -> None:
+            events.extend(item.payload.json for item in envelope.items)
+
+    real = sentry_sdk.init
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: real(**kw, transport=_Memory))
+    assert setup_errors(enabled=True, dsn_env="DSN", credentials={
+        "DSN": "https://k@example.ingest.sentry.io/1"})
+    yield events
+    sentry_sdk.get_global_scope().set_client(None)
+
+
+def test_an_error_leaves_as_its_kind_and_place_and_never_as_what_somebody_wrote(sent):
+    log = logging.getLogger("nora.test.errors")
+    log.warning("a step before for %s", WORDS)
+    try:
+        try:
+            raise ValueError(WORDS)
+        except ValueError as exc:
+            raise RuntimeError(f"not kept: {exc}") from exc
+    except RuntimeError as exc:
+        log.exception("write failed: room=%s error=%s cause=%s", WORDS,
+                      type(exc).__name__, exc, extra={"text": WORDS})
+
+    [event] = sent
+    assert WORDS not in json.dumps(event)
+    thrown = event["exception"]["values"]
+    assert [one["type"] for one in thrown] == ["ValueError", "RuntimeError"]
+    assert thrown[-1]["stacktrace"]["frames"][-1]["function"] == (
+        "test_an_error_leaves_as_its_kind_and_place_and_never_as_what_somebody_wrote")
+    assert event["logentry"]["message"] == (
+        "write failed: room=… error=RuntimeError cause=RuntimeError")
+    assert [c["message"] for c in event["breadcrumbs"]["values"]] == ["a step before for …"]
+
+
+def test_a_librarys_own_line_leaves_as_its_loggers_name(sent):
+    """asyncio writes the lost task, and with it the exception's text, into the line itself."""
+    logging.getLogger("asyncio").error("Task exception was never retrieved " + WORDS)
+    logging.getLogger("nora.test.errors").error("%d of %s", 3, WORDS)
+    logging.getLogger("nora.test.errors").error("said %(text)s", {"text": WORDS})
+
+    assert [event["logentry"]["message"] for event in sent] == [
+        "a line of asyncio", "%d of %s", "said %(text)s"]
+    assert WORDS not in json.dumps(sent)

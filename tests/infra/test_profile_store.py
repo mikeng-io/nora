@@ -22,7 +22,6 @@ from nora.domain.profile import (
     Said,
 )
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.schema import LESSON, MEMORY_NODE, PROFILE, PROFILE_LINE
 
@@ -43,7 +42,6 @@ def _no_offence(_text: str) -> None:
 
 @pytest.fixture
 async def env(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         yield SimpleNamespace(engine=engine, store=SqlProfileStore(engine, screen=_no_offence))

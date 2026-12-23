@@ -7,7 +7,7 @@ Ownership, lifecycle, aliases and recovery contracts are declared in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -38,7 +38,7 @@ from nora.domain.managed import (
 from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
-from nora.infra.sql.identity_views import stored_identity_family
+from nora.infra.sql.identity_views import stored_accounts_on, stored_identity_family
 from nora.infra.sql.managed_publication import (
     consolidate_people,
     drop_membership_support,
@@ -83,9 +83,12 @@ class SqlBindingStore:
 
     def __init__(
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
-        linked: Linked | None = None,
+        linked: Linked | None = None, lock_engine: AsyncEngine | None = None,
     ) -> None:
         self._engine = engine
+        # Holds the lock while the reads and writes under it use `engine`: a store whose engine
+        # is small is given another here, or the two would wait for each other.
+        self._lock_engine = lock_engine or engine
         self._mutation_lock = asyncio.Lock()
         self._membership_left = membership_left
         self._linked = linked
@@ -93,7 +96,7 @@ class SqlBindingStore:
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
         # ponytail: one store per engine; queue locally so lock waiters cannot exhaust its pool.
-        async with self._mutation_lock, self._engine.begin() as connection:
+        async with self._mutation_lock, self._lock_engine.begin() as connection:
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))
@@ -255,6 +258,24 @@ class SqlBindingStore:
             for row in rows:
                 out.append((await self._account_from_row(conn, row)).bound_account())
             return tuple(out)
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        return await stored_accounts_on(self._engine, platform)
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        account, identifier = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(
+                account.person_id, account.platform, identifier.value,
+            ).join(MANAGED_IDENTIFIER, identifier.account_id == account.account_id).where(
+                account.person_id.in_(list(person_ids)),
+                account.state == AccountState.BOUND.value))
+        found: dict[str, set[tuple[str, str]]] = {}
+        for person_id, platform, value in rows:
+            found.setdefault(person_id, set()).add((platform, value))
+        return {person_id: frozenset(values) for person_id, values in found.items()}
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:

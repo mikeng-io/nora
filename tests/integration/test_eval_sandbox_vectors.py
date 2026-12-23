@@ -274,7 +274,6 @@ async def test_a_source_with_an_incomplete_backfill_is_refused(clean_pg_url):
         await engine.dispose()
 
 
-@pytest.mark.fresh_database
 async def test_a_source_older_than_the_graph_index_is_refused(empty_pg_url):
     command.upgrade(alembic_config(empty_pg_url), "0164_resource_registry")
     with pytest.raises(GraphIndexRefusedError, match="predates the graph cutover"):

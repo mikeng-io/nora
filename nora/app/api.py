@@ -12,8 +12,12 @@ from typing import Any
 from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
+from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.herself_api import Herself, herself_routes
+from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.queues_api import queues_route
+from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
     computer_exports_blob_route,
     computer_exports_route,
@@ -35,17 +39,20 @@ from nora.documents import (
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
-from nora.domain.changes import ChangeAudience
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.blobs import CheckedBlobs
+from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
-from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
-from nora.infra.sql.changes import ChangeListener, listen_dsn
-from nora.location import positions_route
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import listen_dsn
+from nora.location import DaySources, map_routes
 from nora.memory import (
     ClaimActing,
+    HoldingChangeAudience,
+    LearnedSkillReads,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
@@ -53,6 +60,7 @@ from nora.memory import (
     intake_operations_route,
     threads_route,
 )
+from nora.music import DoorMusic, music_blob_route, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -64,6 +72,7 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    ProviderSignIn,
     RecognitionOperations,
     SessionAuthority,
     SqlRecognitionChoice,
@@ -73,8 +82,11 @@ from nora.people import (
     identify_operator,
     identify_person_token,
     identities_route,
+    manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
+    provider_sign_in_steps,
+    read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
     resources_route,
@@ -95,6 +107,7 @@ from nora.web.v1 import (
     ChangeTimings,
     CollectionRoute,
     OperationRoute,
+    ReportRoute,
     build_door,
 )
 from nora.web.v1.changes import Clock
@@ -176,18 +189,20 @@ def build_public_door(
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
+    providers: ProviderSignIn | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
+    reports: Sequence[ReportRoute] = (),
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
     fresh_proof_seconds: float | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
-    """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
+    of `sign_in` (or each unavailable) and `providers` bound to `portal_origin`, and with an
     `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
@@ -200,7 +215,7 @@ def build_public_door(
     if (issuer is None) != (fresh_proof_seconds is None):
         raise ValueError("issuer and fresh_proof_seconds go together")
     stream = (changes,) if changes is not None else ()
-    for declared in (*routes, *operations, *blobs, *stream):
+    for declared in (*routes, *operations, *blobs, *stream, *reports):
         if CallerKind.PERSON not in declared.callers:
             raise ValueError(
                 f"public door serves only person routes; refusing {declared.stable_name!r}"
@@ -225,7 +240,8 @@ def build_public_door(
 
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
-    close_hooks = (sign_in.close,) if sign_in is not None else ()
+    steps += () if providers is None else provider_sign_in_steps(providers)
+    close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
 
     app = build_door(
         routes=routes,
@@ -241,6 +257,7 @@ def build_public_door(
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
         changes=changes,
+        reports=reports,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -312,9 +329,11 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
     location_unit: Callable[[str, str], str | None] | None = None,
+    past_days: DaySources | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
     exports: ComputerExportStore | None = None,
@@ -327,6 +346,9 @@ def public_routes(
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
+    recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
+    music: DoorMusic | None = None,
+    herself: Herself | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -336,9 +358,7 @@ def public_routes(
     ]
     if documents is not None:
         if topology is None or authority is None:
-            raise ValueError(
-                "documents, topology and authority must be provided together"
-            )
+            raise ValueError("documents, topology and authority must be provided together")
         routes.append(
             documents_route(
                 store=documents,
@@ -346,7 +366,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if exports is not None:
@@ -358,7 +378,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
@@ -373,17 +393,12 @@ def public_routes(
                 "presence, presence_circles, location_unit, topology and authority "
                 "must be provided together"
             )
-        routes.append(
-            positions_route(
-                store=presence,
-                bindings=bindings,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-                current_circles=presence_circles,
-                location_unit=location_unit,
-            )
-        )
+        routes.extend(map_routes(
+            past_days=past_days, store=presence, bindings=bindings,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority),
+            current_circles=presence_circles, location_unit=location_unit,
+        ))
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError(
@@ -396,32 +411,67 @@ def public_routes(
                 viewer_access=functools.partial(
                     viewer_scopes, topology=topology, authority=authority,
                 ),
-                screen=screen,
-                room_label=room_label,
+                screen=screen, room_label=room_label, primary_room=primary_room,
             )
         )
-    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
-        if direct_access is None or primary_unit is None or transcript is None or screen is None:
-            raise ValueError(
-                "direct_access, primary_unit, transcript and screen must be provided together"
-            )
-        routes.append(messages_route(
-            access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
-            turns=owed_turns,
-        ))
+    graph = None
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         graph = thread_graph(access)
-        for route in (threads_route, holdings_route):
-            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
-                                screen=screen, room_label=room_label))
+        routes += _member_graph_routes(
+            graph=graph, access=access, bindings=bindings, screen=screen,
+            room_label=room_label, primary_room=primary_room, herself=herself)
+    routes += _message_routes(
+        direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
+        screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
+        bindings=bindings, topology=topology, authority=authority,
+    )
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+        recorded_health=recorded_health, installation=installation, sessions=sessions,
     )
+    routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _message_routes(
+    *, direct_access: DirectAccess | None, primary_unit: Callable[[], str | None] | None,
+    transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
+    owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
+    bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """A person's own messages with Nora, or none where the door has no transcript."""
+    if direct_access is None and transcript is None and owed_turns is None:
+        return ()
+    if direct_access is None or primary_unit is None or transcript is None or screen is None:
+        raise ValueError(
+            "direct_access, primary_unit, transcript and screen must be provided together"
+        )
+    return (messages_route(
+        access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+        turns=owed_turns, about_names=door_names(
+            graph=graph, documents=documents, bindings=bindings, topology=topology,
+            authority=authority, primary_unit=primary_unit, screen=screen),
+    ),)
+
+
+def _member_graph_routes(
+    *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
+    room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None, herself: Herself | None,
+) -> list[CollectionRoute[Any]]:
+    """What is read of the graph under the member authority, the skills Nora learned included."""
+    routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
+                    room_label=room_label) for route in (
+                        functools.partial(threads_route, primary_room=primary_room),
+                        holdings_route)]
+    if herself is not None:
+        routes += herself_routes(herself, LearnedSkillReads(
+            graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+    return routes
 
 
 def _management_routes(
@@ -433,8 +483,11 @@ def _management_routes(
     statement_reads: StatementReads | None,
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
+    recorded_health: RecordedHealth | None,
+    sessions: SessionAuthority,
+    installation: InstallationItem | None,
 ) -> list[CollectionRoute[Any]]:
-    """Rooms a person may view, what they manage, its statements and who holds them."""
+    """Rooms a person may view, what they manage, who holds it, and Nora's own state and offer."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
@@ -442,6 +495,14 @@ def _management_routes(
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
+    if recorded_health is not None:
+        if topology is None or authority is None:
+            raise ValueError("recorded_health, topology and authority go together")
+        routes.append(recorded_health_route(
+            health=recorded_health, by_management=functools.partial(
+                read_by_management, topology=topology, authority=authority)))
+    if installation is not None:
+        routes.append(installations_route(installation))
     if statement_reads is not None or statements is not None:
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")
@@ -453,6 +514,10 @@ def _management_routes(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
             bindings=bindings, services=roster_services,
         ))
+        routes += manage_people_routes(
+            topology=topology, authority=authority, reads=statement_reads, sessions=sessions,
+            services=roster_services,
+        )
     return routes
 
 
@@ -472,6 +537,7 @@ def public_operations(
     portal_answered: bool = False,
     transcript: TranscriptRows | None = None,
     screen: Callable[[str], str | None] | None = None,
+    music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
@@ -528,6 +594,8 @@ def public_operations(
                 ),
             )
         )
+    if music is not None:
+        routes.append(music_operations_route(music.operations, music.names))
     return tuple(routes)
 
 
@@ -538,6 +606,8 @@ def live_changes(
     authority: AuthorityService,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
+    music: ChangeAudience | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
     health_interval: float = 15.0,
@@ -545,14 +615,20 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, and its one listening connection, which opens and closes with the door."""
+    is given, its holdings audience when the member graph is, its music audience when `music`
+    is, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
-    audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.FILES: DocumentChangeAudience(named_rooms)}
+    audiences: dict[ChangeFeed, ChangeAudience] = {
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
-        audiences[ContractName.GRAPH] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+    if thread_graph is not None:
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
+    if music is not None:
+        audiences[ChangeFeed.MUSIC] = music
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,
@@ -581,12 +657,14 @@ def public_blobs(
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
-    blobs: BlobStore | None = None,
+    blobs: CheckedBlobs | None = None,
     exports: ComputerExportStore | None = None,
+    music: DoorMusic | None = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
+    sounds = (music_blob_route(music.reads),) if music is not None else ()
     if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
-        return ()
+        return sounds
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
     named_rooms = functools.partial(
@@ -600,7 +678,7 @@ def public_blobs(
             route,
             computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
         )
-    return (route,)
+    return (route, *sounds)
 
 
 async def open_private_door(

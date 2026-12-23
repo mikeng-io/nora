@@ -149,6 +149,10 @@ async def _confirmed(offsets: list[Any], update_id: int) -> bool:
     return any(isinstance(o, int) and o > update_id for o in offsets)
 
 
+async def _health(bridge: TelegramBridge, field: str) -> Any:
+    return json.loads((await bridge.get_health(None)).text)[field]  # type: ignore[arg-type]
+
+
 async def _until(check: Callable[[], Awaitable[Any]]) -> None:
     """Wait for polled state: a row in the store, or an offset the fake was sent."""
     for _ in range(500):
@@ -229,8 +233,10 @@ async def test_telegram_confirms_only_journaled_updates_and_captures_while_nora_
         journaled = [r["envelope"]["message"]["body"] for r in journal.recover()
                      if "envelope" in r]
         assert journaled == ["held line 1", "held line 2"]
-        health = json.loads((await bridge.get_health(None)).text)  # type: ignore[arg-type]
-        assert (health["degraded"], health["intake_refused"]) == (True, "not_signed_in")
+        # The publisher runs beside the capture, so its first refusal may come after the confirms.
+        await _until(lambda: _health(bridge, "intake_refused"))
+        assert await _health(bridge, "intake_refused") == "not_signed_in"
+        assert await _health(bridge, "degraded") is True
         assert await door.store.event(journal.recover()[-1]["envelope"]["event_id"]) is None
     finally:
         for task in tasks:

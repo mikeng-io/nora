@@ -62,6 +62,7 @@ RULE_TESTS = {
     "R-160": "test_a_possible_match_claims_nothing_and_shows_nothing",
     "R-161": "test_recognition_cannot_be_enabled_with_a_matcher_not_known_to_be_on_this_machine",
     "R-162": "test_it_turns_off_the_sender_under_every_id_and_nobody_else",
+    "R-163": "test_it_refuses_where_people_sign_in_and_for_an_unknown_person",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
@@ -207,10 +208,9 @@ RULE_TESTS = {
     # disconnect` and `test_a_new_track_before_the_idle_timeout_cancels_
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
-    # The music tools are Discord-only and never guess an identity: they are absent off Discord, and
-    # a missing `MusicToolBridge` or requester account yields `unavailable` before
-    # `MusicPlayerManager`, whose voice-channel rejection is reused.
-    "R-61": "test_music_verbs_are_absent_off_discord",
+    # A Discord room's music tools control the voice channel's player, any other chat's the group's
+    # list. A missing player, requester account or person yields `unavailable` before either.
+    "R-61": "test_the_chat_decides_which_player_a_music_tool_controls",
     # R-62: when a Discord music
     # queue empties with nothing next, MusicPlayer._advance may seed ONE
     # autoplay pick from TrackSource.related() before falling back to the
@@ -415,7 +415,7 @@ async def test_r51_a_media_description_is_never_invented():
             blobs=blobs, store=store, interpreter=interpreter,
             metrics=metrics, spawn=spawn,
         )
-        job.schedule(
+        await job.schedule(
             subjects=(subject,), platform="signal", conversation_id="g1",
             person=None, timestamp=1700,
         )
@@ -438,7 +438,7 @@ async def test_r51_a_media_description_is_never_invented():
         blobs=blobs, store=store, interpreter=FakeMediaInterpreter("a cartoon cat"),
         metrics=Metrics(), spawn=spawn,
     )
-    job.schedule(
+    await job.schedule(
         subjects=(subject,), platform="signal", conversation_id="g1",
         person=None, timestamp=1700,
     )

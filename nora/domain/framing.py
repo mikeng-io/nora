@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 
+from nora.domain.asked_about import AboutMissing
 from nora.domain.compute import DocumentReadBack
 from nora.domain.models import PersonRef
 from nora.domain.ports import JobResult, JobStatus
@@ -305,6 +306,15 @@ class ClockLine:
             line += (f" Computer observation {_put(self.revision)}, "
                      f"machine state read at {_put(self.read_at)}.")
         return line + "\n"
+
+
+# ---- why nothing is shown of what a message was asked about --------------------
+
+ABOUT_MISSING: Mapping[AboutMissing, str] = {
+    "unread": "it could not be read just now",
+    "not_shown": "it is gone or cannot be shown in this room",
+    "nothing_to_read": "a person or a place has no text of its own here",
+}
 
 
 # ---- the Instagram summons' head ---------------------------------------------

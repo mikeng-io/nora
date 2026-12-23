@@ -66,16 +66,21 @@ def reasoning_text(block: Any) -> str:
     return text if isinstance(text, str) else ""
 
 
-def _carried_field(format_request: Callable[..., Any], message: Any) -> str:
-    """Format one message as sent. An empty string means no outgoing reasoning text."""
+def _formatted(format_request: Callable[..., Any], message: Any) -> list[Any]:
+    """The messages one message is sent as."""
     from .telemetry import _REQUEST_PROBE
     token = _REQUEST_PROBE.set(True)
     try:
         request = format_request([message])
     finally:
         _REQUEST_PROBE.reset(token)
+    return list(request.get("messages") or ())
+
+
+def _carried_field(formatted: Iterable[Any]) -> str:
+    """The reasoning text of a chat-completions message; empty means none goes out."""
     fields = [
-        entry.get(CARRIED_REASONING_FIELD) for entry in request.get("messages") or ()
+        entry.get(CARRIED_REASONING_FIELD) for entry in formatted
         if isinstance(entry, dict) and entry.get("role") == "assistant"
     ]
     return fields[0] if len(fields) == 1 and isinstance(fields[0], str) else ""
@@ -96,7 +101,10 @@ def dropped_reasoning_blocks(model: Any, messages: Iterable[Any] | None) -> int:
         for message in messages:
             if not reasoning_blocks([message]):
                 continue
-            field = _carried_field(format_request, message)
+            formatted = _formatted(format_request, message)
+            # Converse carries the block itself, so what is sent is counted directly.
+            reached += reasoning_blocks(formatted)
+            field = _carried_field(formatted)
             if not field:
                 continue
             for block in message["content"]:

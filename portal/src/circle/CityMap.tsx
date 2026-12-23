@@ -1,13 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
+import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { q } from "../api/queries";
+import { sampled } from "../api/demo";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
+import { Waiting } from "../shell/states";
 import { hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
@@ -15,44 +15,50 @@ import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
 import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
-import { signal } from "./signal";
+import { signal, usePeople } from "./signal";
+import { dayWords } from "./words";
+
+const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 
 /** The city with the group on it at one moment: its people, what is planned and the places it keeps. */
 export function CityMap() {
-  const week = useWeek();
   const v = view.use();
+  const week = useWeek([0, v.day]);
   const down = signal.use().down !== null;
-  const unread = useQuery(q.week).isError && !week;
+  const { isPending } = usePeople();
   const root = useRef<HTMLDivElement>(null);
   const floor = useRef<HTMLDivElement>(null);
   const drawn = useRef<ReturnType<typeof drawing> | null>(null);
   const latest = useRef(week);
   latest.current = week;
-  const [failed, setFailed] = useState(false);
-  const ready = !!week;
+  const [failed, setFailed] = useState<"device" | "files" | null>(null);
+  const [city, setCity] = useState<{ name: (named: string) => void } | null>(null);
   const together = bunches.use();
   const offline = useOffline();
-  const waits = failed && offline;
+  const waits = !!failed && offline;
+  const adding = sampled ? v.adding : null;
+  const named = t(adding ? "circle.mapPin" : "circle.mapName");
 
+  // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
   useEffect(() => {
     const el = floor.current;
-    if (!el || !ready || waits) return;
-    setFailed(false);
+    if (!el || waits) return;
+    setFailed(null);
     let gone = false;
     let frame = 0;
     let off = () => {};
     const open = async () => {
       const { City } = await import("../map/city");
-      const now = () => latest.current!;
-      const c = await City.open(el, now().read.places[0]!.at, isDark(), ground.get(), () => drawn.current?.letGo());
+      const c = await City.open(el, isDark(), ground.get(), named, () => drawn.current?.letGo());
       if (gone) return c.destroy();
-      c.setRail(now().read.rail.line, now().read.rail.stations);
-      const draw = (drawn.current = drawing(root.current!, c, now));
-      const resized = new ResizeObserver(() => { c.setRoom(roomIn(root.current!)); draw.resized(); });
-      resized.observe(root.current!);
+      const deck = root.current!;
+      c.setRoom(roomIn(deck));
+      const draw = (drawn.current = drawing(deck, c, () => latest.current));
+      const resized = new ResizeObserver(() => { c.setRoom(roomIn(deck)); draw.resized(); });
+      // The conversation opens over the map without changing its size.
+      for (const part of [deck, deck.querySelector(".mtop"), document.querySelector(".convo"), document.querySelector(".rail")]) if (part) resized.observe(part);
       const offView = view.subscribe(() => draw.changed());
       const over = (e: WheelEvent) => { if ((e.target as Element).closest(".marks")) c.wheel(e); };
-      const deck = root.current!;
       deck.addEventListener("wheel", over, { passive: false });
       let last = performance.now();
       const loop = (at: number) => {
@@ -60,37 +66,41 @@ export function CityMap() {
         last = at;
         frame = requestAnimationFrame(loop);
       };
-      c.setRoom(roomIn(root.current!));
+      draw.reread();
       draw.compose(true);
       frame = requestAnimationFrame(loop);
+      setCity(c);
       off = () => (resized.disconnect(), offView(), deck.removeEventListener("wheel", over), c.destroy());
     };
-    open().catch(() => setFailed(true));
+    open().catch(() => setFailed(canDraw() ? "files" : "device"));
     return () => {
       gone = true;
       cancelAnimationFrame(frame);
       off();
       drawn.current = null;
+      setCity(null);
     };
-  }, [ready, waits]);
+  }, [waits]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => drawn.current?.reread());
+  useEffect(() => city?.name(named), [city, named]);
 
   return (
-    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!v.adding || undefined}>
-      <div className="ground" ref={floor} aria-hidden="true" />
-      {unread && <p className="nomap">{t("read.cantRead", { what: t("read.map") })}</p>}
-      {failed && <p className="nomap">{t(offline ? "circle.mapOffline" : "circle.mapFailed")}</p>}
-      {!failed && week && <Marks week={week} together={together} />}
+    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!adding || undefined}>
+      <div className="ground" ref={floor} />
+      {/* The words beside it say that it is still to come, or that it cannot be read. */}
+      {isPending && <Waiting like="map" many={7} />}
+      {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
+      {!failed && <Marks week={week} together={together} adding={adding} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />
-        <span className="sp" />
-        {!v.live && <Button onClick={() => showDay(0)}>{t("circle.backToNow")}</Button>}
-        <Grounds />
-        {!v.adding && (
-          <Button icon={<Plus aria-hidden="true" />} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
-        )}
-        <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.compose(false))} />
+        <div className="tools">
+          <Grounds />
+          {sampled && !adding && (
+            <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
+          )}
+          <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} title={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.turn())} />
+        </div>
       </div>
     </div>
   );
@@ -103,15 +113,16 @@ function Grounds() {
   );
 }
 
-function Marks({ week, together }: { week: Week; together: string[][] }) {
+/** A press on any mark turns the camera to it, also on the one that was chosen before a hand moved the map away. */
+function Marks({ week, together, adding, onPick }: { week: Week; together: string[][]; adding: "event" | "place" | null; onPick: () => void }) {
   const v = view.use();
   const names = useNames();
   looks.use();
-  const people = week.tracks(v.day).map((tr) => tr.person);
+  const people = week.tracks(0).map((tr) => tr.person);
   const shows = (kind: "people" | "events" | "places") => !v.hidden.includes(kind);
   const events = v.day < 0 || (v.day === 0 && !v.live) ? [] : week.events.filter((c) => v.day === 0 || c.day === v.day);
   return (
-    <div className="marks" data-bare={!shows("places") || undefined}>
+    <div className="marks" data-bare={!shows("places") || undefined} onClick={onPick}>
       {week.read.places.filter((p) => shows("places") || p.id === v.place).map((p) => (
         <button key={p.id} className={`at plc ${p.kind}`} data-place={p.id} aria-label={p.name} aria-pressed={v.place === p.id} onClick={() => pickPlace(p.id)}>
           <i><PlaceIcon place={p} /></i>
@@ -128,7 +139,6 @@ function Marks({ week, together }: { week: Week; together: string[][] }) {
         <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={person.name} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
           <span className="live" />
           <i className="hd" />
-          <i className="tb"><TrainFront aria-hidden="true" /></i>
           <Avatar person={person} />
           <b>{names([person])}</b>
         </button>
@@ -136,13 +146,13 @@ function Marks({ week, together }: { week: Week; together: string[][] }) {
       {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.nameOf(id)}`} onClick={() => pickEvent(c.event.thread)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
           <span><i><EventIcon event={c.event} /></i><b>{c.event.title}</b>{flagTime(c)}</span>
         </button>
       )))}
-      {v.adding && <div className="at drop"><u /><i>{v.adding === "event" ? <PartyPopper className="i" aria-hidden="true" /> : <Bookmark className="i" aria-hidden="true" />}</i></div>}
+      {adding && <div className="at drop"><u /><i>{adding === "event" ? <PartyPopper className="i" aria-hidden="true" /> : <Bookmark className="i" aria-hidden="true" />}</i></div>}
     </div>
   );
 }
@@ -157,11 +167,14 @@ function When({ down }: { down: boolean }) {
   const v = view.use();
   const ms = useInstant();
   const state = v.day > 0 ? "ahead" : v.live ? (down ? "bad" : "") : "past";
-  const day = v.day === 0 ? t("circle.today") : weekdayOf(startOf(v.day), true);
+  const day = v.day === 0 ? t("circle.today") : dayWords(startOf(v.day));
   return (
-    <Glass className={`when ${state}`} role="status" aria-live={v.playing ? "off" : "polite"}>
-      <span>{v.day > 0 ? day : v.live ? t(down ? "circle.cantCheckNow" : "circle.now") : `${day} `}</span>
-      {v.day <= 0 && !down && <span className="mono">{hourMinute(ms)}</span>}
+    <Glass className={`when ${state}`}>
+      <span role="status" aria-live={v.playing ? "off" : "polite"}>
+        {v.live ? t(down ? "circle.cantCheckNow" : "circle.now") : day}
+        {v.day <= 0 && !(v.live && down) && <span className="mono"> {hourMinute(ms)}</span>}
+      </span>
+      {!v.live && <button type="button" onClick={() => showDay(0)}>{t("circle.backToNow")}</button>}
     </Glass>
   );
 }
@@ -171,9 +184,20 @@ function roomIn(map: HTMLElement) {
   const m = map.getBoundingClientRect();
   const deck = map.parentElement!;
   const p = deck.querySelector(".panel")!.getBoundingClientRect();
-  const b = deck.querySelector(".time")!.getBoundingClientRect();
+  const time = deck.querySelector(".time");
   // On a wide page the menu and the conversation are glass too, and the map goes on behind them.
-  const over = (side: ".rail" | ".convo") => { const r = document.querySelector(side)!; return getComputedStyle(r).position === "sticky" && getComputedStyle(r).visibility !== "hidden" ? r.getBoundingClientRect() : null; };
+  const over = (side: ".rail" | ".convo") => { const r = document.querySelector(side); return r && getComputedStyle(r).position === "sticky" && getComputedStyle(r).visibility !== "hidden" ? r.getBoundingClientRect() : null; };
   const beside = p.left < m.right && p.right - m.left < m.width / 2 && p.top < m.bottom - 40;
-  return { top: 56, right: Math.max(0, m.right - (over(".convo")?.left ?? m.right)), left: beside ? p.right - m.left : Math.max(0, (over(".rail")?.right ?? m.left) - m.left), bottom: beside && b.top < m.bottom ? m.bottom - b.top : 0 };
+  const b = time?.getBoundingClientRect();
+  // Where the page is one sheet, what follows the map lies over its foot by as much as it is drawn up.
+  const lap = Math.max(0, -parseFloat(getComputedStyle(map.nextElementSibling ?? map).marginTop) || 0);
+  const top = Math.max(0, map.querySelector(".mtop")!.getBoundingClientRect().bottom - m.top);
+  // The map's credit hangs below the controls, however many rows they take.
+  map.style.setProperty("--below", `${top}px`);
+  return {
+    top,
+    right: Math.max(0, m.right - (over(".convo")?.left ?? m.right)),
+    left: beside ? p.right - m.left : Math.max(0, (over(".rail")?.right ?? m.left) - m.left),
+    bottom: beside ? (b && b.top < m.bottom ? m.bottom - b.top : 0) : lap,
+  };
 }

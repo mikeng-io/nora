@@ -3,13 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
-from openai import AsyncOpenAI
-
 from nora.agent import factory, tool_choice
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.composition_skills import skill_catalogue_source
 from nora.domain.learned_skills import LearnedSkillSource
+from nora.domain.model_answers import ModelAnswers
 from nora.skills.catalogue import SkillCatalogueSource
 
 """Model-lane wiring steps: clients, runners and limits."""
@@ -29,11 +28,12 @@ def lane(cfg: Any)-> LaneWiring:
 
     tier = cfg.llm
     url, api_key, _ = cfg.endpoint("tag")
-    client = factory.create_client(base_url=url, api_key=api_key)
-    routed_clients: dict[str, AsyncOpenAI] = {}
-    extra_model_clients: list[AsyncOpenAI] = []
+    client = factory.connect(
+        address=url, api_key=api_key, timeout_seconds=tier.timeout_seconds)
+    routed_clients: dict[str, factory.ModelConnection] = {}
+    extra_model_clients: list[factory.ModelConnection] = []
 
-    def model_client_for(purpose: str)-> AsyncOpenAI:
+    def model_client_for(purpose: str)-> factory.ModelConnection:
 
         url, key, _ = cfg.endpoint(purpose)
         if (url, key) == cfg.endpoint("tag")[:2]:
@@ -41,7 +41,8 @@ def lane(cfg: Any)-> LaneWiring:
         route = cfg.model_routes.get(purpose)
         name = route.provider if route and route.provider else cfg.llm.provider
         if name not in routed_clients:
-            routed_clients[name] = factory.create_client(base_url=url, api_key=key)
+            routed_clients[name] = factory.connect(
+                address=url, api_key=key, timeout_seconds=tier.timeout_seconds)
             extra_model_clients.append(routed_clients[name])
         return routed_clients[name]
 
@@ -87,6 +88,7 @@ class RunnerWiring:
 
 def build_runner(
     cfg: Any, metrics: Any, models: Any, tier: Any, *, learned: LearnedSkillSource | None = None,
+    answers: ModelAnswers | None = None,
 ) -> RunnerWiring:
 
     skills = skill_catalogue_source(cfg, learned=learned)
@@ -101,6 +103,7 @@ def build_runner(
         # The process-wide registry, not a private one — `nora_tagtrace_
         # truncations_total` has to land where `/metrics` reads it.
         metrics=metrics,
+        answers=answers,
     )
     return RunnerWiring(runner=runner, skills=skills)
 

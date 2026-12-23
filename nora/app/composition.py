@@ -11,12 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from openai import AsyncOpenAI
-
 from nora.access import IdentityAccess
 from nora.agent.dreamer import (
     DreamerRuntime,
 )
+from nora.agent.factory import ModelConnection
 from nora.agent.whereis import Circle
 from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_agent import (
@@ -99,10 +98,12 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
+from nora.domain.model_answers import ModelAnswers
 from nora.domain.ports import (
     BlobStore,
     ContextAssembler,
     EngagePolicy,
+    MusicBridges,
     Speaker,
 )
 from nora.engagement.graph_context import EngagementGraph
@@ -117,6 +118,7 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.voice.hub import VoiceControllerHub
+from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.pipeline import IngestPipeline
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
@@ -204,8 +206,9 @@ class Dependencies:
     debounce: Debounce
     background: BackgroundTasks
     llm_state: LLMState
-    client: AsyncOpenAI
-    model_clients: list[AsyncOpenAI]
+    model_answers: ModelAnswers
+    client: ModelConnection
+    model_clients: list[ModelConnection]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
     # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
     presence: PresenceStore | None
@@ -270,9 +273,13 @@ class Dependencies:
     # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
     recognition_loop: Any = None
+    # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
+    owed_readings: MediaComprehension | None = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
+    # A group's music's fetching; App.run starts it.
+    music_fetching: Any = None
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
 
@@ -488,7 +495,7 @@ async def _compose_dependencies(
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
-        access=access,
+        access=access, managed=_stores_managed.services,
         allowlist=allowlist,
         audit=audit,
         background=background,
@@ -496,8 +503,8 @@ async def _compose_dependencies(
         clock=clock,
         as_of=history_as_of,
         computer_context=computer_context,
-        documents_context=documents_context,
-        engine=engine,
+        documents_context=documents_context, documents_store=documents_store,
+        engine=engine, screen=cognition_context_screen,
         media_join=media_join,
         metrics=metrics,
         observation_store=observation_store,
@@ -527,16 +534,14 @@ async def _compose_dependencies(
     _models_source = source(client=client, route_model=route_model, tier=tier)
     models = _models_source.models
     _browse_wiring = _computer_wire.browse(
-        browser_manager=browser_manager,
-        cfg=cfg,
-        computer=computer,
-        model_client_for=model_client_for,
-        route_model=route_model,
+        browser_manager=browser_manager, cfg=cfg, computer=computer,
+        model_client_for=model_client_for, route_model=route_model,
     )
     browser = _browse_wiring.browser
     lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
-                                  learned=_memory_wire.learned_skills(engine, access, lineage))
+                                  learned=_memory_wire.learned_skills(engine, access, lineage),
+                                  answers=_runtime_tasks.model_answers)
     runner = _models_runner.runner
     _models_runners = runners(
         cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
@@ -643,7 +648,11 @@ async def _compose_dependencies(
         voice_hub=voice_hub,
     )
     discord_presence = _voice_platforms.discord_presence
-    music_bridge = _voice_platforms.music_bridge
+    music_bridge = MusicBridges(voice=_voice_platforms.music_bridge, group=importlib.import_module(
+        "nora.music").wire.chat(
+            engine, member_units=access.member_units, canonical_person=access.canonical_person,
+            effects=memory_area.EffectRecorder(_memory_wire.act_envelope(engine)),
+        ) if cfg.api.public.enabled else None)
     voice_presence = _voice_platforms.voice_presence
     _agent_desk = desk(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
@@ -980,7 +989,7 @@ async def _compose_dependencies(
         doctrine_store=doctrine_store,
         debounce=debounce,
         background=background,
-        llm_state=llm_state,
+        llm_state=llm_state, model_answers=_runtime_tasks.model_answers,
         client=client,
         model_clients=extra_model_clients,
         presence=presence_store,
@@ -1017,12 +1026,12 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp,
-        otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry,
+        story_expiry=story_expiry, owed_readings=comprehension,
+        music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

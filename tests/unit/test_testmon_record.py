@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sqlite3
+import subprocess
 import zipfile
 from contextlib import closing
 from pathlib import Path
@@ -248,30 +249,79 @@ def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch
     assert bool(reads) == (bad_record in (None, "key", "old-schema"))
 
 
-def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
-    tmp_path, monkeypatch,
+def _commit(repo: Path, **files: str) -> str:
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603 - fixed git argv, temporary repository
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=repo, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+
+    if not (repo / ".git").exists():
+        git("init", "-q")
+    for name, text in files.items():
+        (repo / name.replace("_", ".")).write_text(text)
+    git("add", "pyproject.toml", "uv.lock")
+    git("commit", "-q", "--no-verify", "--allow-empty", "-m", "test: fixture")
+    return git("rev-parse", "HEAD")
+
+
+def _serve_fixtures(monkeypatch, repo, records):
+    """One master run for each (dependency key, head, test file), oldest first."""
+    artifacts, runs, payloads = [], {}, {}
+    for run_id, (key, head, test) in enumerate(records, 1):
+        artifact = _artifact(f"fixture-usage-{key}", run_id, created=f"2026-12-0{run_id}")
+        artifact["workflow_run"]["head_sha"] = head
+        artifacts.append(artifact)
+        runs[run_id] = _run(path=ci_ledger.COMPLETE_WORKFLOW, head_sha=head)
+        usage = FixtureUsage()
+        usage.tests = {test: ("a" * 64, set())}
+        payloads[1000 + run_id] = usage.encode(key)
+    _serve(monkeypatch, repo, artifacts, runs)
+    serve = testmon_record._gh
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        if not endpoint.endswith("/zip"):
+            return serve(repo, command, endpoint, *flags, binary=binary)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(RECORD_NAME, json.dumps(payloads[int(endpoint.split("/")[-2])]))
+        return archive.getvalue()
+
+    monkeypatch.setattr(testmon_record, "_gh", gh)
+
+
+def test_the_record_before_the_last_dependency_change_answers_until_a_new_one_exists(
+    repo, monkeypatch,
 ):
-    from scripts import ci_plan
+    older = _commit(repo, pyproject_toml=_PYPROJECT, uv_lock=_LOCK)
+    old_key = testmon_record.dep_hash(repo)
+    recorded = _commit(repo, uv_lock=_LOCK + _EXTRA_PACKAGE)
+    last_key = testmon_record.dep_hash(repo)
+    _commit(repo, pyproject_toml=_PYPROJECT.replace('"-q"', '"-q -x"'))
+    _commit(repo, pyproject_toml=(repo / "pyproject.toml").read_text().replace("1.0.0", "1.0.1"))
+    key = testmon_record.dep_hash(repo)
+    assert len({old_key, last_key, key}) == 3
+    _serve_fixtures(monkeypatch, repo, [
+        (last_key, recorded, "tests/test_last.py"), (old_key, older, "tests/test_older.py"),
+    ])
 
-    fixtures = tmp_path / RECORD_NAME
-    execution = tmp_path / ci_plan.testmon_record.DB_NAME
-    fixtures.write_text("current fixtures")
-    execution.write_text("current execution")
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["nora/changed.py"])
-    monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: execution.write_text("prior"))
-    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures",
-                        lambda repo: fixtures.write_text("prior"))
+    assert testmon_record.fetch_fixtures(repo) is None
+    installed = testmon_record.fetch_fixtures(repo, earlier=True)
+    assert installed == repo / RECORD_NAME
+    assert FixtureUsage.read(installed, key).tests.keys() == {"tests/test_last.py"}
 
-    def select(paths, repo):
-        assert paths == ["nora/changed.py"]
-        assert [path.read_text() for path in (fixtures, execution)] == ["prior", "prior"]
-        return ["tests/test_affected.py"]
 
-    monkeypatch.setattr(ci_plan.affected_tests, "select", select)
-    lines = ci_plan._escape(tmp_path, {})
-    assert "unavailable" not in "\n".join(lines)
-    assert fixtures.read_text() == "current fixtures"
-    assert execution.read_text() == "current execution"
+def test_a_record_of_a_commit_outside_the_given_history_is_not_used(repo, monkeypatch):
+    before = _commit(repo, pyproject_toml=_PYPROJECT, uv_lock=_LOCK)
+    after = _commit(repo)
+    key = testmon_record.dep_hash(repo)
+    _serve_fixtures(monkeypatch, repo, [
+        (key, before, "tests/test_before.py"), (key, after, "tests/test_after.py"),
+    ])
+    for within, test in ((None, "tests/test_after.py"), (before, "tests/test_before.py")):
+        installed = testmon_record.fetch_fixtures(repo, within=within)
+        assert installed is not None
+        assert FixtureUsage.read(installed, key).tests.keys() == {test}
 
 
 def test_read_rejects_repo_wide_test_without_a_cause(tmp_path):

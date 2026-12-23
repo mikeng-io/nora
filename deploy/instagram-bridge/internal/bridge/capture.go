@@ -571,8 +571,13 @@ func (s *Sink) Start(ctx context.Context) error {
 			slog.Warn("consumer group not ensured; enqueue will retry", "error", errClass(err))
 		}
 	}
-	go s.drain(ctx)
-	go s.drainReceipts(ctx)
+	var lanes sync.WaitGroup
+	lanes.Go(func() { s.drain(ctx) })
+	lanes.Go(func() { s.drainReceipts(ctx) })
+	go func() {
+		lanes.Wait()
+		close(s.done)
+	}()
 	for _, item := range replay {
 		s.push(item)
 	}
@@ -588,7 +593,6 @@ func (s *Sink) Start(ctx context.Context) error {
 // than overtaking or being dropped. Receipts are a SECOND lane: a pending
 // or retrying receipt never holds the enqueue head.
 func (s *Sink) drain(ctx context.Context) {
-	defer close(s.done)
 	for {
 		item := s.takeHead()
 		if item == nil {

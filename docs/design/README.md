@@ -21,5 +21,6 @@
 | [security](security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts | security |  |
 | [social](social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules | social |  |
 | [subagents](subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once | subagents |  |
+| [system](system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect | system |  |
 | [voice](voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room | voice |  |
 | [web](web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her | web |  |

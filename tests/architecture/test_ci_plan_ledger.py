@@ -577,24 +577,6 @@ def test_ledger_refuses_an_invented_signature_even_when_the_node_failed(tmp_path
     ]
 
 
-def test_escape_report_marks_only_failures_the_selection_skipped():
-    failed = [
-        "tests/unit/test_a.py::test_one",
-        "tests/unit/test_b.py::test_two",
-        "tests/architecture/test_meta.py::test_three",
-    ]
-    selected = ["tests/unit/test_b.py", "tests/architecture"]
-    lines = ci_plan.escape_lines(failed, selected)
-    report = "\n".join(lines)
-    assert "escapes (red, not selected): 1" in report
-    assert "`tests/unit/test_a.py::test_one` — ESCAPED" in report
-    assert "`tests/unit/test_b.py::test_two` — selected" in report
-    assert "`tests/architecture/test_meta.py::test_three` — selected" in report
-    # positive control: a selected-all run escapes nothing
-    all_lines = ci_plan.escape_lines(failed, "ALL")
-    assert "escapes (red, not selected): 0" in "\n".join(all_lines)
-
-
 AFFECTED_FILES = (FILE, "tests/unit/test_gadget.py", "tests/unit/test_gizmo.py")
 
 

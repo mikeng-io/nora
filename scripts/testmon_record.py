@@ -15,7 +15,7 @@ import sys
 import tempfile
 import tomllib
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -28,8 +28,12 @@ RECORD_NAME = ".fixture-usage.json"
 FixtureId = tuple[str, str, str]
 _READ_SCHEMA = 5
 _ARTIFACT_PREFIX = "testmon-data"
+_FIXTURE_PREFIX = "fixture-usage"
 _HASH_KEY = "nora:dep_hash"
 _HEAD_KEY = "nora:head_sha"
+_KEY_INPUTS = ("uv.lock", "pyproject.toml")
+# Releases touch the key inputs without moving the key, so most of these are the same key.
+_KEY_CHANGES = 30
 
 
 def _minor(version: str) -> str:
@@ -53,9 +57,8 @@ def scrub_version(name: str, doc: dict) -> str | None:
     return version
 
 
-def _input_digest(repo: Path, name: str) -> bytes:
+def _input_digest(name: str, raw: bytes) -> bytes:
     """A key input by its parsed content without the release version, else its bytes."""
-    raw = (repo / name).read_bytes()
     try:
         doc = tomllib.loads(raw.decode())
     except (UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -64,16 +67,38 @@ def _input_digest(repo: Path, name: str) -> bytes:
     return hashlib.sha256(b"toml\0" + repr(doc).encode()).digest()
 
 
+def _key(inputs: Iterable[bytes]) -> str:
+    digest = hashlib.sha256()
+    for name, raw in zip(_KEY_INPUTS, inputs, strict=True):
+        digest.update(_input_digest(name, raw))
+    digest.update(_minor(platform.python_version()).encode())
+    return digest.hexdigest()[:16]
+
+
 def dep_hash(repo: Path) -> str:
     """Fingerprint of the lock, project and interpreter minor version.
 
     The project's own version is left out, so a release commit keeps the key.
     """
-    digest = hashlib.sha256()
-    for name in ("uv.lock", "pyproject.toml"):
-        digest.update(_input_digest(repo, name))
-    digest.update(_minor(platform.python_version()).encode())
-    return digest.hexdigest()[:16]
+    return _key((repo / name).read_bytes() for name in _KEY_INPUTS)
+
+
+def _git(repo: Path, *args: str) -> bytes:
+    return subprocess.run(  # noqa: S603 - fixed git argv, repo-local
+        ["git", *args], cwd=repo, capture_output=True, check=True, timeout=60,  # noqa: S607
+    ).stdout
+
+
+def _earlier_keys(repo: Path) -> Iterator[str]:
+    """The keys this branch had before each of its latest dependency changes, newest first."""
+    seen = {dep_hash(repo)}
+    changes = _git(repo, "rev-list", "--first-parent", f"-n{_KEY_CHANGES}", "HEAD", "--",
+                   *_KEY_INPUTS)
+    for commit in changes.decode().split():
+        key = _key(_git(repo, "show", f"{commit}^:{name}") for name in _KEY_INPUTS)
+        if key not in seen:
+            seen.add(key)
+            yield key
 
 
 def artifact_name(repo: Path) -> str:
@@ -116,8 +141,20 @@ def _provenance_ok(run: dict, repo_name: str) -> bool:
     )
 
 
-def master_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tuple[dict, dict]]:
-    """Find exact-name artifacts from completed master acceptance runs."""
+def _in_history(repo: Path, commit: object, tip: str) -> bool:
+    return isinstance(commit, str) and subprocess.run(  # noqa: S603 - fixed git argv, repo-local
+        ["git", "merge-base", "--is-ancestor", "--end-of-options", commit, tip],  # noqa: S607
+        cwd=repo, capture_output=True, check=False, timeout=60,
+    ).returncode == 0
+
+
+def master_artifacts(
+    repo: Path, name: str, artifact_name: str, *, within: str | None = None,
+) -> Iterator[tuple[dict, dict]]:
+    """Find exact-name artifacts from completed master acceptance runs.
+
+    `within` keeps only the runs of commits in that commit's history.
+    """
     from scripts.ci_ledger import GitHubReports
 
     reports = GitHubReports(repo, name)
@@ -133,6 +170,8 @@ def master_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tupl
         producer = artifact.get("workflow_run") or {}
         run_id = producer.get("id")
         if type(run_id) is not int or run_id < 1 or producer.get("head_branch") != "master":
+            continue
+        if within is not None and not _in_history(repo, producer.get("head_sha"), within):
             continue
         run = json.loads(_gh(repo, "api", f"repos/{name}/actions/runs/{run_id}"))
         if run.get("id") != run_id:
@@ -193,8 +232,10 @@ def _install(repo: Path, data: bytes, key: str, head: str) -> Path | None:
         return target
 
 
-def _record_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tuple[dict, dict]]:
-    for artifact, run in master_artifacts(repo, name, artifact_name):
+def _record_artifacts(
+    repo: Path, name: str, artifact_name: str, within: str | None,
+) -> Iterator[tuple[dict, dict]]:
+    for artifact, run in master_artifacts(repo, name, artifact_name, within=within):
         run_id = artifact["workflow_run"]["id"]
         jobs = json.loads(_gh(
             repo, "api", f"repos/{name}/actions/runs/{run_id}/jobs?per_page=100",
@@ -206,11 +247,13 @@ def _record_artifacts(repo: Path, name: str, artifact_name: str) -> Iterator[tup
             yield artifact, run
 
 
-def fetch(repo: Path) -> Path | None:
+def fetch(repo: Path, *, within: str | None = None) -> Path | None:
     """Fetch and adapt the newest matching complete master record."""
     try:
         name, key = _repo_name(repo), dep_hash(repo)
-        for artifact, run in _record_artifacts(repo, name, f"{_ARTIFACT_PREFIX}-{key}"):
+        for artifact, run in _record_artifacts(
+            repo, name, f"{_ARTIFACT_PREFIX}-{key}", within,
+        ):
             data = artifact_file(repo, name, artifact, DB_NAME)
             installed = _install(repo, data, key, run["head_sha"])
             if installed is not None:
@@ -467,19 +510,26 @@ def _merge_reads(ours: dict[_Owner, RepoReads], theirs: dict[_Owner, RepoReads])
 
 
 def fixture_artifact_name(repo: Path) -> str:
-    return f"fixture-usage-{dep_hash(repo)}"
+    return f"{_FIXTURE_PREFIX}-{dep_hash(repo)}"
 
 
-def fetch_fixtures(repo: Path) -> Path | None:
-    """Read fixture evidence through the same complete-master admission as testmon."""
+def fetch_fixtures(
+    repo: Path, *, within: str | None = None, earlier: bool = False,
+) -> Path | None:
+    """Read fixture evidence through the same complete-master admission as testmon.
+
+    `earlier` takes the record made before the latest dependency change. It still answers which
+    files each test opened, but not which code a test runs under the new packages.
+    """
     try:
-        name, key = _repo_name(repo), dep_hash(repo)
-        for artifact, _ in _record_artifacts(repo, name, fixture_artifact_name(repo)):
-            data = artifact_file(repo, name, artifact, RECORD_NAME)
-            usage = FixtureUsage.decode(json.loads(data), key)
-            target = repo / RECORD_NAME
-            usage.write(target, key)
-            return target
+        name = _repo_name(repo)
+        for key in _earlier_keys(repo) if earlier else (dep_hash(repo),):
+            for artifact, _ in _record_artifacts(repo, name, f"{_FIXTURE_PREFIX}-{key}", within):
+                data = artifact_file(repo, name, artifact, RECORD_NAME)
+                usage = FixtureUsage.decode(json.loads(data), key)
+                target = repo / RECORD_NAME
+                usage.write(target, dep_hash(repo))
+                return target
     except (AttributeError, OSError, RuntimeError, KeyError, TypeError, ValueError,
             zipfile.BadZipFile, subprocess.SubprocessError):
         return None

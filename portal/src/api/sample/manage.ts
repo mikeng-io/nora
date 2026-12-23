@@ -1,11 +1,13 @@
 // The sample's unit as somebody who looks after it reads and changes it.
-import type { Action, Holder, Place, RoomSettings, Statement } from "../managed";
-import type { Done, ManageOp, Managed, Person, Read } from "../proposed";
-import { now as clockNow } from "../../now";
+import type { Schemas } from "../client";
+import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
+import type { Done, ManageOp } from "../proposed";
+import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
 import { announce } from "./state";
 
 const { you, theo, mei, ravi } = people;
+type Person = Schemas["PersonRef"];
 const someone = (name: string): Person => ({ id: `person-${name.toLowerCase()}`, name });
 const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].map(someone) as [Person, Person, Person, Person, Person];
 
@@ -42,18 +44,36 @@ let statements: Statement[] = [
   ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
-const known: Managed[] = ([
-  [you, ["signal", "discord"]], [theo, ["signal", "whatsapp", "discord"]], [mei, ["signal", "discord", "telegram"]], [ravi, ["signal", "discord"]],
-  [ada, ["discord"]], [jonas, ["discord"]], [lin, ["whatsapp"]], [tobias, ["discord"]], [bo, ["whatsapp"]],
-] as [Person, string[]][]).map(([person, on]) => ({ person, suspended: false, ready: [you, theo, mei].includes(person), accounts: on.map((platform) => ({ platform, label: person.name })) }));
+/** What was given and taken back so far, oldest first. Nobody wrote down who did it. */
+const did = (kind: Change["kind"], subject: Person | "anyone", actions: Action[], resource: string, days: number, more: Partial<Change> = {}): Change[] =>
+  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: null, ...more }));
+let changed: Change[] = [
+  ...did("given", you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96), ...did("given", theo, [...TALK, "direct", "manage_members"], UNIT, 90),
+  ...did("given", lin, TALK, rooms.flat.id, 44, { source: { kind: "member_list", resource: rooms.flat.id } }),
+  ...did("given", mei, TALK, rooms.hikers.id, 61, { source: { kind: "member_list", resource: rooms.hikers.id } }), ...did("given", mei, ["direct"], UNIT, 61),
+  ...did("given", mei, TALK, CRAG, 40), ...did("given", mei, ["manage_members"], UNIT, 38), ...did("taken_back", mei, ["manage_members"], UNIT, 24),
+  ...did("given", mei, TALK, KYOTO, 11), ...did("given", mei, TALK, rooms.flat.id, 8), ...did("taken_back", mei, TALK, rooms.flat.id, 5),
+  ...did("given", bo, TALK, rooms.flat.id, 30, { source: { kind: "member_list", resource: rooms.flat.id } }), ...did("given", bo, [...TALK, "direct"], UNIT, 2, { effect: "deny" }),
+  ...did("given", tobias, TALK, CRAG, 33), ...did("given", tobias, TALK, "room-crag-general", 6, { effect: "deny" }),
+  ...did("given", jonas, TALK, "room-crag-lifts", 9), ...did("given", ravi, TALK, "room-crag-lifts", 9), ...did("given", ada, ["view"], CRAG, 21), ...did("given", ada, TALK, "room-crag-topos", 20),
+  ...did("given", "anyone", ["speak"], "room-crag-general", 33),
+];
+
+const on = (platform: string, label: string | null = null, phone_ends: string | null = null) => ({ platform, label, phone_ends });
+/** Everybody Nora knows in the unit. The last has no name yet and is suspended. */
+const known: Schemas["PersonItem"][] = ([
+  [you, on("discord", "ines on the wall"), on("signal", "Ines")], [theo, on("discord", "theo_k"), on("signal", "Theo K."), on("whatsapp", null, "4127")],
+  [mei, on("discord", "mei climbs"), on("signal", "Mei"), on("telegram")], [ravi, on("discord", "ravi"), on("signal", null, "0386")],
+  [ada, on("discord", "ada.l")], [jonas, on("discord", "jonas")], [lin, on("whatsapp", null, "7750")], [tobias, on("discord", "Tobi")], [bo, on("whatsapp", "Bo")],
+  [{ id: "person-new", name: null }, on("discord")],
+] as [Person, ...Schemas["PersonAccountItem"][]][]).map(([person, ...accounts]) => ({ ...person, suspended: person.name === null, ready: [you, theo, mei].some((p) => p.id === person.id), accounts }));
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: clockNow().toISOString(), payload });
 /** How long one proof is good for, and how long a statement is written before it is in force, in ms. */
 const GOOD = 5 * 60_000, SETTLES = 1_400;
 let provenAt = -Infinity;
 
-const subject = (s: Statement) => (s.subject === "anyone" ? s.subject : s.subject.id);
+const subject = (s: Statement) => idOf(s.subject);
 
 /** Whether anything on a place or around it allows this, for them or for anyone, and nothing there denies it. */
 function allowed(who: string, action: Action, at: string): boolean {
@@ -63,10 +83,12 @@ function allowed(who: string, action: Action, at: string): boolean {
 }
 
 function apply(op: ManageOp): Done {
-  const who = op.subject === "anyone" ? op.subject : known.find((k) => k.person.id === op.subject)?.person;
+  const who = op.subject === "anyone" ? op.subject : known.find((k) => k.id === op.subject);
   if (!who || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
   const effect = op.kind.endsWith("allow") ? "allow" : "deny";
   const is = (s: Statement) => subject(s) === op.subject && s.resource === op.place && s.effect === effect && op.actions.includes(s.action);
+  if (op.subject === you.id && op.kind === "allow" && op.actions.some((a) => !TALK.includes(a) && a !== "direct")) return { outcome: "denied", reason: "own_management" };
+  changed = [...changed, ...did(op.kind.startsWith("retract") ? "taken_back" : "given", who, op.actions, op.place, 0, { effect })];
   // Only what somebody gave can be taken back; a member list keeps its own hold.
   statements = statements.flatMap((s) => {
     const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
@@ -82,47 +104,70 @@ function apply(op: ManageOp): Done {
   return { outcome: "complete" };
 }
 
-/** What stands, whoever asks. */
+/** What stands and who is there, whoever asks. */
 export const standing = {
+  people: (_within: string) => known,
   places: () => places,
   on: (resource: string) => statements.filter((s) => s.resource === resource),
 };
-/** What the one who asks may read of it, as docs/design/identity/access.md has it. */
-function shown(at: string): Statement[] {
-  const place = standing.places().find((p) => p.id === at), holds = (...any: Place["actions"]) => !!place?.actions.some((a) => any.includes(a));
-  return standing.on(at).filter(({ action }) => (action === "speak" || action === "view" ? holds("manage_grants", "delegate") : action === "direct" ? holds("manage_grants") && (place!.primary || place!.kind === "workspace") : holds("delegate")));
+/** Whether the one who asks may read what stands of an action on a place, and what changed of it, as docs/design/identity/access.md has it. */
+function tells(place: Place | undefined, action: Action) {
+  const holds = (...any: Place["actions"]) => !!place?.actions.some((a) => any.includes(a));
+  if (action === "speak" || action === "view") return holds("manage_grants", "delegate");
+  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "workspace") : holds("delegate");
 }
+function shown(at: string): Statement[] {
+  const place = standing.places().find((p) => p.id === at);
+  return standing.on(at).filter(({ action }) => tells(place, action));
+}
+const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
+
+type Asked = { cursor: string | null; limit: number };
+/** One page of a list, or null where the one to go on from is not in it any more. */
+function some<T>(all: T[], id: (item: T) => string, { cursor, limit }: Asked, order: string) {
+  const at = all.findIndex((item) => id(item) === cursor), from = at + 1, now = all.slice(from, from + limit);
+  if (cursor !== null && at < 0) return null;
+  return all.length ? ok({ ...page(now, order), next_cursor: from + limit < all.length ? id(now.at(-1)!) : null }) : nothing();
+}
+type Ref = Schemas["PersonRef"] | "anyone";
+const idOf = (who: Ref) => (who === "anyone" ? who : who.id), sorts = (who: Ref) => (who === "anyone" ? "" : (who.name ?? "\uffff").toLowerCase());
+/** Those with some letters in their name, anyone first, then by name, and whoever has none last. */
+const byName = <T>(all: T[], who: (item: T) => Ref, named: string) => all.filter((item) => !named || (who(item) !== "anyone" && sorts(who(item)).includes(named.toLowerCase())))
+  .sort((x, y) => { const [a, b] = [who(x), who(y)], [m, n] = [sorts(a), sorts(b)]; return m < n ? -1 : m > n ? 1 : idOf(a) < idOf(b) ? -1 : 1; });
 
 export function resourceList() {
-  const all = standing.places();
+  const all = demo.manages.get() ? standing.places() : [];
   return all.length ? ok(page(all, "id")) : nothing();
 }
 /** What stands on a place, which may be nothing; of one that is not theirs to read, nothing is found. */
 export function statementList(resource: string) {
   return standing.places().some((p) => p.id === resource && p.actions.some((a) => a !== "manage_members")) ? ok(page(shown(resource).map(({ resource: _, ...s }) => s), "subject,action,effect")) : nothing();
 }
-/** Those who hold something within a place, anyone first and then by name, some at a time. Null where the one to go on from holds nothing any more. */
-export function holderList(within: string, { named = "", action = [], cursor, limit }: { named?: string; action?: string[]; cursor: string | null; limit: number }) {
-  const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
-  const all = new Map<string, Holder>(), name = ({ subject }: Holder) => (subject === "anyone" ? "" : (subject.name ?? "\uffff").toLowerCase());
+/** Those who hold something within a place, some at a time. */
+export function holderList(within: string, { named = "", action = [], ...asked }: Asked & { named?: string; action?: string[] }) {
+  const all = new Map<string, Holder>();
   for (const { subject, ...rest } of below(within).flatMap(shown)) {
     if (action.length && !action.includes(rest.action)) continue;
-    const id = subject === "anyone" ? subject : subject.id;
-    if (!all.has(id)) all.set(id, { subject, statements: [] });
-    all.get(id)!.statements.push(rest);
+    if (!all.has(idOf(subject))) all.set(idOf(subject), { subject, statements: [] });
+    all.get(idOf(subject))!.statements.push(rest);
   }
-  const found = [...all].filter(([, h]) => !named || (h.subject !== "anyone" && name(h).includes(named.toLowerCase()))).sort(([a, x], [b, y]) => (name(x) < name(y) ? -1 : name(x) > name(y) ? 1 : a < b ? -1 : 1));
-  const at = found.findIndex(([id]) => id === cursor), from = at + 1, some = found.slice(from, from + limit);
-  if (cursor !== null && at < 0) return null;
-  if (!found.length) return nothing();
-  return ok({ ...page(some.map(([, h]) => h), "anyone,name,id"), next_cursor: from + limit < found.length ? some.at(-1)![0] : null });
+  return some(byName([...all.values()], (h) => h.subject, named), (h) => idOf(h.subject), asked, "anyone,name,id");
+}
+/** Everybody Nora knows within a place, some at a time. Whether somebody has a proof is told to whoever may choose who looks after it, and to each of themselves. */
+export function peopleList(within: string, { named = "", ...asked }: Asked & { named?: string }) {
+  if (!standing.places().some((p) => p.id === within)) return nothing();
+  const proofs = standing.places().some((p) => below(within).includes(p.id) && p.actions.includes("delegate"));
+  return some(byName(standing.people(within).map((p) => ({ ...p, ready: proofs || p.id === you.id ? p.ready : null })), (p) => p, named), (p) => p.id, asked, "name,id");
+}
+/** What was given to somebody and taken back within a place, newest first. */
+export function changeList(within: string, { person, ...asked }: Asked & { person: string }) {
+  const reach = standing.places().filter((p) => below(within).includes(p.id));
+  const all = changed.map((c, i) => ({ c, i })).filter(({ c }) => idOf(c.subject) === person && reach.some((p) => p.id === c.resource && tells(p, c.action))).reverse();
+  const found = some(all, ({ i }) => String(i), asked, "changed_at desc");
+  return found?.payload ? { ...found, payload: { ...found.payload, items: (found.payload.items as typeof all).map(({ c }) => c) } } : found;
 }
 
 export const sampleManage = {
-  /** Who is in reach within one place that the one who asks manages. */
-  async managedPeople(within: string): Promise<Read<Managed[]>> {
-    return read(places.some((p) => p.id === within) ? known : []);
-  },
   /** One management operation. The same id again is the same operation. */
   async manage(_id: string, op: ManageOp): Promise<Done> {
     await pause(260);

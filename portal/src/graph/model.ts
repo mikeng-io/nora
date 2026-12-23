@@ -1,7 +1,8 @@
 // The rows as they are drawn: each with its place in time, and the lines between them turned so
 // that every one runs from what came first to what came of it. Where a row stands follows from the
 // row alone, so nothing moves when more of them come.
-import type { Holding, HoldingLine } from "../api/proposed";
+import type { Holding, HoldingLine } from "../api/holdings";
+import { minuteOf } from "../time";
 import type { Cloth } from "./loom";
 
 export type Link = { from: Knot; to: Knot; as: HoldingLine["type"] };
@@ -21,7 +22,7 @@ export type Knot = {
 /** A strip of the ground: what one person did, what Nora did, or, without anyone, everything else. */
 export type Lane = { by: string | null; z: number };
 /** Somebody a row names, and the place of their colour. */
-export type Who = { id: string; name: string; place: number };
+export type Who = { id: string; name: string | null; place: number };
 export type Graph = {
   /** The moment its days count from, in ms, and the day it was last read. */
   zero: number; present: number;
@@ -41,10 +42,12 @@ export type Graph = {
 
 export const DAY = 86_400_000;
 export const NORA = "nora";
+/** Whose an item is: a person, or Nora. Nobody's when it came from outside, or when whoever it was can no longer be named. */
+export const whose = ({ by }: Holding) => (by === "unnamed" ? null : by);
 /** The part of a lane its stitches take; the rest keeps it apart from the next. */
 export const STRIP = 0.78;
 
-const HEIGHT: Partial<Record<Holding["form"], [number, number]>> = { exchange: [0.07, 0.05], outing: [0.12, 0.04], together: [0.12, 0.04], count: [0.15, 0.06] };
+const HEIGHT: Record<string, [number, number]> = { exchange: [0.07, 0.05], count: [0.15, 0.06] };
 const BELIEF: [number, number] = [0.27, 0.1];
 const AIM: [number, number] = [0.46, 0.06];
 
@@ -82,7 +85,7 @@ export const mattersOf = (g: Graph): Knot[] => g.going
 export function lanesOf(rows: Holding[], me: string): Lane[] {
   const often = new Map<string, number>();
   const count = (id: string) => often.set(id, (often.get(id) ?? 0) + 1);
-  for (const r of rows) if (r.kind === "item" && r.by) count(r.by);
+  for (const r of rows) if (r.kind === "item" && whose(r)) count(whose(r)!);
   // With nothing that was said, those the rest is about.
   if (!often.size) for (const r of rows) for (const p of r.people) count(p.id);
   const others = [...often.keys()].filter((id) => id !== me && id !== NORA).sort((a, b) => often.get(b)! - often.get(a)! || (a < b ? -1 : 1));
@@ -102,8 +105,7 @@ export function knotOf(row: Holding, unit: string, zero: number, lanes: Lane[]):
   const end = endOf(row, zero), k: Knot = { row, read: false, unit, t, end, y: 0, z: 0, before: [], after: [] };
   const lane = (id: string | null) => lanes.find((l) => l.by === id)?.z;
   if (row.kind === "item") {
-    const d = new Date(row.at);
-    k.z = (lane(row.by) ?? lane(null)!) + ((d.getHours() * 60 + d.getMinutes()) / 1440) * STRIP;
+    k.z = (lane(whose(row)) ?? lane(null)!) + (minuteOf(zero + t * DAY) / 1440) * STRIP;
     return k;
   }
   // A step hangs just under what it serves, which may not have been read yet: its name is enough.
@@ -111,7 +113,7 @@ export function knotOf(row: Holding, unit: string, zero: number, lanes: Lane[]):
   const over = row.people.map((p) => lane(p.id)).filter((z) => z !== undefined);
   const middle = over.length ? over.reduce((a, b) => a + b, 0) / over.length : (lanes.length - 1) / 2;
   k.z = middle + STRIP / 2 + (near - 0.5) * (over.length ? 0.7 : lanes.length * 0.5) + (goal ? (luck - 0.5) * 0.4 : 0);
-  const [low, room] = row.kind === "aggregate" ? HEIGHT[row.form] ?? [0.14, 0.04] : row.kind === "claim" ? BELIEF : AIM;
+  const [low, room] = row.kind === "aggregate" ? HEIGHT[row.form ?? ""] ?? [0.14, 0.04] : row.kind === "claim" ? BELIEF : AIM;
   // What she held for longer reaches higher.
   k.y = goal ? low - 0.05 + room * near - 0.04 * luck : low + room * luck + (row.kind === "intention" ? Math.min(0.1, Math.sqrt(Math.max(0, (end ?? t) - t)) * 0.02) : 0);
   return k;

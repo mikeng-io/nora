@@ -1,18 +1,20 @@
 import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
-import { Avatar, useNames } from "../shell/people";
+import { Avatar } from "../shell/people";
 import { still } from "../thread/pace";
 import { clock } from "../time";
 import type { Held } from "./holdings";
 import type { Knot } from "./model";
 import type { Scene } from "./scene";
 import { aimOf, DEEP, linesAmong, storyOf, type Beat } from "./story";
-import { quoted, Words, wordsOf } from "./words";
+import { quoted, useRowWords, Words, wordsOf } from "./words";
 
 const GOES = 1_900;
 /** Long enough to read it aloud. */
 const reads = (words: string) => 2_100 + words.length * 58;
+/** More than this is set smaller, or it runs off the page. */
+const long = (words: string) => words.length > 160 || undefined;
 /** What is still to come is shown where it comes down. */
 const spotOf = ({ knot: k, says }: Beat) => (k.end !== null && (says === "graph.tells.next" || says === "graph.tells.then") ? { t: k.end, y: 0.03, z: k.z } : { t: k.t, y: k.y, z: k.z });
 
@@ -21,18 +23,18 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
   /** Whether all it came from is there, however old. Only then is it settled what is told. */
   const [there, setThere] = useState(false);
   const [beats, setBeats] = useState<Beat[]>([]);
-  const graph = held.graph.use();
-  // A row of it that may not be seen any more is not told either. Otherwise it stays the same story, whatever else is read.
+  const graph = held.graph.use(), came = held.came.use();
+  // A row of it that may not be seen any more, or turned out to have no words, is not told either. Otherwise it stays the same story, whatever else is read.
   useEffect(() => {
     if (!there) return;
     const next = storyOf(knot);
-    setBeats((was) => (next.length === was.length && next.every((b, i) => b.knot === was[i]!.knot) ? was : next));
-  }, [knot, there, graph]);
+    setBeats((was) => (next.length === was.length && next.every((b, i) => b.knot === was[i]!.knot && b.says === was[i]!.says) ? was : next));
+  }, [knot, there, graph, came]);
   // It waits at its first step until every word of it was read, and never later on.
   const ready = beats.length > 0 && beats.every((b) => b.knot.read);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(() => !still());
-  const names = useNames();
+  const words = useRowWords();
   const box = useRef<HTMLDivElement>(null);
   const says = useId();
   const beat = beats[at];
@@ -43,6 +45,12 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
     return () => { left = true; };
   }, [held, knot]);
   useEffect(() => held.say(beats.map((b) => b.knot)), [held, beats]);
+  // Escape leaves it from wherever the keyboard has got to.
+  useEffect(() => {
+    const out = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) close(); };
+    document.addEventListener("keydown", out);
+    return () => document.removeEventListener("keydown", out);
+  }, [close]);
   useEffect(() => {
     box.current?.focus({ preventScroll: true });
     document.documentElement.dataset.telling = "";
@@ -100,15 +108,15 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
           <>
             <p className={r.state === "open" ? "gwho will-t" : "gwho"}>
               {who.map((p) => <Avatar key={p.id} person={p} />)}
-              <span>{t(beat.says, { name: names(who) })}</span>
+              <span>{t(beat.says, { name: words.who(r, beat.says === "graph.tells.ended") })}</span>
               {when && <span className="soft">{clock(when)}</span>}
             </p>
-            <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"}><Words k={beat.knot} /></p>
+            <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"} data-long={long(wordsOf(beat.knot))}><Words k={beat.knot} /></p>
           </>
         ) : (
           <>
             <p className="gwho">{t("graph.tells.thatIsAll")}</p>
-            <p className="gwords">{wordsOf(aimOf(knot))}</p>
+            <p className="gwords" data-long={long(wordsOf(aimOf(knot)))}>{wordsOf(aimOf(knot))}</p>
             <div className="gacts">
               {another && <button className="b pri" onClick={another}>{t("graph.tellAnother")}</button>}
               <button className="b" onClick={() => setAt(0)}>{t("graph.tellAgain")}</button>

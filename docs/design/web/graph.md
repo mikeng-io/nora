@@ -31,7 +31,7 @@ It is a piece of cloth. The ground is what happened, and threads rise from it to
 | in the picture | is | told apart by |
 |---|---|---|
 | a stitch on the ground | an item: something said, shared, seen or looked up | its strip and colour, whose it is |
-| a bead just above it | an aggregate: what code counted or put together | an open ring |
+| a bead just above it | an aggregate: what code counted or put together, such as a conversation | an open ring |
 | a knot higher up | a claim: what Nora believes | how it is tied: whole when she is sure, with a hole when fairly sure, an open loop when she guesses |
 | a button at the top | an intention: what she means to do | a ring around a dot |
 | a thread between two of them | an edge: the higher rests on the lower | taut where she is sure, slack where she guesses |
@@ -66,7 +66,8 @@ name leads to that person's or that room's own page.
   for, the soonest due first, while the moment shown is now. They are what
   [anchors a thread](threads.md#what-a-thread-is-made-of), by the same names as on the home page.
 - **Coming nearer** turns the cloth to face the reader, days become hours, and rows begin to
-  say their own words.
+  say their own words. The row nearest the hand stays where it is, and the eye comes no nearer
+  than a day filling the page, so it never stops in front of empty cloth.
 - **Under a hand** a row lights all that led to it and all that came of it; the rest steps back.
 - **Opened**, a row is read: its words, when it was, how she came to it and how sure she is. Its
   threads leave the picture and run to the words of what it rests on and what rests on it, and
@@ -93,8 +94,9 @@ rules decide which rows are there, and whose words. Five things follow for a pic
   the place is silent, because it cannot tell nothing from nothing to be shown.
 - **A belief its subject disputes, and one that is retired, never reach the page.** Disputing one
   under You takes it out of the picture at once; what had been said stays.
-- **What people said in a direct room is there for its holder without its words**, so that a
-  belief can be seen to rest on something said in private. Nora's own sentence is shown to them.
+- **What was said in a direct room, by Nora too, is there for its holder without its words**, so that a
+  belief can be seen to rest on something said in private. What she believes and means to do is shown to
+  them in her own sentence.
 - **A row that is no longer visible leaves the picture** with its words and every line to it, and
   nothing says that it was there. Only an answer that is whole decides that: a row that a part of
   an answer lacks stays, the place says that something is missing, and it is asked for again.
@@ -114,29 +116,41 @@ two steps, because only one of them decides what the picture looks like:
 - **It opens on the last months**, and on whatever is still open, however old that is. An edge may
   name a row further back; it is drawn once that row has been read.
 - **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
-- **Nothing is drawn by halves**, since half a graph would show beliefs that rest on nothing: a
-  stretch appears once all of it came. When Nora answers that part of it could not be read, the
-  place draws what came and says that some of it is missing.
+- **A stretch appears once all of it came**, since half a graph would show beliefs that rest on
+  nothing. When Nora answers that part of it could not be read, the place draws what came and says
+  that some of it is missing. So does the opening picture when a part of it fails again and again,
+  and that part is asked for again; where nothing comes at all, there is no picture.
 - **A row whose words have not come is still a row**: it can be lit and opened, and shows
   everything else about it. Words still to come and words that stay in a direct room are never
   shown as the same thing.
 - **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
   Other words are read only where somebody looks.
+- **Not every row has words.** What was said, a picture and Nora's sentences have them. A conversation, a
+  count, a reaction or a page she read has none, so the place says what it is and whose, and a telling
+  leaves it out. What was said in a conversation is read in the messages it leads down to.
+- **A row that leads down to more than one answer can name says that there may be more**, where it is read.
+  That is no fault of the read, and nothing is asked for again because of it.
+- **Until the first months are all there** the place says that they are being read and how much came. With
+  nothing in them it goes further back by itself, and only at the end says that there is nothing. That is
+  said only of what was read: where a part was not, the place says so instead. With no row to show, the
+  place is its name and that sentence, with nothing to move or press.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
   else. What is shown becomes true again by itself: when the place is looked at again, when notices
-  come again after a break, and on a notice, the shape that is loaded is read again and replaces what
-  is held, without anything moving, and however many notices come it is not read without a pause. A
-  row that is opened is always read again. When less may be seen than before, all of it is let go at
+  come again after a break, on a notice, and now and then for what no notice tells of, the shape that is loaded is read again and replaces what
+  is held, without anything moving, and however many notices come it is not read without a pause, a longer one the longer a reading takes. A
+  row that is opened is always read again, and so is all that was said in a room once something there was
+  changed or taken back. When less may be seen than before, all of it is let go at
   once and read anew.
 
 ## Without the picture
 
-The same rows are a list that can be narrowed to one kind and searched, and a row opens there as
-it does in the picture. The search knows Nora's sentences and the words that were read, and says
-that this is not all of it. Where nothing can be drawn, the list is the place. The keyboard walks the
-picture along its threads, among what is there at the moment shown, and hears each row in words;
-what is closed gives the keyboard back to where it was opened from. With reduced motion the picture is still,
-the moment changes in one step, and a telling waits to be stepped.
+The same rows are a list, of every kind until one is chosen, and searched; a name also finds what
+is about that person. A row opens there as it does in the picture. The search knows Nora's
+sentences and the words that were read, and says that this is not all of it. Where nothing can be
+drawn, the list is the place. The keyboard walks the picture along its threads, among what is there
+at the moment shown, and hears each row in words; what is closed gives the keyboard back to where it
+was opened from. With reduced motion the picture is still, the moment changes in one step, and a
+telling waits to be stepped.
 
 If the rows cannot be read, the place says so and draws nothing.
 

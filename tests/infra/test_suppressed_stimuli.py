@@ -185,7 +185,6 @@ async def test_a_withheld_stimulus_neither_strands_a_window_nor_needs_a_place(wo
     assert (step.status, groups[1]) == ("unplaced", 1)
 
 
-@pytest.mark.fresh_database
 async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_receipts(world):
     """A database upgraded from 0169 backfills stimulus metadata before any suppression check."""
     settled = await post(world.engine, "settled", STORY)

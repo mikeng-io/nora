@@ -19,6 +19,7 @@ from opentelemetry.trace import Link
 
 from nora.access import IdentityAccess
 from nora.app.bridge_obligations import enqueue_downstream
+from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import (
     _decision_dict,
     _decision_from_dict,
@@ -91,11 +92,13 @@ _COMPREHEND_KINDS = frozenset({
 })
 _SPEAK_KINDS = frozenset({"turn"})
 
-#: (kinds, workers): two of each — one suspended turn can occupy at most one
-#: speak worker, and one slow ingest at most one comprehend worker.
-_LANES: tuple[tuple[frozenset[str], int], ...] = (
-    (_COMPREHEND_KINDS, 2),
-    (_SPEAK_KINDS, 2),
+#: (kinds, the portal's rows alone or without them, workers): two of each — one suspended turn
+#: can occupy at most one speak worker, and one slow ingest at most one comprehend worker. Portal
+#: turns, which anyone signed in can queue, have a worker of their own and never take another's.
+_LANES: tuple[tuple[frozenset[str], bool | None, int], ...] = (
+    (_COMPREHEND_KINDS, None, 2),
+    (_SPEAK_KINDS, False, 2),
+    (_SPEAK_KINDS, True, 1),
 )
 
 
@@ -170,8 +173,15 @@ class BridgeRuntime:
     runner: WorkRunner
     inspector: QueueInspector | None = None
     _stop: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    _ended: bool = field(default=False, repr=False)
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        finally:
+            self._ended = True
+
+    async def _run(self) -> None:
         children = [asyncio.ensure_future(self.runner.run()),
                     *(asyncio.ensure_future(r.run())
                       for r in self.readers)]
@@ -188,16 +198,20 @@ class BridgeRuntime:
 
     async def inspect_forever(self, *, interval_seconds: float = 60.0) -> None:
         """One bounded inspection per reader stream per interval, beside `run()`;
-        a degraded read publishes `unavailable` and no backlog gauges."""
+        a degraded read publishes `unavailable` and no backlog gauges, and so does its end."""
         if self.inspector is None:
             return
-        while not self._stop.is_set():
+        try:
+            while not self._stop.is_set():
+                for reader in self.readers:
+                    await self.inspector.inspect(
+                        [reader.stream], platform=reader._platform)
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._stop.wait(),
+                                           timeout=interval_seconds)
+        finally:
             for reader in self.readers:
-                await self.inspector.inspect(
-                    [reader.stream], platform=reader._platform)
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._stop.wait(),
-                                       timeout=interval_seconds)
+                self.inspector.forget(reader._platform)
 
     async def inspect_queues(self) -> tuple[tuple[str, str, QueueInspection], ...] | None:
         """`(platform, stream, reading)` per reader stream, or None when no inspector is wired."""
@@ -222,8 +236,13 @@ class BridgeRuntime:
             redis_ok = self.redis is None or bool(await self.redis.ping())
         except aioredis.RedisError:
             redis_ok = False
-        return {"ok": redis_ok, "streams": [r.stream for r in self.readers],
-                "detail": "" if redis_ok else "redis unavailable"}
+        detail = ("not running" if self._ended
+                  else "redis unavailable" if not redis_ok
+                  else "work unavailable" if self.runner.outage.lasts
+                  else "reading unavailable" if any(r.outage.lasts for r in self.readers)
+                  else "")
+        return {"ok": not detail, "streams": [r.stream for r in self.readers],
+                "detail": detail}
 
     def stop(self) -> None:
         self._stop.set()
@@ -272,14 +291,14 @@ class WorkRunner:
         self._owner = instance or f"nora-{uuid.uuid4().hex[:8]}"
         self._lease = lease_seconds
         self._stop = asyncio.Event()
+        self.outage = Outage("bridge work")
         # Started attempts by work ID, cleared when `_execute` ends. A dict, not one slot: lanes run
         # concurrently, and a shared slot would merge one attempt's record into another's.
         self._attempts: dict[int, tuple[Any, dict[str, Any], int]] = {}
 
     async def run(self) -> None:
-        await self._store.expire_leases()
-        lanes = [asyncio.ensure_future(self._claim_loop(kinds))
-                 for kinds, workers in _LANES for _ in range(workers)]
+        lanes = [asyncio.ensure_future(self._claim_loop(kinds, portal))
+                 for kinds, portal, workers in _LANES for _ in range(workers)]
         try:
             await asyncio.gather(*lanes)
         except BaseException:
@@ -292,22 +311,37 @@ class WorkRunner:
             await asyncio.gather(*lanes, return_exceptions=True)
             raise
 
-    async def _claim_loop(self, kinds: frozenset[str]) -> None:
+    async def _claim_loop(self, kinds: frozenset[str], portal: bool | None) -> None:
+        lane, swept = object(), False
         while not self._stop.is_set():
-            work = await self._claim_next(kinds)
-            if work is None:
-                await self._store.expire_leases()
-                await asyncio.sleep(0.5)
-                continue
             try:
-                await self._execute(work)
-            except asyncio.CancelledError:
-                # Recover committed claims even if cancellation arrives before the execution handler
-                # starts.
-                await self._repark(work, seconds=0, reason="cancelled")
-                raise
+                if not swept:
+                    await self._store.expire_leases()
+                    swept = True
+                work = await self._claim_next(kinds, portal)
+                if work is None:
+                    await self._store.expire_leases()
+                self.outage.worked(lane)
+                if work is not None:
+                    await self._execute_claim(work)
+                    continue
+            except Exception as exc:  # noqa: BLE001 — a lane ends only on stop; what it held is claimed again once its lease ends
+                await self.outage.wait(lane, exc)
+                continue
+            await asyncio.sleep(0.5)
 
-    async def _claim_next(self, kinds: frozenset[str]) -> BridgeWork | None:
+    async def _execute_claim(self, work: BridgeWork) -> None:
+        try:
+            await self._execute(work)
+        except asyncio.CancelledError:
+            # Recover committed claims even if cancellation arrives before the execution handler
+            # starts.
+            await self._repark(work, seconds=0, reason="cancelled")
+            raise
+
+    async def _claim_next(
+        self, kinds: frozenset[str], portal: bool | None = None,
+    ) -> BridgeWork | None:
         """Claim the earliest due work within one lane using the store's atomic claim."""
         # Shield the commit so cancellation cannot leave the claim outcome unknown.
         live = self._live_platforms() if self._live_platforms else None
@@ -315,7 +349,7 @@ class WorkRunner:
             return None
         claim = asyncio.ensure_future(self._store.claim_next(
             owner=self._owner, lease_seconds=self._lease, kinds=kinds,
-            platforms=live))
+            platforms=live, portal=portal))
         try:
             return await asyncio.shield(claim)
         except asyncio.CancelledError:
@@ -426,16 +460,18 @@ class WorkRunner:
             if not self._slots.try_acquire(key):
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
-            if not await self._db_locks.try_acquire(key):
-                self._slots.release_and_dispatch(key)
-                await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
-                return
             try:
-                if not await self._db_locks.lock_alive(key):
-                    raise RuntimeError("speaking lock lost before turn")
-                await self._run_turn(work, key)
+                if not await self._db_locks.try_acquire(key):
+                    await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
+                    return
+                try:
+                    if not await self._db_locks.lock_alive(key):
+                        raise RuntimeError("speaking lock lost before turn")
+                    await self._run_turn(work, key)
+                finally:
+                    await self._db_locks.release(key)
             finally:
-                await self._db_locks.release(key)
+                # Whatever raised above: a slot kept would silence the conversation for good.
                 self._slots.release_and_dispatch(key)
         elif work.kind == "stimulus":
             await self._run_stimulus(work)

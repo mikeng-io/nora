@@ -1,11 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Holding } from "../api/proposed";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import type { Holding } from "../api/holdings";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
+import { zone } from "../zone";
 import GraphPage, { type GraphSearch } from "./GraphPage";
 import { ben, given, hours, line, matter, memory, nora, NOW, row, surface } from "./testing";
 
@@ -15,7 +18,7 @@ vi.setConfig({ testTimeout: 30_000 });
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
-vi.mock("../api/proposed", async () => ({ proposed: (await import("./testing")).answers }));
+vi.mock("../api/holdings", async (original) => ({ ...(await original<object>()), ...(await import("./testing")).answers }));
 
 let root: Root | undefined, box: HTMLElement, client: ReturnType<typeof memory>;
 async function open(rows: Holding[], search: GraphSearch = {}, how: Partial<typeof nora> = {}) {
@@ -119,7 +122,20 @@ test("the keyboard walks only what is there at the moment shown", async () => {
   for (const key of ["ArrowUp", "ArrowRight", "ArrowRight"]) await press(key);
   expect(heard()).toContain("words of belief");
   await press("ArrowDown");
-  expect(heard()).toContain("words of talk");
+  expect(heard()).toContain("A conversation");
+});
+
+test("when Nora names another zone what is due and a row that is read tell their times anew, and the picture stays", async () => {
+  const home = zone.get();
+  onTestFinished(() => zone.set(home));
+  zone.set("UTC");
+  await open(matter());
+  const flag = find(".gflag:has(.will-t)"), due = () => flag.querySelector(".will-t")!.textContent!.match(/\d\d:\d\d/)![0], canvas = find("canvas");
+  const other = (was: string) => `${String((Number(was.slice(0, 2)) + 8) % 24).padStart(2, "0")}${was.slice(2)}`, before = due();
+  await click(flag);
+  const read = () => find(".gread").textContent!.match(/\d\d:\d\d/)![0], first = read();
+  await act(async () => zone.set("Asia/Hong_Kong"));
+  expect([due(), read(), find("canvas") === canvas]).toEqual([other(before), other(first), true]);
 });
 
 test("when a row or the list is closed the keyboard is back where it was", async () => {
@@ -191,7 +207,7 @@ test("a story waits at its first step until every word of it was read, and then 
 });
 
 test("a story has all it came from before it begins, however old that is", async () => {
-  const old = matter().map((r) => ({ ...r, at: new Date(Date.parse(r.at) - 200 * 86_400_000).toISOString() }));
+  const old = matter().map((r) => ({ ...r, at: new Date(Date.parse(r.at!) - 200 * 86_400_000).toISOString() }));
   await open(old, { tell: "aim" }, { silent: "words" });
   await pass(10_000);
   expect(find(".greel li")).toBeNull();
@@ -251,7 +267,6 @@ test("the list finds the words that were read, and says that they are not all of
   await click(find(".glistb"));
   const search = find<HTMLInputElement>(".glist input"), type = (to: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, to); search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(find(".glist .search + p").textContent).toMatch(/not all of it/);
-  await click(box.querySelectorAll(".glist .chip")[0]!);
   await type("words of far-199");
   expect(box.querySelectorAll(".glist .li")).toHaveLength(0);
   await type("words of belief");
@@ -304,9 +319,307 @@ test("a row that is let go of while it is read leaves the page by itself, and a 
   nora.lacks = ["talk"];
   await act(async () => { void client.invalidateQueries(); });
   await pass(60_000);
-  expect(find(".gself").textContent).toContain("words of talk");
+  expect(find(".gself").textContent).toContain("A conversation");
   expect(find(".gnote").textContent).toContain("could not be read");
   nora.lacks = [];
   await pass(130_000);
   expect(find(".gnote").textContent).not.toContain("could not be read");
+});
+
+test("a belief that is questioned while it is told is not said to be known any more", async () => {
+  await open(matter(), { tell: "aim" });
+  await act(async () => void find(".greel button").click());
+  await click(box.querySelectorAll(".greel li button")[2]!);
+  expect(find(".gsay").textContent).toMatch(/Nora knew.*words of belief/);
+  nora.rows = nora.rows.map((r) => (r.id === "belief" ? { ...r, state: "disputed" } : r));
+  await act(async () => { void client.invalidateQueries({ queryKey: ["graph"] }); });
+  await pass(61_000);
+  expect(find(".gsay").textContent).toMatch(/questioned.*words of belief/);
+  expect(find(".gsay").textContent).not.toContain("knew");
+});
+
+test("what has no words says what it is, at once, and whose", async () => {
+  const people = [{ id: "ann", name: "Ann" }, ben];
+  const seen = async (r: Holding) => {
+    await open([r], { row: r.id }, { silent: "words" });
+    const words = [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+    await act(async () => root!.unmount());
+    return words;
+  };
+  expect(await seen(row("a", "aggregate", "exchange", 2, { people }))).toEqual(["A conversation", "Ann and you talked"]);
+  expect(await seen(row("b", "aggregate", "exchange", 2))).toEqual(["A conversation", "Some people talked"]);
+  expect(await seen(row("c", "item", "reaction", 2, { by: "ann" }))).toEqual(["Ann reacted", "A reaction to a message"]);
+  // She does not say which of them were her own.
+  expect(await seen(row("d", "item", "reaction", 2))).toEqual(["There was a reaction", "A reaction to a message"]);
+  expect(await seen(row("e", "item", "page", 2, { by: "nora" }))).toEqual(["Nora looked it up", "A page on the web"]);
+  expect(await seen(row("f", "item", "message", 2, { by: "unnamed" }))).toEqual(["Somebody said", "…"]);
+  expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
+});
+
+test("a row that may rest on more than one answer can name says so, and any other does not", async () => {
+  const many = Array.from({ length: 70 }, (_, i) => row(`m-${i}`, "item", "message", 5 + i / 100, { by: "ann" }));
+  await open([...many, row("long", "aggregate", "exchange", 4, { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
+  const side = () => find(".gread > .gside").textContent;
+  expect(side()).not.toContain("more than can be shown");
+  await click(find(".gread > .gside .gmore"));
+  await click(find(".gread > .gside .gmore"));
+  expect(side()).toContain("more than can be shown");
+  expect(find(".gnote").textContent).toBe("");
+  await act(async () => go({ row: "belief" }));
+  await pass(100);
+  expect(side()).not.toContain("more than can be shown");
+});
+
+test("that there is nothing is said only once all was looked through", async () => {
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  expect(find(".ghead [role=status]").textContent).toContain("Reading further back");
+  // With nothing to look at, nothing is there to press.
+  expect(box.querySelectorAll(".gtop, .gtime, .legend, .glabels")).toHaveLength(0);
+  await pass(20_000);
+  expect(find(".ghead [role=status]")).toBeNull();
+  expect(find(".gtop")).toBeTruthy();
+  await act(async () => root!.unmount());
+  await open([]);
+  await pass(20_000);
+  expect(find(".ghead [role=status]").textContent).toContain("What is said in your rooms becomes a stitch here");
+});
+
+test("where something was not read it is never said that there is nothing, nor that more is read when none is", async () => {
+  const said = () => [find(".ghead [role=status]")?.textContent, find(".gnote").textContent];
+  const missing = "Part of this could not be read, so some of it is missing here.";
+  await open([], {}, { whole: false });
+  await pass(20_000);
+  expect(said()).toEqual([undefined, missing]);
+  await act(async () => root!.unmount());
+  // What is further back is not for them.
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { shut: 24 * 91 });
+  await pass(20_000);
+  expect(said()).toEqual([undefined, missing]);
+  await act(async () => root!.unmount());
+  await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  nora.silent = "shapes";
+  await pass(4_000);
+  expect(said()).toEqual([undefined, expect.stringContaining("can't be read right now")]);
+});
+
+test("of what was said in a direct room, by Nora too, it is said only that it was", async () => {
+  const seen = async (by: string) => {
+    await open([row("a", "item", "message", 2, { by, room: null, text: null, words: "direct_room" })], { row: "a" });
+    const words = [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+    await act(async () => root!.unmount());
+    return words;
+  };
+  const there = "This was in a private chat with Nora. The words stay there.";
+  expect(await seen("ben")).toEqual([expect.stringContaining("said"), there]);
+  expect(await seen("nora")).toEqual(["Nora said", there]);
+});
+
+test("until the picture is there the page says that it is being read and how much came, and when it cannot be read only that", async () => {
+  const many = Array.from({ length: 300 }, (_, i) => row(`said-${i}`, "item", "message", 1 + i / 10, { by: "ann" }));
+  await open(many, {}, { takes: 1_800 });
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  expect(find(".ghead .mono").textContent).toBe("250");
+  await pass(10_000);
+  expect(find(".ghead").textContent).toContain("Stitches are what happened");
+  await act(async () => root!.unmount());
+  await open(many, {}, { silent: "shapes" });
+  expect([find(".ghead").textContent, find(".gnote").textContent]).toEqual(["What Nora holds", expect.stringContaining("can't be read right now")]);
+});
+
+const type = async (to: string) => {
+  const search = find<HTMLInputElement>(".glist input");
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, to); search.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const lines = () => [...box.querySelectorAll(".glist .li")].map((l) => l.textContent);
+const card = () => find(".ghover").style;
+
+test("the list starts with every kind, and a name finds what is about that person", async () => {
+  await open([row("said", "item", "message", 3, { by: "ann" }), row("moving", "claim", "fact", 2, { state: "current", people: [{ id: "ravi", name: "Ravi" }] })]);
+  await click(find(".glistb"));
+  expect(box.querySelectorAll(".glist .chip[aria-pressed=true]")).toHaveLength(0);
+  expect(lines()).toHaveLength(2);
+  await type("ravi");
+  expect(lines()).toEqual([expect.stringContaining("words of moving")]);
+  await type("nobody at all");
+  expect(find(".glist").textContent).toContain("Nothing here has those words");
+});
+
+test("a name finds a row whose words are not there yet", async () => {
+  await open([row("late", "claim", "fact", 2, { state: "current", people: [{ id: "ravi", name: "Ravi" }] })], {}, { silent: "words" });
+  await click(find(".glistb"));
+  await type("Ravi");
+  expect(lines()).toHaveLength(1);
+});
+
+test("a list whose chosen kind has gone does not say that nothing matches words nobody typed", async () => {
+  await open(matter());
+  await click(find(".glistb"));
+  await click([...box.querySelectorAll(".glist .chip")].find((c) => c.textContent === "She believes")!);
+  nora.rows = nora.rows.filter((r) => r.kind !== "claim");
+  await act(async () => { void client.invalidateQueries(); });
+  await pass(61_000);
+  expect(lines()).toEqual([]);
+  expect(find(".glist").textContent).not.toContain("Nothing here has those words");
+});
+
+test("where nothing can hover, the list takes the keyboard, and its button keeps a name", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  await open(matter());
+  expect(find(".glistb").getAttribute("aria-label")).toBe("Read as a list");
+  await click(find(".glistb"));
+  expect(document.activeElement).toBe(find(".glist h2"));
+  await press("Escape");
+  expect(find(".glist")).toBeNull();
+});
+
+test("a kind under the pointer is lit while it is there, and a press keeps it lit", async () => {
+  await open(matter());
+  const chip = find(".legend button"), pressed = () => chip.getAttribute("aria-pressed");
+  const pointer = (type: string, related: Element) => act(async () => void chip.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: related })));
+  await pointer("pointerover", document.body);
+  expect(pressed()).toBe("false");
+  await click(chip);
+  await pointer("pointerout", document.body);
+  expect(pressed()).toBe("true");
+  await click(chip);
+  expect(pressed()).toBe("false");
+});
+
+test("however a telling is left, all of the picture shows again", async () => {
+  await open(matter());
+  await act(async () => go({ tell: "aim" }));
+  await pass(8_000);
+  // As the way back of a browser does: the address changes, and nothing on the page is pressed.
+  await act(async () => go({}));
+  await pass(4_000);
+  expect(find(".gpast")).toBeNull();
+});
+
+test("escape leaves a telling though the keyboard has left it", async () => {
+  await open(matter(), { tell: "aim" });
+  (document.activeElement as HTMLElement).blur();
+  await press("Escape");
+  expect(find(".gtell")).toBeNull();
+});
+
+test("a long message in a telling is marked to be set smaller", async () => {
+  await open(matter().map((r) => (r.id === "asked" ? { ...r, text: "so long ".repeat(30) } : r)), { tell: "aim" });
+  expect(find(".gwords").dataset.long).toBe("true");
+  await press("ArrowRight");
+  expect(find(".gwords").dataset.long).toBeUndefined();
+});
+
+test("that a row is not there can be closed", async () => {
+  await open(matter(), { row: "nobody" });
+  expect(find(".gnote").textContent).toContain("not there");
+  await click(find(".gnote button"));
+  expect(find(".gnote").textContent).toBe("");
+});
+
+test("while it reads further back the list says so", async () => {
+  await open([row("today", "item", "message", 2, { by: "ann" }), row("old", "item", "message", 24 * 100, { by: "ann" })]);
+  await click(find(".glistb"));
+  nora.takes = 5_000;
+  const older = () => find(".glist > .b");
+  await click(older());
+  expect([older().textContent, older().getAttribute("aria-disabled")]).toEqual(["Reading further back…", "true"]);
+});
+
+test("a row opens at its top, however far down the one before it was read", async () => {
+  await open(matter(), { row: "belief" });
+  Object.defineProperty(find(".gread"), "scrollTop", { value: 300, writable: true });
+  await act(async () => go({ row: "aim" }));
+  expect(find(".gread").scrollTop).toBe(0);
+});
+
+test("the words beside a row go where the picture takes it, and are not said of a row that left the page", async () => {
+  const convo = Object.assign(document.createElement("div"), { className: "convo" });
+  convo.style.position = "sticky";
+  document.body.append(convo);
+  await open(matter());
+  find(".gstage").focus();
+  await press("ArrowRight");
+  const was = card().transform;
+  convo.style.visibility = "hidden";
+  await act(async () => talk.open.set(false));
+  await pass(1_000);
+  expect(card().transform).not.toBe(was);
+  expect(card().visibility).toBe("");
+  // The conversation now lies over nearly all of it.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) { return this.classList.contains("convo") ? new DOMRect(40, 0, 1400, 900) : new DOMRect(0, 0, 1440, 900); });
+  convo.style.visibility = "";
+  await act(async () => talk.open.set(true));
+  await pass(1_000);
+  expect(card().visibility).toBe("hidden");
+});
+
+test("where there is no room side by side the page is marked so, for what is read and for the list apart", async () => {
+  const rail = Object.assign(document.createElement("div"), { className: "rail" }), convo = Object.assign(document.createElement("div"), { className: "convo" });
+  rail.style.position = convo.style.position = "sticky";
+  document.body.append(rail, convo);
+  let width = 1280;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("rail")) return new DOMRect(0, 0, 258, 800);
+    if (this.classList.contains("convo")) return new DOMRect(width - 390, 0, 390, 800);
+    return this.classList.contains("glist") ? new DOMRect(268, 10, 340, 780) : new DOMRect(0, 0, width, 800);
+  });
+  await open(matter());
+  const marks = () => [find(".graph").hasAttribute("data-slim"), find(".graph").hasAttribute("data-tight")];
+  expect(marks()).toEqual([false, false]);
+  await click(find(".glistb"));
+  expect(marks()).toEqual([false, true]);
+  width = 1100;
+  await act(async () => talk.open.set(false));
+  await act(async () => talk.open.set(true));
+  expect(marks()).toEqual([true, true]);
+});
+
+test("the wheel moves the picture from under the pointer, and nothing is said of a row that is not there", async () => {
+  await open(matter());
+  find(".gstage").focus();
+  await press("ArrowRight");
+  expect(find(".ghover")).toBeTruthy();
+  await act(async () => void find(".gstage").dispatchEvent(new WheelEvent("wheel", { clientX: 2, clientY: 2, deltaY: -100, bubbles: true, cancelable: true })));
+  await pass(1_000);
+  expect(find(".ghover")).toBeNull();
+});
+
+test("coming nearer by keyboard keeps the row that was walked to where it is", async () => {
+  await open([...matter(), row("first", "item", "message", 24 * 80, { by: "ann" }), row("far", "intention", "achieve", 1, { state: "open", due_at: hours(24 * 80) })]);
+  find(".gstage").focus();
+  await press("ArrowRight");
+  const across = () => Number(/translate\(([-\d.]+)px/.exec(card().transform)![1]), was = across();
+  await press("+");
+  expect(across()).toBeCloseTo(was, 0);
+});
+
+test("where nothing can be drawn a row is still laid out for the room there is", async () => {
+  const sized = new Set<() => void>();
+  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { sized.add(this.call); this.call(); } disconnect() { sized.delete(this.call); } unobserve() {} });
+  vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+  await open(matter(), { row: "belief" });
+  expect([find(".graph").hasAttribute("data-gone"), find(".graph").hasAttribute("data-slim")]).toEqual([true, false]);
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 390, 844));
+  await act(async () => sized.forEach((call) => call()));
+  expect(find(".graph").hasAttribute("data-slim")).toBe(true);
+});
+
+test("the title stands from the first moment until the eye comes near or a row is opened, and what the marks are is said once all lies still", async () => {
+  // What shows them is one rule of the styles.
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8"), shows = /^(\.graph.*\.ghead.*) \{ opacity: 1;/m.exec(css)![1]!;
+  const shown = () => [".ghead", ".legend"].map((what) => !!find(what)?.matches(shows));
+  const seen: boolean[] = [];
+  const pictures = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(((draw: FrameRequestCallback) => setTimeout(() => { draw(performance.now()); seen.push(shown()[0]!); }, 16)) as never);
+  await open(matter(), {}, { takes: 300 });
+  pictures.mockRestore();
+  expect([seen.length > 50, seen.every(Boolean), shown()]).toEqual([true, true, [true, true]]);
+  find(".gstage").focus();
+  for (let i = 0; i < 6; i++) await press("+");
+  expect(shown()).toEqual([false, false]);
+  await click(find("[aria-label='Show all of it']"));
+  await pass(3_000);
+  expect(shown()).toEqual([true, true]);
+  await act(async () => go({ row: "belief" }));
+  await pass(100);
+  expect(shown()).toEqual([false, false]);
 });

@@ -67,7 +67,7 @@ _ALLOWED: dict[str, str] = {
     # no in-memory implementation yet; `CannedSearchProvider` (evals) answers
     # every query `ok` and is not under it either.
     "tests/test_web_fetch_tool.py::_FakeSearchProvider": _NO_SHARED_FAKE,
-    "tests/test_tools.py::_GifSource": _NO_SHARED_FAKE,
+    "tests/tool_helpers.py::_GifSource": _NO_SHARED_FAKE,
     "tests/unit/test_reaction.py::_Gifs": _NO_SHARED_FAKE,
     # TrackSource / MusicToolBridge — nora/testing/music.py holds the two
     # STORE fakes; the source and the bridge have none.

@@ -24,7 +24,8 @@ keeps its normal network and continues serving throughout the network attach.
 
 The internal Ory network contains the provisioning and migration containers,
 Kratos, Keto, `db`, `nora`, `presence` and `analytics`. The Ory containers
-join only that network and publish no ports. The portal and other base services
+join only that network, except a Kratos that
+[signs people in with Discord](#signing-in-with-discord), and publish no ports. The portal and other base services
 stay outside it. Access to Kratos admin and Keto write is granted by network
 membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
 for authenticated gateways.
@@ -87,6 +88,36 @@ NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services
 to Komodo's `ignore_services` if service discovery ever includes them.
 
+## On AWS
+
+The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
+`deploy/ory/`, on the installer's own PostgreSQL, behind an API Gateway that lets in only calls
+signed by an AWS role with the right to make them. Its output `SignInToml` holds the settings:
+
+```toml
+[identity.managed]
+region = "ap-southeast-1"
+kratos_admin_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-admin"
+kratos_public_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-public"
+keto_read_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-read"
+keto_write_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-write"
+```
+
+With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos and Keto
+carries the AWS signature of the role the process runs as, over its method, path, query, body and
+the headers Nora sets. She finds that role as she does
+[for files in S3](configuration.md#files-in-amazon-s3), and renews its keys before they end.
+
+- **What is refused.** `region` beside `kratos_admin_key_env` or `keto_key_env`, and an address
+  that is not HTTPS or not an API Gateway of that region. A process that finds no role does not
+  start, and says that `region` cannot be used.
+- **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
+  answer is unavailable, never that a person is signed out or unknown.
+- **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
+- **What is missing.** The commands that
+  [hand people over and make the first admin](../engineering/managed-identity-handoff.md) do not
+  sign their calls, so they cannot reach these services.
+
 ## Kratos
 
 Kratos owns the managed identity record, authentication credentials and identity
@@ -126,8 +157,9 @@ platform-originated identity may have no email, password or OIDC credential at
 all. The declared schema source lives at
 `deploy/ory/kratos/identity.schema.json`: credentialless, closed to additional
 properties and carrying no account ownership in mutable traits. No fake email
-is manufactured to satisfy a schema; batch upsert and credential attachment
-are not part of this integration.
+is manufactured to satisfy a schema; batch upsert is
+not part of this integration. The only credential Nora attaches is a platform account that
+[signs its person in](#signing-in-with-discord).
 
 The `social` trait is the managed source for the social opt-out file mode
 declares on an identity block. Registration writes `social = true` explicitly —
@@ -167,9 +199,7 @@ v26.2.0 — OSS builds, with no OEL or Ory Network capabilities assumed. The
 versioned API specifications are the contract reference:
 [Kratos](https://raw.githubusercontent.com/ory/kratos/v26.2.0/spec/api.json),
 [Keto](https://raw.githubusercontent.com/ory/keto/v26.2.0/spec/api.json).
-The pinned image digests are an implementation obligation of the service
-integration (Task 2): they must be recorded from verified registry metadata at
-pin time, not guessed. Development instances run the OSS servers' own
+Compose pins each image by digest. Development instances run the OSS servers' own
 development modes — Kratos `serve --dev` with a sqlite DSN and a mounted
 identity schema; Keto `serve` with a sqlite DSN and the OPL namespace file at
 `namespaces.location` — each reachable only from Nora's service, with the Admin
@@ -178,6 +208,59 @@ API kept off any public listener. The pinned development configs live at
 `kratos migrate sql` and `keto migrate up` are the one-time prerequisites
 before the first `serve`.
 
+
+### Signing in with Discord
+
+An installation offers it once both sides are set; the design is
+[at a platform's own sign-in](../design/web/sign-in.md#at-a-platforms-own-sign-in).
+
+1. In Discord's developer portal, take the application whose client is `DISCORD_CLIENT_ID`, or
+   make one, and add the redirect `https://<portal>/self-service/methods/oidc/callback`. The
+   path is Kratos's own; a page of the web app answers there, and it comes with the web app.
+   Until that page is served nobody can finish a sign-in.
+2. Put that client's `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` in `secret.toml`.
+3. Copy `deploy/ory/sign-in-discord.compose.yaml` to `compose.d/` under the runtime root and
+   write the portal's exact origin in it. It holds no secret.
+4. Apply the installation with the wrapper, `deploy_ory` on. Without either credential the
+   apply stops before it changes anything.
+5. Set `[identity.managed] sign_in_providers = ["discord"]` and restart the public door.
+
+The file gives the installed Kratos these settings through its environment, because the
+release's own definition of the service is applied last and starts Kratos with its one file.
+It also joins Kratos to `kratos-out`, a network of its own that has a way out: Kratos asks
+Discord itself, and the `ory` network has none. The released `docker-compose.yml` carries
+none of this.
+
+| Kratos setting | why |
+|---|---|
+| `selfservice.flows.registration.enabled: false` | Kratos's default is `true`, and a stranger would get an identity. Keep it closed wherever Kratos can be reached. |
+| `selfservice.methods.oidc.config.base_redirect_uri` | must be `[api.public] portal_origin`; otherwise Nora offers no sign-in |
+| the provider's `id: discord` | Nora names each account `discord:<user id>` in Kratos |
+| the provider's `pkce: force` | Kratos uses no proof key at Discord by itself; without one Nora offers no sign-in. It also makes the return address one for all providers. |
+| `sqa.opt_out: true` | with a way out, Kratos would send Ory data about its use |
+| `log.level: warning` | at `info` Kratos writes the address the browser is sent to, its `state` included |
+
+When Kratos has no such provider, or a setting above is not as it must be, the step answers
+`unavailable` and the door warns once. A session Kratos opened for a stranger is refused and
+ended, with an error in the log.
+
+The door calls, on the public listener, `GET /self-service/login/api` with
+`return_session_token_exchange_code`, `POST /self-service/login`,
+`GET /self-service/methods/oidc/callback`, `GET /sessions/token-exchange` and, to tell an
+unknown account from a fault, `GET /self-service/login/flows`. Kratos reports several refusals only in
+words, which are matched for v26.2.0; check them when the pin moves. A door that restarts ends the
+sign-ins under way, which begin again.
+
+It keeps the `oidc` credential of every identity equal to the binding store's accounts, with a
+JSON Patch of `/credentials/oidc`, under the store's lock because Kratos writes an identity
+whole. An account that ended is taken away before it is given to somebody else. An identity
+without an `external_id` that holds an account Nora has since admitted is somebody who
+registered at Kratos: it is deleted when the account is handed over, with everything on it
+(other ways in, traits and sessions), and the door warns. One with an `external_id` never is.
+
+To switch it off, empty `sign_in_providers`, take the file from `compose.d/` and apply again;
+do it before `deploy_ory` is switched off. The credentials stay in Kratos and sign nobody in
+without a provider.
 
 ## Keto
 
