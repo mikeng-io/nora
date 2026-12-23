@@ -74,7 +74,7 @@ async function real(reads: Reads, instead: (url: URL, body: string) => Response 
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   // The sample takes its time as Nora would; here it takes a fifth of it.
   const real = setTimeout;
   vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
