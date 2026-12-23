@@ -33,6 +33,9 @@ const GROUPS: { how: "told" | "worked" | "guess"; mark: ReactNode; title: Messag
   { how: "guess", mark: <CircleHelp className="i" aria-hidden="true" />, title: "you.guesses", note: "you.guessesNote", holds: (c) => c.part === "guess" },
 ];
 
+/** Their shape is about as long as they are mostly, so that what stands below does not jump away from under a finger. */
+const BELIEFS = 9;
+
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
@@ -41,7 +44,7 @@ export function YouPage() {
     <div className="in wide">
       <Portrait />
       <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} />}
+      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />
@@ -62,7 +65,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={useQuery(q.claims(unit))} what={t("read.beliefs")} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={useQuery(q.claims(unit))} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>
@@ -199,9 +202,7 @@ function Accounts() {
   const accounts = useQuery(q.accounts);
   return (
     <Pane title={t("you.accounts")} note={t("you.accountsNote")}>
-      <ReadNotice error={accounts.error} what={t("read.accounts")} />
-      {accounts.isPending && <Waiting what={t("read.accounts")} />}
-      {accounts.data?.payload?.items.map((a) => <Row key={a.id} mark={<Brand of={a.platform} />} name={platformName(a.platform)} line={a.label ?? ""} />)}
+      <Held read={accounts} what={t("read.accounts")}>{({ items }) => items.map((a) => <Row key={a.id} mark={<Brand of={a.platform} />} name={platformName(a.platform)} line={a.label ?? ""} />)}</Held>
     </Pane>
   );
 }
@@ -225,10 +226,8 @@ function Devices() {
   };
   return (
     <Pane title={t("you.devices")}>
-      <ReadNotice error={sessions.error} what={t("read.devices")} />
-      {sessions.isPending && <Waiting what={t("read.devices")} />}
       {failure}
-      {sessions.data?.payload?.items.map((s) => (
+      <Held read={sessions} what={t("read.devices")}>{({ items }) => items.map((s) => (
         <div key={s.id}>
           <Row
             mark={s.current ? <Smartphone className="i" aria-hidden="true" /> : <Laptop className="i" aria-hidden="true" />} here={s.current}
@@ -250,7 +249,7 @@ function Devices() {
             </div>
           )}
         </div>
-      ))}
+      ))}</Held>
     </Pane>
   );
 }

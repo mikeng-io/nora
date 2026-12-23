@@ -83,6 +83,7 @@ function Part({ part, now }: { part: HealthPart; now: number }) {
         </summary>
         <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
         {read.isPending && <Waiting what={t("read.past")} many={1} />}
+        {read.data && !read.data.payload && <p className="small soft">{t("read.nothing")}</p>}
         {read.data?.payload && <Interrupted part={part} all={past} now={now} stale={old(read.data.when, now)} />}
       </details>
     </li>

@@ -293,6 +293,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .jumpin input { flex: 1; min-width: 0; height: 56px; border: 0; outline: 0; background: none; font-size: 17px; }
 .jumpin kbd { background: var(--p4); }
 .jump ul { max-height: min(440px, 56vh); overflow-y: auto; padding: 8px; }
+.jumpsays { padding: 0 20px 12px; } .jumpsays .note { margin: 4px -8px 0; } .jumpsays .nothing { padding: 4px 0 8px; grid-template-columns: auto 1fr; align-items: center; }
 .jump li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer; }
 .jump li[aria-selected=true] { background: color-mix(in oklab, var(--ink) 9%, transparent); }
 .jm { width: 28px; display: grid; place-items: center; flex: none; color: var(--soft); }
@@ -1551,6 +1552,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .tacked[data-like=talk] { gap: 12px; padding: 12px 0; }
 .tacked[data-like=talk] i { width: var(--b); height: 44px; border: 1.5px dashed; border-radius: 20px; background: none; }
 .tacked[data-like=talk] i:nth-of-type(even) { justify-self: end; }
+/* A city before its streets. */
+.tacked[data-like=map] { position: absolute; inset: 0; overflow: hidden; }
+.tacked[data-like=map] i { position: absolute; left: -20%; top: calc(4% + var(--n) * 15%); width: 140%; height: 2px; rotate: calc(var(--n) * 7deg - 24deg); background: var(--stitch); }
+.tacked[data-like=map] i:nth-of-type(even) { rotate: calc(68deg + var(--n) * 6deg); }
 /* Beside a wide page there is less room for each. */
 .rail .tacked { padding: 0 8px; } .rail .tacked i { height: 46px; } .nstat .tacked { width: 120px; padding: 0; } .hail .tacked { width: min(260px, 100%); } .nstat .tacked i { height: 18px; }
 /* A small sheet is drawn at half its size. */
@@ -1559,7 +1564,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @keyframes tacked { to { opacity: 1; } }
 /* A thread with nothing on it, and one that was cut. */
 .nothing { display: grid; justify-items: start; gap: 12px; padding: 24px 0; } .log > .nothing { margin: auto; justify-items: center; text-align: center; }
-.nothing svg { width: 96px; height: 36px; } .nothing path { stroke: var(--p8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.leaf .paper > .nocopy { display: grid; justify-items: center; padding-top: 228px; } .nocopy svg { width: 192px; height: 72px; }
+.nothing svg { width: 96px; height: 36px; } .nothing path, .nocopy path { stroke: var(--p8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* looking after a unit: everyone against every room, one line of thread for each */
 .manage-page .tabs { margin-bottom: 28px; overflow-x: auto; scrollbar-width: none; }

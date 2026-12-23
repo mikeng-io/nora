@@ -13,7 +13,7 @@ import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
 import { Nothing, Waiting } from "../shell/states";
-import { ReadNotice } from "../threads/ReadNotice";
+import { Held, ReadNotice } from "../threads/ReadNotice";
 import { known, knownTogether, useWeek, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
@@ -183,15 +183,17 @@ function Rooms() {
   const rooms = useQuery(q.rooms);
   return (
     <Block title={t("circle.rooms")}>
-      <ul className="list">
-        {rooms.data?.payload?.items.map((r) => (
-          <li key={r.id}>
-            <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-              <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <Held read={rooms} what={t("read.rooms")}>{({ items }) => (
+        <ul className="list">
+          {items.map((r) => (
+            <li key={r.id}>
+              <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
+                <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}</Held>
     </Block>
   );
 }

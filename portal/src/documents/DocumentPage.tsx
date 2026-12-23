@@ -55,7 +55,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
       </Link>
       <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
       {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
-      {read.isPending && <div className="docsheet waiting"><Waiting what={t("read.document")} like="words" many={9} /></div>}
+      {read.isPending && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
       {shown && (
         <>
           <div className="meta tools">

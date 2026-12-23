@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { q } from "../api/queries";
+import { Unserved } from "../api/client";
 import { Waiting } from "../shell/states";
+import { ReadNotice } from "../threads/ReadNotice";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { Avatar, useNames } from "../shell/people";
@@ -33,7 +35,8 @@ export function NowMap({ map }: { map: boolean }) {
   const near = people.map((p) => p.at);
   const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person_id));
   if (read.isPending) return <><h2 className="rl">{t("frame.now")}</h2><Waiting what={t("read.whereabouts")} /></>;
-  if (!week) return null;
+  // The frame is on every page, so it does not complain there of what no route serves yet.
+  if (!week) return read.error && !(read.error instanceof Unserved) ? <><h2 className="rl">{t("frame.now")}</h2><ReadNotice error={read.error} what={t("read.whereabouts")} /></> : null;
   return (
     <>
       <h2 className="rl">{t("frame.now")}</h2>

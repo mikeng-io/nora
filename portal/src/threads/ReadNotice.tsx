@@ -2,6 +2,7 @@ import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/reac
 import type { ComponentProps, ReactNode } from "react";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { t } from "../i18n";
+import { useOffline } from "../shell/online";
 import { Nothing, Waiting } from "../shell/states";
 import { clock } from "../time";
 
@@ -10,8 +11,8 @@ const failed: QueryFilters = { type: "active", predicate: ({ state: { error } })
 
 /** Asks again for everything on the page that cannot be read, for one reason mostly keeps all of it. */
 function Again() {
-  const client = useQueryClient(), asking = useIsFetching(failed) > 0;
-  return <button className="b sm" disabled={asking} onClick={() => void client.refetchQueries(failed)}>{t("lost.again")}</button>;
+  const client = useQueryClient(), asking = useIsFetching(failed) > 0, offline = useOffline();
+  return <button type="button" className="b sm" disabled={asking || offline} onClick={() => void client.refetchQueries(failed)}>{t("lost.again")}</button>;
 }
 
 /** Says why a read is missing, and how old what is still shown is. */
@@ -21,10 +22,10 @@ export function ReadNotice({ error, what, shownAt }: { error: unknown; what: str
   const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
   const tail = shownAt && t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) });
   return (
-    <div className="note bad" role="status">
-      <p>{tail ? lead + t("join.sentences") + tail : lead}</p>
+    <p className="note bad" role="status">
+      <span>{tail ? lead + t("join.sentences") + tail : lead}</span>
       {!(error instanceof Unserved) && <Again />}
-    </div>
+    </p>
   );
 }
 

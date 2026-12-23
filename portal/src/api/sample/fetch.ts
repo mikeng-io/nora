@@ -110,7 +110,7 @@ export async function sampleFetch(input: Request): Promise<Response> {
     const match = pattern.exec(url.pathname);
     if (!match || method !== input.method) continue;
     // Who is here and in which rooms is known in any case, or there would be no page to look at.
-    if (method !== "GET" || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
+    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
     const answer = await answered(() => handle(match, input, url));
     const how = demo.answers.get();
     if (!answer.ok || how === "now" || how === "late") return answer;

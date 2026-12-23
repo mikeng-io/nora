@@ -208,7 +208,7 @@ function Rail({ inert }: { inert: boolean }) {
   );
 }
 
-function NoraStatus() {
+export function NoraStatus() {
   const nora = useQuery(q.nora);
   const s = nora.data?.payload;
   return (

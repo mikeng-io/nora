@@ -65,6 +65,7 @@ export const hans: Catalogue = {
   "read.signedOut": "你已退出登录。",
   "read.coming": "仍在加载：{what}",
   "read.nothing": "这里暂时没有内容。",
+  "read.names": "部分名称",
   "read.rooms": "你的聊天室",
   "read.talk": "对话",
   "read.threads": "各件事情",

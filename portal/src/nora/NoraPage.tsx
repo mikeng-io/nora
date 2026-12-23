@@ -38,9 +38,9 @@ export function NoraPage() {
       </div>
       <ReadNotice error={state.error} what={t("read.nora")} />
 
-      <section className="creed">
+      <section>
         <h2 className="sr">{t("nora.doctrine")}</h2>
-        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</Held>
+        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => <div className="creed">{sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</div>}</Held>
       </section>
 
       <section className="blk rise">

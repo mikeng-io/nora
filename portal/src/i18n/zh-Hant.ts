@@ -65,6 +65,7 @@ export const hant: Catalogue = {
   "read.signedOut": "你已經登出。",
   "read.coming": "仍在載入：{what}",
   "read.nothing": "這裏暫時沒有內容。",
+  "read.names": "部分名稱",
   "read.rooms": "你的聊天室",
   "read.talk": "對話",
   "read.threads": "各件事情",

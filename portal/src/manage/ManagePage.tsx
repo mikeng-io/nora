@@ -8,7 +8,7 @@ import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
-import { Nothing } from "../shell/states";
+import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, type Who } from "./access";
 import { Board, called, nameOf } from "./Board";
@@ -112,6 +112,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         )}
         {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
         {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(called) : [called(unit)]) })}</p>}
+        {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
         {!sampled && ready && (rooms.length > 0 || people.length > 0) && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {ready && (rooms.length > 0 || people.length > 0) && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}

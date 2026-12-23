@@ -64,6 +64,7 @@ export const en = {
   "read.signedOut": "You are signed out.",
   "read.coming": "Still loading: {what}",
   "read.nothing": "There is nothing here yet.",
+  "read.names": "Some of the names",
   "read.rooms": "Your rooms",
   "read.talk": "The conversation",
   "read.threads": "Threads",

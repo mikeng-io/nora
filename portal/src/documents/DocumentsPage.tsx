@@ -5,7 +5,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { language, t } from "../i18n";
-import { Nothing, Waiting } from "../shell/states";
+import { Cut, Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView, readDocument } from "./render";
@@ -57,7 +57,7 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
   const root = useMemo(() => (whole ? readDocument(whole.spec) : null), [whole]);
   return (
     <li className="leaf">
-      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{read.isPending && <Waiting what={d.title} like="words" many={5} />}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
+      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
       <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
     </li>

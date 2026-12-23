@@ -86,6 +86,8 @@ export function PersonPage({ id }: { id: string }) {
               <section className="blk">
                 <h2>{t(id === me ? "circle.rooms" : "person.rooms")}</h2>
                 <ReadNotice error={rooms.error ?? members.find((m) => m.error)?.error} what={t("read.rooms")} />
+                {!shared.length && !rooms.error && (rooms.isPending || members.some((m) => m.isPending)) && <Waiting what={t("read.rooms")} many={1} />}
+                {!shared.length && rooms.data && members.every((m) => m.data) && <p className="soft">{t("read.nothing")}</p>}
                 <ul className="list">
                   {shared.map((r) => (
                     <li key={r.id}>

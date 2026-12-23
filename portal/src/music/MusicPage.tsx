@@ -163,11 +163,12 @@ function Next({ music: { next, now }, say }: { music: Music; say: Say }) {
 
 /** What was played, newest first, as cloths on shelves: a touch puts one on the list again. */
 export function Played({ unit, revision, add }: { unit: string; revision: string; add: AddSong }) {
-  const { data, refetch } = useQuery(music.played(unit));
+  const { data, error, isPending, refetch } = useQuery(music.played(unit));
   // Another song has begun, so one more was played.
   useEffect(() => void refetch(), [revision, refetch]);
   const songs = data?.payload?.items ?? [];
-  if (songs.length === 0) return null;
+  if (isPending) return <Waiting what={t("music.before")} />;
+  if (songs.length === 0) return <ReadNotice error={error} what={t("music.before")} />;
   return (
     <section className="blk">
       <h2>{t("music.before")}</h2>
