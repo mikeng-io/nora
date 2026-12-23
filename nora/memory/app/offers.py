@@ -194,8 +194,7 @@ async def _served(read: MemberRead, steps: Sequence[str]) -> dict[str, list[str]
 async def _matters(
     read: MemberRead, intentions: Iterable[str], anchors: Collection[str],
 ) -> dict[str, frozenset[str]]:
-    """Which of `anchors` each intention is, or serves at any depth, over the links the viewer
-    may see. The way ends at an anchor, as a thread does."""
+    """Which of `anchors` each intention is or serves at any depth, as the viewer may see it."""
     found: dict[str, set[str]] = {key: set() for key in intentions}
     reached = {(key, key) for key in found}
     rising = {key: {key} for key in found}
