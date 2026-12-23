@@ -532,6 +532,44 @@ test("what was said about a belief is still there after a look at the other side
   expect(slip(RUN.text!).textContent).toContain(HERS);
 });
 
+test("a loss told while the other side is open takes nothing that was said, and brings back nothing that was forgotten", async () => {
+  const { held, client } = await open(off, [done, silence, done], [TEA, RUN, CAT]);
+  const { lose, stop } = await noticed(client);
+  held.beliefs = [RUN, CAT];
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).textContent).toContain(HERS));
+  // This one she hides as well, though no answer said so.
+  held.beliefs = [CAT];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).querySelector("[role=alert]")).not.toBeNull());
+  held.beliefs = [];
+  await press(inSlip(CAT.text!, "Forget"));
+  await press(inSlip(CAT.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([TEA.text, RUN.text]));
+  await press(button("Yours to control"));
+  await act(async () => { lose(); await new Promise((read) => setTimeout(read, 100)); });
+  await press(button("What she believes"));
+  await sees(() => expect(client.isFetching()).toBe(0));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  expect([slip(TEA.text!).textContent!.includes(HERS), !!inSlip(TEA.text!, "Forget"), slip(RUN.text!).querySelector("[role=alert]")?.textContent]).toEqual([true, true, "Nora did not answer. Try again."]);
+  stop();
+});
+
+test("what was said about a belief outlasts a long stay on the other side", async () => {
+  const { held } = await open(off, [done], [TEA, RUN]);
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await press(button("Yours to control"));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(6 * 60_000)));
+  await press(button("What she believes"));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  vi.useRealTimers();
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  expect(slip(RUN.text!).textContent).toContain(HERS);
+});
+
 test("an answer that comes while the other side is open still marks the belief", async () => {
   const { held } = await open(off, [done], [TEA, RUN]);
   const { api } = await import("../api/client");
@@ -597,6 +635,8 @@ test("this device comes first, the rest of many is asked for, and the keyboard g
   expect(box.querySelector(".kindof .rows b")!.textContent).toBe("This device");
   await press(button("Show all 5"));
   expect(row("Another device")).toHaveLength(4);
+  // Two others were there already.
+  expect(document.activeElement).toBe(within(row("Another device")[2], "Sign it out"));
   const [, , third, last] = row("Another device");
   held.devices = ["a", "b", "d", "here"];
   within(third, "Sign it out")!.focus();
@@ -625,11 +665,36 @@ test("a passkey is asked about once more, needs proof, and can be kept", async (
   expect(row("This phone")).toHaveLength(1);
 });
 
-test("an app is shown by the name it gave itself, with all that it may do", async () => {
+test("the keyboard goes on to the next one, or to the heading, also where the list was read again before the answer", async () => {
+  const { sampleProposed } = await import("../api/sample/proposed");
+  const { client } = await open(off);
+  const when = "2026-12-01T00:00:00Z", app = (id: string) => ({ id, claimed_name: id, kinds: null, approved_at: when, current: false });
+  let apps = [app("one"), app("two")], keys = [{ id: "key", label: "A key", added_at: when }];
+  vi.spyOn(sampleProposed, "clients").mockImplementation(async () => ({ outcome: "ok", when, payload: apps }));
+  vi.spyOn(sampleProposed, "passkeys").mockImplementation(async () => ({ outcome: "ok", when, payload: keys }));
+  const read = async () => { await client.invalidateQueries({ queryKey: ["clients"] }); await client.invalidateQueries({ queryKey: ["passkeys"] }); await new Promise((drawn) => setTimeout(drawn, 50)); };
+  vi.spyOn(sampleProposed, "endClient").mockImplementation(async (id) => { apps = apps.filter((a) => a.id !== id); await read(); return { outcome: "complete" }; });
+  vi.spyOn(sampleProposed, "removePasskey").mockImplementation(async () => { keys = []; await read(); return { outcome: "complete" }; });
+  await act(read);
+  await sees(() => expect([row("Calls itself “one”").length, row("A key").length]).toEqual([1, 1]));
+  const second = within(row("Calls itself “two”")[0], "End it")!;
+  within(row("Calls itself “one”")[0], "End it")!.focus();
+  await press(document.activeElement);
+  await sees(() => expect(document.activeElement).toBe(second));
+  await press(button("Remove"));
+  await press(button("Remove it"));
+  await sees(() => expect(document.activeElement?.textContent).toBe("Passkeys"));
+});
+
+test("an app is shown by the name it gave itself, with each thing that it may do and no more", async () => {
   await open(off);
   await sees(() => expect(row("Calls itself “Trail notes”")).toHaveLength(1));
-  expect(row("Calls itself “Trail notes”")[0]!.textContent).toContain("May change documents, write to Nora and correct what she believes");
-  expect(row("Calls itself “nora on Ines's laptop”")[0]!.textContent).toContain("May do anything you can");
+  const [notes] = row("Calls itself “Trail notes”"), [line] = row("Calls itself “nora on Ines's laptop”");
+  expect(notes!.textContent).toContain("May publish documents, revise documents, write to Nora · ");
+  expect(line!.textContent).toContain("In use here · May do anything you can");
+  expect(notes!.querySelector("[data-here]")).toBeNull();
+  const end = within(notes, "End it")!.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+  expect(end).toEqual(["Calls itself “Trail notes”", expect.stringContaining("write to Nora")]);
 });
 
 // Last, for it opens a second copy of the page.

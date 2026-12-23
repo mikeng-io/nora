@@ -9,7 +9,7 @@ import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
-import { listed, t, tn, type MessageKey } from "../i18n";
+import { listed, t, tn } from "../i18n";
 import { Pane, Row } from "../shell/panes";
 import { platformName } from "../shell/people";
 import { withProof } from "../shell/proof";
@@ -50,21 +50,28 @@ function Part({ title, note, children }: { title: string; note?: string; childre
 /** So many rows stand there before the rest is asked for. */
 const FEW = 3;
 
-/** The rows of a part. `away` takes one off once Nora said that it is over, and hands the keyboard on. */
-function Rows<T extends { id: string }>({ of, children }: { of: T[]; children: (one: T, away: () => void) => ReactNode }) {
+/** The rows of a part. `leaving` is told when one is to be ended, for its neighbour may only be found while it stands there;
+    what it gives takes the row off, once Nora said that it is over, and hands the keyboard on. */
+function Rows<T extends { id: string }>({ of, children }: { of: T[]; children: (one: T, leaving: () => () => void) => ReactNode }) {
   const [all, setAll] = useState(false);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLUListElement>(null);
   const there = of.filter((one) => !gone.has(one.id)), shown = all ? there : there.slice(0, FEW);
-  const away = (id: string, at: number) => {
-    const next = list.current?.children[at + 1]?.querySelector("button") ?? list.current?.closest("section")?.querySelector("h3");
-    flushSync(() => setGone((was) => new Set(was).add(id)));
-    settle(next);
+  const leaving = (id: string, at: number) => {
+    const next = list.current?.children[at + 1]?.querySelector("button"), title = list.current?.closest("section")?.querySelector("h3");
+    return () => {
+      flushSync(() => setGone((was) => new Set(was).add(id)));
+      settle(next?.isConnected ? next : title);
+    };
+  };
+  const turn = () => {
+    flushSync(() => setAll(!all));
+    if (!all) list.current?.children[FEW]?.querySelector("button")?.focus();
   };
   return (
     <>
-      <ul className="rows" ref={list}>{shown.map((one, at) => <li key={one.id}>{children(one, () => away(one.id, at))}</li>)}</ul>
-      {there.length > FEW && <button className="b q sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("you.showFewer") : tn("you.showAll", there.length)}</button>}
+      <ul className="rows" ref={list}>{shown.map((one, at) => <li key={one.id}>{children(one, () => leaving(one.id, at))}</li>)}</ul>
+      {there.length > FEW && <button className="b q sm" aria-expanded={all} onClick={turn}>{all ? t("you.showFewer") : tn("you.showAll", there.length)}</button>}
     </>
   );
 }
@@ -99,8 +106,9 @@ function Devices() {
   const { act, busy, failure } = useActHere();
   const own = unsent.use();
   const written = holdsText(own);
-  const end = async (id: string, here: boolean, away: () => void) => {
+  const end = async (id: string, here: boolean, leaving: () => () => void) => {
     if (here && written && !warned) return setWarned(true);
+    const away = leaving();
     setEnding(id);
     const done = await act(async (person) => {
       const said = await submit("/v1/management/operations", person, { kind: "end_session", subject: id });
@@ -122,7 +130,7 @@ function Devices() {
     <Part title={t("you.devices")}>
       {failure}
       <Held read={sessions} what={t("read.devices")}>{({ items }) => (
-        <Rows of={[...items].sort((a, b) => Number(b.current) - Number(a.current))}>{(s, away) => (
+        <Rows of={[...items].sort((a, b) => Number(b.current) - Number(a.current))}>{(s, leaving) => (
           <>
             {/* Nora does not say what kind of device it is, so one mark stands for all. */}
             <Row
@@ -130,12 +138,12 @@ function Devices() {
               name={s.current ? t("you.thisDevice") : t("you.otherDevice")} line={t(s.method === "code" ? "you.signedInCode" : "you.signedIn", { time: clock(s.opened_at) })}
             >
               {!(s.current && warned) && (
-                <button className="b sm" aria-describedby={`d-${s.id} d-${s.id}-line`} autoFocus={s.current && warned === false} disabled={busy && ending === s.id} onClick={() => void end(s.id, s.current, away)}>
+                <button className="b sm" aria-describedby={`d-${s.id} d-${s.id}-line`} autoFocus={s.current && warned === false} disabled={busy && ending === s.id} onClick={() => void end(s.id, s.current, leaving)}>
                   {s.current ? t("you.signOut") : t("you.endSession")}
                 </button>
               )}
             </Row>
-            {s.current && warned && <Ask note={t("you.unsent")} yes={t("you.signOutDiscard")} no={t("you.stay")} busy={busy && ending === s.id} onYes={() => void end(s.id, true, away)} onNo={() => setWarned(false)} />}
+            {s.current && warned && <Ask note={t("you.unsent")} yes={t("you.signOutDiscard")} no={t("you.stay")} busy={busy && ending === s.id} onYes={() => void end(s.id, true, leaving)} onNo={() => setWarned(false)} />}
           </>
         )}</Rows>
       )}</Held>
@@ -147,8 +155,11 @@ function Passkeys() {
   const passkeys = useQuery(q.passkeys), client = useQueryClient();
   /** The one that is asked about, and whether it still is; false once they kept it. */
   const [asked, setAsked] = useState<{ id: string; now: boolean } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const { act, busy, failure } = useActHere();
-  const remove = async (id: string, away: () => void) => {
+  const remove = async (id: string, leaving: () => () => void) => {
+    const away = leaving();
+    setRemoving(id);
     if (await act(() => withProof(() => proposed.removePasskey(id)))) away();
     await client.invalidateQueries({ queryKey: q.passkeys.queryKey });
   };
@@ -156,12 +167,12 @@ function Passkeys() {
     <Part title={t("you.passkeys")} note={t("you.passkeysNote")}>
       {failure}
       <Held read={passkeys} what={t("read.passkeys")} none={t("you.noPasskeys")}>{(all) => (
-        <Rows of={all}>{(p, away) => (
+        <Rows of={all}>{(p, leaving) => (
           <>
             <Row mark={<KeyRound className="i" aria-hidden="true" />} id={`k-${p.id}`} name={p.label} line={t("you.added", { time: clock(p.added_at) })}>
-              {!(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} disabled={busy} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
+              {!(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
             </Row>
-            {asked?.id === p.id && asked.now && <Ask note={t("you.passkeyOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={busy} onYes={() => void remove(p.id, away)} onNo={() => setAsked({ id: p.id, now: false })} />}
+            {asked?.id === p.id && asked.now && <Ask note={t("you.passkeyOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={busy && removing === p.id} onYes={() => void remove(p.id, leaving)} onNo={() => setAsked({ id: p.id, now: false })} />}
           </>
         )}</Rows>
       )}</Held>
@@ -173,16 +184,23 @@ function Passkeys() {
   );
 }
 
-/** What an app may do, in words, by the part of Nora that it does it in; one this list does not know is shown as it came. */
-const MAY: Record<string, MessageKey> = { intake: "you.may.intake", files: "you.may.files", music: "you.may.music", management: "you.may.management" };
+/** Each thing an app may be let do, for which there are words; one that is not here is shown as it came. */
+const KINDS = [
+  "intake.message", "intake.dispute", "intake.forget", "files.publish", "files.revise", "files.archive", "files.restore", "files.delete",
+  "music.add", "music.put_next", "music.remove", "music.go_past", "music.pause", "music.resume", "music.play_on", "music.stop_on", "music.report",
+  "management.end_session", "management.turn_on_recognition", "management.turn_off_recognition",
+] as const;
+const inWords = (kind: string) => { const known = KINDS.find((k) => k === kind); return known ? t(`you.may.${known}`) : kind; };
 /** Null is everything its person may do. */
-const mayDo = (kinds: string[] | null) => kinds === null ? t("you.mayAll") : !kinds.length ? t("you.mayLook")
-  : t("you.mayDo", { what: listed([...new Set(kinds.map((k) => k.split(".")[0]!))].map((k) => (MAY[k] ? t(MAY[k]) : k))) });
+const mayDo = (kinds: string[] | null) => kinds === null ? t("you.mayAll") : kinds.length ? t("you.mayDo", { what: listed(kinds.map(inWords)) }) : t("you.mayLook");
 
 function Clients() {
   const clients = useQuery(q.clients), client = useQueryClient();
+  const [ending, setEnding] = useState<string | null>(null);
   const { act, busy, failure } = useActHere();
-  const end = async (id: string, away: () => void) => {
+  const end = async (id: string, leaving: () => () => void) => {
+    const away = leaving();
+    setEnding(id);
     if (await act(() => proposed.endClient(id))) away();
     await client.invalidateQueries({ queryKey: q.clients.queryKey });
   };
@@ -190,9 +208,11 @@ function Clients() {
     <Part title={t("you.clients")} note={t("you.clientsNote")}>
       {failure}
       <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{(all) => (
-        <Rows of={all}>{(c, away) => (
-          <Row mark={<SquareTerminal className="i" aria-hidden="true" />} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })} line={`${mayDo(c.kinds)} · ${t("you.added", { time: clock(c.approved_at) })}`}>
-            <button className="b sm" aria-describedby={`a-${c.id}`} disabled={busy} onClick={() => void end(c.id, away)}>{t("you.endClient")}</button>
+        <Rows of={all}>{(c, leaving) => (
+          <Row mark={<SquareTerminal className="i" aria-hidden="true" />} here={c.current} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })}
+            line={[c.current && t("you.clientCurrent"), mayDo(c.kinds), t("you.added", { time: clock(c.approved_at) })].filter(Boolean).join(" · ")}
+          >
+            <button className="b sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={busy && ending === c.id} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</button>
           </Row>
         )}</Rows>
       )}</Held>

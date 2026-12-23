@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
 import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
-import { Activity, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
@@ -43,9 +43,9 @@ export function YouPage({ view, show }: { view: View; show: (view: View) => void
       <div className="sides">
         <SegmentedControl aria-label={t("you.views")} value={view} onValueChange={(v) => show(v as View)} items={VIEWS.map((v) => ({ value: v, label: t(`you.view.${v}`) }))} />
       </div>
-      {/* The one that is not shown keeps what was opened and said in it. */}
-      <Activity mode={view === "beliefs" ? "visible" : "hidden"}><Believed /></Activity>
-      <Activity mode={view === "control" ? "visible" : "hidden"}><Control /></Activity>
+      {/* The one that is not shown goes on watching what it holds: what nobody watches is let go of at the first notice of a loss, with what was said about it. */}
+      <div className="believed" hidden={view !== "beliefs"}><Believed /></div>
+      <div hidden={view !== "control"}><Control /></div>
       <div className="more">
         <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
       </div>

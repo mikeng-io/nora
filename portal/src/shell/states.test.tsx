@@ -133,7 +133,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
 /** The side of a page that is not shown is there, but nobody sees it. */
-const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[style*='display: none']")).map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
 const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** What stands there for each round of answers that are late, one after another. */

@@ -318,8 +318,8 @@ export const sampleProposed = {
 
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([
-      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10) },
-      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31) },
+      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), current: true },
+      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), current: false },
     ].filter((g) => !sampleState.endedGrants.has(g.id)));
   },
   async endClient(id: string): Promise<Act> {

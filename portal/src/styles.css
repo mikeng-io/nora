@@ -1047,7 +1047,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .src.glimpse .small { margin-left: 0; margin-top: -4px; }
 
 .sides { margin: -12px 0 28px; }
-.sides + .held, .sides + .panes { margin-top: 0; }
+.believed > .held:first-child { margin-top: 0; }
 .sides .lg-segmented { --lg-tab-width: min(168px, calc((100cqw - 4px) / 2)); }
 /* The longest card has the second column to itself, so that none leaves a hole and none ever changes its column. */
 .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
