@@ -9,7 +9,6 @@ links:
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
-  - {to: docs/design/web/status.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
 ---
 
@@ -55,7 +54,7 @@ statements.
   answers so, and the page says that much and not what or where.
 - **What cannot be read is said to be so**, and never shown as nothing. Who may read what is
   [access](../identity/access.md)'s to say: whoever may only add people sees who is there and
-  that the rest is not theirs to read. A part of Nora that cannot be checked is not one that works.
+  that the rest is not theirs to read.
 - **Nobody is shown as having nothing before all that stands there is read.** A large unit is read some
   people at a time, and somebody further on is found by asking Nora for the name. Who looks after the
   unit is named from the start.
@@ -66,7 +65,6 @@ statements.
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
-| **[status](status.md)** | whether each of Nora's parts works, since when, and what a fault means for people |
 
 ## What can be changed
 
