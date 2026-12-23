@@ -1,39 +1,53 @@
 import { KeyRound } from "lucide-react";
 import { Modal } from "glisse";
-import { proposed, type Done } from "../api/proposed";
+import { sampled } from "../api/demo";
+import { proposed, type Done, type ProofStep } from "../api/proposed";
+import { CodeSteps } from "../gate/CodeSteps";
 import { t } from "../i18n";
 import { useAct } from "./act";
 import { store } from "./store";
 
-/** Who waits for proof, told whether it came. */
-const asking = store<((given: boolean) => void) | null>(null);
+/** Who waits for proof, told whether it came, and how Nora wants it. */
+const asking = store<{ answer: (given: boolean) => void; step: ProofStep } | null>(null);
 
 /** Does what needs fresh proof. Where the last proof is missing or too old, the person is asked for it, and then it goes on by itself. */
 export async function withProof(work: () => Promise<Done>): Promise<Done> {
   const first = await work();
   if (first.reason !== "needs_proof") return first;
   const given = await new Promise<boolean>((answer) => {
-    asking.get()?.(false);
-    asking.set(answer);
+    asking.get()?.answer(false);
+    asking.set({ answer, step: first.step ?? "second_factor" });
   });
   asking.set(null);
+  // Whoever signed in just now may be somebody else; the work names its person, and Nora refuses it then.
   return given ? work() : { outcome: "denied", reason: "left" };
 }
 
 /** Asks whether it is still them, over the page that needs to know. */
 export function ProofAsked() {
-  const answer = asking.use();
-  const { act, busy, failure } = useAct();
+  const waiting = asking.use();
+  const leave = () => waiting?.answer(false);
   return (
-    <Modal open={!!answer} onOpenChange={(open) => !open && answer?.(false)} title={t("proof.title")}>
+    <Modal open={!!waiting} onOpenChange={(open) => !open && leave()} title={t("proof.title")}>
       <div className="proof">
         <p>{t("proof.why")}</p>
-        {failure}
-        <button className="b pri" disabled={busy} onClick={async () => { if (await act(() => proposed.prove())) answer?.(true); }}>
-          <KeyRound className="i" aria-hidden="true" />
-          {t(busy ? "proof.waits" : "proof.go")}
-        </button>
+        {waiting?.step === "sign_in" ? <CodeSteps done={() => waiting.answer(true)} leave={leave} go={t("proof.code")} />
+          // Nora has no way yet to be shown a passkey or a second factor here.
+          : waiting && (sampled ? <Passkey done={() => waiting.answer(true)} /> : <p className="note bad" role="status">{t("proof.notYet")}</p>)}
       </div>
     </Modal>
+  );
+}
+
+function Passkey({ done }: { done: () => void }) {
+  const { act, busy, failure } = useAct();
+  return (
+    <>
+      {failure}
+      <button className="b pri" disabled={busy} onClick={async () => { if (await act(() => proposed.prove())) done(); }}>
+        <KeyRound className="i" aria-hidden="true" />
+        {t(busy ? "proof.waits" : "proof.go")}
+      </button>
+    </>
   );
 }

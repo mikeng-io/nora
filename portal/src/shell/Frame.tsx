@@ -22,6 +22,7 @@ import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
+import { ProofAsked } from "./proof";
 import { setTheme, theme, type Theme } from "./theme";
 import { Rosette } from "../thread/Rosette";
 
@@ -149,6 +150,7 @@ function Inside({ away }: { away: boolean }) {
         </CatchBoundary>
       </Glaze>
       <Jump />
+      <ProofAsked />
     </div>
   );
 }

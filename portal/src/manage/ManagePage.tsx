@@ -8,7 +8,6 @@ import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
-import { ProofAsked } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, type Who } from "./access";
 import { Board, called, nameOf } from "./Board";
@@ -55,7 +54,6 @@ export function ManagePage({ view }: { view: View }) {
         : (
           <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
         )}
-      <ProofAsked />
     </div>
   );
 }
