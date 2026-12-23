@@ -80,7 +80,7 @@ export const q = {
   guess: queryOptions({ queryKey: ["map", "guess"], queryFn: () => proposal(proposed.guess()), ...WATCHED }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
-  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
+  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen; only a notice begins with the newest page (./newest.ts). */
   portalLines: infiniteQueryOptions({
     queryKey: ["portal-lines"],
     queryFn: ({ pageParam }) => portalLines(pageParam),
