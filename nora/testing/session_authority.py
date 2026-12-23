@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from nora.domain.authentication import PersonSession
+from nora.domain.authentication import (
+    PersonSession,
+    StrongProofs,
+)
 from nora.domain.managed import Outcome, complete, denied, unavailable
-from nora.people.domain.sessions import StrongProofs
 
 
 class FakeSessionAuthority:

@@ -6,14 +6,18 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from nora.domain.authentication import OpenedSession
+from nora.domain.authentication import (
+    HeldProof,
+    OpenedSession,
+    ProofCeremony,
+    ProofKind,
+)
 from nora.domain.managed import Outcome, complete, denied, unavailable
-from nora.people.domain.proofs import HeldProof, ProofCeremony, ProofKind
 
 
 class FakeProofAuthority:
     """Proofs by the identity that holds them. No device can be shown to it, so every ceremony
-    is refused; `tests/integration/test_own_proofs_ory.py` runs those against Kratos."""
+    is refused."""
 
     def __init__(self) -> None:
         self.by_holder: dict[str, list[HeldProof]] = {}

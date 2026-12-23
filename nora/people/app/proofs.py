@@ -22,7 +22,12 @@ from nora.domain.api import (
     OperationAnswer,
     OperationOutcome,
 )
-from nora.domain.authentication import OpenedSession
+from nora.domain.authentication import (
+    HeldProof,
+    OpenedSession,
+    ProofCeremony,
+    ProofKind,
+)
 from nora.domain.changes import Change, own_change
 from nora.domain.managed import (
     OperationConflictError,
@@ -51,10 +56,7 @@ from nora.people.app.proof_records import (
 from nora.people.app.session_operations import ManagementOperation
 from nora.people.app.sign_in import CodeSignIn
 from nora.people.domain.proofs import (
-    HeldProof,
     ProofAuthority,
-    ProofCeremony,
-    ProofKind,
     options_for,
     owner_checked,
     owner_checked_at_creation,
@@ -153,9 +155,7 @@ class OwnProofs:
     async def _kept(
         self, ceremony: str, assertion: Mapping[str, Any], *, person_id: str | None = None,
     ) -> tuple[Outcome, OpenedSession | None]:
-        """The session that Kratos opens for the passkey's answer, if it is an active person's,
-        `person_id`'s when given, the passkey still counts, and no other request had this answer.
-        Else it is ended."""
+        """The session the passkey's answer opens, ended again when `_check` refuses it."""
         outcome, opened = await self._proofs.sign_in(ceremony, assertion)
         if opened is None:
             return outcome, None
@@ -258,8 +258,7 @@ class OwnProofs:
         return await self._proved(caller, strong=True, check=_check)
 
     async def _second_factor_shown(self, owner: str, code: str) -> Outcome:
-        """Under the person's lock, so tries are counted one after the other. A try counts, and
-        a code is used up, only once Kratos has answered."""
+        """Under the person's lock: tries count one by one, and only once Kratos answered."""
         outcome, held = await held_by(self._bindings, self._proofs, owner)
         if held is None:
             return outcome

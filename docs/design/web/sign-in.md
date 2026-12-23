@@ -116,6 +116,18 @@ Everything else Kratos offers a person, including registering, editing the recor
 attaching a provider account, is closed. Attaching an account is a [link](../identity/linking.md), which needs both
 holders; a settings page that could do it alone would go around that consent.
 
+## The way back
+
+Whoever has to sign in first goes on to the page they came for, with what its address asked of it.
+The sign-in page's own address carries that way, so it holds ids and never a name, and only
+a page of this portal is followed from it. The sign-in page takes the place of the page that could
+not open, and is itself replaced once somebody is in, so Back leads to neither.
+Whoever comes after somebody who left on purpose begins at the first page. A session that ended by
+itself while a page was open says so on every open page of the device, and leads each back to where it was.
+
+While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
+account. It goes once it is used.
+
 ## The session
 
 - It is checked on every request, with the identity's state. Suspending someone,
@@ -141,6 +153,10 @@ passkey proves themselves again with it; for one who has not, a
 [sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
 that would do for this person at this door; it is never waived because the check could not be made. What was
 asked is not recorded until then, so the same request is sent again after the proof.
+
+Every way of proving it opens a session, which may be somebody else's. So the page goes on only once
+Nora says that it is still the same person. When she names another, or keeps silent, the page is
+nobody's and nothing is done. Where she kept silent, the person is told so once the page is theirs again.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
 the phone receives it.

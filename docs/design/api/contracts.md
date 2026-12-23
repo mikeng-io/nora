@@ -50,30 +50,31 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | threads, claims, situations, holdings | none | memory |
-| | lessons, read by the operator | none | memory |
-| | messages, rooms as a reader sees them | none | conversation |
-| `intake` | | message, pick, approval | conversation |
-| | | stop, dispute, forget, correction | memory |
-| | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from) | media |
-| | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
-| `presence` | positions, stays, trips, places, time together | none | location |
-| | activity | none | people |
-| `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
-| | exports, what the computer made | none | computer |
-| | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), [proofs](../web/sign-in.md#passkeys-and-the-second-factor), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, add or remove a proof, turning [recognition](../media/recognition.md#boundaries) or [social reading](../identity/identity.md#social-consent) off or on | people |
-| | admission projections, each read only by the bridge of its account | none | people |
-| `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
+| `graph` | `threads`, `claims`, `situations`, `holdings` | none | memory |
+| | `lessons`, read by the operator | none | memory |
+| | `messages`, `rooms` as a reader sees them | none | conversation |
+| `intake` | | `message`, `pick`, `approval` | conversation |
+| | | `stop`, `dispute`, `forget`, `correction` | memory |
+| | | `name_reference`, `refuse_reference` and `remove_reference`, of a face or thing in a [reference](../media/recognition.md#where-references-come-from) | media |
+| | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
+| `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |
+| | `activity` | none | people |
+| `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
+| | `exports`, what the computer made | none | computer |
+| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| `management` | `identities`, `accounts`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `rooms`, `resources`, `statements`, `subjects` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
+| | `admission-projections`, each read only by the bridge of its account | none | people |
+| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `doctrine`, `queues` | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
-| `music` | lists, one for a unit; songs, with their loudness; the sound of a song on the caller's list | add, go past, pause, resume, put next, remove, play on a device, stop on it, report | music |
+| `music` | `lists`, one for a unit; `songs`, with their loudness; the sound of a song on the caller's list, under its [blob key](conventions.md#paths-and-methods) | `add`, `go_past`, `pause`, `resume`, `put_next`, `remove`, `play_on` a device, `stop_on` it, `report` | music |
 | `computer` | sessions, commands, files, exports | run, write, browse, import, export, cancel | computer |
 
-This table names the sets; the [contract document](conventions.md#versions) holds each
-one's exact name and shape.
+In a contract that people call, a name in code type is the word the path, the notices, the
+queries and the operations use, by the [rules for names](conventions.md#names). The [contract
+document](conventions.md#versions) holds each one's shape.
 
 ## Reading
 
@@ -106,6 +107,11 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
+- *Installations* has one item, the same for every person signed in: what this installation
+  offers and allows, such as the zone its days are in and how far back the map goes. What is
+  switched off is empty. It names no setting, host or version, and never says whether a
+  credential is there. Ways to sign in are read before anybody is signed in, so they are a
+  [sign-in step](conventions.md#paths-and-methods) and not here.
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those

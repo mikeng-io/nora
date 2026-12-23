@@ -617,12 +617,12 @@ class IdentityAccess:
         return (canonical, *await self._bindings.former_persons(canonical))
 
     async def _opted_out(self, ids: tuple[str, ...]) -> bool:
-        """Refuse social reads when any retained identity opts out or cannot answer. A former id
-        the registry never held keeps no preference, so the person's own recorded on decides."""
+        """Refuse social reads when any retained identity opts out or cannot answer."""
         for external_id in ids:
             outcome, traits = await self._registry.identity_traits(
                 external_id=external_id
             )
+            # An id the registry never held leaves it to what the person chose themselves.
             if (external_id != ids[0] and outcome.status is OutcomeStatus.DENIED
                     and await self._bindings.operation(social_choice_id(ids[0])) is not None):
                 continue

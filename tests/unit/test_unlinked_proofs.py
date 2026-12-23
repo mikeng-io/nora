@@ -17,6 +17,9 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
+from nora.domain.authentication import (
+    HeldProof,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -30,7 +33,9 @@ from nora.domain.managed import (
 from nora.domain.management import Actor, ActorKind, Operation, Target, TargetKind, Unlink
 from nora.people import ManagedServices
 from nora.people.app.proof_records import mark_used
-from nora.people.domain.proofs import ALONE, HeldProof
+from nora.people.domain.proofs import (
+    ALONE,
+)
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,

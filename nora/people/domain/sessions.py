@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from nora.domain.authentication import ConsentRequest, IssuedToken, OpenedSession, PersonSession
+from nora.domain.authentication import (
+    ConsentRequest,
+    IssuedToken,
+    OpenedSession,
+    PersonSession,
+    StrongProofs,
+)
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
-
-
-@dataclass(frozen=True)
-class StrongProofs:
-    """The kinds of strong proof one identity has set up: `passkey`, `second_factor`, or the
-    authority's own name for one no step here takes. An inactive identity signs nobody in."""
-
-    kinds: frozenset[str] = frozenset()
-    active: bool = True
 
 
 @runtime_checkable

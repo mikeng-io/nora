@@ -29,6 +29,7 @@
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
 | API conventions |  |  | [design/api/conventions.md](design/api/conventions.md) |
 | API doors | the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
+| API names | the one word every contract uses for the same thing, in paths, filters, fields and operations |  | [design/api/conventions.md](design/api/conventions.md) |
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |

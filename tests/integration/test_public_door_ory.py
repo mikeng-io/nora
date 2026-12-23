@@ -65,7 +65,7 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
 
         status, portal = await world.get("/v1/graph/messages?room=portal", headers=world.headers)
         assert (status, [(m["text"], m["answer"]) for m in portal["payload"]["items"]]) == (
-            200, [("in the portal", {"state": "waiting"})])
+            200, [("in the portal", {"state": "waiting", "step": None})])
 
         status, managed = await world.get("/v1/management/resources", headers=world.headers)
         assert (status, [r["name"] for r in managed["payload"]["items"]]) == (200, ["Family"])

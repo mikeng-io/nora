@@ -606,9 +606,7 @@ async def test_a_persons_lock_keeps_their_changes_apart_and_nobody_elses(store: 
     await asyncio.gather(*(change("person-ada") for _ in range(6)))
     async with (asyncio.timeout(10), store.person_lock("person-ada"),
                 store.person_lock("person-bea"), store.mutation()):
-        await store.record_operation(OperationRecord(
-            "generated-beside", "grant_access", OperationJournalState.COMPLETE,
-            MappingProxyType({})))
+        assert await store.operation("generated-beside") is None
 
 
 async def test_mutation_gate_release_preserves_committed_saga_steps(store: _Store):

@@ -554,8 +554,7 @@ class LinkPublicationService:
         return await self._publish(record, link, plan, _utcnow())
 
     async def _resume_unlink(self, record: OperationRecord) -> Outcome:
-        """A journaled unlink replays: binding -> sessions -> binding-absent read-back; the
-        proofs are left to `finish_left`."""
+        """Replay binding, sessions and the read-back; proofs are left to `finish_left`."""
         snapshot = dict(record.snapshot)
         ident = _ident_from(snapshot["account"])
         person = await self._bindings.canonical_person(

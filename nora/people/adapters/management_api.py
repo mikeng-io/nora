@@ -64,7 +64,7 @@ class IdentityItem(BaseModel):
     elsewhere it is absent."""
 
     id: str
-    display_name: str
+    name: str
     recognition: RecognitionItem | None = None
     social_reading: SocialReadingItem | None = Field(
         default=None, description="Null when it could not be read just now: neither off nor on. "
@@ -136,7 +136,7 @@ def _project_identity(
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
     social = None if social_read is None else SocialReadingItem(
         state="on" if social_read else "off")
-    return IdentityItem(id=person.person_id, display_name=person.display_name,
+    return IdentityItem(id=person.person_id, name=person.display_name,
                         recognition=shown, social_reading=social)
 
 

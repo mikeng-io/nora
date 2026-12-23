@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
-import { face, hue, HUES, looks } from "./looks";
+import { en } from "../i18n/en";
+import { COLOURS, DRAWN, EYES, face, hue, HUES, looks, MOUTHS, SHAPES } from "./looks";
 
 afterEach(() => looks.set(new Map()));
 
@@ -35,4 +36,21 @@ test("a face carries only its drawing, and its eyes can move apart from it", () 
   const svg = face("person-a", undefined, "x");
   expect(svg).not.toMatch(/<metadata|<script|\son\w+=/);
   expect(svg).toMatch(/<g class="eyes"><use[^>]*component="eyes"/);
+});
+
+test("every word Nora keeps a look in draws its own part, and has a name", () => {
+  const drawn = (svg: string, part: string) => new RegExp(`x-${part}-(\\w+)-`).exec(svg)?.[1];
+  const parts = [["shape", SHAPES, "face"], ["eyes", EYES, "eyes"], ["mouth", MOUTHS, "mouth"]] as const;
+  for (const [chosen, all, part] of parts) {
+    const seen = all.map((word) => drawn(face("person-a", { hue: null, shape: null, eyes: null, mouth: null, [chosen]: word }, "x"), part));
+    expect(seen).toEqual(all.map((word) => (DRAWN as Partial<Record<string, string>>)[word] ?? word));
+    expect(new Set(seen).size).toBe(all.length);
+    for (const word of all) expect(en).toHaveProperty([`look.${chosen}.${word}`]);
+  }
+  // Each word of the drawing that is spelled otherwise comes from one word of Nora's only.
+  const own: readonly string[] = [...SHAPES, ...EYES, ...MOUTHS];
+  expect(Object.keys(DRAWN).filter((word) => !own.includes(word))).toEqual([]);
+  expect(new Set(Object.values(DRAWN)).size).toBe(Object.keys(DRAWN).length);
+  expect(COLOURS).toHaveLength(HUES.length);
+  for (const colour of COLOURS) expect(en).toHaveProperty([`look.colour.${colour}`]);
 });

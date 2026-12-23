@@ -5,46 +5,17 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from nora.domain.authentication import OpenedSession
+from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.managed import Outcome
 
-ProofKind = Literal["passkey", "second_factor"]
 #: In place of an account: the proof stands on its own and goes with no unlink.
 ALONE = "alone"
 #: Where the authenticator's flags stand in its signed data, and the one that says it checked
 #: its owner by a face, a finger or a PIN rather than by a touch.
 _FLAGS_AT, _OWNER_CHECKED = 32, 0x04
-
-
-@dataclass(frozen=True)
-class HeldProof:
-    """One strong proof a person has set up. `label` is their own word for it, else what holds
-    it where its maker says; `account` is the one it was added through, None when unknown.
-    `holder` is the identity that has it, and `usable` whether that one is active."""
-
-    id: str
-    kind: ProofKind
-    label: str | None
-    added_at: datetime
-    account: str | None = None
-    holder: str = ""
-    usable: bool = True
-
-
-@dataclass(frozen=True)
-class ProofCeremony:
-    """One ceremony waiting for the person's device: WebAuthn's options for a passkey, or the
-    secret to put into an app for a second factor."""
-
-    id: str = field(repr=False)
-    options: Mapping[str, Any] | None = field(default=None, repr=False)
-    secret: str | None = field(default=None, repr=False)
-    qr: str | None = field(default=None, repr=False)
 
 
 class ProofAuthority(Protocol):

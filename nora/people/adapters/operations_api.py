@@ -121,7 +121,8 @@ class RemoveProofOperation(_OwnChoice):
     """Typed request body for `remove_proof`: the subject is one of the asking person's proofs."""
 
     kind: Literal["remove_proof"]
-    subject: Annotated[str, Field(pattern=r"^[a-z_]{1,32}:[0-9a-f]{12}$")]
+    subject: Annotated[str, Field(
+        pattern=r"^[a-z_]{1,32}:[0-9a-f]{12}$", max_length=128)]
 
 
 ManagementKind = Literal[

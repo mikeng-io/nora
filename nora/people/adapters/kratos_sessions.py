@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from nora.domain.authentication import OpenedSession, PersonSession
+from nora.domain.authentication import (
+    OpenedSession,
+    PersonSession,
+    StrongProofs,
+)
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
-from nora.people.domain.sessions import SessionAuthority, SessionOpener, StrongProofs
+from nora.people.domain.sessions import (
+    SessionAuthority,
+    SessionOpener,
+)
 
 #: Kratos's names for the kinds of strong proof Nora has a step for.
 _PROOF_KINDS = {"passkey": "passkey", "totp": "second_factor"}

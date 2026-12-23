@@ -306,7 +306,7 @@ gaps of the past are told as `unknown`.
 |---|---|
 | unset | rows are never removed; it tells of up to 90 days |
 | 90 or more | the same 90 days, and the table stops growing |
-| fewer than 90 | each sweep moves a part's `recorded_since` up; nothing is said of the days before it, neither that a part worked nor that it did not |
+| fewer than 90 | each sweep moves a part's `first_recorded_at` up; nothing is said of the days before it, neither that a part worked nor that it did not |
 
 ## Model endpoints
 
@@ -439,6 +439,8 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
   mean that.
 - **On an EC2 instance,** name `169.254.169.254` in `NO_PROXY` when `HTTP_PROXY` is set. The
   library asks for the instance's role through that proxy otherwise.
+
+[A CloudFormation stack](../../deploy/aws/README.md) makes the bucket and both sets of rights described here.
 
 What the role needs, and nothing else:
 
