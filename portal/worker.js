@@ -49,10 +49,13 @@ addEventListener("push", (e) => e.waitUntil((async () => {
   await registration.showNotification(title, { body, tag: "nora", renotify: true, icon: "/icons/icon-192.png" });
 })()));
 
+/** Where there is no conversation: a file in a tab of its own, and what is read without signing in. */
+const NO_TALK = /^\/(v1|sign-in|approve|privacy|terms)(\/|$)/;
 addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil((async () => {
-    const [open] = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    const all = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    const open = all.find(({ url }) => !NO_TALK.test(new URL(url).pathname));
     if (!open) return clients.openWindow("/?talk");
     open.postMessage("talk");
     return open.focus();

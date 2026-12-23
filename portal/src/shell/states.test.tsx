@@ -112,7 +112,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
-    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: YOURS },
+    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: YOURS.toSpliced(2, 0, "Which devices are told") },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,

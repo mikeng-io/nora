@@ -1,7 +1,7 @@
 // Records a voice note. The microphone is asked for when somebody presses for it, and let go of as soon as it ends.
 import type { MessageKey } from "../i18n";
 import { store } from "../shell/store";
-import { bringFiles, type Limits } from "./files";
+import { bringFiles, giveSeat, keepSeat, type Limits } from "./files";
 import { talk } from "./state";
 import { unsent } from "./unsent";
 
@@ -18,20 +18,23 @@ async function start(limits: Limits) {
   if (ending) return;
   const mine = ++asking, { who } = unsent.get();
   now.set(OFF);
+  keepSeat(mine);
   let heard: MediaStream;
   try {
     heard = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
     const { name } = e as Error;
+    giveSeat(mine);
     if (mine === asking) now.set({ ...OFF, why: name === "NotAllowedError" || name === "SecurityError" ? "talk.voiceDenied" : name === "NotFoundError" ? "talk.voiceNone" : "talk.voiceFailed" });
     return;
   }
-  const quiet = () => heard.getTracks().forEach((track) => track.stop());
+  const quiet = () => { giveSeat(mine); heard.getTracks().forEach((track) => track.stop()); };
   // They left, or closed the conversation, while the browser still asked.
   if (mine !== asking || ending || who !== unsent.get().who || !talk.open.get()) return quiet();
   let recorder: MediaRecorder;
   try {
     recorder = new MediaRecorder(heard);
+    recorder.start(1_000);
   } catch {
     quiet();
     return now.set({ ...OFF, why: "talk.voiceFailed" });
@@ -57,11 +60,10 @@ async function start(limits: Limits) {
     const type = (recorder.mimeType || parts[0]?.type || "audio/webm").split(";")[0]!;
     if (kept && taken && who === unsent.get().who) bringFiles([new File(parts, "", { type })], limits, true);
   };
-  recorder.start(1_000);
   now.set({ on: true, seconds: 0, why: null });
 }
 
-const end = (keep: boolean) => { asking++; if (ending) ending(keep); else now.set(OFF); };
+const end = (keep: boolean) => { asking++; if (ending) ending(keep); else { keepSeat(0); now.set(OFF); } };
 export const voice = { use: now.use, get: now.get, start, stop: () => end(true), drop: () => end(false) };
 
 // Nothing is recorded where nobody sees that it is, and nothing of somebody who left is kept.

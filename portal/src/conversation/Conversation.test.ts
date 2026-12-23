@@ -627,12 +627,13 @@ test("the files of a line stand in the order they were sent: pictures to enlarge
 function microphone(allow = true) {
   const track = { stop: vi.fn() }, ask = vi.fn(async () => { if (!allow) throw new DOMException("no", "NotAllowedError"); return { getTracks: () => [track] }; });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: ask } });
+  const held: (() => void)[] = [];
   vi.stubGlobal("MediaRecorder", class {
     state = "inactive"; mimeType = "audio/webm;codecs=opus"; ondataavailable = (_: { data: Blob }) => {}; onstop = () => {};
-    start() { this.state = "recording"; }
-    stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["said"]) }); this.onstop(); }
+    start() { if (more.broken) throw new DOMException("no", "NotSupportedError"); this.state = "recording"; }
+    stop() { this.state = "inactive"; const end = () => { this.ondataavailable({ data: new Blob(["said"]) }); this.onstop(); }; if (more.slow) held.push(end); else end(); }
   });
-  return { ask, track };
+  return { ask, track, /** What a browser that takes its time hands over at last. */ hand: () => act(async () => held.splice(0).forEach((end) => end())) };
 }
 test("the microphone is asked for on a press alone, let go of at the end, and the note waits beside the words", async () => {
   more = TAKES;
@@ -668,4 +669,88 @@ test("a browser that keeps the microphone to itself is told of, and closing the 
   await act(async () => talk.open.set(false));
   expect(track.stop).toHaveBeenCalledOnce();
   expect(chosen(c).map(([name]) => name)).toEqual(["Voice note"]);
+});
+
+test("what is being said by somebody who leaves is given to nobody, and the microphone stops", async () => {
+  more = TAKES;
+  const { ask, track, hand } = microphone(), c = await page([]), { writtenBy } = await import("./unsent"), { talk } = await import("./state");
+  const record = async () => { await act(async () => { writtenBy("a"); talk.open.set(true); }); await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note")); await c.press(c.el, "Record a voice note"); };
+  const left = () => [chosen(c), Object.keys(localStorage).filter((key) => key.includes("/file/")), !!c.el.querySelector(".speaking")];
+  await record();
+  await act(async () => writtenBy("b"));
+  expect([track.stop.mock.calls.length, left()]).toEqual([1, [[], [], false]]);
+  // Finished before they left, and handed over by the browser only after.
+  more = { ...TAKES, slow: {} };
+  await record();
+  await c.press(c.el, "Finish the voice note");
+  await act(async () => writtenBy("b"));
+  await hand();
+  expect([track.stop.mock.calls.length, left()]).toEqual([2, [[], [], false]]);
+  // They left while the browser still asked.
+  let allow = () => {};
+  ask.mockImplementationOnce(() => new Promise((go) => { allow = () => go({ getTracks: () => [track] }); }));
+  await record();
+  await act(async () => writtenBy("b"));
+  await act(async () => allow());
+  expect([track.stop.mock.calls.length, left()]).toEqual([3, [[], [], false]]);
+});
+
+test("a note that is being recorded has its place among the files, a full tray offers none, and one that is finished is kept whatever came meanwhile", async () => {
+  more = TAKES;
+  microphone();
+  const c = await page([]), { choose: put } = await import("./unsent");
+  (await import("./state")).talk.open.set(true);
+  await choose(c, file("1.txt"));
+  await c.press(c.el, "Record a voice note");
+  await choose(c, file("2.txt"), file("3.txt"));
+  expect([chosen(c).map(([name]) => name), c.el.querySelector(".chosen > [role=alert]")!.textContent]).toEqual([["1.txt", "2.txt"], "Not added: 3.txt"]);
+  // Another page of theirs knows nothing of the recording.
+  await act(async () => put([{ key: "elsewhere", name: "4.txt", type: "", size: 1, voice: false }]));
+  await c.press(c.el, "Finish the voice note");
+  expect(chosen(c).map(([name]) => name)).toEqual(["1.txt", "2.txt", "4.txt", "Voice note"]);
+  expect(c.el.querySelector(".chosen")!.textContent).toContain("A message holds 3 files. Take off what is over.");
+  expect(c.buttons(c.el)).not.toContain("Record a voice note");
+  await c.press(c.el, "Take 4.txt off");
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  expect([c.el.querySelector(".chosen > p"), c.buttons(c.el).includes("Record a voice note")]).toEqual([null, false]);
+});
+
+test("a recording that cannot begin leaves no microphone on", async () => {
+  more = { ...TAKES, broken: {} };
+  const { track } = microphone(), c = await page([]);
+  (await import("./state")).talk.open.set(true);
+  await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
+  await c.press(c.el, "Record a voice note");
+  expect([track.stop.mock.calls.length, c.el.querySelector(".speaking [role=alert]")!.textContent]).toEqual([1, "The microphone could not be used. Another app may have it."]);
+});
+
+test("a name goes to Nora without the marks she refuses, and with a plain one where nothing is left", async () => {
+  more = TAKES;
+  const c = await page([]);
+  await choose(c, file("\u200e plan\u202e\u2066.pdf\n"), file("\u200f\u200e"));
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts[0]!.attachments!.map((a) => a.name)).toEqual(["plan.pdf", "File"]));
+  const { named } = await import("./files");
+  // Every one that Nora refuses (nora/conversation/adapters/portal_message.py), and none that belongs to a word or a picture.
+  const refused = [[0, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xd800, 0xdfff]].flatMap(([from, to]) => Array.from({ length: to! - from! + 1 }, (_, n) => from! + n));
+  expect(refused.filter((code) => named(`a${String.fromCharCode(code)}b`) !== "ab")).toEqual([]);
+  expect(["👩‍🚀 行山.png", "می‌خواهم.txt", "e\u0301.md"].map(named)).toEqual(["👩‍🚀 行山.png", "می‌خواهم.txt", "e\u0301.md"]);
+  expect([...named(`${"長".repeat(300)}.pdf`)]).toHaveLength(255);
+});
+
+test("while Nora is away the whole file is not sent to her every few seconds", async () => {
+  more = TAKES;
+  holds = (nth) => (nth < 5 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
+  const c = await page([]);
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); for (let n = 0; n < 5; n++) await new Promise((go) => setImmediate(go)); });
+  await choose(c, file("a.txt"));
+  await pass(0);
+  const seen = [puts.length];
+  for (const ms of [5_100, 5_100, 5_100, 20_100, 40_100]) { await pass(ms); seen.push(puts.length); }
+  vi.useRealTimers();
+  expect(seen).toEqual([1, 2, 2, 3, 4, 5]);
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
 });

@@ -1,18 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { Mic, Paperclip, RotateCw, Square, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { q } from "../api/queries";
 import { size } from "../documents/files";
 import { t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
-import { bringAgain, bringFiles, leftOut, pictured, soundOf, standing, thumbOf, trying, type Limits } from "./files";
+import { bringAgain, bringFiles, leftOut, pictured, soundOf, standing, thumbOf, trying, useLimits, type Limits } from "./files";
 import { calledAs, Face } from "./LineFiles";
 import { Sound } from "./Sound";
 import { takeOff, unsent } from "./unsent";
 import { canRecord, spelt, voice } from "./voice";
-
-/** What this Nora takes with a message; null while she takes no files or has not said. */
-export const useLimits = (): Limits | null => useQuery(q.installation).data?.payload?.items[0]?.uploads ?? null;
 
 const SAYS: Record<Exclude<ReturnType<typeof standing>, "held">, MessageKey> = {
   coming: "talk.file.coming", trying: "talk.file.trying", elsewhere: "talk.file.elsewhere", old: "talk.file.old",
@@ -53,6 +48,7 @@ export function Tray() {
           })}
         </ul>
       )}
+      {limits && files.length > limits.count && <p className="small danger" role="alert">{t("talk.file.tooMany", { most: limits.count })}</p>}
       {over.length > 0 && (
         <p className="small danger" role="alert">
           <span>{t("talk.file.leftOut", { names: over.map((name) => name || t("talk.voice")).join(t("join.list")) })}</span>
@@ -76,10 +72,15 @@ export function Clip({ limits }: { limits: Limits }) {
 
 /** Begins a voice note, and ends it: then it stands beside the words, to be heard, sent or taken off. */
 export function Speak({ limits }: { limits: Limits }) {
-  const { on } = voice.use();
-  if (!canRecord()) return null;
+  const { on } = voice.use(), { files } = unsent.use();
+  if (!canRecord() || (!on && files.length >= limits.count)) return null;
+  const stop = () => {
+    voice.stop();
+    // With the last file there can be, this button goes.
+    if (files.length + 1 >= limits.count) document.getElementById("say")?.focus({ preventScroll: true });
+  };
   return (
-    <button type="button" className="ib" data-on={on || undefined} onClick={() => (on ? voice.stop() : void voice.start(limits))} aria-label={t(on ? "talk.voiceStop" : "talk.voiceStart")} title={t(on ? "talk.voiceStop" : "talk.voiceStart")}>
+    <button type="button" className="ib" data-on={on || undefined} onClick={() => (on ? stop() : void voice.start(limits))} aria-label={t(on ? "talk.voiceStop" : "talk.voiceStart")} title={t(on ? "talk.voiceStop" : "talk.voiceStart")}>
       {on ? <Square className="i" aria-hidden="true" /> : <Mic className="i" aria-hidden="true" />}
     </button>
   );

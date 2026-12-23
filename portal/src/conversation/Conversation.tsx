@@ -14,7 +14,7 @@ import { Talked } from "../shell/drawings";
 import { Nothing, Waiting } from "../shell/states";
 import { atPresent, faults } from "../status/vitals";
 import { About, Composer } from "./Composer";
-import { bringFiles, takeBack } from "./files";
+import { bringFiles, takeBack, useLimits } from "./files";
 import { Going, LineFiles } from "./LineFiles";
 import { addresses } from "./lines";
 import { still } from "../thread/pace";
@@ -23,7 +23,6 @@ import { Rosette } from "../thread/Rosette";
 import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
 import { Seen } from "./seen";
-import { useLimits } from "./Tray";
 import { add, drop, point, say, unsent } from "./unsent";
 import { Working } from "./Working";
 

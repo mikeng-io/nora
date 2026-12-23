@@ -47,6 +47,8 @@ let lines: SaidLine[] = [
   line("h4", "nora", ago(24 * 10 + 1.88), "Then I'll leave it until you say."),
   line("h5", "person", ago(24 * 4 + 1), "can you put sunday's walk in one page, last time everyone asked me the same thing"),
   line("h6", "nora", ago(24 * 4 + 0.9), "Done. The way up, who brings what, and when you should be back down.", { card: card({ type: "Open", props: { kind: "document", id: "doc-hill" } }) }),
+  line("v1", "person", ago(24 * 3 + 1), "", { attachments: [file("file-tune", "voice", null, "audio/wav", 16_044)] }),
+  line("v2", "nora", ago(24 * 3 + 0.9), "I heard it: two notes and no words. Did you mean to say something?"),
   line("h7", "person", ago(24 * 2 + 3), "how many days in kyoto are still empty"),
   line("h8", "nora", ago(24 * 2 + 2.9), "Two of the five. Day three has only the tram, and day one is the river and an early night.", {
     card: card(
@@ -65,8 +67,6 @@ let lines: SaidLine[] = [
       { type: "Open", props: { kind: "thread", id: "thread-dinner" } },
     ),
   }),
-  line("v1", "person", ago(16.2), "", { attachments: [file("file-tune", "voice", null, "audio/wav", 16_044)] }),
-  line("v2", "nora", ago(16.1), "I heard it: two notes and no words. Did you mean to say something?"),
   line("l3", "person", ago(16), "remind me about the passport monday, not before"),
   line("l4", "nora", ago(15.99), "Monday at nine, with the form. Not a word before that."),
 ];

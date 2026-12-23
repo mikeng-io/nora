@@ -1,9 +1,12 @@
 // The files beside the words being typed. Each goes to Nora as soon as it is chosen, so that one
 // she cannot take is known before the message goes. Its bytes stay in this page's memory.
+import { useQuery } from "@tanstack/react-query";
 import { SignedOut, type Schemas } from "../api/client";
 import { upload } from "../api/uploads";
 import { askAgain, certain } from "../shell/session";
 import { store } from "../shell/store";
+import { q } from "../api/queries";
+import { t } from "../i18n";
 import { useNow } from "../now";
 import { choose, markFile, takeOff, unsent, type Chosen } from "./unsent";
 
@@ -25,12 +28,19 @@ export function standing(file: Chosen): "held" | "coming" | "trying" | "elsewher
   if (file.held) return Date.now() - file.held > KEPT ? "old" : "held";
   return !bytes.has(file.key) ? "elsewhere" : trying.get().has(file.key) ? "trying" : "coming";
 }
-/** Whether Nora has every file there is beside the words, so that they can go. */
+/** What this Nora takes with a message; null while she takes no files or has not said. */
+export const useLimits = (): Limits | null => useQuery(q.installation).data?.payload?.items[0]?.uploads ?? null;
+/** Whether Nora has every file there is beside the words, and a message holds that many, so that they can go. */
 export function useAllHeld(): boolean {
-  const { files } = unsent.use();
+  const { files } = unsent.use(), limits = useLimits();
   useNow();
-  return files.every((f) => standing(f) === "held");
+  return files.length <= (limits?.count ?? Infinity) && files.every((f) => standing(f) === "held");
 }
+
+/** The recording under way, by its number: its note is one of the files already. */
+let seat = 0;
+export const keepSeat = (recording: number) => { seat = recording; };
+export const giveSeat = (recording: number) => { if (seat === recording) seat = 0; };
 
 export const thumbOf = (key: string) => bytes.get(key)?.thumb;
 export function soundOf(key: string): string | undefined {
@@ -60,24 +70,28 @@ const setTrying = (key: string, on: boolean) => { const all = new Set(trying.get
 let line: Promise<unknown> = Promise.resolve();
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const mine = line.then(work); line = mine.catch(() => {}); return mine; };
 
+const SOON = 5_000, SELDOM = 2 * 60_000;
 /** Sends one file until Nora has it or says that she will not. */
 async function bring(key: string) {
   const { file, left } = bytes.get(key)!;
+  let wait = SOON;
   while (!left.signal.aborted) {
     const done = await inTurn(async () => {
       if (left.signal.aborted) return null;
-      const whole = await file.arrayBuffer().catch(() => null);
-      if (!whole) return { outcome: "unread" } as const;
       const { who } = unsent.get();
-      return who !== null && navigator.onLine && (await certain()) && who === unsent.get().who ? upload(who, key, whole, left.signal) : null;
-    }).catch((e) => { if (e instanceof SignedOut && !left.signal.aborted) askAgain(); return null; });
+      if (who === null || !navigator.onLine || !(await certain()) || who !== unsent.get().who) return null;
+      const whole = await file.arrayBuffer().catch(() => null);
+      return whole ? upload(who, key, whole, left.signal) : { outcome: "unread" } as const;
+    }).catch((e) => { if (e instanceof SignedOut && !left.signal.aborted) askAgain(); return { outcome: "unavailable" } as const; });
     if (left.signal.aborted) break;
     if (done && done.outcome !== "unavailable") {
       markFile(key, done.outcome === "held" ? { held: Date.now(), type: done.type } : { fault: done.outcome });
       break;
     }
     setTrying(key, true);
-    await pause(5_000, left.signal);
+    // Each try sends the whole file, so a Nora who is away is asked less and less often.
+    await pause(done ? wait : SOON, left.signal);
+    if (done) wait = Math.min(wait * 2, SELDOM);
   }
   setTrying(key, false);
 }
@@ -94,17 +108,20 @@ async function shrink(key: string, file: Blob) {
   } catch { /* A picture that this browser cannot draw is shown by its name. */ }
 }
 
-/** The longest name Nora takes, with its ending kept. */
-function named(name: string): string | null {
+/** What Nora takes in no name: control characters, halves of a character, and marks that turn the direction of the text around them. */
+const UNSEEN = /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\p{Cs}]/gu;
+/** A name as Nora takes it: without what nobody sees, no longer than she allows and with its ending kept. */
+export function named(raw: string): string {
+  const name = raw.replace(UNSEEN, "").trim() || t("file.other");
   const all = [...name], end = [...(/\.[^.]{1,12}$/.exec(name)?.[0] ?? "")];
-  return (all.length <= 255 ? name : all.slice(0, 255 - end.length).concat(end).join("")) || null;
+  return all.length <= 255 ? name : all.slice(0, 255 - end.length).concat(end).join("");
 }
 
-/** Takes files in the order they were chosen, as many as a message holds. */
+/** Takes files in the order they were chosen, as many as a message holds. A voice note is there nowhere else, so it is always taken. */
 export function bringFiles(files: readonly File[], limits: Limits, voice = false) {
   if (unsent.get().who === null) return;
-  const room = Math.max(0, limits.count - unsent.get().files.length);
-  leftOut.set(files.slice(room).map((f) => f.name));
+  const room = voice ? files.length : Math.max(0, limits.count - unsent.get().files.length - (seat ? 1 : 0));
+  leftOut.set(files.slice(room).map((f) => named(f.name)));
   for (const file of files.slice(0, room)) {
     const key = crypto.randomUUID(), type = file.type.split(";")[0]!;
     const fault = file.size > limits.size ? "large" as const : file.size === 0 ? "empty" as const : limits.media_types && !limits.media_types.includes(type) ? "refused" as const : undefined;

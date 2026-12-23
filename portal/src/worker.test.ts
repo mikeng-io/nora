@@ -40,7 +40,7 @@ test("what the API gives to be opened is never answered with the app", async () 
 });
 
 /** The worker on a device: what it shows, which pages are open, and what it sends to Nora. */
-function device({ words = null as object | null, open = [] as { postMessage: () => void; focus: () => void }[], devices = [] as object[] } = {}) {
+function device({ words = null as object | null, open = [] as { url: string; postMessage: () => void; focus: () => void }[], devices = [] as object[] } = {}) {
   const heard: Record<string, (e: object) => void> = {}, shown: unknown[][] = [], sent: unknown[] = [];
   const caches = { match: async (of: string, { cacheName }: { cacheName: string }) => (words && of === "/notice" && cacheName === "notice" ? new Response(JSON.stringify(words)) : undefined), open: async () => ({}), keys: async () => [] };
   const clients = { matchAll: async () => open, openWindow: vi.fn() };
@@ -62,9 +62,14 @@ test("a notice says the same fixed words whatever came with it, in the language 
 });
 
 test("a notice that is pressed leads to the conversation, in the page that is open or in a new one", async () => {
-  const page = { postMessage: vi.fn(), focus: vi.fn() }, there = device({ open: [page] }), none = device(), notification = { close: vi.fn() };
+  const at = (path: string) => ({ url: `https://nora.example${path}`, postMessage: vi.fn(), focus: vi.fn() });
+  const [file, page] = [at("/v1/files/blobs/a"), at("/threads/a")], there = device({ open: [file, at("/sign-in"), page] }), none = device(), notification = { close: vi.fn() };
   await there.tell("notificationclick", { notification });
   expect([page.postMessage.mock.calls, page.focus.mock.calls.length, there.clients.openWindow.mock.calls.length, notification.close.mock.calls.length]).toEqual([[["talk"]], 1, 0, 1]);
+  expect(file.postMessage).not.toHaveBeenCalled();
+  const onlyFile = device({ open: [file] });
+  await onlyFile.tell("notificationclick", { notification });
+  expect([file.focus.mock.calls.length, onlyFile.clients.openWindow.mock.calls]).toEqual([0, [["/?talk"]]]);
   await none.tell("notificationclick", { notification });
   expect(none.clients.openWindow).toHaveBeenCalledWith("/?talk");
 });
