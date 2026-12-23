@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.documents import DocumentCursor, DocumentSummary, RevisionIn
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import DOCUMENT_REVISION, DOCUMENTS
 from nora.testing import FakeDocumentStore
 
@@ -51,7 +50,6 @@ async def store_and_clock(_pg_engine_scope: Any, request: pytest.FixtureRequest)
         await store.aclose()
     else:
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         engine = create_sql_engine(clean_pg_url)
         store = SqlDocumentStore(engine)
 
@@ -256,7 +254,6 @@ async def _open_revision(writer: AsyncConnection, doc_id: UUID) -> None:
 async def test_a_walk_cannot_start_while_a_revision_may_still_commit(
     _pg_engine_scope: Any, clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     rooms = frozenset({ROOM_A})
@@ -284,7 +281,6 @@ async def test_a_walk_cannot_start_while_a_revision_may_still_commit(
 async def test_an_unrelated_open_revision_never_gives_a_falsely_short_list(
     _pg_engine_scope: Any, clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     rooms = frozenset({ROOM_A})

@@ -6,7 +6,6 @@ from nora.app.place_backfill import backfill_places
 from nora.domain.ports import PlaceArea
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
-from nora.infra.sql.migrations_runner import run_migrations
 
 _AREA = PlaceArea(district="旺角 / Mong Kok", city="九龍 / Kowloon")
 
@@ -25,7 +24,6 @@ async def test_a_cached_geocodes_area_is_screened_before_it_is_written(clean_pg_
     """The R-28 screen a venue's areas pass also stands before the geocode
     cache: an area name that reads as a coordinate is dropped, and the rest
     is written."""
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     cache = SqlGeocodeCacheStore(engine)
     await cache.put(lat_rounded=1.0, lng_rounded=2.0, address="cached")

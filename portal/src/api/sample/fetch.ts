@@ -1,15 +1,18 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { sampleDay } from "./days";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { holderList, resourceList, statementList } from "./manage";
+import { changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
+import { samplePlaces } from "./days";
+import type { components } from "../contract.gen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -20,6 +23,17 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
+/** What a thing somebody asks about is called now, as Nora reads it back. */
+async function named({ kind, id }: components["schemas"]["About"]): Promise<string | null> {
+  switch (kind) {
+    case "thread": return sampleThreads().find((th) => th.id === id)?.text ?? null;
+    case "person": return Object.values(people).find((p) => p.id === id)?.name ?? null;
+    case "place": return samplePlaces().find((p) => p.id === id)?.name ?? null;
+    case "document": return merged.documentItem(id)?.payload?.title ?? null;
+    case "row": return (await told()).holding(id)?.text ?? null;
+  }
+}
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
@@ -34,9 +48,13 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
-    const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
-    return paged(holderList(within, { named: words, cursor, limit }));
+    const { collection, within, words, cursor, limit } = (await r.json()) as { collection: "subjects" | "people"; within: string; words: string; cursor: string | null; limit: number };
+    return paged((collection === "people" ? peopleList : holderList)(within, { named: words, cursor, limit }));
   }],
+  // The sample's days are made on this device's own clock, so that is the one it names.
+  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400 }], "id")))],
+  ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],
@@ -53,6 +71,10 @@ export const routes: [string, RegExp, Handler][] = [
     return json(found ? ok(found) : nothing());
   }],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
+  ["GET", /^\/v1\/presence\/(stays|trips|times-together)$/, (m, _r, url) => {
+    const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
+    return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
+  }],
   ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
@@ -80,7 +102,7 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as { id: string; kind: "message" } & Parameters<typeof sampleSay>[0] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
       const { id, unit, subject } = said;
@@ -90,7 +112,8 @@ export const routes: [string, RegExp, Handler][] = [
       if (done.outcome === "complete") { sampleState.hidden.add(subject); announce("you"); }
       return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
     }
-    const { line, at } = sampleSay(said);
+    const { about } = said;
+    const { line, at } = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
     return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],

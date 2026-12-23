@@ -7,14 +7,13 @@ has no per-medium embedding callback, so frames wait for the hard limit."""
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -49,26 +48,8 @@ KEEP, MAX = 7, 30
 
 
 @pytest.fixture(scope="module")
-def _db(pg_admin: Any, pg_template: str) -> Iterator[str]:
-    dbname = "t_story_media_expiry_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = %s AND pid <> pg_backend_pid()", (pg_template,),
-        )
-        conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    try:
-        yield (
-            f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-            f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-        )
-    finally:
-        with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 class Clock:

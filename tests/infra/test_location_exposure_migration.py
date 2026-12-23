@@ -1,6 +1,5 @@
 """Registration assigns location exposure to legacy rollups."""
 
-import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.engine import create_sql_engine
@@ -9,8 +8,6 @@ from nora.memory.adapters.stored_row_registration import SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows
 from tests.infra.test_aggregate_registration import _rollup_registration
 from tests.infra.test_register_stored_rows import _legacy_fixture, _snapshots
-
-pytestmark = pytest.mark.fresh_database
 
 _ROLLUPS = (ROLLUP_COLOCATION, ROLLUP_OUTING)
 

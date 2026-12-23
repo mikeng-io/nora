@@ -35,23 +35,68 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
 }, 60_000);
 
+test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+    await act(async () => void (await router.navigate({ to: to as never })));
+    await vi.waitFor(() => act(async () => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
+  }
+}, 60_000);
+
+test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
+  const at = () => [location.pathname, document.activeElement?.tagName, document.activeElement?.textContent];
+  await go("/settings");
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
+  const entry = box.querySelector<HTMLElement>(".rail a")!;
+  entry.focus();
+  await go("/status");
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
+  entry.focus();
+  await go("/you", true);
+  await vi.waitFor(() => act(async () => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);
+  expect(document.activeElement).toBe(entry);
+  // The first stop of the whole page goes past the menu.
+  const skip = box.querySelector<HTMLElement>("button, a")!;
+  expect(skip.textContent).toBe("Skip to the page");
+  await act(async () => skip.click());
+  expect(at()).toEqual(["/you", "H1", "Ines"]);
+}, 60_000);
+
 test("what a page does not take from its address never reaches it", async () => {
-  for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"]] as const) {
+  for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"], ["/you?view=x", "view"]] as const) {
     const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));
     expect([to, (matches.at(-1)!.search as Record<string, unknown>)[name]]).toEqual([to, undefined]);
   }
+  // Each names what it takes also when it holds nothing, or the router would lay the address as it came over it.
+  const taking = Object.values(router.routesById).flatMap(({ id, options }) => (typeof options.validateSearch === "function" ? [[id, options.validateSearch as (s: object) => object] as const] : []));
+  expect(taking.length).toBeGreaterThan(8);
+  expect(taking.filter(([, take]) => !Object.keys(take({})).length).map(([id]) => id)).toEqual([]);
 });
 
 test("the side of You that is open is in its address, and one that does not exist is what she believes", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=radio][aria-checked=true]")?.textContent];
-  for (const [view, side] of [["control", "Yours to control"], ["else", "What she believes"]]) {
+  for (const [view, side, kept] of [["control", "Yours to control", "?view=control"], ["else", "What she believes", ""]]) {
     await act(async () => void (await router.navigate({ to: "/you", search: { view } as never })));
-    await vi.waitFor(() => act(async () => expect(at()).toEqual([`?view=${view}`, side])));
+    await vi.waitFor(() => act(async () => expect(at()).toEqual([kept, side])));
   }
   await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=radio]")].find((r) => r.textContent === "Yours to control")!.click());
   await vi.waitFor(() => act(async () => expect(at()).toEqual(["?view=control", "Yours to control"])));
 });
+
+test("the row about signing out leads to where one can", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  await act(async () => void (await router.navigate({ to: "/settings" })));
+  const row = () => [...box.querySelectorAll<HTMLElement>(".row1")].find((r) => r.textContent!.startsWith("Signing out"))?.querySelector("a");
+  await vi.waitFor(() => act(async () => expect(row()).toBeTruthy()), SLOW);
+  await act(async () => row()!.click());
+  await vi.waitFor(() => act(async () => {
+    const leave = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign out");
+    expect([router.state.location.searchStr, !!leave && !leave.closest("[hidden]")]).toEqual(["?view=control", true]);
+  }), SLOW);
+}, 60_000);
 
 // Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
 test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {

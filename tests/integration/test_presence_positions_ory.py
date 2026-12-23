@@ -51,7 +51,6 @@ from nora.domain.resource_registry import Conversation
 from nora.infra.presence_circles import HttpCircleObservations
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_RESTORE_REVOCATION
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_FIXES
 from nora.obs.health import serve
@@ -550,7 +549,6 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     exporter = InMemorySpanExporter()
     provider = TracerProvider()

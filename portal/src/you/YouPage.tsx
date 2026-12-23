@@ -2,10 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
 import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
-import { refers } from "../api/messages";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -15,7 +14,8 @@ import { Spool } from "../shell/icons";
 import { withProof } from "../shell/proof";
 import { Avatar, nameOf } from "../shell/people";
 import { useUnits } from "../threads/data";
-import { Nothing, Waiting } from "../shell/states";
+import { First } from "../shell/First";
+import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { Control } from "./Control";
@@ -54,16 +54,37 @@ export function YouPage({ view, show }: { view: View; show: (view: View) => void
 }
 
 function Believed() {
-  const { units, again, answered, error } = useUnits();
+  const { units, again, answered, complete, error } = useUnits();
+  /** The groups in which she believes nothing. Only where that is all of them the page is empty. */
+  const [bare, setBare] = useState<ReadonlySet<string>>(new Set());
+  const tell = useCallback((unit: string, none: boolean) => setBare((was) => (was.has(unit) === none ? was : new Set(none ? [...was, unit] : [...was].filter((u) => u !== unit)))), []);
+  const empty = (answered || again) && complete && units.every((u) => bare.has(u.id));
   return (
     <>
       <ReadNotice error={error} what={t("read.beliefs")} />
       {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
-      {answered && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
-      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
+      {empty && <Unknown />}
+      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? u.rooms.join(" · ") : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
+      {answered && !complete && <p className="small soft">{t("read.partly")}</p>}
     </>
   );
 }
+
+/** How a belief of each kind is tied, as in the graph: whole, with a hole, and an open loop. */
+const TIED = [<circle key="told" cx="20" cy="20" r="11" />, <circle key="worked" className="holed" cx="20" cy="20" r="8.5" />, <path key="guess" className="loop" d="M0 20C10 20 12 24 18 27 27 31 32 22 27 15 21 8 11 12 12 20 13 28 26 28 40 20" />];
+
+/** Nora believes nothing about them yet: how she comes to, and the three kinds of it that will stand here. */
+const Unknown = () => (
+  <First of="you" title="you.noBeliefs">
+    <p className="soft">{t("you.noBeliefsBrings")}</p>
+    <ol className="kinds-to-come">{GROUPS.map((g, i) => (
+      <li key={g.how}>
+        <svg viewBox="0 0 40 40" aria-hidden="true">{TIED[i]}</svg>
+        <h3>{t(g.title)}</h3><p className="small soft">{t(g.note)}</p>
+      </li>
+    ))}<li className="tie" aria-hidden="true" /></ol>
+  </First>
+);
 
 type Claims = Schemas["claims.list"];
 /** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
@@ -79,18 +100,20 @@ function withKept(said: Claims, kept: Kept): Claims {
 }
 
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
-function Beliefs({ unit, named }: { unit: string; named: string | null }) {
+function Beliefs({ unit, named, none, tell }: { unit: string; named: string | null; none: ReactNode; /** Says whether there is nothing here, what the page kept included. */ tell: (unit: string, none: boolean) => void }) {
   const [kept, setKept] = useState<Kept>(new Map());
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
   // Once Nora's list was let go of, what the page kept of it goes too.
   const gone = claims.data === undefined;
   useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
+  const list = claims.data?.payload, bare = !gone && !list?.items.length && list?.complete !== false;
+  useLayoutEffect(() => tell(unit, bare), [tell, unit, bare]);
   /** Only a try that begins puts one there, so an answer brings back nothing that was let go of meanwhile. */
   const keep = (claim: Claim, wrong: boolean | null, begins: boolean) => setKept((was) => !begins && !was.has(claim.id) ? was : new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={none}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>
@@ -168,7 +191,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
               </li>
             ))}
           </ul>
-          {refers && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+          {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text! })}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("you.askWhy")}
           </button>}

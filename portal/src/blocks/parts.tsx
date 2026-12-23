@@ -4,7 +4,8 @@ import { remaining } from "../../../app/src/components/documents/countdown-time"
 import { inLanguage, parts as together, t, tn } from "../i18n";
 import { nowMs } from "../now";
 import { Digits } from "../shell/Digits";
-import { writtenDay } from "../time";
+import { calendar, writtenDay } from "../time";
+import { zone } from "../zone";
 import type { Props } from "./blocks";
 import { Inside, Level, Marked, Photo, Words } from "./shared";
 
@@ -74,14 +75,15 @@ export function Figure({ props }: { props: Props<"Figure"> }) {
   );
 }
 
-/** The time left, counted on this device to the event's own day in Hong Kong. */
+/** The time left, counted on this device to the event's own day on the installation's clock. */
 function Until({ date, time }: { date: string; time?: string | undefined }) {
   const [now, setNow] = useState(nowMs);
+  zone.use();
   useEffect(() => {
     const beat = setInterval(() => setNow(nowMs()), 30_000);
     return () => clearInterval(beat);
   }, []);
-  const left = remaining(date, time, now);
+  const left = remaining(date, time, now, calendar);
   const words = !left ? null
     : left.kind === "days" ? tn("block.days", left.days)
     : left.kind === "hours" ? t("block.hours", { hours: left.hours, minutes: left.minutes })

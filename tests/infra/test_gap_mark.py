@@ -59,7 +59,8 @@ async def test_an_input_without_a_stimulus_gets_the_one_it_would_have_had_live(
 ) -> None:
     await _Writer(engine, _registration()).write(source)
     live = await _raised(engine)
-    assert live or source == "nora_act_outcome", "a done act wakes nobody"
+    # Neither a done act nor a receipt that a feed was checked wakes anybody.
+    assert bool(live) == (source not in {"nora_act_outcome", "social_poll"})
     if source == "social_item_state":
         # The state hides its post, and the gap is worked now: only the state itself is raised.
         async with engine.connect() as conn:
@@ -146,7 +147,7 @@ async def test_a_post_removed_or_opted_out_since_wakes_nobody(engine, since) -> 
         assert not await conn.scalar(sa.select(sa.func.count()).where(s.source == "social_item"))
 
 
-@pytest.mark.parametrize("source", ["social_item_count", "social_item_state", "social_poll"])
+@pytest.mark.parametrize("source", ["social_item_count", "social_item_state"])
 async def test_nothing_of_someone_opted_out_since_wakes_anybody(engine, source) -> None:
     await _Writer(engine, _registration()).write(source)
     await _clear_stimuli(engine)

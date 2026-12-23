@@ -4,7 +4,7 @@ operator-maintained configuration cannot accept writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,6 +55,16 @@ class PersonDirectory(Protocol):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         """Every active binding on the canonical person — empty for an
         unknown person, and aliases resolve before the read."""
+        ...
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        """Every bound account on one platform whose person is active."""
+        ...
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        """In one read, the `(platform, value)` of every active binding of each canonical person."""
         ...
 
     async def canonical_person(self, person_id: str) -> str | None:

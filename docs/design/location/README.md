@@ -51,9 +51,35 @@ The read behind the portal's [map](../web/map.md) is the one exception to names-
 episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made for one
 signed-in viewer rather than a room. No pass, tool or
 [MCP client](../api/callers.md#mcp) can call it. For each person [that viewer may see](../web/map.md#who-sees-whom)
-it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records)
-and the line of one chosen trip. The fixes stay with the collector; nothing this read
-returns is stored, enters a model's context or goes into an outside query.
+it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records),
+with the place it is at and since when. The fixes stay with the collector; nothing this
+read returns is stored, enters a model's context or goes into an outside query.
+
+It reads [past days](../web/map.md#who-sees-whom) too: stays, trips and times together, with
+places by name. They are the computed episodes, a stay still in progress included. A stay
+carries its point, and the trips of one chosen day carry their lines, as one trip does.
+
+- **Nobody is said to have been anywhere outside three times**: when the recorded audience
+  granted it, when the person shared with that circle, and when the circle was read. A stay is
+  parted wherever one of them breaks off, a pause of sharing in its middle included. A trip is
+  shown whole or not at all, since half of it would say where the rest led.
+- **A circle shows what it saw.** A person may share with two circles, and their episodes are
+  computed from both. A viewer gets only the parts of a stay that a circle they share received
+  positions for, and a trip only if that circle saw its beginning and its end.
+- **A place is named by the viewer's own circles.** One that only another circle saved has no
+  name for them, which is not told apart from a place without one.
+- **A point and a line follow their stay and their trip.** Whoever may see the stay or the
+  trip could have seen the position then, so nothing else is asked. The place of a current
+  position and since when it is there follow the rule of a stay too: without an audience
+  for that time the position stands alone, and the answer says that it is not known.
+- **Time together is worked out from what the viewer sees**, never read from what was computed
+  for the unit, so that somebody hidden neither appears nor joins two others. It names only
+  people who were all there for the whole of it and all near one another: whoever leaves ends
+  it for themselves, not for the rest.
+- **Unread is said.** A time whose audience or sharing is not known, that is not computed yet,
+  whose inputs changed, in which the circle was not read for longer than a healthy source is
+  quiet, or from which positions are no longer kept is unread. That somebody paused is known. A window with nothing in it but such time is unavailable, and one with something is
+  incomplete.
 
 ## Place resolution
 

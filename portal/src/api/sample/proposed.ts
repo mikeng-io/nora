@@ -1,15 +1,15 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
-  Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
+  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Look, MapEvent, MapPlace,
+  Offer, Passkey, Read, ThreadExtra, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
-import type { Extras, SaidLine } from "../messages";
+import type { AnswerStep, Extras, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, sampleEvents, sampleGuess, samplePlace, samplePlaces, sampleRail, sampleStays, sampleTogether, sampleTrips } from "./days";
+import { peakMoment, sampleEvents, samplePlace, samplePlaces } from "./days";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -27,13 +27,13 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -65,7 +65,8 @@ let lines: SaidLine[] = [
 ];
 /** How many lines are read at once. */
 const PAGE = 6;
-let progress: Progress = null;
+/** She takes one message after the other, each in a turn of its own. */
+let turns: Promise<void> = Promise.resolve();
 let seq = 5;
 const drafts = new Map<string, Draft>();
 
@@ -84,7 +85,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
     drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
   if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };
@@ -106,30 +107,26 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step: null } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step } } : l)); announce("conversation"); };
 
 async function answer(said: Said, own: string) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  // That something is for another room is known only once it is written.
+  const steps: AnswerStep[] = /late/i.test(inEnglish(said.text)) ? ["reading", "looking", "writing", "drafting", "writing"] : ["reading", "looking", "writing"];
   await pause(900);
   stands(own, "working");
   // She may let a thank-you stand.
   if (/^(thanks|thank you|ok|多謝|谢谢)\W*$/i.test(said.text.trim())) {
-    announce("conversation");
     await pause(1500);
     stands(own, "ended");
-    announce("conversation");
     return;
   }
   for (const step of steps) {
-    progress = { step };
-    announce("conversation");
+    stands(own, "working", step);
     await pause(1500);
   }
-  progress = null;
-  stands(own, "answered");
   const { text, ...more } = reply(said);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
-  announce("conversation");
+  stands(own, "answered");
 }
 
 /** A page of the room, newest first, back from a line. */
@@ -147,13 +144,12 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
-  void answer({ text, about, reply_to }, own);
+  turns = turns.then(() => answer({ text, about, reply_to }, own));
   return { line: own, at };
 }
 
 /* threads */
 
-const ofDay = <T>(list: Whole<T> | null): Read<Whole<T>> => (list ? read(list) : { outcome: "unavailable", when: clockNow().toISOString(), payload: null });
 /** Why a place is not changed: it is gone, not the viewer's, or changed since they saw it. */
 function notAsSeen(id: string, revision: number): Act | null {
   const place = samplePlaces().find((p) => p.id === id);
@@ -180,9 +176,6 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async progress(): Promise<Read<Progress>> {
-    return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
-  },
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },
@@ -230,27 +223,12 @@ export const sampleProposed = {
     announce("conversation");
   },
 
-  /* What lies on the map. A day the sample does not hold cannot be read. */
+  /* What lies on the map. */
   async mapPlaces(): Promise<Read<Whole<MapPlace>>> {
     return read({ items: samplePlaces(), complete: true });
   },
   async mapEvents(): Promise<Read<Whole<MapEvent>>> {
     return read({ items: sampleEvents(), complete: true });
-  },
-  async stays(date: string): Promise<Read<Whole<Stay>>> {
-    return ofDay(sampleStays(date));
-  },
-  async trips(date: string): Promise<Read<Whole<Trip>>> {
-    return ofDay(sampleTrips(date));
-  },
-  async together(date: string): Promise<Read<Whole<Together>>> {
-    return ofDay(sampleTogether(date));
-  },
-  async rail(): Promise<Read<Rail>> {
-    return read(sampleRail());
-  },
-  async guess(): Promise<Read<Guess>> {
-    return read(sampleGuess());
   },
   async answerEvent(thread: string, answer: Answer): Promise<Act> {
     await pause(150);

@@ -13,7 +13,6 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import Mention, Style, Styled
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.metrics import Metrics
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
@@ -32,7 +31,6 @@ GUARDRAIL_BODY = (
 
 @pytest.fixture
 async def store(clean_pg_url):
-    run_migrations(clean_pg_url)
     s = SqlRecordStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()

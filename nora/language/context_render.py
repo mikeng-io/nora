@@ -34,6 +34,8 @@ def transcript_legend(rows: Sequence[TranscriptRow], *, window: bool = False) ->
     if any(row.reactions for row in rows):
         fields.extend(("reactions = recorded counts, upstream completeness unknown",
                        "reactions_observed = coverage and time, partial means incomplete"))
+    if any(row.about for row in rows):
+        fields.append("about = what they had open when they wrote it, named if you may see it")
     if window:
         fields.append("window = messages shown, older ones may exist")
     return ", ".join(fields)
@@ -169,6 +171,7 @@ def transcript_rows(
             ),
             extra=lambda x: (
                 ("cite", x.item),
+                ("about", x.row.about),
                 (
                     "d",
                     (

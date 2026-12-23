@@ -42,7 +42,6 @@ async def _observe_wake(driver, scope, body, ordinal, seen, evidence, output):
     return ctx["pass_id"]
 
 
-@pytest.mark.fresh_database
 @pytest.mark.parametrize("runtime_evidence", [20], indirect=True)
 async def test_real_app_settles_graph_wakes_for_initial_message_and_correction(
     clean_pg_url, evaluation_config, tmp_path, monkeypatch, runtime_evidence,

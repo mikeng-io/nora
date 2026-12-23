@@ -13,10 +13,23 @@ addEventListener("activate", (e) => e.waitUntil(
 addEventListener("fetch", (e) => {
   const { origin, pathname } = new URL(e.request.url);
   if (e.request.method !== "GET" || origin !== location.origin) return;
-  // The server answers for every address it can; the kept page only stands in when nothing answers.
-  if (e.request.mode === "navigate") e.respondWith(fetch(e.request).catch(() => caches.match("/", SAME)));
+  // What the API gives to be opened is no page of the app.
+  if (e.request.mode === "navigate") pathname.startsWith("/v1/") || e.respondWith(page(e.request));
   else if (pathname.startsWith("/assets/")) e.respondWith(kept(e.request));
 });
+
+/** How long a page is waited for, in ms, where one is kept. */
+const PATIENCE = 4000;
+/** What a tunnel or a proxy answers for a server that is away. Any other answer is the server's own. */
+const away = ({ status }) => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+/** The server answers for every address it can; the kept page only stands in when it does not. */
+async function page(request) {
+  const answer = fetch(request).catch(() => undefined);
+  const first = await Promise.race([answer, new Promise((late) => setTimeout(late, PATIENCE))]);
+  if (first && !away(first)) return first;
+  return (await caches.match("/", SAME)) ?? (await answer) ?? Response.error();
+}
 
 /** A built file never changes under its name, so one copy is enough. */
 async function kept(request) {

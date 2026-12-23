@@ -2,7 +2,6 @@ import pytest
 
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import LLMState, build_health_app
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
@@ -16,7 +15,6 @@ class _BrokenStore(FakeRecordStore):
 
 @pytest.fixture
 async def store(clean_pg_url):
-    run_migrations(clean_pg_url)
     s = SqlRecordStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()

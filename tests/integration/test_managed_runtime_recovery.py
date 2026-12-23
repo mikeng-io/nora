@@ -41,7 +41,6 @@ from tests.unit.test_managed_profile import _authentication
 _DEAD = "http://127.0.0.1:1"  # nothing answers — the Ory-down endpoint shape
 
 
-@pytest.mark.fresh_database
 async def test_a_restarted_process_recovers_a_profile_without_roster_collections(
     env, clean_pg_url, ory,
 ):

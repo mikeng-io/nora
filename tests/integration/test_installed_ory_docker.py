@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import aiohttp
 import pytest
 import yaml
 
+from nora.infra.ory import KratosProviderClient
 from scripts import komodo_deploy
 from scripts.ci_images import image_for_ci
 from tests.unit.test_installed_ory import (
@@ -73,7 +78,8 @@ class InstalledOry:
         # Setup and migration containers stay on the production network alone.
         self.publish = self.write_overlay("publish", {
             "services": {
-                "kratos": {"networks": ["test-publish"], "ports": ["127.0.0.1::4434"]},
+                "kratos": {"networks": ["test-publish"], "ports": ["127.0.0.1::4433",
+                                                                 "127.0.0.1::4434"]},
                 "keto": {"networks": ["test-publish"], "ports": ["127.0.0.1::4466",
                                                                "127.0.0.1::4467"]},
             },
@@ -243,6 +249,31 @@ def test_released_ory_activates_and_tears_down_the_existing_db(installed, monkey
     assert stack.endpoint(stack.db, stack.shared) is not None
     assert stack.sql("SELECT 1") == "1"
     stack.release_transaction(monkeypatch, enabled=False)
+
+
+def test_the_released_kratos_sends_the_browser_to_discord_with_the_shipped_file(
+    installed, monkeypatch,
+):
+    stack = installed
+    (stack.runtime / "compose.d").mkdir()
+    shipped = shutil.copy(ROOT / "deploy/ory/sign-in-discord.compose.yaml",
+                          stack.runtime / "compose.d")
+    stack.active = [*stack.base, "-f", str(shipped), *stack.overlay, "-f", stack.publish]
+    stack.release_transaction(monkeypatch, enabled=True)
+
+    async def begin():
+        address = docker(*stack.active[1:], "port", "kratos", "4433").stdout.strip()
+        async with aiohttp.ClientSession() as http:
+            client = KratosProviderClient(http, f"http://{address}", "http://127.0.0.1:9")
+            return await client.begin("discord")
+
+    _, flow = asyncio.run(begin())
+    assert flow is not None
+    asked = parse_qs(urlsplit(flow.url).query)
+    assert urlsplit(flow.url).hostname == "discord.com"
+    assert (asked["code_challenge_method"], asked["client_id"]) == (["S256"], ["generated"])
+    assert asked["redirect_uri"] == [
+        "https://portal.example/self-service/methods/oidc/callback"]
 
 
 def test_ory_roles_converge_and_the_two_databases_restore_elsewhere(installed, monkeypatch):

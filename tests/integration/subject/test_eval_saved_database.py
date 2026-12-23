@@ -47,8 +47,6 @@ from tests.integration.subject.eval_runner_support import (
 )
 from tests.integration.subject.test_eval_journey_runner import _FACT, _WAKES, _CognitionModel
 
-pytestmark = pytest.mark.fresh_database
-
 
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):

@@ -127,7 +127,7 @@ addopts = "-m 'not network'"
 markers = [
     "network: requires a live external service (OmniRoute, signal-cli, Honcho); excluded by default",
     "integration: spins disposable containers (Postgres/Redis) via testcontainers",
-    "fresh_database: changes schema or database-level state; requires a dedicated migrated DB",
+    "own_postgres: changes or reads server-wide PostgreSQL state; the module gets the run's own server",
 ]
 
 [tool.mypy]

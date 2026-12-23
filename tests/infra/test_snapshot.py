@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -17,7 +16,6 @@ from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.snapshot import snapshot
@@ -39,27 +37,8 @@ UNIT = "friends"
 
 
 @pytest.fixture(scope="module")
-def _snapshot_db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_snapshot_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _snapshot_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture
@@ -667,34 +646,17 @@ async def test_an_edit_sent_before_but_received_after_the_instant_does_not_fold(
 
 
 @pytest.fixture
-async def behind_schema_engine(pg_admin: Any) -> AsyncIterator[Any]:
+async def behind_schema_engine(pg_url: str) -> AsyncIterator[Any]:
     """A database at THIS checkout's migration head, minus one column
     `transcript_select` names — dropped and re-added around the test so
     nothing else in the suite sees the missing column, and its own database
     (never `_snapshot_db`, module-scoped and shared) so nothing else in this
     module does either."""
-    dbname = "t_snapshot_behind_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    eng = create_sql_engine(url)
+    eng = create_sql_engine(pg_url)
     try:
         yield eng
     finally:
         await eng.dispose()
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
 
 
 async def test_snapshot_runs_on_a_source_behind_head_with_a_compatible_schema(

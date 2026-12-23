@@ -9,15 +9,15 @@ vi.mock("../now", () => ({ nowMs: () => Date.parse("2026-12-20T20:00:00Z"), now:
 const T0 = Date.parse("2026-12-20T10:00:00Z");
 const at = (min: number) => T0 + min * 60_000;
 const people = ["a", "b", "c"].map((id) => ({ id, name: id }));
-const day = (from: number, to: number): Pick<Day, "together"> => ({ together: [{ id: "met", place: null, name: null, people, from: at(from), to: at(to) }] });
+const day = (from: number, to: number): Pick<Day, "together"> => ({ together: [{ id: "met", place: null, name: null, on: false, people, from: at(from), to: at(to) }] });
 const HERE: LngLat = [0, 0];
 /** Each of them standing at a point, at one moment. */
 const stand = (min: number, spots: Record<string, LngLat>) =>
-  new Map(Object.entries(spots).map(([id, spot]): [string, Live] => [id, { at: spot, moment: at(min), run: null, ahead: null, guess: false }]));
+  new Map(Object.entries(spots).map(([id, spot]): [string, Live] => [id, { at: spot, moment: at(min), ahead: null }]));
 
 beforeEach(() => signal.set({
   down: null, complete: true, sharing: new Map(people.map((p) => [p.id, "sharing"])),
-  heard: new Map(people.map((p) => [p.id, { at: at(600), place: HERE, from: { at: at(600), place: HERE }, since: at(600), stale: false, driving: false }])),
+  heard: new Map(people.map((p) => [p.id, { at: at(600), place: HERE, from: { at: at(600), place: HERE }, since: at(600), stale: false, driving: false, stay: null }])),
 }));
 
 test("people recorded together and standing in one place are one bunch", () => {

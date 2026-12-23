@@ -1,37 +1,19 @@
-"""`standing_revision` — the chain behind the head, and the as-of read over it.
+"""`standing_revision`: the chain behind the head, and the as-of read over it.
 
-Single-store file, not a contract suite: `read_as_of` is SQL-only on purpose.
-`InMemoryStandingStore` implements the `StandingStore` PORT, and history is not
-on that port — the fold path reads the head and writes the head, and giving the
-fake a revision table would be building a second implementation of something
-with one real consumer. `tests/contract/test_standing_store_contract.py` stays
-the gate for everything both implementations do share, and this file covers the
-half that is the SQL store's alone.
-
-The database is MODULE-scoped per `test_culture_store.py`'s pattern: one
-`CREATE DATABASE` plus one migration chain for the whole file, truncated between
-tests.
-
-**What these tests are really about is that the append is not decoration.** A
-revision table that exists, is written, and is never read back correctly is
-worse than none — it reads as history while answering the wrong instant. So
-every test here either writes twice and asks which position a moment between
-them saw, or asserts the append happens at all.
+SQL-only: history is not on the `StandingStore` port. Each test writes twice and asks which
+position an instant between them saw, or asserts that the append happens at all.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.standing import STANDING_BODY_CEILING_CHARS, Standing
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import STANDING
 from nora.infra.sql.standing import SqlStandingStore
 
@@ -43,27 +25,8 @@ OTHER_CONV = "g2"
 
 
 @pytest.fixture(scope="module")
-def _standing_history_db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_standing_hist_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _standing_history_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture

@@ -75,6 +75,14 @@ appears in it, and nothing said in it is sent there.
 A web address in what either of them said is a link, readable as it was written. The portal
 fetches nothing from it, and does not tell it where the reader came from.
 
+## Before anything was said
+
+An empty conversation says that its messages are not copied to the person's other chats, and
+that Nora still remembers what she is told: what she comes to believe goes where
+[boundaries](../cognition/boundaries.md#scope) lets it. It shows a few things to begin with.
+They name nobody. One that is chosen goes into the message box and no further, and never
+takes the place of what somebody has typed.
+
 ## Asking about what is on screen
 
 The conversation can be opened from a thread, a person, a place, a document or a
@@ -82,6 +90,18 @@ single row. The message then carries what it was **asked about**, as a reference
 Code resolves the reference under what that person may see, and it anchors the
 pass the way a quoted message does. So *why?* and *move it an hour* have a subject,
 and Nora is never asked to guess what the screen showed.
+
+- **It resolves when the turn runs, never when it is sent.** A message about something
+  its sender may not see is taken like one about something that is not there, so the
+  answer tells neither. It resolves only where both the person may see it and the portal room may
+  show it; a row revised since is read at its current revision.
+- **A document crosses as [boundaries](../cognition/boundaries.md#scope) say**: one of
+  the portal room does, and one that belongs to another room does not, though the person
+  may read it there.
+- The line read back carries the reference with what the thing is called now, for whoever
+  reads it. Without that right, there is no name.
+- **A later turn still knows what an earlier line was about**, by the name the thing has now.
+  The name comes under the same two conditions as the thing itself.
 
 In the message box, typing `@` names a thread, a person, a place or a document out of
 what the person may see, and sets the same reference. The words themselves carry no
@@ -91,7 +111,8 @@ A message may also **answer one of her lines**, whole or in part. It carries the
 its reference and the part that was picked; code keeps the part only if that line says
 it. So her own words can be put back to her and never words she did not write.
 
-A reference that no longer resolves is shown to her as unavailable. Asking is
+A reference that does not resolve is shown to her as unavailable, and why: it could not be
+read, or it is gone or not to be shown there, which are never told apart. Asking is
 offered only where the portal room can read: what belongs to an affiliate unit is
 shown there but cannot be asked about, because a direct room
 [reads no affiliate unit](../cognition/boundaries.md#scope).
@@ -127,6 +148,13 @@ one of four plain words, or in none.
 - A change of step is announced as a change of the answer is. A step that cannot be
   recorded is left out and the last word stands until the next change: it never holds
   up her turn or ends it.
+- The page shows a step long enough to be read; of those that come and go sooner only the
+  last is shown. Of several messages that wait, the step is that of the one she is on.
+  While her lines cannot be read, no step is shown.
+- Where the person has gone back, a notice has only the newest lines read again while an
+  answer is owed, so a step does not wait for old lines. No notice tells of an older line
+  that was withdrawn, so all that is shown is read again once the answer has come, after
+  any loss of access and when the connection returns.
 
 A message appears whole.
 

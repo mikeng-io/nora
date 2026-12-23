@@ -76,6 +76,24 @@ test("a skill she learned is read again on a notice of what is held, and is let 
   expect([client.getQueryData(learned), client.getQueryData(authored)]).toEqual([undefined, "held"]);
 });
 
+test("when less may be seen of anything, the conversation is read again and stands until then", () => {
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect(stale(line("a"))).toBe(false);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect([stale(line("a")), client.getQueryData(line("a"))]).toEqual([true, "said"]);
+});
+
+test("the days of the map go with whatever less may be seen, and no other notice has one that is over read again", () => {
+  const day = ["map", "days", "2026-12-20", "stays"];
+  client.setQueryData(day, "held");
+  const tell = (kind: string) => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "presence", collection: "positions", kind }) });
+  tell("content_changed");
+  Stream.all[0]!.onopen();
+  expect([stale(day), client.getQueryData(day)]).toEqual([false, "held"]);
+  tell("access_changed");
+  expect(client.getQueryData(day)).toBeUndefined();
+});
+
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
   const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
   for (const key of all) client.setQueryData(key, "held");

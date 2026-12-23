@@ -46,8 +46,39 @@ test("the room is read again as far back as it was read, so a line that may no l
 test("a message goes in its writer's name with nothing Nora would refuse, and comes back with the room's name for it", async () => {
   const { send, asked } = await room([[200, { outcome: "complete", when: "w", from, payload: { id: "op", kind: "message", subject: "line-7", outcome: "complete", recorded_at: "w" } }]]);
   await expect(send("a", said)).resolves.toEqual({ outcome: "complete", line: "line-7" });
-  expect(asked[0]).toMatchObject({ person: "a", body: { id: "op", kind: "message", text: "hello" } });
+  // What it is called is Nora's to say, so only which one it is goes to her.
+  expect(asked[0]).toEqual(expect.objectContaining({ person: "a", body: { id: "op", kind: "message", text: "hello", reply_to: null, about: { kind: "thread", id: "t" } } }));
+});
+
+test("a message about nothing says nothing of it, so that sent again it is the same as before", async () => {
+  const { send, asked } = await room([[200, { outcome: "complete", when: "w", from, payload: null }]]);
+  await send("a", { ...said, about: null });
   expect(asked[0]!.body).not.toHaveProperty("about");
+});
+
+test("only what Nora can read for the conversation can be asked about", async () => {
+  const { askable, refers } = await room([]);
+  expect((["thread", "row", "document", "person", "place"] as const).filter(refers)).toEqual(["thread", "row", "document"]);
+  expect([askable.thread({ text: "Dinner" }), askable.thread({ text: null })]).toEqual([true, false]);
+  expect([askable.document({ platform: "portal" }), askable.document({ platform: "signal" })]).toEqual([true, false]);
+  const row = (kind: string, form: string, text: string | null) => askable.row({ kind, form, text } as Parameters<typeof askable.row>[0]);
+  expect([row("claim", "fact", "Tea"), row("claim", "fact", null), row("item", "message", "hi"), row("item", "message", null), row("item", "media", null), row("aggregate", "exchange", null)]).toEqual([true, false, true, false, false, true]);
+});
+
+test("what a message was asked about is shown by the name it has now, and by none when that is not told", async () => {
+  const about = (name: string | null) => ({ about: { kind: "thread", id: "t", name } });
+  const { portalLines } = await room([[200, { outcome: "ok", when: "w", from, payload: { items: [{ ...item("b", "person", "why?"), ...about(null) }, { ...item("a", "person", "why?"), ...about("Dinner on Wednesday") }], order: "", complete: true, next_cursor: null } }]]);
+  expect((await portalLines(null)).payload!.lines.map((l) => l.about)).toEqual([{ kind: "thread", id: "t", label: "Dinner on Wednesday" }, { kind: "thread", id: "t", label: "" }]);
+});
+
+test("the sample is sent only the kind and the id, and names the thing itself", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "sample");
+  const { portalLines, send } = await import("./messages");
+  const about = { kind: "person" as const, id: "person-theo", label: "not sent" };
+  const { line } = await send("person-you", { ...said, about });
+  const asked = (await portalLines(null)).payload!.lines.find((l) => l.id === line);
+  expect(asked!.about).toEqual({ ...about, label: "Theo" });
 });
 
 test("a message names the line of hers it answers and the words picked, and so does what is read back", async () => {

@@ -393,7 +393,6 @@ async def test_executor_writer_registers_with_its_pass_planes(
     assert {key: row[key] for key in _PASS.provenance()} == _PASS.provenance()
 
 
-@pytest.mark.fresh_database
 @pytest.mark.parametrize("name", ITEM_SOURCES)
 async def test_item_writer_rolls_back_after_registry_insert(
     engine: AsyncEngine, name: str, caplog: pytest.LogCaptureFixture,

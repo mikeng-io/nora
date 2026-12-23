@@ -88,7 +88,7 @@ from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
 
-pytestmark = pytest.mark.usefixtures("graph_query_provenance")
+pytestmark = [pytest.mark.usefixtures("graph_query_provenance"), pytest.mark.own_postgres]
 
 
 async def test_graph_query_templates_reuse_matching_data_and_isolate_clones(pg_url, monkeypatch):

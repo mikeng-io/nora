@@ -16,7 +16,7 @@ from nora.persons import Persons
 from nora.testing import (
     FakeRosterSource,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     _DOCTRINE,
     JORDAN_ACI,
     OTHER_ACI,
@@ -25,10 +25,10 @@ from tests.test_tools import (
     _GifSource,
     _watch_transcript_limits,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring as wiring,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring_with as wiring_with,
 )
 

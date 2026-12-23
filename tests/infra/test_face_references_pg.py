@@ -126,7 +126,8 @@ async def _a_lock_is_waited_on(engine: AsyncEngine, unless: asyncio.Task[Any] | 
     async with engine.connect() as conn:
         for _ in range(200):
             waiting = await conn.scalar(sa.text(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"))
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"))
             if waiting or (unless is not None and unless.done()):
                 return
             await asyncio.sleep(0.05)

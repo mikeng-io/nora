@@ -16,6 +16,7 @@ COMPOSERS = frozenset(
         "nora.agent.prefill:_tag_block",
         "nora.agent.prefill:engagement_floor",
         "nora.engagement.graph_context:_unavailable",
+        "nora.agent.prefill:_asked_about_block",
         "nora.agent.prefill:_portal_quote_block",
         "nora.agent.prefill:_spoken_turn_block",
         "nora.agent.prefill:_transcript_block",

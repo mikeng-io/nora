@@ -36,7 +36,8 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
 )
 from nora.subject import sandbox
-from tests.conftest import _async_url
+
+pytestmark = pytest.mark.own_postgres  # lists the server's databases
 
 #: The baseline: a real revision far below head, so a throwaway database
 #: brought here stands in for a shared template an older session established.
@@ -81,9 +82,9 @@ def shared_names(pg_admin: Any):
     # `nora_eval`, is likewise never touched by that function; see
     # `nora/subject/sandbox.py`'s module docstring) — the first test below
     # does not migrate it and never asserts anything about its revision.
-    source_url = _async_url(pg_admin, prefix)
+    source_url = pg_admin.url(prefix)
     blank_name = f"{prefix}_blank"
-    blank_url = _async_url(pg_admin, blank_name)
+    blank_url = pg_admin.url(blank_name)
     sandbox._migrated.clear()
     sandbox._private_blanks.clear()
     _create_database(pg_admin, prefix)
@@ -123,7 +124,7 @@ async def test_a_branch_ahead_run_never_migrates_the_shared_template(
     # A private copy was built instead, and IT is at this process's head.
     assert private_name != blank_name
     assert private_name in _databases(pg_admin)
-    private_url = _async_url(pg_admin, private_name)
+    private_url = pg_admin.url(private_name)
     assert current_revision(private_url) == local_head
 
     # Cleanup drops the private copy and only the private copy.

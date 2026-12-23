@@ -196,7 +196,7 @@ def check_message(message: str) -> list[str]:
 
 def trailers(message: str) -> dict[str, str]:
     """The message's trailers exactly as git parses them (`git interpret-trailers --parse`)."""
-    done = subprocess.run(  # noqa: S603 - git, with the message on stdin
+    done = subprocess.run(
         ["git", "interpret-trailers", "--parse", "--no-divider"],  # noqa: S607
         input=message, capture_output=True, text=True, check=True,
     )
