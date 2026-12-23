@@ -126,6 +126,17 @@ def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
     return result
 
 
+def _grade_answer(outcomes: list[Refusal | Unavailable | None], operations: list) -> dict:
+    status, note = "ok", "Proposals staged for admission after the review ends."
+    if any(isinstance(outcome, Unavailable) for outcome in outcomes):
+        status, note = "unavailable", "Some grades could not be checked. Send them again."
+    elif any(outcome is not None for outcome in outcomes):
+        status, note = "refused", "Use the operation results to repair individual refusals."
+    results = [_grade_result(outcome, raw)
+               for outcome, raw in zip(outcomes, operations, strict=True)]
+    return {"status": status, "operations": results, "note": note}
+
+
 def _pass_context() -> PassContext | None:
     authority = active_act_authority()
     return authority.pass_context if authority is not None else None
@@ -256,15 +267,9 @@ class WakeToolSurface:
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
             resolved = [resolve_operation_handles(raw) for raw in operations]
             outcomes = await stage(self._parse_graph(resolved, context), shown)
-            results = [_grade_result(outcome, raw)
-                       for outcome, raw in zip(outcomes, operations, strict=True)]
-            status, note = "ok", "Proposals staged for admission after the review ends."
-            if any(isinstance(outcome, Unavailable) for outcome in outcomes):
-                status, note = "unavailable", "Some grades could not be checked. Send them again."
-            elif any(outcome is not None for outcome in outcomes):
-                status, note = "refused", "Use the operation results to repair individual refusals."
-            _record(self._metrics, "graph_propose", status)
-            return {"status": status, "operations": results, "note": note}
+            answer = _grade_answer(outcomes, operations)
+            _record(self._metrics, "graph_propose", answer["status"])
+            return answer
 
         specs = {
             **graph_read_specs(deps),

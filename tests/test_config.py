@@ -1469,16 +1469,11 @@ def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
     undeclared = dreamer.model_copy(update={"budgets": {}})
     assert budgets["review"] == undeclared.budget_for("review")
     assert budgets["review"].turns < budgets["cognition"].turns
-    cognition = budgets["cognition"]
-    assert (cognition.turns, cognition.total_tokens) == (COGNITION_TURNS, COGNITION_TOTAL_TOKENS)
-    assert (cognition.output_tokens, cognition.timeout_seconds) == (
-        COGNITION_OUTPUT_TOKENS, COGNITION_TIMEOUT_SECONDS,
-    )
-    subagent = budgets["subagent"]
-    assert (subagent.turns, subagent.total_tokens) == (COGNITION_TURNS, COGNITION_TOTAL_TOKENS)
-    assert (subagent.output_tokens, subagent.timeout_seconds) == (
-        COGNITION_OUTPUT_TOKENS, COGNITION_TIMEOUT_SECONDS,
-    )
+    for budget in (budgets["cognition"], budgets["subagent"]):
+        assert (budget.turns, budget.total_tokens) == (COGNITION_TURNS, COGNITION_TOTAL_TOKENS)
+        assert (budget.output_tokens, budget.timeout_seconds) == (
+            COGNITION_OUTPUT_TOKENS, COGNITION_TIMEOUT_SECONDS,
+        )
 
 
 def test_the_dream_unit_hold_ships_unset_and_derives_a_default(toml_path):

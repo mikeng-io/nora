@@ -153,7 +153,6 @@ class ReviewPass:
         # ponytail: retry and rotation state is in memory, so a restart resets both.
         self._attempts: dict[str, _UnitAttempt] = {}
         self._held: dict[str, dict[_Due, _Held]] = {}
-        self._failed: set[str] = set()
         self._cursors: dict[tuple[str, str | None], ReviewCursor] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
 
@@ -170,7 +169,7 @@ class ReviewPass:
     async def next_admission(
         self, unit: str, now: datetime, until: datetime,
     ) -> tuple[datetime, str] | None:
-        """Earliest scheduled review instant in `[now, until]` for `unit`."""
+        """The next review instant for `unit`; "review_stranded" is a due row's, past `until`."""
         allowed = {
             room_key(room.platform, room.primary_id)
             for room in self._policy.rooms()
@@ -188,10 +187,7 @@ class ReviewPass:
             opens = self._opens_at(unit, due, now)
             if opens <= now:
                 return now, "review_due"
-            if opens <= until:
-                candidates.append((opens, "review_retry"))
-            elif unit in self._failed:
-                return opens, "review_stranded"
+            candidates.append((opens, "review_retry" if opens <= until else "review_stranded"))
         upcoming_fn = getattr(self._targets, "upcoming_guesses", None)
         if upcoming_fn is not None and now < until:
             keys, _direct = await self._rooms.room_keys(unit)
@@ -233,7 +229,6 @@ class ReviewPass:
             held = {row: entry for row, entry in self._held.get(unit, {}).items() if row in due}
             self._held[unit] = held
             if not due:
-                self._failed.discard(unit)
                 if previous is not None:
                     self._attempts[unit] = replace(previous, due=due)
                 return
@@ -258,11 +253,9 @@ class ReviewPass:
                 finally:
                     # Without an attempt, the rows asked for wait too, or every tick reads them.
                     if held == before:
-                        self._failed.add(unit)
                         self._hold(unit, ((entry.graph_id, entry.revision)
                                           for entry in targets[room]), self._clock())
         except Exception:
-            self._failed.add(unit)
             log.exception("Review pass failed")
         finally:
             self._running.pop(unit)
@@ -331,13 +324,11 @@ class ReviewPass:
                 self._cursors[key] = assembled.review_next
                 outcome = "failed"
                 try:
-                    self._failed.add(unit)
                     self._attempts[unit] = _UnitAttempt(
                         room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
                     )
                     self._hold(unit, assembled.review_due, started)
                     if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
-                        self._failed.discard(unit)
                         outcome = "closed"
                 finally:
                     annotate(**{"nora.outcome": outcome})
