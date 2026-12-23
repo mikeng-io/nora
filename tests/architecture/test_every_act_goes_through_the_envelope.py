@@ -476,7 +476,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                       'consolidate_people sa.delete MANAGED_IDENTITY_HOLD': 1,
                                       'consolidate_people sa.delete MANAGED_SCOPED_NAME': 1,
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
- 'infra/sql/statement_record.py': {'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
+ # A statement's change notice is queued on its own transaction, and again when it is in force.
+ 'infra/sql/statement_record.py': {'SqlStatementRecord.change publish': 1,
+                                   'SqlStatementRecord.tell_in_force publish': 1,
+                                   'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
  'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
