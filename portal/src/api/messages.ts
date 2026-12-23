@@ -1,4 +1,5 @@
 // The person's portal room, read and written through Nora's API.
+import { en } from "../i18n/en";
 import { acted, api, read, type Schemas } from "./client";
 import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
@@ -25,9 +26,12 @@ export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: s
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
+/** A page left open while Nora is renewed may hear a step that it has no words for. */
+const stepOf = (step: AnswerStep | null | undefined) => (step && `talk.step.${step}` in en ? step : null);
+
 export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
 const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
-  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: answer?.step ?? null, about, card });
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), about, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {

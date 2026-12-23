@@ -33,7 +33,7 @@ function Whether({ away }: { away: boolean }) {
 /** `away` where the conversation covers what the page says of it. */
 export default function Conversation({ onClose, away = false }: { onClose: () => void; away?: boolean }) {
   const { sure } = session.use();
-  const step = useProgress();
+  const doing = useProgress();
   const { runtime, room, over, lines, arrived } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -55,7 +55,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
-          {step && <Working step={step} />}
+          {doing && <Working {...doing} />}
         </ThreadPrimitive.Viewport>
         <SelectionToolbarPrimitive.Root className="onsel">
           <SelectionToolbarPrimitive.Quote className="b sm">

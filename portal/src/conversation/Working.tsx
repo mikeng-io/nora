@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { reduced } from "../thread/pace";
-import type { Step } from "./progress";
+import type { Doing, Step } from "./progress";
 
 const [WIDE, HIGH, STRANDS] = [232, 40, 6];
 
@@ -23,19 +23,21 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
 
 /** How long a step stands at the least, so that it can be read. */
 const LEAST = 700;
-/** Of the steps that come and go sooner, only the last is shown. */
-function useSteady(step: Step): Step {
-  const [shown, show] = useState(step), since = useRef(performance.now());
+/** Of the steps that come and go sooner, only the last is shown. A word is never held over to another message. */
+function useSteady({ step, of }: Doing): Step {
+  const now = () => ({ step, of, at: performance.now() });
+  const [shown, show] = useState(now);
+  if (shown.of !== of) show(now);
   useEffect(() => {
-    if (step === shown) return;
-    const timer = setTimeout(() => { since.current = performance.now(); show(step); }, Math.max(0, since.current + LEAST - performance.now()));
+    if (step === shown.step) return;
+    const timer = setTimeout(() => show(now), Math.max(0, shown.at + LEAST - performance.now()));
     return () => clearTimeout(timer);
-  }, [step, shown]);
-  return shown;
+  }, [step, of, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown.step;
 }
 
 /** What she is doing about what was said, before her words are there: her thread at work, and the step in words. */
-export function Working({ step: told }: { step: Step }) {
+export function Working(told: Doing) {
   const step = useSteady(told);
   const canvas = useRef<HTMLCanvasElement>(null);
   const doing = useRef(step);
@@ -89,11 +91,13 @@ export function Working({ step: told }: { step: Step }) {
     return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", go); };
   }, []);
   useEffect(() => show.current(), [step]);
-  const words = t(`talk.step.${step}`);
+  const words = t(`talk.step.${step}`), general = step === "taken" ? step : "working";
   return (
-    <div className="m hers working swap" role="status">
+    <div className="m hers working swap">
       <div className="bub">
-        <span className="sr">{words}</span>
+        {/* That she is on it is read out; each step is there for whoever comes upon it. */}
+        <span className="sr" role="status">{t(`talk.step.${general}`)}</span>
+        {step !== general && <span className="sr">{words}</span>}
         <canvas ref={canvas} aria-hidden="true" />
         <span key={step} className="stepword" aria-hidden="true">{[...words].map((c, i) => <span key={i} style={{ "--n": i } as React.CSSProperties}>{c}</span>)}</span>
       </div>

@@ -1,18 +1,24 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import type { AnswerStep, PortalLine } from "../api/messages";
 import { q } from "../api/queries";
 import { useOffline } from "../shell/online";
 
 export type Step = AnswerStep | "taken" | "working";
+/** `of` is the message whose answer it is. */
+export type Doing = { step: Step; of: string };
 
 /** What she is at, of all the answers still owed: the step she is on, or that she is on one where no word fits, or that she has them and is on none yet. */
-export function doing(lines: Pick<PortalLine, "answer" | "step">[]): Step | null {
-  const on = lines.findLast((l) => l.answer === "working");
-  return on ? on.step ?? "working" : lines.some((l) => l.answer === "waiting") ? "taken" : null;
+export function doing(lines: Pick<PortalLine, "id" | "answer" | "step">[]): Doing | null {
+  const on = lines.findLast((l) => l.answer === "working"), waits = lines.find((l) => l.answer === "waiting");
+  return on ? { step: on.step ?? "working", of: on.id } : waits ? { step: "taken", of: waits.id } : null;
 }
 
-/** What she is at now. While that cannot be read, it is not known. */
-export function useProgress(): Step | null {
-  const { data, isError } = useInfiniteQuery(q.portalLines), offline = useOffline();
-  return isError || offline ? null : doing(data?.pages[0]?.payload?.lines ?? []);
+/** What she is at now. While the newest lines cannot be read, that is not known. */
+export function useProgress(): Doing | null {
+  const { data, isFetching, isRefetchError } = useInfiniteQuery(q.portalLines), offline = useOffline();
+  // While it is read again, only what became of the last read counts. That earlier lines could not be read says nothing of now.
+  const failed = useRef(false);
+  if (!isFetching) failed.current = isRefetchError;
+  return failed.current || offline ? null : doing(data?.pages[0]?.payload?.lines ?? []);
 }
