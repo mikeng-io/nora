@@ -1764,6 +1764,21 @@ func TestCanonicalDSNStripsDialect(t *testing.T) {
 	}
 }
 
+func TestCanonicalDSNKeepsTheServerCheck(t *testing.T) {
+	cfg, err := pgxpool.ParseConfig(canonicalDSN(
+		"postgresql+asyncpg://u:p@h/db?sslmode=verify-full"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := cfg.ConnConfig.TLSConfig
+	if check == nil || check.InsecureSkipVerify || check.ServerName != "h" {
+		t.Fatalf("the server must prove its certificate and name, got %+v", check)
+	}
+	if len(cfg.ConnConfig.Fallbacks) != 0 {
+		t.Fatal("no unencrypted attempt may follow a refused one")
+	}
+}
+
 // --- observation transitions: room / membership / admin ---------------------
 //
 // The room-revise, member-snapshot, admin-snapshot and member-leave routes all

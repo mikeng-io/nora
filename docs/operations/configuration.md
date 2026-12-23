@@ -134,6 +134,51 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+## The database connection
+
+An installation that says nothing migrates at every start, keeps connections in a
+pool and does not check who the server is. Three settings change that.
+
+| setting | default | meaning |
+|---|---|---|
+| `[store] migrate_at_start` | `true` | `false`: no process migrates; each only reads the schema's revision when it starts |
+| `[store] keep_connections` | `true` | `false`: a connection closes after use, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
+| `?sslmode=verify-full` at the end of the database address | absent | the server must prove its certificate and its name, or Nora does not connect |
+
+The two `[store]` settings hold for Nora, presence, analytics, the Discord
+bridge and, for its pools, the public door, which never migrates. The Signal and
+Telegram bridges read no `config.toml`: set `NORA_STORE_MIGRATE_AT_START` and
+`NORA_STORE_KEEP_CONNECTIONS` to `true` or `false` in their environment.
+
+**Migrations as a step of the deploy.** Run `nora migrate` with a role that may
+change the schema, before the new processes start. It brings the schema to this
+build's revision and ends; two at once wait for each other. A process whose
+schema is behind refuses to start and names the command. One whose schema is
+**ahead** starts and logs a warning, because a deploy migrates first and old
+processes may still start until they are replaced. A migration must therefore
+keep what the previous build reads. The public door is stricter: it is not ready
+until the schema is exactly its own.
+
+**The server's certificate.** The check is part of the address, so every process
+that is given the address makes it, the WhatsApp and Instagram bridges included:
+
+```
+postgresql+asyncpg://nora:<password>@db.example.com/nora?sslmode=verify-full
+```
+
+It uses the system's certificate authorities; the WhatsApp bridge uses the list
+that Node carries. To trust only one authority, add
+`&sslrootcert=/path/to/authority.pem`, a file that process can read. Nora, its
+commands and the Python bridges refuse an address with any other `sslmode`. The
+WhatsApp and Instagram bridges do not: their drivers accept a weaker one, so give
+them the same address.
+
+**What stays open with `keep_connections = false`.** The public door's change
+stream listens on one connection. A platform that hands events over through
+Redis has one reader, which holds a lock on one connection. The WhatsApp bridge
+closes an idle connection after 10 s. The Instagram bridge keeps one for
+30 minutes unless its own address also says `&pool_max_conn_idle_time=10s`.
+
 ## The public API door
 
 `[api.public]` configures `nora public-door`, a process that serves Nora's public

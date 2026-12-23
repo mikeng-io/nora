@@ -39,6 +39,8 @@ from nora.infra.sql import (
     SqlRecordStore,
     create_readonly_sql_engine,
     create_sql_engine,
+    head_revision,
+    run_migrations,
     snapshot_at,
 )
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -260,6 +262,29 @@ def _add_get_subcommand(
     get_cmd.set_defaults(func=cmd_get)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
     add_auth_subcommand(subparsers, parent)
+
+
+def add_migrate_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+) -> None:
+    """Register `nora migrate`."""
+    migrate = subparsers.add_parser(
+        "migrate", parents=[parent],
+        help="bring the database schema to this build's revision, then end",
+    )
+    migrate.set_defaults(func=cmd_migrate)
+
+
+async def cmd_migrate(args: argparse.Namespace) -> int:
+    """Run the migrations a start would run, under the same lock."""
+    url = _database_url(_config(args))
+    try:
+        await asyncio.to_thread(run_migrations, url)
+    except Exception as exc:  # one readable line, never a traceback
+        raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
+    print(f"schema at {head_revision()}")
+    return 0
 
 
 async def cmd_login(args: argparse.Namespace) -> int:

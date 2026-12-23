@@ -34,7 +34,8 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.infra.sql.bridge_store import BridgeWork, SqlBridgeStore
-from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import ChangeListener, publish
+from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics

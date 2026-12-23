@@ -48,9 +48,9 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.sql.changes import LISTENER_NAME, ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import LISTENER_NAME, ChangeListener, publish
 from nora.infra.sql.documents import SqlDocumentStore
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
 from nora.testing import FakeMediaObjectStore

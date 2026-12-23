@@ -275,6 +275,10 @@ class StoreConfig(BaseModel):
 
     # Name the PostgreSQL URL variable so credentials stay out of configuration.
     database_url_env: str = "DATABASE_URL"
+    # False: a start only checks the schema, which `nora migrate` brings to head.
+    migrate_at_start: bool = True
+    # False: a connection closes after use, so none stays open while Nora is idle.
+    keep_connections: bool = True
     # A PostgreSQL URL supplies no directory for local media storage.
     data_dir: Path
     max_per_conversation: int

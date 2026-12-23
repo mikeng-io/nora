@@ -243,6 +243,7 @@ class PublicDoorProcess:
         timeout = cfg.identity.managed.timeout_seconds
         engine = create_sql_engine(
             self._database_url, pool_size=door.pool_size,
+            keep_connections=cfg.store.keep_connections,
             pool_timeout=door.statement_timeout_seconds,
             session_settings={
                 "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
@@ -251,6 +252,7 @@ class PublicDoorProcess:
         )
         probe_engine = create_sql_engine(
             self._database_url, pool_size=1, pool_timeout=timeout,
+            keep_connections=cfg.store.keep_connections,
             session_settings={"statement_timeout": str(int(timeout * 1000)),
                               "application_name": "nora_public_door_ready"},
         )

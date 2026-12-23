@@ -20,7 +20,7 @@ from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
-from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
+from nora.infra.sql import SqlRecordStore, start_database
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
 from nora.infra.sql.engine import bind_sql_clock
@@ -95,11 +95,12 @@ def database(
             "host (DEC-8); refusing to start"
         )
     try:
-        run_migrations(database_url)
+        # Share the record engine with presence. Audit shutdown owns disposal for both.
+        engine = start_database(
+            database_url, migrate_at_start=cfg.store.migrate_at_start,
+            keep_connections=cfg.store.keep_connections)
     except Exception as exc:
         raise StartupError(f"migration error: {exc}") from exc
-    # Share the record engine with presence. Audit shutdown owns disposal for both.
-    engine = create_sql_engine(database_url)
     if semantic_clock is not None:
         bind_sql_clock(engine, semantic_clock)
     engine.update_execution_options(

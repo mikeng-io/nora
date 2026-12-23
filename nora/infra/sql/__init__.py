@@ -12,12 +12,14 @@ from nora.infra.sql.engine import (
     create_sql_engine,
 )
 from nora.infra.sql.migrations_runner import (
+    SchemaBehindError,
     SourceRevisionMismatchError,
     current_revision,
     head_revision,
     revision_is_known,
     run_migrations,
     stamp_head,
+    start_database,
 )
 from nora.infra.sql.schema import MESSAGES, METADATA
 
@@ -25,6 +27,7 @@ from nora.infra.sql.schema import MESSAGES, METADATA
 __all__ = [
     "MESSAGES",
     "METADATA",
+    "SchemaBehindError",
     "SourceRevisionMismatchError",
     "SqlRecordStore",
     "create_readonly_sql_engine",
@@ -34,4 +37,5 @@ __all__ = [
     "revision_is_known",
     "run_migrations",
     "stamp_head",
+    "start_database",
 ]

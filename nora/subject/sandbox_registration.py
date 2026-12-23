@@ -24,13 +24,14 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora import memory as memory_area
 from nora.config import MemoryIndexConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
@@ -78,7 +79,7 @@ def _kept_pattern(source_url: str) -> str:
 
 
 async def _admin(source_url: str, statements: Callable[[AsyncConnection], Awaitable[T]]) -> T:
-    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    admin = create_sql_engine(_maintenance(source_url), autocommit=True)
     try:
         async with admin.connect() as conn:
             return await statements(conn)
@@ -99,7 +100,7 @@ def _moment_marker(name: str, cut: datetime, registration_cut: datetime) -> str:
 
 async def _vacuum_moment(url: str) -> float:
     started = time.monotonic()
-    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    engine = create_sql_engine(url, autocommit=True)
     try:
         async with engine.connect() as conn:
             await conn.execute(sa.text("VACUUM (ANALYZE)"))
@@ -288,7 +289,7 @@ class RegisteredTemplates:
         alone = live_slots_held() <= 1
         source = _source_tag(source_url)
         pattern = f"^nora_e6_(template|trial|head)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
-        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        admin = create_sql_engine(_maintenance(source_url), autocommit=True)
         quote = admin.dialect.identifier_preparer.quote_identifier
         dropped = []
         try:

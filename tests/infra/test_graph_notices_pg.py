@@ -21,8 +21,9 @@ import sqlalchemy as sa
 
 from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeFeed, ChangeKind
-from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import ChangeListener, publish
 from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.engine import listen_dsn
 from nora.memory import HoldingChangeAudience
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.admission_proposals import CreateClaim, Retire, Scope
