@@ -44,7 +44,7 @@ class WireState(StrEnum):
 @dataclass(frozen=True)
 class SavedPlace:
     """A household-defined landmark with geofence radius in metres. Keep named places distinct
-    from inferred stays.
+    from inferred stays. `saved_by` is nobody for one the provider holds.
     """
 
     circle_id: str
@@ -55,6 +55,8 @@ class SavedPlace:
     updated_ms: int               # when Nora last saw this place on the wire
     address: str | None = None    # Life360 wire address1/address2, when present
     radius_m: float | None = None
+    saved_by: str | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True)

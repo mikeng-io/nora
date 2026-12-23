@@ -13,16 +13,18 @@ SharingState = Literal["sharing", "not_sharing", "unavailable"]
 RoomKey = tuple[str, str]
 
 _SHARING_WITH_FIX = frozenset({WireState.LIVE, WireState.STALE, WireState.DISCONNECTED})
-_SHARING_STATES = _SHARING_WITH_FIX | frozenset({WireState.NO_FIX})
+#: A member's states in which they share their location, with or without a position.
+SHARING_STATES = _SHARING_WITH_FIX | frozenset({WireState.NO_FIX})
 
 
 @dataclass(frozen=True, slots=True)
 class AdmittedPerson:
-    """One person the viewer may see now, with the circles and units that admit them."""
+    """One person the viewer may see now, with the circles, units and rooms that admit them."""
 
     person_id: str
     circles: frozenset[str]
     units: frozenset[str]
+    rooms: frozenset[RoomKey] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +64,9 @@ def admitted_people(
     if not viewer_circles:
         return {}
     units_by_person: dict[str, set[str]] = {}
+    rooms_by_person: dict[str, set[RoomKey]] = {}
     circles_by_person: dict[str, frozenset[str]] = {}
-    for unit, roster in room_rosters.values():
+    for room, (unit, roster) in room_rosters.items():
         if not unit or viewer not in roster:
             continue
         for person_id in roster:
@@ -77,11 +80,13 @@ def admitted_people(
                 circles_by_person[person_id] = shared
             if shared:
                 units_by_person.setdefault(person_id, set()).add(unit)
+                rooms_by_person.setdefault(person_id, set()).add(room)
     return {
         person_id: AdmittedPerson(
             person_id=person_id,
             circles=circles_by_person[person_id],
             units=frozenset(units),
+            rooms=frozenset(rooms_by_person[person_id]),
         )
         for person_id, units in units_by_person.items()
     }
@@ -129,6 +134,6 @@ def resolve_person_position(
         )
     if any(states.get(circle_id) in (None, WireState.UNAVAILABLE) for circle_id in circles):
         return PersonPosition(person_id=person_id, name=name, sharing="unavailable", position=None)
-    if any(states.get(circle_id) in _SHARING_STATES for circle_id in circles):
+    if any(states.get(circle_id) in SHARING_STATES for circle_id in circles):
         return PersonPosition(person_id=person_id, name=name, sharing="sharing", position=None)
     return PersonPosition(person_id=person_id, name=name, sharing="not_sharing", position=None)

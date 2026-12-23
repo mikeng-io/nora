@@ -5,12 +5,17 @@ from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
 from nora.app.composition_readers import reverse_geocoder
+from nora.domain.changes import ChangeAudience
 from nora.domain.live import LiveSequence
+from nora.domain.managed_ports import BindingStore
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
+from nora.location.adapters.place_store import SqlPlaceStore
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
+from nora.location.app.places import PlaceChangeAudience, PlaceOperations, PlaceReads
+from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -110,6 +115,29 @@ def positions_store(cfg, engine, metrics, access) -> SelectedPresenceStore:
     without the collector's circles the read is unavailable, never empty."""
     return SelectedPresenceStore(engine, access=access,
                                  retention_days=cfg.presence.retention_days, metrics=metrics)
+
+
+@dataclass(frozen=True)
+class DoorPlaces:
+    """What the public door's saved places are built over: their reads, their operations and who
+    is told of a change."""
+
+    reads: PlaceReads
+    operations: PlaceOperations
+    audience: ChangeAudience
+
+
+def door_places(
+    engine: Any, *, registration: Any, positions: Any, bindings: BindingStore,
+    named_rooms: NamedRooms, current_circles: CurrentCircles, location_unit: LocationUnit,
+) -> DoorPlaces:
+    """The saved places the door serves, for whoever `positions` may be read for."""
+    store = SqlPlaceStore(engine, registration)
+    people = PositionReads(store=positions, bindings=bindings, named_rooms=named_rooms,
+                           current_circles=current_circles, location_unit=location_unit)
+    reads = PlaceReads(store=store, positions=people, location_unit=location_unit)
+    return DoorPlaces(reads=reads, audience=PlaceChangeAudience(reads),
+                      operations=PlaceOperations(store=store, reads=reads, positions=people))
 
 
 @dataclass(frozen=True)

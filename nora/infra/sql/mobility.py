@@ -537,12 +537,13 @@ class SqlMobilityStore(MobilityWrites):
         return _place_from_row(row)
 
     async def tagged_places(self) -> list[TaggedPlace]:
-        """Every live Life360 saved place across every circle; each one is its
-        own place, never merged with another."""
+        """Every live Life360 saved place across every circle; each one is its own place, never
+        merged with another. One a person saved takes no stay, so it moves nobody's home."""
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
+            .where(places.state == "live", places.saved_by.is_(None),
+                   graph_visible(PRESENCE_PLACES))
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._engine.connect() as conn:

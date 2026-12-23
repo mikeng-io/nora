@@ -105,6 +105,7 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_otp import (
     UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
 )
+from nora.infra.sql.schema_place_operation import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
@@ -379,8 +380,12 @@ PRESENCE_PLACES = sa.Table(
     sa.Column("radius_m", sa.Float),
     # Life360 wire address (address1/address2 joined) — falls back to null, never fabricated.
     sa.Column("address", sa.Text),
-    # Epoch MILLISECONDS: when Nora last saw this place on the wire.
+    # Epoch MILLISECONDS: when Nora last saw this place on the wire, or its saver changed it.
     sa.Column("updated_ms", sa.BigInteger, nullable=False),
+    # Who saved it and their words; no one for a place the provider holds, which alone its
+    # snapshots replace and stays are matched with.
+    sa.Column("saved_by", sa.Text),
+    sa.Column("note", sa.Text),
 )
 
 

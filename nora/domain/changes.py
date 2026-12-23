@@ -52,6 +52,7 @@ FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
+PlacesCollection = Literal["places"]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000
@@ -65,6 +66,7 @@ class ChangeFeed(StrEnum):
     LINES = ContractName.GRAPH.value
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
+    PLACES = ContractName.PRESENCE.value
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ class ChangeShape:
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
 # files (platform, conversation id); lines, the person whose direct line changed; music, a unit;
-# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# places, a circle and a unit; holdings, a unit and each row's member inputs (`holding_notices`).
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
@@ -97,6 +99,8 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
     ChangeFeed.MUSIC: ChangeShape(
         ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
+    ChangeFeed.PLACES: ChangeShape(
+        ContractName.PRESENCE, frozenset(get_args(PlacesCollection)), range(2, 3)),
 })
 
 

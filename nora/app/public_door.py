@@ -65,6 +65,7 @@ from nora.people import (
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
+    named_viewable_rooms,
 )
 
 if TYPE_CHECKING:
@@ -137,6 +138,7 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    places: Any = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -303,6 +305,7 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
     return DoorParts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
@@ -317,7 +320,7 @@ def _parts(
                                                timezone=cfg.cognition.timezone),
         thread_graph=lambda viewer: memory.graph_query_engine(
             engine, access, lineage, viewer_access=viewer),
-        presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
+        presence=positions,
         presence_circles=access.current_circles,
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
@@ -344,6 +347,13 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        places=wires["location"].door_places(
+            engine, registration=registration, positions=positions,
+            bindings=shared.managed.bindings, current_circles=access.current_circles,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=shared.managed.topology,
+                authority=shared.managed.authority),
+            location_unit=functools.partial(location_unit_for, policy)),
         owned=tuple(owned),
     )
 
@@ -374,7 +384,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, places=parts.places,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,7 +396,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, places=parts.places,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -394,7 +404,8 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,
-                           music=parts.music and parts.music.audience)
+                           music=parts.music and parts.music.audience,
+                           places=parts.places and parts.places.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

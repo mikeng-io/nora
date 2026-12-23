@@ -16,6 +16,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.api import ContractName
+from nora.domain.changes import Change
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.domain.presence import (
     MemberPositionData,
@@ -24,6 +26,7 @@ from nora.domain.presence import (
     SavedPlace,
     WireState,
 )
+from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.fix_admission import admitted_fix
@@ -37,6 +40,8 @@ log = logging.getLogger("nora.presence.store")
 DEFAULT_RETENTION_DAYS = 180
 _MS_PER_DAY = 86_400_000
 _TEXTS = ARRAY(sa.Text)
+#: What a person sees of a saved place: a snapshot that moves none of it is no change.
+_SHOWN = ("name", "lat", "lng", "radius_m")
 
 
 def fixes_at_clock(conn: AsyncConnection) -> sa.ColumnElement[bool]:
@@ -191,7 +196,7 @@ class PresenceStore:
                 await conn.execute(sa.select(1))
             else:
                 if state_keys:
-                    await _read_member_states(conn, state_keys, states_by_person)
+                    await read_member_states(conn, state_keys, states_by_person)
                 if fix_keys:
                     await _read_admitted_fixes(conn, fix_keys, fixes_by_person)
         return {
@@ -231,7 +236,8 @@ class PresenceStore:
         inputs: Sequence[Mapping[str, Any]] = (),
         observed_persons: Sequence[str] | None = None,
     ) -> None:
-        """Apply one circle's saved-place snapshot in each observing unit."""
+        """Apply the provider's snapshot of one circle's saved places in each observing unit;
+        what a person saved is not in it and stays."""
         scope = self._registration.scope if self._registration else None
         placements = await scope.circle_placements(
             circle_id, observed_persons=observed_persons,
@@ -247,6 +253,7 @@ class PresenceStore:
                 prior_units = (
                     await conn.scalars(sa.select(table.c.unit).where(
                         table.c.circle_id == circle_id, table.c.state == "live",
+                        table.c.saved_by.is_(None),
                     ).distinct())
                 ).all()
                 for unit in prior_units:
@@ -259,29 +266,41 @@ class PresenceStore:
         persons: tuple[str, ...],
     ) -> None:
         table = PRESENCE_PLACES
-        scope = (table.c.circle_id == circle_id, table.c.unit.is_not_distinct_from(unit))
-        if not partial:
-            gone = (await conn.execute(sa.select(table).where(
-                *scope, table.c.state == "live", table.c.place_id.not_in(by_id),
-            ).with_for_update())).mappings().all()
-            for prior in gone:
-                if prior["graph_id"] is not None and self._aggregate_graph is not None:
-                    payload = json.dumps(dict(prior), default=str, sort_keys=True)
-                    await self._aggregate_graph.tombstone_in(
-                        conn, table, row_id=prior["graph_id"], unit=unit,
-                        content_hash=hashlib.sha256(payload.encode()).hexdigest(),
-                    )
-                else:
-                    await conn.execute(sa.delete(table).where(
-                        *scope, table.c.place_id == prior["place_id"],
-                    ))
+        held = {prior["place_id"]: prior for prior in (await conn.execute(sa.select(table).where(
+            table.c.circle_id == circle_id, table.c.unit.is_not_distinct_from(unit),
+            table.c.state == "live", table.c.saved_by.is_(None),
+        ).with_for_update())).mappings()}
+        gone = [] if partial else [p for key, p in held.items() if key not in by_id]
+        for prior in gone:
+            await self.drop_place(conn, prior)
         for place in by_id.values():
-            await self._write_place_head(conn, circle_id, unit, place, inputs, persons)
+            await self.write_place(conn, circle_id, unit, place, inputs, persons)
+        changed = gone or any(
+            key not in held or any(held[key][name] != getattr(place, name) for name in _SHOWN)
+            for key, place in by_id.items())
+        if changed and unit is not None:
+            await publish(conn, Change(ContractName.PRESENCE, ("places",), (circle_id, unit)))
 
-    async def _write_place_head(
+    async def drop_place(self, conn: AsyncConnection, prior: Mapping[str, Any]) -> None:
+        """Take one stored place away in the caller's transaction, leaving its tombstone."""
+        table = PRESENCE_PLACES
+        if prior["graph_id"] is not None and self._aggregate_graph is not None:
+            payload = json.dumps(dict(prior), default=str, sort_keys=True)
+            await self._aggregate_graph.tombstone_in(
+                conn, table, row_id=prior["graph_id"], unit=prior["unit"],
+                content_hash=hashlib.sha256(payload.encode()).hexdigest(),
+            )
+            return
+        await conn.execute(sa.delete(table).where(
+            table.c.circle_id == prior["circle_id"], table.c.place_id == prior["place_id"],
+            table.c.unit.is_not_distinct_from(prior["unit"]),
+        ))
+
+    async def write_place(
         self, conn: AsyncConnection, circle_id: str, unit: str | None, place: SavedPlace,
         inputs: Sequence[Mapping[str, Any]], persons: tuple[str, ...],
     ) -> None:
+        """Write one unit's copy of a place, registered, in the caller's transaction."""
         planes: dict[str, Any] = {}
         registration = self._registration
         if registration is not None and self._aggregate_graph is not None:
@@ -297,7 +316,8 @@ class PresenceStore:
             "circle_id": circle_id, "place_id": place.place_id,
             "name": place.name, "lat": place.lat, "lng": place.lng,
             "radius_m": place.radius_m, "address": place.address,
-            "updated_ms": place.updated_ms, **planes,
+            "updated_ms": place.updated_ms, "saved_by": place.saved_by, "note": place.note,
+            **planes,
         }
         await conn.execute(pg_insert(PRESENCE_PLACES).values(**values).on_conflict_do_update(
             constraint="uq_presence_places_unit",
@@ -305,7 +325,8 @@ class PresenceStore:
         ))
 
     async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
-        """Read the named unit's copy of each saved place."""
+        """Read the named unit's copy of each saved place, the provider's before a person's, so
+        nobody can save a name in front of one the household already has."""
         if not unit:
             return []
         places = PRESENCE_PLACES
@@ -340,8 +361,11 @@ class PresenceStore:
                 radius_m=r["radius_m"],
                 address=r["address"],
                 updated_ms=r["updated_ms"],
+                saved_by=r["saved_by"],
+                note=r["note"],
             )
-            for r in sorted(rows, key=lambda row: (row["name"], row["place_id"]))
+            for r in sorted(rows, key=lambda row: (
+                row["saved_by"] is not None, row["name"], row["place_id"]))
             if r["unit"] == unit or r["place_id"] in legacy
         ]
 
@@ -427,11 +451,12 @@ def _row_to_fix(row: Any) -> PresenceFix:
     )
 
 
-async def _read_member_states(
+async def read_member_states(
     conn: AsyncConnection,
     keys: Sequence[tuple[str, str, str]],
     out: dict[str, dict[str, WireState]],
 ) -> None:
+    """Put each `(person, circle, stored id)` key's newest sharing state in `out`."""
     s_in = (
         sa.func.unnest(
             sa.cast(sa.bindparam("s_canonical", [c for c, _, _ in keys], type_=_TEXTS), _TEXTS),

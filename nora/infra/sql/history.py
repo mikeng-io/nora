@@ -188,6 +188,8 @@ APPEND_ONLY: dict[str, str] = {
     "music_operations": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
+    # 0194_saved_places: append-only per-actor records of saved, renamed and removed places.
+    "place_operation": "recorded_at",
     # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
     # its code, and the attempts against it; making, spending, failing and superseding a
     # code are all rows, so nothing is updated.
