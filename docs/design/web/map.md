@@ -123,13 +123,20 @@ When someone is moving, the map moves with them.
 - **Each new position is announced and then read**, over the portal's
   [live connection](README.md#how-a-request-reaches-nora). The announcement names no
   person and no place.
-- **The picture travels between received positions.** It runs one position behind the
-  newest, so it glides through where the person was and never has to guess or jump back.
+- **The picture travels between received positions.** It goes from one to the next as fast
+  as the person did, about one usual wait behind the newest, so that the next is there
+  before it comes to the last. The usual wait is learned from what arrives, and it is one
+  for everyone: people who travel together are shown at the same moment. It is never more
+  than a minute and a half behind; a longer wait is played in that time.
+- **It moves gently.** It catches up or falls back by a slightly different pace and not by
+  a jump, eases to a stand and sets off softly, and cuts a corner by a few metres.
 - **It stops where knowledge stops.** With no new position the picture rests at the last
-  one, loses its pulse, and says how old it is. It is never driven on along the road; a
+  one, loses its pulse, and says how old it is. That age is always the newest position's,
+  not that of the moment drawn. It is never driven on along the road; a
   [train](#trains) is the one exception, and goes no further than the next station.
-- **After a gap it goes to the new position**, and the stretch nobody observed is left
-  undrawn.
+- **After a gap it goes to the new position at once**, and the stretch nobody observed is
+  left undrawn. So it does when the page is opened or looked at again, over a distance that
+  nobody can have travelled, and wherever movement is turned off.
 - **Only an open map asks for this.** With the page hidden the connection closes.
   Watching does not make the [collector](../presence/README.md#the-spatial-collector)
   read more often: its cadence follows movement, not viewers.

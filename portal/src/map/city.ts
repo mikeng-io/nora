@@ -32,7 +32,7 @@ export class City {
   private sunAzimuth = NaN;
   private slow = 0;
   private still: boolean;
-  private credit: number;
+  private credit = 0;
 
   /** The installation's own city, once it is known how far its streets reach. `named` is what a screen reader calls the map. */
   static async open(el: HTMLElement, dark: boolean, ground: Ground, named: string, onHands: () => void) {
@@ -52,16 +52,19 @@ export class City {
       canvasContextAttributes: { antialias: true },
     });
     this.map.addControl(new AttributionControl({ compact: true }), "top-right");
-    // The credit has been up long enough to read; its mark opens it again.
-    this.credit = window.setTimeout(() => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"), 6000);
+    // OpenStreetMap lets its credit fold at the first move of a hand, or once it could be read for five seconds; its mark opens it again.
+    const fold = () => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+    this.map.once("load", () => (this.credit = window.setTimeout(fold, 5000)));
     this.map.touchZoomRotate.enable();
     this.turning();
     const hands = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return;
       this.aim = null;
+      fold();
       onHands();
     };
-    for (const kind of ["dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
+    // What a wheel begins does not say that it was a hand.
+    for (const kind of ["wheel", "dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
     this.map.once("style.load", () => {
       this.map.addLayer(this.shade, "lanes");
       this.map.addLayer(this.routes, "street-names");
@@ -112,10 +115,11 @@ export class City {
   private over(points: LngLat[], closest: number, pitch = TILT, bearing = TURN): Camera {
     const { clientWidth: w, clientHeight: h } = this.map.getContainer();
     const r = this.room;
-    // A picture stands around its spot, so a little of what is free is left at each side, and never much of a small space.
-    const margin = Math.max(30, Math.min(64, 0.08 * (w - r.left - r.right)));
+    // A picture and its name stand around their spot, so a little of what is free is left at each end, and more at the sides.
+    const free = w - r.left - r.right, some = (part: number, most: number) => Math.max(30, Math.min(most, part * free));
+    const side = some(0.16, 120), end = some(0.08, 64);
     const seen = this.stance(pitch, bearing);
-    return cameraFor(points, w, h, { top: r.top + margin, right: r.right + margin, bottom: r.bottom + margin, left: r.left + margin }, closest, seen.pitch, seen.bearing);
+    return cameraFor(points, w, h, { top: r.top + end, right: r.right + side, bottom: r.bottom + end, left: r.left + side }, closest, seen.pitch, seen.bearing);
   }
 
   /** What the page leaves free of the map, in its own pixels. */

@@ -24,7 +24,7 @@ const week = weekOf({ places: [], events: [], days: [{ date: dateOf(-1), part: "
 function drawnAt(minute: number, who: string | null) {
   let routes: Route[] = [];
   const city = new Proxy({ setRoutes: (all: Route[]) => { routes = all; }, free: { left: 0, top: 0, right: 0, bottom: 0 }, project: () => [0, 0], toward: () => null }, { get: (own, name) => own[name as keyof typeof own] ?? (() => undefined) });
-  signal.set({ down: null, complete: true, sharing: null, heard: new Map(people.map((p) => [p.id, { at: Date.now(), place: [0, 0], from: { at: 0, place: [0, 0] }, since: 0, stale: false, driving: false, stay: null }])) });
+  signal.set({ down: null, complete: true, sharing: null, heard: new Map(people.map((p) => [p.id, { at: Date.now(), place: [0, 0], stale: false, driving: false, stay: null }])) });
   seek(start + minute * MINUTE);
   change({ who });
   drawing(document.createElement("div"), city as unknown as City, () => week).frame(16);

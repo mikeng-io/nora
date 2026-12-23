@@ -243,7 +243,7 @@ function Rail({ inert }: { inert: boolean }) {
         <span className="sr">{t("talk.open")}</span>
         <Wrote />
       </button>
-      {wide && <NowMap map={path !== "/circle"} />}
+      {wide && path !== "/circle" && <NowMap />}
       <NoraStatus />
       <div className="grow" />
       <ThemeSwitch />
