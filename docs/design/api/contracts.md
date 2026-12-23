@@ -50,31 +50,32 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | threads, claims, situations, holdings | none | memory |
-| | lessons, read by the operator | none | memory |
-| | messages, rooms as a reader sees them | none | conversation |
-| `intake` | | message, pick, approval | conversation |
-| | | stop, dispute, forget, correction | memory |
-| | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from) | media |
-| | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
-| `presence` | positions, stays, trips, places, time together | none | location |
-| | activity | none | people |
-| `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
-| | exports, what the computer made | none | computer |
-| | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
-| | admission projections, each read only by the bridge of its account | none | people |
-| | [notified devices](../web/chat.md#notifications), each read by its person alone | add notified device, renew notified device, remove notified device | conversation |
-| `system` | health, installations, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
+| `graph` | `threads`, `claims`, `situations`, `holdings` | none | memory |
+| | `lessons`, read by the operator | none | memory |
+| | `messages`, `rooms` as a reader sees them | none | conversation |
+| `intake` | | `message`, `pick`, `approval` | conversation |
+| | | `stop`, `dispute`, `forget`, `correction` | memory |
+| | | `name_reference`, `refuse_reference` and `remove_reference`, of a face or thing in a [reference](../media/recognition.md#where-references-come-from) | media |
+| | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
+| `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |
+| | `activity` | none | people |
+| `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
+| | `exports`, what the computer made | none | computer |
+| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| `management` | `identities`, `accounts`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
+| | `admission-projections`, each read only by the bridge of its account | none | people |
+| | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
+| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `doctrine`, `queues` | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
-| `music` | lists, one for a unit; songs, with their loudness; the sound of a song on the caller's list | add, go past, pause, resume, put next, remove, play on a device, stop on it, report | music |
+| `music` | `lists`, one for a unit; `songs`, with their loudness; the sound of a song on the caller's list, under its [blob key](conventions.md#paths-and-methods) | `add`, `go_past`, `pause`, `resume`, `put_next`, `remove`, `play_on` a device, `stop_on` it, `report` | music |
 | `computer` | sessions, commands, files, exports | run, write, browse, import, export, cancel | computer |
 
-This table names the sets; the [contract document](conventions.md#versions) holds each
-one's exact name and shape.
+In a contract that people call, a name in code type is the word the path, the notices, the
+queries and the operations use, by the [rules for names](conventions.md#names). The [contract
+document](conventions.md#versions) holds each one's shape.
 
 ## Reading
 

@@ -1,13 +1,14 @@
-import { ComposerPrimitive, ThreadPrimitive, type TriggerAdapter } from "@assistant-ui/react";
+import { ComposerPrimitive, ThreadPrimitive, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { sampled } from "../api/demo";
 import { refers } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
 import { matching, useRecord, useRecords } from "../shell/records";
 import { useMe } from "../shell/session";
+import { Wrote } from "./Wrote";
 import { talk } from "./state";
 
 /** Suggestions follow the place the conversation was opened over. */
@@ -24,7 +25,7 @@ export function About({ about }: { about: AskedAbout }) {
   return (
     <span className="about">
       {record?.mark ?? <CornerDownRight className="i" aria-hidden="true" />}
-      <span>{about.label || t("talk.aboutKept")}</span>
+      <span>{about.label || record?.name || t("talk.aboutKept")}</span>
     </span>
   );
 }
@@ -39,14 +40,15 @@ function point() {
 }
 
 export function Composer() {
-  const about = talk.about.use();
+  const about = talk.about.use(), wrote = talk.wrote.use();
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
       <ComposerPrimitive.Root className="comp">
-        <ThreadPrimitive.ScrollToBottom className="ib toend" aria-label={t("talk.toEnd")}>
+        <ThreadPrimitive.ScrollToBottom className="ib toend" aria-label={t(wrote ? "talk.toNew" : "talk.toEnd")}>
           <ArrowDown className="i" aria-hidden="true" />
+          <Wrote />
         </ThreadPrimitive.ScrollToBottom>
         {refers && <Pointing />}
         {me && (
@@ -75,7 +77,8 @@ export function Composer() {
           </button>}
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
           <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
-          <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")}>
+          {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
+          <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />
           </ComposerPrimitive.Send>
         </div>
@@ -113,7 +116,7 @@ function Pointing() {
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => (items.length ? items.map((item, index) => {
+        {(items) => (items.length ? <>{items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
             <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
@@ -122,8 +125,15 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        }) : <p className="small soft">{t("talk.pointNone")}</p>)}
+        })}<InSight /></> : <p className="small soft">{t("talk.pointNone")}</p>)}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
   );
+}
+
+/** The row that the arrow keys are on is always in sight. */
+function InSight() {
+  const at = usePopover().highlightedIndex, here = useRef<HTMLElement>(null);
+  useEffect(() => { here.current?.parentElement?.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest" }); }, [at]);
+  return <i ref={here} hidden />;
 }

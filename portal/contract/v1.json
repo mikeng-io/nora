@@ -104,14 +104,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "sources": {
       "items": {
@@ -145,6 +144,19 @@
       "title": "Unit",
       "type": "string"
      },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Until"
+     },
      "verdict": {
       "anyOf": [
        {
@@ -163,19 +175,6 @@
       ],
       "default": null,
       "title": "Verdict"
-     },
-     "window_end": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Window End"
      }
     },
     "required": [
@@ -193,15 +192,15 @@
    "ClaimSource": {
     "description": "One visible message supporting a claim; never carries a room key or graph id.",
     "properties": {
-     "said_at": {
+     "sent_at": {
       "format": "date-time",
-      "title": "Said At",
+      "title": "Sent At",
       "type": "string"
      },
-     "said_by": {
+     "sent_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/ClaimSourceAuthor"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -216,28 +215,9 @@
     },
     "required": [
      "text",
-     "said_at"
+     "sent_at"
     ],
     "title": "ClaimSource",
-    "type": "object"
-   },
-   "ClaimSourceAuthor": {
-    "description": "An active person who spoke a message cited as a claim's source.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "ClaimSourceAuthor",
     "type": "object"
    },
    "Coordinate": {
@@ -348,25 +328,6 @@
     "title": "DocumentBlobRef",
     "type": "object"
    },
-   "DocumentCreator": {
-    "description": "Who asked for a document, shown only when the viewer may already see them.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "DocumentCreator",
-    "type": "object"
-   },
    "DocumentDetail": {
     "description": "One document with its checked specification, picture hashes and opaque blob keys.",
     "properties": {
@@ -377,6 +338,11 @@
       "title": "Blobs",
       "type": "array"
      },
+     "changed_at": {
+      "format": "date-time",
+      "title": "Changed At",
+      "type": "string"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -385,7 +351,7 @@
      "created_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/DocumentCreator"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -415,14 +381,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "spec": {
       "additionalProperties": true,
@@ -441,11 +406,6 @@
      "title": {
       "title": "Title",
       "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
      }
     },
     "required": [
@@ -454,7 +414,7 @@
      "revision",
      "state",
      "created_at",
-     "updated_at",
+     "changed_at",
      "platform",
      "spec",
      "media",
@@ -466,6 +426,11 @@
    "DocumentItem": {
     "description": "One document summary returned by list and query reads (never a conversation id).",
     "properties": {
+     "changed_at": {
+      "format": "date-time",
+      "title": "Changed At",
+      "type": "string"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -474,7 +439,7 @@
      "created_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/DocumentCreator"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -497,14 +462,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "state": {
       "enum": [
@@ -518,11 +482,6 @@
      "title": {
       "title": "Title",
       "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
      }
     },
     "required": [
@@ -531,7 +490,7 @@
      "revision",
      "state",
      "created_at",
-     "updated_at",
+     "changed_at",
      "platform"
     ],
     "title": "DocumentItem",
@@ -636,6 +595,14 @@
    "DocumentRevisionDetail": {
     "description": "One revision snapshot with its checked specification, picture hashes and blob keys.",
     "properties": {
+     "author": {
+      "enum": [
+       "person",
+       "nora"
+      ],
+      "title": "Author",
+      "type": "string"
+     },
      "blobs": {
       "items": {
        "$ref": "#/components/schemas/DocumentBlobRef"
@@ -667,21 +634,13 @@
      "title": {
       "title": "Title",
       "type": "string"
-     },
-     "written_by": {
-      "enum": [
-       "person",
-       "nora"
-      ],
-      "title": "Written By",
-      "type": "string"
      }
     },
     "required": [
      "revision",
      "title",
      "recorded_at",
-     "written_by",
+     "author",
      "spec",
      "media",
      "blobs"
@@ -692,6 +651,14 @@
    "DocumentRevisionItem": {
     "description": "One entry of a document's revision history.",
     "properties": {
+     "author": {
+      "enum": [
+       "person",
+       "nora"
+      ],
+      "title": "Author",
+      "type": "string"
+     },
      "recorded_at": {
       "format": "date-time",
       "title": "Recorded At",
@@ -704,21 +671,13 @@
      "title": {
       "title": "Title",
       "type": "string"
-     },
-     "written_by": {
-      "enum": [
-       "person",
-       "nora"
-      ],
-      "title": "Written By",
-      "type": "string"
      }
     },
     "required": [
      "revision",
      "title",
      "recorded_at",
-     "written_by"
+     "author"
     ],
     "title": "DocumentRevisionItem",
     "type": "object"
@@ -780,14 +739,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "size": {
       "title": "Size",
@@ -847,14 +805,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "size": {
       "title": "Size",
@@ -1000,7 +957,7 @@
      },
      "people": {
       "items": {
-       "$ref": "#/components/schemas/HoldingPerson"
+       "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
@@ -1020,7 +977,7 @@
      "room": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/HoldingRoom"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
@@ -1205,7 +1162,7 @@
      },
      "people": {
       "items": {
-       "$ref": "#/components/schemas/HoldingPerson"
+       "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
@@ -1225,7 +1182,7 @@
      "room": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/HoldingRoom"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
@@ -1331,51 +1288,6 @@
     "title": "HoldingLine",
     "type": "object"
    },
-   "HoldingPerson": {
-    "description": "An active person a row concerns.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "HoldingPerson",
-    "type": "object"
-   },
-   "HoldingRoom": {
-    "description": "The shared room a row came from, under the id the rooms list gives it.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Name"
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "title": "HoldingRoom",
-    "type": "object"
-   },
    "HoldingsItem": {
     "description": "One holder and every statement they hold within the scope that the caller may read.\nPages count holders. A cursor whose last holder no longer holds anything this same\nquestion finds is refused (400), as any invalid cursor is: start again from the first page.",
     "properties": {
@@ -1389,7 +1301,7 @@
      "subject": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/SubjectItem"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "const": "anyone",
@@ -1409,12 +1321,12 @@
    "IdentityItem": {
     "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
     "properties": {
-     "display_name": {
-      "title": "Display Name",
-      "type": "string"
-     },
      "id": {
       "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
       "type": "string"
      },
      "recognition": {
@@ -1431,7 +1343,7 @@
     },
     "required": [
      "id",
-     "display_name"
+     "name"
     ],
     "title": "IdentityItem",
     "type": "object"
@@ -1550,12 +1462,6 @@
    "InterruptionItem": {
     "description": "A stretch in which a part was not well, or not known.",
     "properties": {
-     "from": {
-      "description": "Never before `covers.since`, where it may have begun earlier.",
-      "format": "date-time",
-      "title": "From",
-      "type": "string"
-     },
      "reason": {
       "anyOf": [
        {
@@ -1574,6 +1480,12 @@
       ],
       "description": "Null where the record does not say.",
       "title": "Reason"
+     },
+     "since": {
+      "description": "Never before `covers.since`, where it may have begun earlier.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
      },
      "state": {
       "enum": [
@@ -1601,7 +1513,7 @@
     "required": [
      "state",
      "reason",
-     "from",
+     "since",
      "until"
     ],
     "title": "InterruptionItem",
@@ -1731,21 +1643,17 @@
       "title": "Attachments",
       "type": "array"
      },
+     "author": {
+      "enum": [
+       "nora",
+       "person"
+      ],
+      "title": "Author",
+      "type": "string"
+     },
      "id": {
       "title": "Id",
       "type": "string"
-     },
-     "person_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Person Id"
      },
      "platform": {
       "title": "Platform",
@@ -1762,17 +1670,9 @@
       ],
       "default": null
      },
-     "said_at": {
+     "sent_at": {
       "format": "date-time",
-      "title": "Said At",
-      "type": "string"
-     },
-     "said_by": {
-      "enum": [
-       "nora",
-       "person"
-      ],
-      "title": "Said By",
+      "title": "Sent At",
       "type": "string"
      },
      "text": {
@@ -1790,8 +1690,8 @@
     },
     "required": [
      "id",
-     "said_at",
-     "said_by",
+     "sent_at",
+     "author",
      "platform",
      "attachments"
     ],
@@ -1799,7 +1699,7 @@
     "type": "object"
    },
    "MessageOperationItem": {
-    "description": "One recorded message: its operation, and the line `GET /v1/graph/messages` shows.",
+    "description": "One recorded message: its operation, and as `subject` the line\n`GET /v1/graph/messages` shows.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1810,20 +1710,26 @@
       "title": "Kind",
       "type": "string"
      },
-     "message_id": {
-      "title": "Message Id",
+     "outcome": {
+      "const": "complete",
+      "title": "Outcome",
       "type": "string"
      },
      "recorded_at": {
       "format": "date-time",
       "title": "Recorded At",
       "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "message_id",
+     "subject",
+     "outcome",
      "recorded_at"
     ],
     "title": "MessageOperationItem",
@@ -1861,7 +1767,7 @@
      "added_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/MusicPerson"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -1869,7 +1775,7 @@
       ],
       "default": null
      },
-     "by": {
+     "artist": {
       "anyOf": [
        {
         "type": "string"
@@ -1879,7 +1785,7 @@
        }
       ],
       "default": null,
-      "title": "By"
+      "title": "Artist"
      },
      "id": {
       "title": "Id",
@@ -1999,15 +1905,15 @@
     "type": "object"
    },
    "MusicNow": {
-    "description": "What sounds now, and where it is at the moment of the answer, in seconds.",
+    "description": "What sounds now, and how far it has played at the moment of the answer.",
     "properties": {
-     "at": {
-      "title": "At",
-      "type": "number"
-     },
      "paused": {
       "title": "Paused",
       "type": "boolean"
+     },
+     "played_seconds": {
+      "title": "Played Seconds",
+      "type": "number"
      },
      "song": {
       "$ref": "#/components/schemas/MusicEntry"
@@ -2015,7 +1921,7 @@
     },
     "required": [
      "song",
-     "at",
+     "played_seconds",
      "paused"
     ],
     "title": "MusicNow",
@@ -2029,6 +1935,17 @@
       "type": "string"
      },
      "kind": {
+      "enum": [
+       "add",
+       "go_past",
+       "pause",
+       "resume",
+       "put_next",
+       "remove",
+       "play_on",
+       "stop_on",
+       "report"
+      ],
       "title": "Kind",
       "type": "string"
      },
@@ -2096,25 +2013,6 @@
     "title": "MusicOperationItem",
     "type": "object"
    },
-   "MusicPerson": {
-    "description": "Somebody of the unit, by Nora's id and the name they go by.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "MusicPerson",
-    "type": "object"
-   },
    "MusicPlayer": {
     "description": "The device that plays. `quiet` when it has not been heard from.",
     "properties": {
@@ -2123,7 +2021,7 @@
       "type": "string"
      },
      "person": {
-      "$ref": "#/components/schemas/MusicPerson"
+      "$ref": "#/components/schemas/PersonRef"
      },
      "quiet": {
       "title": "Quiet",
@@ -2144,7 +2042,7 @@
      "added_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/MusicPerson"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -2152,7 +2050,7 @@
       ],
       "default": null
      },
-     "by": {
+     "artist": {
       "anyOf": [
        {
         "type": "string"
@@ -2162,7 +2060,7 @@
        }
       ],
       "default": null,
-      "title": "By"
+      "title": "Artist"
      },
      "id": {
       "title": "Id",
@@ -2220,7 +2118,7 @@
      "added_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/MusicPerson"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -2228,7 +2126,7 @@
       ],
       "default": null
      },
-     "by": {
+     "artist": {
       "anyOf": [
        {
         "type": "string"
@@ -2238,7 +2136,7 @@
        }
       ],
       "default": null,
-      "title": "By"
+      "title": "Artist"
      },
      "id": {
       "title": "Id",
@@ -3176,6 +3074,32 @@
     "title": "PagePayload[ThreadItem]",
     "type": "object"
    },
+   "PersonRef": {
+    "description": "A person by Nora's id and the name they go by; null when the name cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
+    "type": "object"
+   },
    "PlacedStatementItem": {
     "description": "A statement as `statements` shows it, with the id of the resource it stands on.",
     "properties": {
@@ -3235,13 +3159,8 @@
     "additionalProperties": false,
     "description": "One visible person's current presence state (no address, battery, speed or room).",
     "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "person_id": {
-      "title": "Person Id",
-      "type": "string"
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
      },
      "position": {
       "anyOf": [
@@ -3265,8 +3184,7 @@
      }
     },
     "required": [
-     "person_id",
-     "name",
+     "person",
      "sharing"
     ],
     "title": "PositionItem",
@@ -3385,6 +3303,19 @@
    "RecordedHealthPart": {
     "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, and of some parts `since`; the\nrest is null.",
     "properties": {
+     "first_recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The part's first record. Nothing is claimed of the time before it.",
+      "title": "First Recorded At"
+     },
      "id": {
       "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`. A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
       "title": "Id",
@@ -3422,19 +3353,6 @@
       "description": "Null where the record does not say.",
       "title": "Reason"
      },
-     "recorded_since": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "The part's first record. Nothing is claimed of the time before it.",
-      "title": "Recorded Since"
-     },
      "since": {
       "anyOf": [
        {
@@ -3466,7 +3384,7 @@
      "reason",
      "since",
      "last_event_at",
-     "recorded_since"
+     "first_recorded_at"
     ],
     "title": "RecordedHealthPart",
     "type": "object"
@@ -3664,6 +3582,32 @@
     "title": "RoomItem",
     "type": "object"
    },
+   "RoomRef": {
+    "description": "A shared room the reader may view, under the id `management` `rooms` gives it; the name is\nnull when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
    "RoomSettingsItem": {
     "description": "A room's settings; none holds a secret or a platform id.",
     "properties": {
@@ -3859,7 +3803,7 @@
      "subject": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/SubjectItem"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "const": "anyone",
@@ -3878,31 +3822,6 @@
      "in_force"
     ],
     "title": "StatementItem",
-    "type": "object"
-   },
-   "SubjectItem": {
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Name"
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "title": "SubjectItem",
     "type": "object"
    },
    "ThreadClosed": {
@@ -4136,7 +4055,7 @@
      },
      "people": {
       "items": {
-       "$ref": "#/components/schemas/ThreadPerson"
+       "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
@@ -4163,14 +4082,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "state": {
       "enum": [
@@ -4303,7 +4221,7 @@
      },
      "people": {
       "items": {
-       "$ref": "#/components/schemas/ThreadPerson"
+       "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
@@ -4323,14 +4241,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "default": null,
-      "title": "Room"
+      "default": null
      },
      "state": {
       "enum": [
@@ -4391,7 +4308,7 @@
      },
      "people": {
       "items": {
-       "$ref": "#/components/schemas/ThreadPerson"
+       "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
@@ -4416,25 +4333,6 @@
     "title": "ThreadNext",
     "type": "object"
    },
-   "ThreadPerson": {
-    "description": "An active person in a thread.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "ThreadPerson",
-    "type": "object"
-   },
    "ThreadRow": {
     "description": "A row a thread rests on: what was said, seen or counted, with who and when.",
     "properties": {
@@ -4454,7 +4352,7 @@
      "by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/ThreadPerson"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -5537,12 +5435,6 @@
       "minimum": 1,
       "type": "integer"
      },
-     "query": {
-      "maxLength": 200,
-      "minLength": 1,
-      "title": "Query",
-      "type": "string"
-     },
      "state": {
       "default": "active",
       "enum": [
@@ -5551,11 +5443,17 @@
       ],
       "title": "State",
       "type": "string"
+     },
+     "words": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Words",
+      "type": "string"
      }
     },
     "required": [
      "collection",
-     "query"
+     "words"
     ],
     "type": "object"
    },
@@ -6022,7 +5920,7 @@
       "type": "string"
      },
      "subject": {
-      "maxLength": 256,
+      "maxLength": 128,
       "minLength": 1,
       "title": "Subject",
       "type": "string"
@@ -6058,7 +5956,7 @@
       "type": "string"
      },
      "subject": {
-      "maxLength": 256,
+      "maxLength": 128,
       "minLength": 1,
       "title": "Subject",
       "type": "string"
@@ -6543,7 +6441,7 @@
    },
    "music_operations.add": {
     "additionalProperties": false,
-    "description": "Adds a song found by a query.",
+    "description": "Adds a song found by a query; `subject` is the song.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6555,13 +6453,13 @@
       "title": "Kind",
       "type": "string"
      },
-     "song": {
+     "subject": {
       "format": "uuid",
-      "title": "Song",
+      "title": "Subject",
       "type": "string"
      },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6572,20 +6470,15 @@
      "id",
      "kind",
      "unit",
-     "song"
+     "subject"
     ],
     "title": "AddMusicOperation",
     "type": "object"
    },
    "music_operations.go_past": {
     "additionalProperties": false,
-    "description": "Goes on from the song on the list at `entry`, because it ended or was skipped.",
+    "description": "Goes on from the song on the list at `subject`, because it ended or was skipped.",
     "properties": {
-     "entry": {
-      "format": "uuid",
-      "title": "Entry",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6596,8 +6489,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6608,7 +6506,7 @@
      "id",
      "kind",
      "unit",
-     "entry"
+     "subject"
     ],
     "title": "GoPastMusicOperation",
     "type": "object"
@@ -6641,7 +6539,7 @@
       "title": "Playing"
      },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6658,13 +6556,8 @@
    },
    "music_operations.play_on": {
     "additionalProperties": false,
-    "description": "Makes `device` the one that plays and begins a playing, named by this operation's id.",
+    "description": "Makes the device `subject` the one that plays and begins a playing, named by this\noperation's id.",
     "properties": {
-     "device": {
-      "pattern": "^[A-Za-z0-9_-]{1,64}$",
-      "title": "Device",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6675,8 +6568,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "subject": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Subject",
+      "type": "string"
+     },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6687,20 +6585,15 @@
      "id",
      "kind",
      "unit",
-     "device"
+     "subject"
     ],
     "title": "PlayOnMusicOperation",
     "type": "object"
    },
    "music_operations.put_next": {
     "additionalProperties": false,
-    "description": "Puts the song at `entry` first of what comes next.",
+    "description": "Puts the song at `subject` first of what comes next.",
     "properties": {
-     "entry": {
-      "format": "uuid",
-      "title": "Entry",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6711,8 +6604,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6723,7 +6621,7 @@
      "id",
      "kind",
      "unit",
-     "entry"
+     "subject"
     ],
     "title": "PutNextMusicOperation",
     "type": "object"
@@ -6786,13 +6684,8 @@
    },
    "music_operations.remove": {
     "additionalProperties": false,
-    "description": "Removes the song at `entry` from what comes next.",
+    "description": "Removes the song at `subject` from what comes next.",
     "properties": {
-     "entry": {
-      "format": "uuid",
-      "title": "Entry",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6803,8 +6696,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6815,21 +6713,15 @@
      "id",
      "kind",
      "unit",
-     "entry"
+     "subject"
     ],
     "title": "RemoveMusicOperation",
     "type": "object"
    },
    "music_operations.report": {
     "additionalProperties": false,
-    "description": "Where the playing device is: replaces the report before it. `number` only rises.",
+    "description": "How far the playing `subject` is in the song at `entry`: replaces the report before it.\n`number` only rises.",
     "properties": {
-     "at": {
-      "maximum": 900,
-      "minimum": 0,
-      "title": "At",
-      "type": "number"
-     },
      "entry": {
       "anyOf": [
        {
@@ -6859,13 +6751,19 @@
       "title": "Number",
       "type": "integer"
      },
-     "playing": {
+     "played_seconds": {
+      "maximum": 900,
+      "minimum": 0,
+      "title": "Played Seconds",
+      "type": "number"
+     },
+     "subject": {
       "format": "uuid",
-      "title": "Playing",
+      "title": "Subject",
       "type": "string"
      },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6876,9 +6774,9 @@
      "id",
      "kind",
      "unit",
-     "playing",
+     "subject",
      "number",
-     "at"
+     "played_seconds"
     ],
     "title": "ReportMusicOperation",
     "type": "object"
@@ -6967,7 +6865,7 @@
       "title": "Playing"
      },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -6984,13 +6882,8 @@
    },
    "music_operations.stop_on": {
     "additionalProperties": false,
-    "description": "Stops the music on `device`, leaving the song where it was.",
+    "description": "Stops the music on the device `subject`, leaving the song where it was.",
     "properties": {
-     "device": {
-      "pattern": "^[A-Za-z0-9_-]{1,64}$",
-      "title": "Device",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -7001,8 +6894,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "subject": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Subject",
+      "type": "string"
+     },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -7013,7 +6911,7 @@
      "id",
      "kind",
      "unit",
-     "device"
+     "subject"
     ],
     "title": "StopOnMusicOperation",
     "type": "object"
@@ -7155,7 +7053,7 @@
       "type": "integer"
      },
      "unit": {
-      "maxLength": 200,
+      "maxLength": 128,
       "minLength": 1,
       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
       "title": "Unit",
@@ -8071,23 +7969,23 @@
       "default": null,
       "title": "Person"
      },
-     "q": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Q",
-      "type": "string"
-     },
      "within": {
       "maxLength": 128,
       "minLength": 1,
       "title": "Within",
+      "type": "string"
+     },
+     "words": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Words",
       "type": "string"
      }
     },
     "required": [
      "collection",
      "within",
-     "q"
+     "words"
     ],
     "type": "object"
    },
@@ -13064,7 +12962,7 @@
       "name": "unit",
       "required": true,
       "schema": {
-       "maxLength": 200,
+       "maxLength": 128,
        "minLength": 1,
        "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
        "title": "Unit",
@@ -13605,7 +13503,7 @@
       "name": "unit",
       "required": true,
       "schema": {
-       "maxLength": 200,
+       "maxLength": 128,
        "minLength": 1,
        "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
        "title": "Unit",
