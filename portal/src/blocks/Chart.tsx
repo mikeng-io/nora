@@ -10,8 +10,8 @@ const percent = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent", m
 
 /** One measure on one axis, in one colour; the numbers themselves are always there in words. */
 export function Chart({ props: { kind, title, unit, caption, data } }: { props: Props<"Chart"> }) {
-  // A currency leads its number; any other unit follows it.
-  const say = (v: number) => (!unit ? number(v) : /\p{Sc}$/u.test(unit) ? `${unit}${number(v)}` : `${number(v)} ${unit}`);
+  // A currency leads its number, and a loss leads the currency; any other unit follows.
+  const say = (v: number) => (!unit ? number(v) : /\p{Sc}$/u.test(unit) ? `${v < 0 ? "\u2212" : ""}${unit}${number(Math.abs(v))}` : `${number(v)} ${unit}`);
   return (
     <figure className="bk-chart">
       {title && <b dir="auto">{title}</b>}

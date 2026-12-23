@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Guess, Lesson, Look, MapEvent, MapPlace,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
   Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -352,17 +352,10 @@ export const sampleProposed = {
     ]);
   },
 
-  async files(): Promise<Read<FileItem[]>> {
-    return read([
-      { id: "file-trail", name: "peak-trail.pdf", kind: "export", size: 182_000, room: rooms.hikers.name, at: ago(20), document: "doc-hill" },
-      { id: "file-boiler", name: "boiler-invoice.jpg", kind: "attachment", size: 640_000, room: rooms.flat.name, at: ago(26), document: "doc-boiler" },
-      { id: "file-kyoto", name: "kyoto-days.csv", kind: "export", size: 4_100, room: null, at: ago(24 * 2), document: "doc-kyoto" },
-    ]);
-  },
-
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([
-      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "files"], granted_at: ago(24 * 10), last_used: ago(5) },
+      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), current: true },
+      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), current: false },
     ].filter((g) => !sampleState.endedGrants.has(g.id)));
   },
   async endClient(id: string): Promise<Act> {

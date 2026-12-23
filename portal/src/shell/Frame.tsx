@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { CatchBoundary, Link, Navigate, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -12,13 +12,15 @@ import { useSignalRead } from "../circle/signal";
 import { Wrote } from "../conversation/Wrote";
 import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
+import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
+import { wanted } from "../gate/way";
 import { Glaze } from "./Glaze";
 import { useUnits } from "../threads/data";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
+import { doubt, endedItself, onOthers, present, recall, session, useManages, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
 import { useOffline } from "./online";
@@ -46,6 +48,9 @@ function useMedia(query: string): boolean {
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
 
+/** Whether somebody was here since this page was loaded. Going back from the sign-in page opens the frame anew, and it has to know. */
+let shown = false;
+
 /** Asks Nora who is signed in and opens the portal for them. Until she has said, there is no page at all. */
 export function Frame() {
   const offline = useOffline();
@@ -63,8 +68,23 @@ export function Frame() {
     if (error) { if (!(error instanceof SignedOut)) { doubt(); recall(); } }
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
-  if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
+  // Whoever comes after somebody who left starts from nothing. A link opened here first, or a session that ended by itself, goes on where it was.
+  useEffect(() => { shown ||= person !== null; }, [person]);
+  if (error instanceof SignedOut) {
+    const ended = person !== null || (shown && endedItself());
+    return <ToSignIn ended={ended} left={shown && !ended} />;
+  }
   return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
+}
+
+/** Leaves for the sign-in page, in the place of the page that could not open: Back would only lead here again. */
+function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
+  const router = useRouter();
+  useEffect(() => {
+    const next = left ? undefined : wanted(router.state.location.href);
+    void router.navigate({ to: "/sign-in", search: next ? { next } : {}, state: { ended }, replace: true });
+  }, []);
+  return null;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
@@ -191,13 +211,16 @@ function Rail({ inert }: { inert: boolean }) {
       </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
         const here = isAt(p, path);
-        return (
+        const entry = (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
             {p.to === "/status" && <Lamp />}
+            {p.to === "/music" && <SoundMark />}
           </Link>
         );
+        // A key cannot stand inside a link. On the page itself there are keys already.
+        return p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />

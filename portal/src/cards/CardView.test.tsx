@@ -12,7 +12,7 @@ import { CardView } from "./CardView";
 let box: HTMLElement, root: Root;
 const compared = (...options: object[]) => ({ blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Compare", props: { offer: "offer-dinner", options } }] } });
 async function open(spec: unknown) {
-  const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} />; };
+  const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} message="m1" />; };
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient()}><Live /></QueryClientProvider>));
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });

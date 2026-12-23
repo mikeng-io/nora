@@ -163,13 +163,16 @@ test("a map picture that cannot be drawn says so", async () => {
   await act(async () => m.demo.offline.set(false));
 });
 
+/** What Nora made for the hikers. */
+const FILES = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"];
+
 test("in a room of today what is served is shown, and the rest is named once", async () => {
   await open("room", "room-hikers", { real: true });
-  await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday"]));
-  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, Coming up, and Files."], [], ["Documents"], []]);
+  await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
+  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, and Coming up."], [], ["Documents"], []]);
 });
 
-test("a room's documents are its own by its id, and its files by its name only where that tells which room", async () => {
+test("a room's documents and files are its own by its id, whatever it is called", async () => {
   type Rooms = { payload: { items: { id: string; name: string | null }[] } };
   for (const rename of [(n: string) => (n === "room-hikers" ? null : "Flat 12"), () => "Sunday hikers"]) {
     await open("room", "room-hikers", { before: (m) => {
@@ -177,18 +180,17 @@ test("a room's documents are its own by its id, and its files by its name only w
       vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
         const answer = await get(path, ...rest);
         const renamed = (r: { id: string }) => ({ ...r, name: rename(r.id) });
-        // One document more, which says no room: it is no room's, whatever this one is called.
-        if (path === "/v1/files/documents") {
+        // One document and one file more, which say no room: they are no room's, whatever this one is called.
+        if (path === "/v1/files/documents" || path === "/v1/files/exports") {
           const held = answer.data as { payload: { items: { id: string; title: string; room: object | null }[] } };
-          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "doc-roomless", title: "Of no room", room: null }] } } };
+          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "roomless", title: "Of no room", room: null }] } } };
         }
         if (path === "/v1/management/rooms") return { ...answer, data: { ...(answer.data as Rooms), payload: { ...(answer.data as Rooms).payload, items: (answer.data as Rooms).payload.items.map(renamed) } } };
         if (path === "/v1/management/rooms/{id}") return { ...answer, data: { ...(answer.data as object), payload: renamed((answer.data as { payload: { id: string } }).payload) } };
         return answer;
       }) as never);
     } });
-    await sees(() => expect(all("p", section("Documents")!)).toEqual(["It can't be told yet which files belong to this room."]));
-    expect(rows("Documents")).toEqual(["The Peak on Sunday"]);
+    await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
     await act(async () => root.unmount());
     vi.restoreAllMocks();
     vi.resetModules();
@@ -196,14 +198,9 @@ test("a room's documents are its own by its id, and its files by its name only w
   root = createRoot(box);
 });
 
-test("a file leads to the document it came from, and one with none is not drawn as a link", async () => {
-  await open("room", "room-hikers", { before: (m) => vi.spyOn(m.proposed, "files").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: [
-    { id: "a", name: "of-a-document.pdf", kind: "export", size: 1, room: "Sunday hikers", at: await now(), document: "doc-hill" },
-    { id: "b", name: "on-its-own.jpg", kind: "attachment", size: 1, room: "Sunday hikers", at: await now(), document: null },
-  ] })) });
-  await sees(() => expect(rows("Documents")).toContain("on-its-own.jpg"));
-  const row = (name: string) => [...section("Documents")!.querySelectorAll(".li")].find((l) => l.querySelector("b")!.textContent === name)!;
-  expect([row("of-a-document.pdf").getAttribute("href"), row("on-its-own.jpg").tagName]).toEqual(["/documents/doc-hill", "DIV"]);
+test("a file of a room opens at its own page", async () => {
+  await open("room", "room-hikers");
+  await sees(() => expect([...section("Documents")!.querySelectorAll(".li")].map((l) => l.getAttribute("href"))).toEqual(["/documents/doc-hill", "/artifacts/file-trail", "/artifacts/file-view", "/artifacts/file-tune"]));
 });
 
 test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
