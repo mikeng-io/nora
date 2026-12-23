@@ -33,9 +33,11 @@ from nora.domain.managed import (
     PersonLifecycle,
     Verdict,
 )
+from nora.domain.management import Scope, ScopeKind
 from nora.people import ManagingChangeAudience, named_viewable_rooms
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.management_reach import scope_of
+from nora.people.app.session_operations import journal_id
 from nora.policy import load_policy
 from tests.web.management_desk import (
     NOTHING,
@@ -525,6 +527,49 @@ async def test_a_roster_that_can_no_longer_be_recorded_holds_up_nobodys_change(
         "complete", None)
     left, = await desk.world.bindings.incomplete_operations()
     assert left.operation_id == "op-roster"
+
+
+async def test_a_change_nora_refuses_is_closed_and_holds_up_nobody_elses(desk: Desk) -> None:
+    world, op = desk.world, uuid4()
+    gone = Scope(ScopeKind.ROOM, f"discord/{GUILD}/300000000000000099")
+    key = journal_id("spaceadmin", op)
+    await world.bindings.record_operation(OperationRecord(
+        key, "grant_access", OperationJournalState.INCOMPLETE,
+        MappingProxyType({"record": "pending", "binding": "pending", "publish": "pending"}),
+        snapshot=MappingProxyType({
+            "kind": "grant_access", "effect": "allow", "subject": "bob", "actions": ["view"],
+            "target_scope": {"kind": "room", "id": gone.id}}), actor="spaceadmin"))
+    ask = functools.partial(desk.ask, "unitadmin", "grant", "allow", "bob", "speak")
+
+    async def reads_back() -> tuple[str, str | None]:
+        response = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("spaceadmin"))
+        payload = (await response.json())["payload"]
+        return payload["outcome"], payload["reason"]
+
+    world.directory.failing.add(GUILD)  # a process that cannot tell whether the room is gone
+    assert said(await ask(NORTH)) == ("unavailable", None)
+    assert await reads_back() == ("incomplete", None)
+    world.directory.failing.clear()  # one that knows every room refuses it, and that ends it
+    assert said(await ask(NORTH)) == ("complete", None)
+    assert await reads_back() == ("denied", "not_allowed")
+    assert await world.bindings.incomplete_operations() == ()
+    world.directory.failing.add(GUILD)
+    assert said(await ask(SOUTH)) == ("incomplete", None)
+
+
+async def test_a_journal_entry_that_can_never_be_applied_holds_up_nobodys_change(
+    desk: Desk,
+) -> None:
+    await desk.world.bindings.record_operation(OperationRecord(
+        "op-unreadable", "grant_access", OperationJournalState.PENDING,
+        MappingProxyType({"record": "pending", "publish": "pending"}),
+        snapshot=MappingProxyType({
+            "kind": "grant_access", "effect": "allow", "subject": "bob", "actions": ["fly"],
+            "target_scope": {"kind": "room", "id": NORTH.key}})))
+    assert said(await desk.ask("unitadmin", "grant", "allow", "bob", "speak", NORTH)) == (
+        "complete", None)
+    left, = await desk.world.bindings.incomplete_operations()
+    assert left.operation_id == "op-unreadable"  # refused each time, and nobody waits for it
 
 
 async def test_a_revision_tells_nothing_of_statements_the_reader_may_not_read(

@@ -127,7 +127,8 @@ document](conventions.md#versions) holds each one's shape.
 - *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
   *retract* takes back what somebody wrote of it, a management action included. Once an
   allow was taken back, the answer names each asked action that something still allows, and
-  not what or where; a record read back does not. The [notice](conventions.md#live-changes) of
+  not what or where. That, and the revision for the next change, is told once: sent again or
+  read back, an operation answers its outcome and reason alone. The [notice](conventions.md#live-changes) of
   a changed statement goes only to those who may read such a statement there, when it is
   written and when it is in force.
 

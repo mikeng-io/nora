@@ -527,6 +527,11 @@ class AuthorityService:
             outcome = await self._sync_effects(effect, record)
         else:
             outcome = await self._statement_effects(effect, record)
+            if outcome.status is OutcomeStatus.DENIED and _pending(record, "record"):
+                # Refused with nothing applied: left open, it would hold up every later change.
+                await _finish(self._bindings, record, OperationJournalState.COMPLETE,
+                              outcome.status.value, outcome.detail)
+                return outcome
 
         if outcome.status is not OutcomeStatus.COMPLETE:
             return await _fail(self._bindings, record, outcome)

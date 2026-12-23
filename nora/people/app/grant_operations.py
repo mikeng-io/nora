@@ -470,7 +470,10 @@ def _ended(asked: StatementAsked, refused: _Refused) -> ManagementOperation:
 def _from_record(record: OperationRecord, operation_id: UUID) -> ManagementOperation:
     """The record as its actor reads it: one still open is finished by reconciliation."""
     closed = record.state is OperationJournalState.COMPLETE
+    outcome = OperationOutcome(record.outcome) if closed else OperationOutcome.INCOMPLETE
+    reason = REASONS.get(record.detail)
+    if outcome is OperationOutcome.DENIED and reason is None:
+        reason = "not_allowed"  # the boundary refused it on replay, in its own words
     return ManagementOperation(
         operation_id, _KINDS[record.kind], record.snapshot["subject"] or "anyone",
-        OperationOutcome(record.outcome) if closed else OperationOutcome.INCOMPLETE,
-        REASONS.get(record.detail), recorded_at=record.recorded_at)
+        outcome, reason, recorded_at=record.recorded_at)
