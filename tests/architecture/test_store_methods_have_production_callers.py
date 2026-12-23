@@ -295,8 +295,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `PresenceStore.latest_fix` and `.window` share their names with
         # `SelectedPresenceStore` (nora/location/adapters/selected_presence.py).
         "latest_fix", "window",
-        # The store's has no production caller (`relink_arriving_targets` commits it with the
-        # arriving message); `PositionReads.resolve_targets` (location) has the same name.
+        # `SqlObservationStore.resolve_targets` has no production caller (ingest re-links with
+        # `relink_arriving_targets`) and shares its name with `PositionReads.resolve_targets`
+        # (nora/location/app/positions.py).
         "resolve_targets",
         # `SqlRollupStore.rows` shares the name with `JourneyDriver.rows`
         # (nora/subject/journey.py); `self.rows(...)` calls cannot be
