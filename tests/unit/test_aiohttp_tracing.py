@@ -13,6 +13,8 @@ attribute.
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -166,3 +168,78 @@ async def test_a_later_app_still_excludes_polling_and_has_one_server_span(spans)
     spans = spans.get_finished_spans()
     assert len(spans) == 2
     assert all(s.attributes["http.route"] == "/api/generated" for s in spans)
+
+
+async def test_a_span_says_nothing_a_caller_put_in_the_request_but_its_trace(spans):
+    app = web.Application()
+
+    async def item(request: web.Request) -> web.Response:
+        assert request.match_info["id"] == "planted-id" and request.query["q"] == "planted-query"
+        assert request.headers["User-Agent"] == "planted-agent"  # the handler has all of it
+        return web.Response(text=(await request.text()))
+
+    app.router.add_route("*", "/things/{id}", item)
+    instrument_aiohttp_app(app)
+    client = await _serve(app)
+    headers = {"User-Agent": "planted-agent", "Host": "planted.example", "X-Own": "planted-own",
+               "traceparent": PARENT}
+    try:
+        for method in ("POST", "PROPFIND"):
+            resp = await client.request(method, "/things/planted-id?q=planted-query",
+                                        headers=headers, data="planted-body")
+            assert (resp.status, await resp.text()) == (200, "planted-body")
+    finally:
+        await client.close()
+    known, unknown = spans.get_finished_spans()
+    assert (known.name, unknown.name) == ("POST /things/{id}", "HTTP /things/{id}")
+    assert "planted" not in known.to_json() + unknown.to_json()
+    assert known.attributes["http.target"] == "/things/{id}"
+    assert f"{known.context.trace_id:032x}" == "ab" * 16
+
+
+async def test_a_request_another_middleware_refuses_has_its_span(spans):
+    @web.middleware
+    async def refuse(_request: web.Request, handler: object) -> web.Response:
+        return web.json_response({"error": "unauthorized"}, status=401)
+
+    async def never(_request: web.Request) -> web.Response:
+        raise AssertionError("refused before this")
+
+    app = web.Application(middlewares=[refuse])
+    app.router.add_get("/things", never)
+    instrument_aiohttp_app(app)
+    client = await _serve(app)
+    try:
+        assert (await client.get("/things")).status == 401
+    finally:
+        await client.close()
+    (span,) = spans.get_finished_spans()
+    assert (span.name, span.attributes["http.status_code"]) == ("GET /things", 401)
+
+
+async def test_an_untraced_stream_has_no_span_and_one_broken_off_by_a_stop_ends_its_own(spans):
+    app = web.Application()
+
+    async def endless(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse()
+        await response.prepare(request)
+        await response.write(b"first")
+        await asyncio.Event().wait()
+        return response
+
+    app.router.add_get("/notices", endless)
+    app.router.add_get("/files/{key}", endless)
+    instrument_aiohttp_app(app, untraced=["/notices"])
+    server = TestServer(app)
+    client = TestClient(server)
+    await client.start_server()
+    for path in ("/notices", "/files/planted"):
+        resp = await client.get(path)
+        assert await resp.content.readexactly(5) == b"first"
+    assert spans.get_finished_spans() == ()
+
+    server.runner._shutdown_timeout = 0.1
+    await client.close()
+
+    (span,) = spans.get_finished_spans()
+    assert span.name == "GET /files/{key}" and span.end_time is not None

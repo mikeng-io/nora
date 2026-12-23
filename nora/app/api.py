@@ -267,7 +267,8 @@ def build_public_door(
             fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
                                    window=timedelta(seconds=fresh_proof_seconds)))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
-    instrument_aiohttp_app(app)
+    # A stream is open for up to an hour, so it has no span. A file's ends with the file.
+    instrument_aiohttp_app(app, untraced=[route.path for route in stream])
     return app
 
 

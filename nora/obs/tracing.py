@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, TypeVar, get_args
@@ -14,8 +14,10 @@ from typing import Any, Literal, TypeVar, get_args
 from opentelemetry import baggage, trace
 from opentelemetry import context as otel_context
 from opentelemetry.context import Context
+from opentelemetry.propagate import set_global_textmap
+from opentelemetry.propagators.composite import CompositePropagator
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import SpanLimits, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.sampling import (
     Decision,
     ParentBased,
@@ -219,24 +221,36 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-def _keep_only_the_route(request: Any) -> None:
-    """Name the server span's path by its route template and drop the query."""
+#: All that a span takes from a caller's own words, which may hold anything: the request's trace.
+_TRACE_HEADERS = ("traceparent", "tracestate", "baggage")
+
+
+def _what_a_span_may_say(request: Any) -> Any:
+    """The request as its route template, this server's own address and its trace, no more."""
+    from opentelemetry.util.http import sanitize_method
+
     resource = getattr(request.match_info.route, "resource", None)
     route = resource.canonical if resource is not None else "/{unmatched}"
-    server_span = trace.get_current_span()
-    recorded = getattr(server_span, "attributes", None) or {}
-    url = f"{request.scheme}://{request.host}{route}"
-    for key, value in (("http.target", route), ("http.url", url),
-                       ("url.path", route), ("url.query", "")):
-        if key in recorded:
-            server_span.set_attribute(key, value)
+    here = request.transport.get_extra_info("sockname") if request.transport else None
+    host, port = here[:2] if isinstance(here, tuple) else ("localhost", 0)
+    return request.clone(
+        method=sanitize_method(request.method),
+        rel_url=type(request.rel_url).build(path=route, encoded=True),
+        host=f"[{host}]:{port}" if ":" in host else f"{host}:{port}",
+        headers={name: request.headers[name] for name in _TRACE_HEADERS
+                 if name in request.headers},
+    )
 
 
-def instrument_aiohttp_app(app: object) -> None:
-    """Initialize contrib before attaching middleware because bare middleware lacks required state.
-    Filter health and metrics per app because contrib exclusions are global. Missing tracing must
-    not prevent startup."""
-    excluded_paths = frozenset({"/health", "/metrics"})
+def instrument_aiohttp_app(app: object, *, untraced: Collection[str] = ()) -> None:
+    """Give each request of `app` one server span, around its other middlewares, so a refused
+    request has one as well. The routes in `untraced` have none: a stream open for hours would
+    only leave when it closes.
+
+    Initialize contrib before attaching middleware because bare middleware lacks required state.
+    Filter paths per app because contrib exclusions are global. Missing tracing must not prevent
+    startup."""
+    excluded_paths = frozenset({"/health", "/metrics", *untraced})
     try:
 
         from aiohttp import web
@@ -262,15 +276,18 @@ def instrument_aiohttp_app(app: object) -> None:
         ):
             if request.path in excluded_paths:
                 return await handler(request)
+            try:
+                told = _what_a_span_may_say(request)
+            except Exception:
+                log.debug("request not traced", exc_info=True)
+                return await handler(request)
 
-            async def _traced(traced: web.Request) -> web.StreamResponse:
-                # A caller may put anything in a path or a query, and spans leave the process.
-                _keep_only_the_route(traced)
-                return await handler(traced)
+            async def _traced(_told: web.Request) -> web.StreamResponse:
+                return await handler(request)
 
-            return await otel_middleware(request, _traced)
+            return await otel_middleware(told, _traced)
 
-        app.middlewares.append(_nora_middleware)  # type: ignore[attr-defined]
+        app.middlewares.insert(0, _nora_middleware)  # type: ignore[attr-defined]
     except Exception:
         log.debug("aiohttp server tracing not installed", exc_info=True)
 
@@ -423,13 +440,22 @@ def trace_attributes(ctx, doctrine) -> dict:
     }
 
 
+#: For a process strangers call: how long one export may take, in seconds, and how many spans wait.
+#: With the collector away, a stop then waits for at most three exports, never the SDK's 30 s.
+_EXPORT_SECONDS = 2.0
+_SPANS_WAITING = 1024
+
+
 def setup_process_tracing(
     *, sampler: Sampler, service_name: str, exporter: str, endpoint: str,
     headers_env: str, credentials: dict[str, str] | None = None,
-    service_version: str = "", environment: str = "",
+    service_version: str = "", environment: str = "", strangers_call: bool = False,
 ) -> None:
     """Configure processes outside the agent layer without Strands spans. Register the provider
-    globally last because construction alone leaves proxy tracers inert."""
+    globally last because construction alone leaves proxy tracers inert.
+
+    With `strangers_call`, no request joins a trace its caller names or is kept out by it, a span
+    has no events, since an exception's words can quote the request, and exports are bounded."""
     if exporter not in ("console", "file", "otlp_http"):
         raise ValueError(f"unknown tracing exporter: {exporter!r}")
     from opentelemetry.sdk.trace.export import (
@@ -442,7 +468,8 @@ def setup_process_tracing(
     if environment:
         resource_attrs["deployment.environment"] = environment
     provider = TracerProvider(
-        resource=Resource.create(resource_attrs), sampler=sampler)
+        resource=Resource.create(resource_attrs), sampler=sampler,
+        span_limits=SpanLimits(max_events=0) if strangers_call else None)
     provider.add_span_processor(TraceIdentityProcessor())
     # Same bridge as setup_agent_tracing: Sentry events carry THIS provider's
     # trace/span ids. nora.obs sibling, optional dependency, never load-bearing.
@@ -466,6 +493,9 @@ def setup_process_tracing(
             OTLPSpanExporter,
         )
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
-            endpoint=endpoint,
-            headers=resolve_otlp_headers(headers_env, credentials))))
+            endpoint=endpoint, timeout=_EXPORT_SECONDS if strangers_call else None,
+            headers=resolve_otlp_headers(headers_env, credentials)),
+            max_queue_size=_SPANS_WAITING if strangers_call else None))
+    if strangers_call:
+        set_global_textmap(CompositePropagator([]))
     trace.set_tracer_provider(provider)

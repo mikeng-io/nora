@@ -217,6 +217,14 @@ anyone at its root and name nothing; while it is not ready, every other request 
 unavailable. Policy and identity reload as they do in Nora. It records the circle
 audiences it serves, as Nora does. It keeps metrics but does not serve them.
 
+Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
+span for each, named by its route. A span holds the method, the route's template, the
+status, the time and the door's own address, and nothing the caller sent: no header,
+query, id, body or person. The door joins no trace a caller names. `/live`, `/ready`,
+the live stream `/v1/changes` and requests refused while it is not ready have no span; a
+file's span ends with the file. A collector that is away holds up no request. It can
+make a stop up to 6 s longer, after the port is closed.
+
 It works beside a running Nora that shares its database and loads the same
 settings. It records and she acts:
 

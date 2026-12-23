@@ -31,8 +31,10 @@ from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
+from nora.infra.version import VersionManifest
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import build_sampler, setup_process_tracing
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 from nora.web.v1.responses import unavailable_auth
@@ -58,6 +60,24 @@ Probe = Callable[[], Awaitable[bool]]
 
 class PublicDoorStartupError(Exception):
     """The door will not start with this configuration; the message names the setting."""
+
+
+def start_tracing(cfg: Config) -> None:
+    """Send the door's server spans where `[obs.tracing]` says, as the service `public-door`. A
+    fault costs the traces, never the door."""
+    tracing = cfg.obs.tracing
+    if not tracing.enabled:
+        return
+    try:
+        running = VersionManifest().current().entry
+        setup_process_tracing(
+            sampler=build_sampler(), service_name="public-door", exporter=tracing.exporter,
+            endpoint=tracing.endpoint, headers_env=tracing.headers_env,
+            credentials=cfg.credentials,
+            service_version=running.version if running is not None else "",
+            environment=cfg.obs.errors.environment, strangers_call=True)
+    except Exception as exc:  # noqa: BLE001 — its own words may hold the address
+        log.warning("public door: tracing is off, its setup failed (%s)", type(exc).__name__)
 
 
 def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
