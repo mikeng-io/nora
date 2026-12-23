@@ -72,8 +72,7 @@ class SqlNotifiedDevices:
         kind: DeviceKind, digest: str, apply: Callable[[AsyncConnection], Awaitable[UUID | None]],
         *, device: UUID | None = None,
     ) -> DeviceOperation:
-        """The record this identity already has, or `apply`'s effect and record in one commit. It
-        answers the device it changed; without one `device` is no device of the actor's."""
+        """The record this identity has, or `apply`'s effect (the device it changed) with one."""
         async with self._engine.begin() as conn:
             held = await _recorded(conn, actor, operation_id)
             if held is not None:

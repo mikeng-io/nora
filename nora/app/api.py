@@ -582,8 +582,7 @@ def live_changes(
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
     is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door. `looked_at` is
-    told of each browser that holds a stream."""
+    is, and its listening connection. `looked_at` is told of each browser holding a stream."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
