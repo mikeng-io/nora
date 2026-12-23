@@ -14,8 +14,7 @@ from typing import Any, Literal, TypeVar, get_args
 from opentelemetry import baggage, trace
 from opentelemetry import context as otel_context
 from opentelemetry.context import Context
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor
 from opentelemetry.sdk.trace.sampling import (
     Decision,
     ParentBased,
@@ -421,51 +420,3 @@ def trace_attributes(ctx, doctrine) -> dict:
         "doctrine_sha256": doctrine.sha256,
         "note_index_entries": len(ctx.notes),
     }
-
-
-def setup_process_tracing(
-    *, sampler: Sampler, service_name: str, exporter: str, endpoint: str,
-    headers_env: str, credentials: dict[str, str] | None = None,
-    service_version: str = "", environment: str = "",
-) -> None:
-    """Configure processes outside the agent layer without Strands spans. Register the provider
-    globally last because construction alone leaves proxy tracers inert."""
-    if exporter not in ("console", "file", "otlp_http"):
-        raise ValueError(f"unknown tracing exporter: {exporter!r}")
-    from opentelemetry.sdk.trace.export import (
-        BatchSpanProcessor,
-        ConsoleSpanExporter,
-    )
-    resource_attrs: dict[str, str] = {"service.name": service_name}
-    if service_version:
-        resource_attrs["service.version"] = service_version
-    if environment:
-        resource_attrs["deployment.environment"] = environment
-    provider = TracerProvider(
-        resource=Resource.create(resource_attrs), sampler=sampler)
-    provider.add_span_processor(TraceIdentityProcessor())
-    # Same bridge as setup_agent_tracing: Sentry events carry THIS provider's
-    # trace/span ids. nora.obs sibling, optional dependency, never load-bearing.
-    from .errors import otel_span_processor
-
-    _sentry_bridge = otel_span_processor()
-    if _sentry_bridge is not None:
-        provider.add_span_processor(_sentry_bridge)
-    if exporter in ("console", "file"):
-        import sys as _sys
-        from typing import IO
-        from typing import Any as _Any
-
-        out: IO[_Any] = _sys.stdout
-        if exporter == "file":
-            out = open(endpoint, "a", encoding="utf-8")  # noqa: SIM115
-        provider.add_span_processor(
-            BatchSpanProcessor(ConsoleSpanExporter(out=out)))
-    else:
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-            OTLPSpanExporter,
-        )
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
-            endpoint=endpoint,
-            headers=resolve_otlp_headers(headers_env, credentials))))
-    trace.set_tracer_provider(provider)
