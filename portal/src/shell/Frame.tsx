@@ -13,7 +13,6 @@ import { talk } from "../conversation/state";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
-import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
@@ -26,6 +25,7 @@ import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { setTheme, theme, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
+import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
 
 const WIDE = "(min-width: 1100px)";
@@ -211,15 +211,13 @@ function Rail({ inert }: { inert: boolean }) {
 }
 
 export function NoraStatus() {
-  const nora = useQuery(q.nora);
-  const s = nora.data?.payload;
+  const { state } = useHer();
   return (
     <Link to="/nora" className="nstat">
       <Rosette size={40} />
       <div>
-        <b>{s ? t(`nora.state.${s.state}`) : !nora.isPending && t("nora.state.unknown")}</b>
-        {nora.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
-        <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
+        <b>Nora</b>
+        {state ? <span className="soft swap" key={state}>{t(`nora.state.${state}`)}</span> : <Waiting what={t("read.nora")} like="words" many={1} />}
       </div>
     </Link>
   );

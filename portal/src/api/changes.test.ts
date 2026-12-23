@@ -39,7 +39,8 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect([stale(line("a")), stale(["claims"]), client.getQueryData(line("a"))]).toEqual([true, false, "said"]);
   stream!.onmessage({ data: '{"contract":"graph","collection":"messages","kind":"access_changed"}' });
   expect(client.getQueryData(line("a"))).toBeUndefined();
-  for (const data of ["not json", "{}", '{"contract":"graph","collection":"else","kind":"access_changed"}']) stream!.onmessage({ data });
+  client.setQueryData(["claims"], "held");
+  for (const data of ["not json", "{}", '{"contract":"graph","collection":"else","kind":"content_changed"}']) stream!.onmessage({ data });
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
@@ -52,7 +53,7 @@ test("a notice that a part of her is in another state has all of them read again
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
-  expect([stale(["graph"]), stale(["claims"]), client.getQueryData(["graph"])]).toEqual([true, false, "held"]);
+  expect([stale(["graph"]), stale(["claims"]), stale(["rooms"]), client.getQueryData(["graph"])]).toEqual([true, true, undefined, "held"]);
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
   expect(client.getQueryData(["graph"])).toBeUndefined();
 });
@@ -149,4 +150,24 @@ test("a page nobody looks at holds no stream", () => {
   expect(Stream.all).toHaveLength(2);
   stop();
   expect(Stream.all[1]!.readyState).toBe(Stream.CLOSED);
+});
+
+test("with whatever may no longer be seen, the rooms and what Nora believes are read again: they keep their place until she answers, and go when she cannot", async () => {
+  const lost = () => Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"documents","kind":"access_changed"}' });
+  let answer: () => Promise<string[]> = async () => ["hikers", "flat"];
+  const rooms = new QueryObserver(client, { queryKey: ["rooms"], queryFn: () => answer(), retry: false, staleTime: Infinity }), off = rooms.subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  let say = (_: string[]) => {};
+  answer = () => new Promise((go) => { say = go; });
+  lost();
+  // What no page shows need not stand anywhere until then.
+  expect([rooms.getCurrentResult().data, client.getQueryData(["claims"])]).toEqual([["hikers", "flat"], undefined]);
+  say(["flat"]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rooms.getCurrentResult().data).toEqual(["flat"]);
+  answer = async () => { throw new Error("away"); };
+  lost();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rooms.getCurrentResult()).toMatchObject({ data: undefined, status: "error" });
+  off();
 });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { ok, page } from "../api/sample/common";
-import { Refused, SignedOut } from "../api/client";
+import { Refused, SignedOut, Unavailable, Unserved } from "../api/client";
 import { healthList, interruptionList } from "../api/sample/health";
 import { nowMs } from "../now";
 import { session } from "../shell/session";
@@ -13,7 +13,7 @@ import { dayLabel, hourMinute } from "../time";
 import { Lamp } from "./Lamp";
 import { Status } from "./Status";
 import StatusPage from "./StatusPage";
-import type { HealthPart, Interruption, Past } from "./vitals";
+import { herState, type HealthPart, type Interruption, type Past } from "./vitals";
 
 const past = vi.hoisted(() => ({ of: (_: string): unknown => null }));
 vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: vi.fn(its.healthList), interruptionList: vi.fn((id: string) => past.of(id)) }; });
@@ -66,6 +66,18 @@ test("it says first what is wrong, all of it, and that all is well only of what 
   expect(head()[0]).toBe("Signal, WhatsApp, and her AI model are down.");
   await show([part("platform.signal", { state: "unknown" }), part("model", { state: "unknown" })]);
   expect(head()).toEqual(["Nothing can be checked.", ""]);
+});
+
+test("how she is comes from her model and her work on messages, whichever are there, and is not guessed", () => {
+  const her = (parts: HealthPart[], more: Partial<Parameters<typeof herState>[0]> = {}, when = ago(0)) => herState({ data: ok(page(parts, "id"), when), error: null, errorUpdateCount: 0, ...more }, nowMs());
+  const down = { state: "unavailable" } as const, unasked = { state: "unknown" } as const;
+  expect([her([part("model"), part("messages")]), her([part("messages")]), her([part("model", { state: "degraded" }), part("files", down)])]).toEqual(["awake", "awake", "awake"]);
+  expect([her([part("model", down), part("messages")]), her([part("model", unasked), part("messages", down)])]).toEqual(["unavailable", "unavailable"]);
+  // Neither part, one that nobody can tell of, and an answer that grew old.
+  expect([her([part("files")]), her([part("model", unasked), part("messages")]), her([part("model")], {}, ago(12))]).toEqual(["unknown", "unknown", "unknown"]);
+  const none = { data: undefined };
+  expect([her([part("model")], { error: new Unavailable() }), her([], { ...none, error: new Unavailable("w") }), her([], { ...none, errorUpdateCount: 1 })]).toEqual(["silent", "silent", "silent"]);
+  expect([her([], { ...none, error: new Unserved() }), her([], none)]).toEqual(["unknown", null]);
 });
 
 test("beside other pages a mark says what is wrong, and there is none while all is well or nothing is known", async () => {

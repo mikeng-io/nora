@@ -15,16 +15,17 @@ function Again() {
   return <button type="button" className="b sm" disabled={asking || offline} onClick={() => void client.refetchQueries(failed)}>{t("lost.again")}</button>;
 }
 
-/** Says why a read is missing, and how old what is still shown is. */
+/** Says why a read is missing, and how old what is still shown is. What no route serves yet is no fault, so it is said quietly and nothing is offered. */
 export function ReadNotice({ error, what, shownAt }: { error: unknown; what: string; shownAt?: number | undefined }) {
   if (!error) return null;
   if (error instanceof SignedOut) return <p className="note bad" role="status">{t("read.signedOut")}</p>;
+  if (error instanceof Unserved) return <p className="unserved small soft">{t("read.notYet", { what })}</p>;
   const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
   const tail = shownAt && t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) });
   return (
     <p className="note bad" role="status">
       <span>{tail ? lead + t("join.sentences") + tail : lead}</span>
-      {!(error instanceof Unserved) && <Again />}
+      <Again />
     </p>
   );
 }

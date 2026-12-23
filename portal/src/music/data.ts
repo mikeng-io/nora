@@ -6,6 +6,7 @@ import { sampled } from "../api/demo";
 import type { Act, Read } from "../api/proposed";
 import { sampleSound } from "../api/sample/music";
 import { samplePicture } from "../api/sample/pictures";
+import { submit, type Asked } from "../api/submit";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
@@ -40,12 +41,15 @@ export const music = {
   loudness: (song: string) => queryOptions({ queryKey: ["music-loudness", song], queryFn: () => loudnessOf(song), staleTime: Infinity, refetchInterval: ({ state }) => (state.data?.payload ? false : 3_000) }),
 };
 
+/** The same without an id: one is found for it, which stays its own until Nora has answered. */
+export type Ask = Do extends infer O ? (O extends { id: string } ? Omit<O, "id"> : never) : never;
+
 /** Asks for a change in this person's name. A refusal without the list means the group's music is not theirs, or no longer. */
-export async function change(unit: string, d: Do): Promise<Act & { list: Music | null }> {
+export async function change(unit: string, d: Do | Ask): Promise<Act & { list: Music | null }> {
   const { person } = session.get();
   if (!person) throw new SignedOut();
-  const answer = await api.POST("/v1/music/operations", { params: { header: { "Nora-Person": person } }, body: { ...d, unit } as Operation });
-  return { ...(await acted(Promise.resolve(answer))), list: answer.data?.payload?.list ?? null };
+  const { payload, ...done } = await ("id" in d ? acted(api.POST("/v1/music/operations", { params: { header: { "Nora-Person": person } }, body: { ...d, unit } as Operation })) : submit("/v1/music/operations", person, { ...d, unit } as Asked<"/v1/music/operations">));
+  return { ...done, list: payload?.list ?? null };
 }
 
 /** Where a song's sound is. It is known at once, because the next song must start in the moment the last one ends. */

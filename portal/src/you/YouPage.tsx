@@ -5,9 +5,10 @@ import { Switch } from "glisse";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
-import { acted, api, type Schemas } from "../api/client";
+import type { Schemas } from "../api/client";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { askAbout } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
@@ -168,8 +169,7 @@ function Recognition() {
     else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
   }, [asked, busy]);
   const turn = async (to: "on" | "off") => {
-    const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
-    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
+    const done = await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to === "on" ? "turn_on_recognition" : "turn_off_recognition" })));
     setAsked(false);
     // Nora said it is done, so that stands even when she cannot be read right after.
     if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
@@ -208,7 +208,7 @@ function Accounts() {
 }
 
 function Devices() {
-  const sessions = useQuery(q.sessions);
+  const sessions = useQuery(q.sessions), client = useQueryClient();
   const [ending, setEnding] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const { act, busy, failure } = useAct();
@@ -217,12 +217,18 @@ function Devices() {
   const end = async (id: string, here: boolean) => {
     if (here && written && !warned) return setWarned(true);
     setEnding(id);
-    const done = await act((person) => acted(api.POST("/v1/management/operations", {
-      params: { header: { "Nora-Person": person } }, body: { id: crypto.randomUUID(), kind: "end_session", subject: id },
-    })));
-    if (!done || !here) return;
-    if (own.who !== null) discard(own.who);
-    signedOut();
+    const done = await act(async (person) => {
+      const said = await submit("/v1/management/operations", person, { kind: "end_session", subject: id });
+      // It has ended already, which is what was asked for.
+      return said.reason === "no_such_session" ? { outcome: "complete" } : said;
+    });
+    if (done && here) {
+      if (own.who !== null) discard(own.who);
+      return signedOut();
+    }
+    // Nora said it is over, so it goes even when the list cannot be read right after.
+    if (done) client.setQueryData(q.sessions.queryKey, (said) => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((s) => s.id !== id) } } : said);
+    await client.invalidateQueries({ queryKey: q.sessions.queryKey });
   };
   return (
     <Pane title={t("you.devices")}>

@@ -18,14 +18,17 @@ type Reply = { status: number; body: unknown };
 let checking: Promise<void> | null = null;
 
 /** The page over the sample, whose own identity and operations answer as told. */
-async function open(first: Recognition, replies: Reply[] = []) {
+async function open(first: Recognition, replies: Reply[] = [], devices: string[] | null = null) {
   const { api } = await import("../api/client");
   const { YouPage } = await import("./YouPage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const held = { recognition: first, who: "person-you", silent: false }, sent: { id: string; kind: string }[] = [];
+  const held = { recognition: first, who: "person-you", silent: false, devices }, sent: { id: string; kind: string; subject?: string }[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
-  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/identities"
+  const device = (id: string) => ({ id, current: id === "here", method: "code", opened_at: "2026-12-01T00:00:00Z" });
+  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/sessions" && held.devices
+    ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: held.devices.map(device), complete: true, next_cursor: null } }, response: new Response() })
+    : path === "/v1/management/identities"
     ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
     : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
   vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: { id: string; kind: string } }) => {
@@ -43,7 +46,7 @@ async function open(first: Recognition, replies: Reply[] = []) {
   await sees(() => expect(["success", "error"]).toContain(client.getQueryState(["recognition"])?.status));
   // An answer is told to the page a moment after it came.
   await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { held, sent, session };
+  return { held, sent, session, client };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
@@ -193,4 +196,35 @@ test("where nobody is recognised there is nothing to switch", async () => {
   await open({ state: "not_started", since: null });
   expect(lever()).toBeNull();
   expect(box.textContent).toContain("This Nora recognises nobody in pictures");
+});
+
+const signOuts = () => [...box.querySelectorAll("button")].filter((b) => b.textContent === "Sign it out");
+const refusedAs = (reason: string): Reply => ({ status: 200, body: { outcome: "rejected", payload: { reason } } });
+
+test("a device that was signed out leaves the list, which is read again, and so does one that had ended already", async () => {
+  for (const reply of [done, refusedAs("no_such_session")]) {
+    const { held } = await open({ state: "on", since: null }, [reply], ["here", "tablet"]);
+    await sees(() => expect(signOuts()).toHaveLength(1));
+    // Signed in on yet another one meanwhile: only a list that was read again has it.
+    held.devices = ["here", "phone", "laptop"];
+    await press(signOuts()[0]);
+    await sees(() => expect(signOuts()).toHaveLength(2));
+    expect(box.querySelector(".danger")).toBeNull();
+    await act(async () => root!.unmount());
+    box.remove();
+    vi.restoreAllMocks();
+  }
+  root = undefined;
+});
+
+test("a device whose end Nora did not confirm stays, and the next try is the same operation", async () => {
+  const { held, sent } = await open({ state: "on", since: null }, [{ status: 503, body: { outcome: "unavailable" } }, done], ["here", "tablet"]);
+  await sees(() => expect(signOuts()).toHaveLength(1));
+  await press(signOuts()[0]);
+  await sees(() => expect(box.querySelector(".danger")?.textContent).toContain("Nora did not answer"));
+  expect(signOuts()).toHaveLength(1);
+  held.devices = ["here"];
+  await press(signOuts()[0]);
+  await sees(() => expect(signOuts()).toHaveLength(0));
+  expect([sent.length, new Set(sent.map((s) => s.id)).size, sent[0]!.subject]).toEqual([2, 1, "tablet"]);
 });

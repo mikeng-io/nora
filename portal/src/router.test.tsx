@@ -20,6 +20,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
+  await act(async () => void (await real.router.navigate({ to: "/approve" })));
+  await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")));
+  expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
 test("the tab follows the portal's own addresses, and an unknown one is not called after a place", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const lost = "There is no page here · Nora";

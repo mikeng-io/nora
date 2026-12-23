@@ -293,7 +293,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .jumpin input { flex: 1; min-width: 0; height: 56px; border: 0; outline: 0; background: none; font-size: 17px; }
 .jumpin kbd { background: var(--p4); }
 .jump ul { max-height: min(440px, 56vh); overflow-y: auto; padding: 8px; }
-.jumpsays { padding: 0 20px 12px; } .jumpsays .note { margin: 4px -8px 0; } .jumpsays .nothing { padding: 4px 0 8px; grid-template-columns: auto 1fr; align-items: center; }
+.jumpsays { padding: 0 20px 12px; } .jumpsays .note { margin: 4px -8px 0; } .jumpsays .unserved { margin: 0; } .jumpsays .nothing { padding: 4px 0 8px; grid-template-columns: auto 1fr; align-items: center; }
 .jump li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer; }
 .jump li[aria-selected=true] { background: color-mix(in oklab, var(--ink) 9%, transparent); }
 .jm { width: 28px; display: grid; place-items: center; flex: none; color: var(--soft); }
@@ -555,6 +555,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .note { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 16px; border-radius: 10px; background: var(--p4); font-size: 13px; }
 .note.bad { background: var(--bad-w); }
 .note .b { margin-left: auto; }
+.unserved { margin-bottom: 16px; }
 .swap { animation: swap .24s var(--in); }
 @keyframes swap { from { opacity: 0; transform: translateY(6px); } }
 .off { position: sticky; z-index: 30; top: 12px; height: 0; display: flex; justify-content: center; align-items: flex-start; padding: 0 12px; pointer-events: none; }
@@ -1043,7 +1044,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pane h2 { font-size: 17px; }
 .pane h2 + p { margin-top: 2px; }
 .pane > .b { margin-top: 16px; }
-.pane > .note { margin: 12px 0 0; }
+.pane > :is(.note, .unserved) { margin: 12px 0 0; }
 .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .row1:first-child { margin-top: 0; }
 .panes.one .row1 + .row1 { padding-top: 16px; border-top: 1px solid var(--p6); }

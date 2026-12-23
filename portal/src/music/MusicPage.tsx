@@ -48,10 +48,10 @@ function Group({ unit }: { unit: string }) {
   const told = live.use();
   const read = useQuery({ ...music.list(unit), refetchInterval: ({ state }) => (!told ? 4_000 : state.data?.payload?.player ? 10_000 : false) });
   const list = read.data?.payload;
-  const { act, failure } = useAct();
+  const { act, failure } = useAct({ list_full: "music.full", no_such_song: "music.unplayable" });
   const say: Say = (d) => act(() => tell(unit, d));
   const add: AddSong = (song, first) => act(async () => {
-    const done = await tell(unit, { id: crypto.randomUUID(), kind: "add", song });
+    const done = await tell(unit, { kind: "add", song });
     const mine = first && done.outcome === "complete" && done.list?.next.findLast((e) => e.song === song);
     return mine ? tell(unit, { id: crypto.randomUUID(), kind: "put_next", entry: mine.id }) : done;
   });

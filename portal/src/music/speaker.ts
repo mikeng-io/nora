@@ -3,7 +3,7 @@
 import { SignedOut } from "../api/client";
 import { askAgain, session } from "../shell/session";
 import { store } from "../shell/store";
-import { change, loudnessOf, soundOf, type Do, type Entry, type Music } from "./data";
+import { change, loudnessOf, soundOf, type Ask, type Do, type Entry, type Music } from "./data";
 
 /** The unit whose music this device plays. */
 export const here = store<string | null>(null);
@@ -47,7 +47,7 @@ export function onTold(l: (m: Music) => void) {
 export const position = () => (audio && playing ? audio.currentTime : 0);
 
 /** Asks for a change, and does here what the answer says. */
-export async function tell(unit: string, d: Do) {
+export async function tell(unit: string, d: Do | Ask) {
   const answer = await change(unit, d);
   if (answer.list) { told(answer.list); follow(answer.list); }
   // The group's music is no longer theirs.

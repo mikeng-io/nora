@@ -2,10 +2,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { attempt, store } from "../shell/store";
 
+const ROOMS = ["rooms"], CLAIMS = ["claims"];
+/** What no notice names as lost, though it goes with whatever else somebody may no longer see. */
+const BESIDE = [ROOMS, CLAIMS];
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
-  "graph/holdings": [["graph"]],
+  "graph/holdings": [["graph"], CLAIMS],
   "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
   "system/health": [["health"]],
@@ -35,11 +38,21 @@ function rereading(client: QueryClient) {
   };
 }
 
+/** Reads again what may have been lost with something else. Most of it is still theirs and keeps its place meanwhile, but it does not outlast a read that fails. */
+async function doubted(client: QueryClient, queryKey: string[]) {
+  client.removeQueries({ queryKey, type: "inactive" });
+  await client.invalidateQueries({ queryKey });
+  await client.resetQueries({ queryKey, predicate: ({ state }) => state.status === "error" && state.data !== undefined });
+}
+
 function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>, data: string) {
   const notice = attempt(() => JSON.parse(data) as { contract?: string; collection?: string; kind?: string }, {});
-  for (const queryKey of READS[`${notice.contract}/${notice.collection}`] ?? []) {
-    // What may no longer be seen goes at once; what only changed stays until the new answer is there.
-    void (notice.kind === "access_changed" ? client.resetQueries({ queryKey }) : again(queryKey));
+  const named = READS[`${notice.contract}/${notice.collection}`] ?? [];
+  // What may no longer be seen goes at once; what only changed stays until the new answer is there.
+  if (notice.kind !== "access_changed") for (const queryKey of named) void again(queryKey);
+  else {
+    for (const queryKey of named) if (!BESIDE.includes(queryKey)) void client.resetQueries({ queryKey });
+    for (const queryKey of BESIDE) void doubted(client, queryKey);
   }
 }
 
@@ -55,7 +68,7 @@ export function listen(client: QueryClient): () => void {
     mine.onopen = () => {
       wait = 1_000;
       live.set(true);
-      for (const queryKey of Object.values(READS).flat()) void client.invalidateQueries({ queryKey });
+      for (const queryKey of [...Object.values(READS).flat(), ROOMS]) void client.invalidateQueries({ queryKey });
     };
     mine.onmessage = (e: MessageEvent<string>) => told(client, reread, e.data);
     mine.onerror = () => {

@@ -44,14 +44,17 @@ export async function pickedAgain({ line, part }: Answering, atHand: PortalLine[
   return { line, part: (part && hers?.text.slice(...part)) || null };
 }
 
+/** What became of a message; it is taken whole or not at all. */
+export type Sent = { outcome: Exclude<Act["outcome"], "incomplete">; line?: string };
+
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
-export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Act & { line?: string }> {
+export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Sent> {
   const answer = await api.POST("/v1/intake/operations", {
     params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && { about }) },
   });
-  const act = await acted(Promise.resolve(answer));
+  const { outcome } = await acted(Promise.resolve(answer));
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
-  const had = act.outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
+  const had = outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
   const said = had ? had.payload : answer.data?.payload;
-  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && "message_id" in said && { line: said.message_id }) };
+  return { outcome: had?.payload ? "complete" : outcome === "incomplete" ? "unavailable" : outcome, ...(said && "message_id" in said && { line: said.message_id }) };
 }
