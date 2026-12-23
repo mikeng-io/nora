@@ -8,12 +8,26 @@ from dataclasses import replace
 
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import ROW, Lineage, message
-from nora.memory.domain.admission_proposals import PassContext, RowFacts
+from nora.memory.domain.admission_proposals import (
+    MergeEntities,
+    PassContext,
+    Proposal,
+    Retire,
+    Revise,
+    RowFacts,
+)
+
+
+def changed_row(proposal: Proposal) -> str:
+    """The row that `proposal` replaces, or an empty string."""
+    if isinstance(proposal, (Revise, Retire)):
+        return proposal.base
+    return proposal.source if isinstance(proposal, MergeEntities) else ""
 
 
 def from_elsewhere(row: RowFacts | None, context: PassContext) -> bool:
-    """Whether a portal pass reaches for a matter that is not of its own room."""
-    return (context.portal_room is not None and row is not None and row.kind == "intention"
+    """Whether a portal pass reaches for a row that is not of its own room."""
+    return (context.portal_room is not None and row is not None
             and row.origin_room != context.portal_room)
 
 
@@ -21,12 +35,17 @@ def as_said_there(
     base: RowFacts, context: PassContext, rows: Mapping[str, RowFacts],
 ) -> tuple[PassContext, dict[str, RowFacts]]:
     """The pass and its rows with the request placed in the matter's room, to decide scope by.
-    Any other row of the portal room keeps its own, so citing one still refuses the change."""
+    A request may take several messages of the asker. Any other row of the portal room keeps its
+    own, so citing one still refuses the change."""
     asked = rows[context.asked or ""]
-    placed = replace(asked, origin_room=base.origin_room, room_is_dm=False,
+    placed = {
+        key: replace(row, origin_room=base.origin_room, room_is_dm=False,
                      exposure=base.exposure, lineage=base.lineage)
-    return (replace(context, room=base.origin_room, room_is_dm=False),
-            {**rows, asked.id: placed})
+        for key, row in rows.items()
+        if row.table == asked.table and row.author == asked.author
+        and row.origin_room == asked.origin_room
+    }
+    return replace(context, room=base.origin_room, room_is_dm=False), {**rows, **placed}
 
 
 def keeps_scope(row: RowFacts, base: RowFacts) -> bool:

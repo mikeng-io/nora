@@ -512,7 +512,7 @@ class EngagementPipeline:
                 context_window=self._context_window, catalogue=surface.prompt_catalogue,
             )
             if msg.platform == PORTAL:
-                keep_in_portal(ctx.transcript)
+                keep_in_portal(filter(None, (*ctx.transcript, ctx.quoted)))
             pre_fill, tag_message, shown = await self.called_pass_prompt(
                 ctx, floor=floor, display_name=self._display_name, now=now,
                 header=TAG_HEADER, row_id=request.message_row_id, room=room,

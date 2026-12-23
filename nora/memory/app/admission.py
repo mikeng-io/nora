@@ -10,7 +10,6 @@ from uuid import uuid4
 
 from nora.agent.egress import (
     LeakGuard,
-    internal_span,
     kept_from,
     scan_identifiers,
     scan_reply,
@@ -61,7 +60,12 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
-from nora.memory.domain.asked_change import as_said_there, from_elsewhere, keeps_scope
+from nora.memory.domain.asked_change import (
+    as_said_there,
+    changed_row,
+    from_elsewhere,
+    keeps_scope,
+)
 from nora.memory.domain.conditions import (
     ItemMatch,
     decode_condition_trigger,
@@ -331,10 +335,8 @@ class AdmissionService:
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
             place, base = context, None
-            if isinstance(proposal, (Revise, Retire)) and from_elsewhere(
-                rows.get(proposal.base), context,
-            ):
-                base = rows[proposal.base]
+            if from_elsewhere(rows.get(changed_row(proposal)), context):
+                base = rows[changed_row(proposal)]
                 if refusal := (await self._not_theirs_to_ask(base, context)
                                or _unfit_request(data, rows.get(context.asked or ""), base)):
                     return refusal, ()
@@ -592,8 +594,9 @@ class AdmissionService:
     async def _not_theirs_to_ask(self, row: RowFacts, context: PassContext) -> Refusal | None:
         """Only a request by a group room's speaker changes that room's matter from a portal."""
         portal, room = context.portal_room, row.origin_room
-        if context.occasion != "called" or portal is None or room is None or row.room_is_dm:
-            return Refusal("scope_widening", "origin_room")
+        if (context.occasion != "called" or row.kind != "intention" or portal is None
+                or room is None or row.room_is_dm):
+            return Refusal("scope_widening", "base")
         if await self._identity.may_speak(portal, room):
             return None
         return Refusal("not_a_speaker", "base")
@@ -629,7 +632,7 @@ def _unfit_request(
     said = {name: getattr(data, name, None)
             for name in ("content", "condition", "drop_when", "trigger")}
     for field, text in (pair for name, value in said.items() for pair in _text(value, name)):
-        if internal_span(text) or kept_from(text, location=False, asked=theirs):
+        if kept_from(text, but=theirs):
             return Refusal("private_words", field)
     return None
 

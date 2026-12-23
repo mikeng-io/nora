@@ -88,14 +88,18 @@ people's responses to her acts, never only her own earlier words.
 - **A room's own matter changed on request stays in its room.** When a person who may
   speak in a room asks Nora in their portal room to revise, drop or close an intention
   of that room, the change keeps the room, the audience and the exposure the intention
-  had, and never widens them.
-  - The request is its ground for Nora and for the person who asked. Everybody else is
-    told who changed it and when, never where they asked or in which words.
-  - Nora states the matter as it now is. What she read in a direct room is refused in
-    it when quoted as written, the request itself and the matter's own words aside; a
-    refused change leaves the matter as it was, and she says so.
-  - It rests on that person's act. What reflection concludes from a direct room stays
-    there, and a matter begun in one belongs to it.
+  had, and never widens them. It is the one exception to showing a row only where all
+  of its evidence may show: the request need not show there.
+  - The request, in one message or several, is its ground for Nora and for the person
+    who asked. Everybody else is told who changed it and when, never where they asked or
+    in which words.
+  - Nora states the matter as it now is. No row or line she was shown in that turn, of
+    whatever room and her own lines among them, may stand in it as written; the message
+    that asks and the matter's own words aside. A refused change leaves the matter as it
+    was, and she says so.
+  - It rests on that person's act and reaches intentions alone. What Nora concludes by
+    herself from a portal room changes no row of another room, and a matter begun in a
+    direct room belongs to it.
 - **Separate purposes are separate agents**, each with its own units — never a
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and

@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -35,7 +35,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import Identifier, room_scope_id
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.graph_context import EngagementGraph
@@ -44,7 +44,13 @@ from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
 from nora.memory.domain.admission import Refusal
-from nora.memory.domain.admission_proposals import PassContext
+from nora.memory.domain.admission_proposals import (
+    CreateClaim,
+    PassContext,
+    Retire,
+    Revise,
+    Scope,
+)
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom
@@ -58,7 +64,7 @@ from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.builders import override_config
-from tests.infra.test_graph_holdings import intention
+from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario
 from tests.integration.portal_world import (
     GROUP,
@@ -78,6 +84,7 @@ pytestmark = pytest.mark.integration
 
 TOKENS = {who: f"synthetic-write-token-{n}" for n, who in enumerate((PERSON, OTHER))}
 HALL, HIDDEN = "fixture-hall", "fixture-hidden"
+CHAT = str(uuid5(NAMESPACE_DNS, "portal.turn.writes.ada"))  # Ada's own Signal chat with Nora
 MINE = f"{PORTAL}:{PERSON}"
 SUPPER, LATER = "Book the quayside supper at seven", "Book the quayside supper at eight"
 SOON = (datetime.now(UTC) + timedelta(days=2)).replace(microsecond=0)
@@ -86,7 +93,8 @@ SOON = (datetime.now(UTC) + timedelta(days=2)).replace(microsecond=0)
 def _policy() -> Policy:
     both = frozenset({PERSON, OTHER})
     rooms = tuple(Conversation("signal", frozenset({key}), people, primary_id=key, unit=UNIT)
-                  for key, people in ((GROUP, both), (HALL, both), (HIDDEN, frozenset({OTHER}))))
+                  for key, people in ((GROUP, both), (HALL, both), (HIDDEN, frozenset({OTHER})),
+                                    (CHAT, frozenset({PERSON}))))
     return Policy(rooms, dm_persons=both, _primary=UNIT,
                   _by_id={("signal", room.primary_id): room for room in rooms})
 
@@ -97,7 +105,7 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
             ResourceKind.GROUP_ROOM, f"signal/{room}"), Effect.ALLOW, authored())
 
     topology = FakeTopologySource(
-        rooms={room_scope_id("signal", key): (UNIT, False) for key in (GROUP, HALL, HIDDEN)},
+        rooms={room_scope_id("signal", key): (UNIT, False) for key in (GROUP, HALL, HIDDEN, CHAT)},
         units={UNIT: "home"}, workspaces={"home"}, primary_unit=UNIT)
     statements, grants = FakeStatementRecord(), FakeGrantStore()
     authority = AuthorityService(bindings, statements, grants, topology)
@@ -177,15 +185,19 @@ class Web:
         assert nora.model.invocations == 1
         return model.asked, model.answers
 
-    async def group_turn(self, text: str = "Fixture what is planned?") -> str:
-        """Ben asks Nora in the group; the prompt of that turn."""
-        nora = self.nora(Echo())
+    async def group_turn(self, model: Echo | None = None, said: str | None = None) -> str:
+        """Ben asks Nora in the group; the prompt of that turn. `said` is his recorded message."""
+        nora = self.nora(model or Echo())
+        async with self.world.engine.connect() as conn:
+            row_id = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == said))
         try:
             await nora.runner._engagement.run(EngagementRequest(
                 message=replace(NormalizedMessage(
-                    "signal", GROUP, "group", OTHER, None, int(time.time() * 1000), text, {},
+                    "signal", GROUP, "group", OTHER, None, int(time.time() * 1000),
+                    "Fixture what is planned?", {},
                     message_id="fixture-group-question"), admitted_unit=UNIT),
-                decision=EngageDecision(engage=True, reason="trigger_text"), tag_id="fixture-tag"))
+                decision=EngageDecision(engage=True, reason="trigger_text"), tag_id="fixture-tag",
+                message_row_id=row_id))
         finally:
             await nora.close()
         return str(nora.model.shown[0]["prompt"])
@@ -237,6 +249,8 @@ async def web(clean_pg_url, tmp_path, monkeypatch, aiohttp_client) -> AsyncItera
     bindings, sessions, metrics = FakeBindingStore(), FakeSessionAuthority(), Metrics()
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
+    await bindings.bind_identifiers(
+        account_id=f"acct-{PERSON}", identifiers=frozenset({Identifier("signal", "uuid", CHAT)}))
     access, grants = await _access(bindings)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     transcript = SqlTranscriptHistory(world.engine)
@@ -300,6 +314,12 @@ def _commit(op: str, content: str = LATER, *, cite: bool = True, **fields: Any) 
             return {"operations": [{"op": op, **cited, **fields}]}
         return {"operations": [_operation(op, content, **cited, **fields)]}
     return "graph_commit", given
+
+
+def _cites(key: str, *also: str, content: str = LATER) -> tuple[str, Any]:
+    """A revision of `key` that cites the message the turn answers and `also`."""
+    return "graph_commit", lambda asked: {"operations": [
+        _operation("revise", content, base=key, citations=[asked, *also])]}
 
 
 def _refusal(answer: dict[str, Any]) -> tuple[str, str]:
@@ -458,6 +478,69 @@ async def test_words_said_in_private_are_refused_in_the_groups_matter(web, seen_
     assert "clinic" not in await web.group_turn()
 
 
+async def test_what_nora_said_herself_in_private_is_refused_too(web):
+    key = await _matter(web, GROUP)
+    acts = Acts()
+    acts.texts = (f"Fixture hello, {'多' * 2_000}{PRIVATE}",)
+    await web.say("Fixture hello", acts)
+
+    _, answers = await web.say("Fixture move it an hour", Acts(
+        _read(key), _commit("revise", f"{LATER}, because {PRIVATE}", base=key)))
+
+    assert _refusal(answers[-1])[0] == "private_words"
+
+
+async def test_words_of_another_group_are_refused_in_the_groups_matter(web):
+    key = await _matter(web, GROUP)
+    await claim(web.scenario, "claim:hall", unit=UNIT, room=HALL, part="fact",
+                content={"text": PRIVATE}, lineage=_from(HALL))
+
+    _, (read, _, answer) = await web.say("Fixture move it an hour", Acts(
+        _read("claim:hall"), _read(key),
+        _commit("revise", f"{LATER}, because {PRIVATE}", base=key)))
+
+    assert PRIVATE in read
+    assert _refusal(answer)[0] == "private_words"
+
+
+@pytest.mark.parametrize("fields", [
+    {"condition": {"form": "untyped", "value": PRIVATE}},
+    {"drop_when": {"form": "untyped", "value": PRIVATE}},
+    {"delivery": "choose_moment", "trigger": {
+        "kind": "condition", "form": "identity_event", "value": {
+            "identity_id": OTHER, "platform": "signal", "room": GROUP, "text": PRIVATE}}}])
+async def test_private_words_are_refused_in_every_part_of_the_matter(web, fields):
+    key = await _matter(web, GROUP)
+    await web.say(f"Fixture hello, {PRIVATE}", Acts())
+
+    _, answers = await web.say("Fixture move it an hour", Acts(
+        _read(key), _commit("revise", base=key, **fields)))
+
+    assert _refusal(answers[-1])[0] == "private_words"
+    entry, = answers[-1]["operations"]
+    assert entry["field"].split(".")[0] in fields
+
+
+@pytest.mark.parametrize(("cites", "named"), [("line:ada", None), ("line:ben", OTHER)])
+async def test_a_group_turn_names_who_called_it_and_nobody_else_it_cites(web, cites, named):
+    """Ben calls Nora in the group; Ada, who spoke before him, asked for nothing."""
+    key = await _matter(web, GROUP)
+    for line, person, ago in (("line:ada", PERSON, 5), ("line:ben", OTHER, 0)):
+        await web.scenario.item(line, f"I am {line}", unit=UNIT, room=GROUP, person=person,
+                                delivery_status="sent", exposure="external",
+                                at=datetime.now(UTC) - timedelta(minutes=ago),
+                                origin_room=f"signal:{GROUP}", lineage=_from(GROUP))
+    nora = Acts(_read(key), _read(cites), ("graph_commit", {"operations": [
+        _operation("revise", LATER, base=key, citations=[cites])]}))
+
+    await web.group_turn(nora, said="line:ben")
+
+    assert nora.answers[-1]["status"] == "ok", nora.answers
+    thread, _ = await web.seen(PERSON, nora.answers[-1]["operations"][0]["id"])
+    who = thread["changed_by"] and thread["changed_by"]["id"]
+    assert (thread["text"], who) == (LATER, named)
+
+
 async def test_in_a_long_chat_nora_is_told_which_message_to_cite(web):
     """The prompt shows a long exchange shortened, without the ids of its messages."""
     key = await _matter(web, GROUP)
@@ -482,19 +565,92 @@ async def test_the_askers_own_words_in_the_request_may_stand_in_the_matter(web):
     assert answers[-1]["status"] == "ok", answers
 
 
-async def test_another_line_of_the_private_chat_is_no_ground_for_a_groups_matter(web):
+async def test_a_request_said_in_two_messages_may_cite_both(web):
     key = await _matter(web, GROUP)
-    earlier, _ = await web.say("Fixture I would rather eat late", Acts())
+    earlier, _ = await web.say("Fixture move the supper", Acts())
+
+    asked, answers = await web.say("Fixture to eight", Acts(
+        _read(key), _read(earlier), _cites(key, earlier)))
+
+    assert answers[-1]["status"] == "ok", answers
+    revised = answers[-1]["operations"][0]["id"]
+    assert await web.cited(revised) == {asked, earlier}
+    assert await web.shown_in(GROUP, revised, asked, earlier) == {revised}
+
+
+async def test_a_matter_is_moved_again_in_the_same_chat(web):
+    """The chat holds the first request, the old wording and Nora's answer that repeats it."""
+    whole = SUPPER + " for six people on the terrace by the water"
+    key = await _matter(web, GROUP, content=whole)
+    acts = Acts(_read(key), _commit("revise", whole.replace("seven", "eight"), base=key))
+    acts.texts = (f"Fixture done: {whole.replace('seven', 'eight')}",)
+    first, answers = await web.say("Fixture move it an hour", acts)
+    moved = answers[-1]["operations"][0]["id"]
+
+    _, answers = await web.say("Fixture move it again", Acts(
+        ("transcript_read", {"limit": 60}), _read(moved), _read(first),
+        _cites(moved, first, content=whole.replace("seven", "nine"))))
+
+    assert answers[-1]["status"] == "ok", answers
+    row = (await web.matters())[answers[-1]["operations"][0]["id"]]
+    assert "at nine for six" in row["content"] and row["origin_room"] == f"signal:{GROUP}"
+
+
+async def test_what_nora_said_in_the_private_chat_is_no_ground_and_she_is_told_what_is(web):
+    key = await _matter(web, GROUP)
+    await web.say("Fixture hello", Acts())
+    async with web.world.engine.connect() as conn:
+        hers = str(await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
+            MESSAGES.c.platform == PORTAL, MESSAGES.c.is_nora == 1)))
     before = await web.matters()
 
-    def both(asked: str) -> dict[str, Any]:
-        return {"operations": [_operation("revise", LATER, base=key, citations=[asked, earlier])]}
+    asked, answers = await web.say("Fixture move it an hour", Acts(
+        _read(key), _read(hers), _cites(key, hers)))
+
+    reason, note = _refusal(answers[-1])
+    assert reason == "scope_widening" and note.startswith("Cite only ")
+    assert note.removeprefix("Cite only ").split(",")[0] in asked
+    assert await web.matters() == before
+
+
+async def test_a_record_of_another_room_is_no_ground_for_a_groups_matter(web):
+    """It would narrow who sees the matter: a room's own matter keeps its audience."""
+    key = await _matter(web, GROUP)
+    before = await web.matters()
 
     _, answers = await web.say("Fixture move it an hour", Acts(
-        _read(key), _read(earlier), ("graph_commit", both)))
+        _read(key), _read(f"line:{HALL}"), _cites(key, f"line:{HALL}")))
 
     assert _refusal(answers[-1])[0] == "scope_widening"
     assert await web.matters() == before
+
+
+@pytest.mark.parametrize("fields", [
+    {"room": CHAT, "lineage": {}},
+    {"room": None, "lineage": {}}])
+async def test_a_matter_of_no_group_is_refused_with_where_to_ask(web, fields):
+    """One begun in the person's own Signal chat, and one that belongs to no room."""
+    if fields["room"]:
+        await web.scenario.item("line:own", "Hello", unit=UNIT, room=CHAT, dm=True,
+                                person=PERSON, origin_room=f"signal:{CHAT}",
+                                at=datetime.now(UTC) - timedelta(hours=2),
+                                exposure="external", lineage=fields["lineage"])
+    key = await _matter(web, **fields)
+    before = await web.matters()
+
+    _, (read, answer) = await web.say("Fixture move it an hour", Acts(
+        _read(key), _commit("revise", base=key)))
+
+    assert SUPPER in read
+    reason, note = _refusal(answer)
+    assert reason == "scope_widening" and "ask in the chat where it began" in note
+    assert await web.matters() == before
+
+
+def _wake() -> PassContext:
+    """The reflection over Ada's portal room, which nobody asked for."""
+    return PassContext(UNIT, MINE, True, "wake", "reflection", "fixture-wake", "", "", "", "",
+                       "", "", "", "")
 
 
 async def test_reflection_over_the_private_chat_changes_nothing_in_the_group(web):
@@ -502,16 +658,38 @@ async def test_reflection_over_the_private_chat_changes_nothing_in_the_group(web
     key = await _matter(web, GROUP)
     said, _ = await web.say("Fixture I would rather eat late", Acts())
     before = await web.matters()
-    context = PassContext(UNIT, MINE, True, "wake", "reflection", "fixture-wake", "", "", "", "",
-                          "", "", "", "")
     raw = _operation("revise", LATER, base=key, citations=[said])
-    proposal = parse_intention_operation(raw, context)
+    proposal = parse_intention_operation(raw, _wake())
     assert not isinstance(proposal, Refusal)
 
-    result = await web.admission().admit((proposal,), context, {key, said})
+    result = await web.admission().admit((proposal,), _wake(), {key, said})
 
-    assert result.outcomes == (Refusal("scope_widening", "origin_room"),)
+    assert result.outcomes == (Refusal("scope_widening", "base"),)
     assert await web.matters() == before
+
+
+@pytest.mark.parametrize("asked", [False, True])
+async def test_a_group_keeps_its_fact_when_somebody_corrects_it_in_private(web, asked):
+    """Neither a reflection nor the turn itself changes it: a request changes matters alone."""
+    fact = await claim(web.scenario, "claim:table", unit=UNIT, room=GROUP, part="fact",
+                       lineage=_from(GROUP))
+    said, _ = await web.say("Fixture no, the table is for eight", Acts())
+    mine = CreateClaim(
+        id="claim:mine", basis="inferred", reasoning="told", confidence="high",
+        scope=Scope(UNIT, exposure=None), citations=(said,), content={"text": "For eight"})
+    retired = Retire(id="claim:gone", basis="inferred", reasoning="told", confidence="high",
+                     scope=Scope(UNIT, exposure=None), citations=(said,), base=fact)
+
+    context = replace(_wake(), occasion="called", asked=said) if asked else _wake()
+    result = await web.admission().admit(
+        (Revise(base=fact, replacement=replace(mine, id="claim:new")), retired, mine),
+        context, {fact, said})
+
+    refused = Refusal("scope_widening", "base")
+    assert result.outcomes[:2] == (refused, refused)
+    if not asked:  # a wake may keep what it concludes, in the private room
+        assert getattr(result.outcomes[2], "id", None) == "claim:mine", result.outcomes
+    assert await web.shown_in(GROUP, fact, "claim:mine") == {fact}
 
 
 @pytest.mark.parametrize(("cite", "reason"), [

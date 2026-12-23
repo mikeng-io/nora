@@ -135,14 +135,18 @@ class FakeMemberRead:
             if (row is None or row.kind != "intention" or not row.replaces
                     or (row.image or {}).get("occasion") != "called"):
                 continue
+            if row.ended_at is not None and row.ended_at > row.asserted_at:
+                continue
+            called_by = {(o.image or {})["content"]["by"] for o in self._rows.values()
+                         if o.source == "nora_pass_output"
+                         and (o.image or {}).get("output_kind") == "started"
+                         and (o.image or {}).get("pass") == (row.image or {}).get("pass")}
             cited = [self._rows[e.edge.target] for e in self._rows.values()
                      if e.edge is not None and e.edge.type == "cites" and e.edge.source == key
-                     and e.edge.target in self._rows]
-            said = [(r.event_time or r.asserted_at, person) for r in cited
-                    if r.source == "messages"
-                    and (person := _text((r.image or {}).get("person_id"))) is not None]
-            if said:
-                askers[key] = max(said, key=lambda pair: str(pair[0]))[1]
+                     and e.edge.target in called_by and e.edge.target in self._rows]
+            for said in cited:
+                if (person := _text((said.image or {}).get("person_id"))) is not None:
+                    askers[key] = person
         return self._result(tuple(askers.items()), 0)
 
     async def current(

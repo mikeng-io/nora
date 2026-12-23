@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION, NORA_PASS_OUTPUT, REGISTRY
 from nora.memory import GraphReadBudget, GraphReadTime, GraphRow
 from nora.memory.domain.query_engine import GraphEdge
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -236,38 +236,57 @@ async def test_items_since_refuses_a_room_the_viewer_does_not_share(kind, room, 
 async def test_a_member_is_told_who_had_an_intention_changed_and_nothing_of_the_request(
     kind, scenario,
 ):
-    """PERSON asked in a room of their own; a revision nobody asked for names nobody."""
+    """PERSON asked in a room of their own. Nobody is named for a change nobody asked for, one
+    whose pass somebody else called, or a matter that ended after it."""
     backend = await _member_backend(kind, scenario)
-    for plan, occasion in (("asked", "called"), ("concluded", "wake")):
+    for plan, fields in (
+        ("asked", {}), ("concluded", {"occasion": "wake"}), ("uncalled", {"called_by": "another"}),
+        ("closed", {"ended": AT + timedelta(hours=1)}),
+    ):
         await _member_row(scenario, backend, plan, kind="intention")
-        await _change(scenario, backend, plan, occasion)
+        await _change(scenario, backend, plan, **fields)
     async with backend.open_member(UNIT, OTHER, GraphReadTime(AT + timedelta(days=1)),
                                    _BUDGET) as read:
-        told = await read.changed_by(("asked", "asked-now", "concluded-now", "missing"))
+        told = await read.changed_by((
+            "asked", "asked-now", "concluded-now", "uncalled-now", "closed-now", "missing"))
         assert (told.status, told.values) == ("ok", (("asked-now", PERSON),))
         assert (await read.open_rows(("asked-now-request",))).values == ()
         assert (await read.edge_batch(("asked-now",), ("cites",)))[0].values == ()
 
 
-async def _change(scenario, backend, base, occasion):
+async def _change(scenario, backend, base, *, occasion="called", called_by=None, ended=None):
     """Revise `base` on a request said in the other room, which OTHER may not view."""
-    now, request = f"{base}-now", f"{base}-now-request"
-    room = f"signal:{OTHER_ROOM}"
+    now, request, said_by = f"{base}-now", f"{base}-now-request", f"pass-{base}"
+    room, started = f"signal:{OTHER_ROOM}", {"by": called_by or request}
     if not isinstance(backend, FakeGraphQueryEngine):
         await scenario.item(request, room=OTHER_ROOM, origin_room=room, person=PERSON)
         async with scenario.engine.connect() as conn:
             row = dict((await conn.execute(sa.select(INTENTION).where(
                 INTENTION.c.id == base))).mappings().one())
+        closed = {"state": "ended", "ending": "achieved", "ended_at": ended} if ended else {}
         await scenario.graph.revise(INTENTION, row | {
-            "id": now, "replaces": base, "occasion": occasion, "asserted_at": AT})
+            "id": now, "replaces": base, "occasion": occasion, "asserted_at": AT,
+            "pass": said_by, **closed})
         await write_edge(scenario, now, request, "cites")
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=f"started-{base}", unit=UNIT, kind="item", table_name="nora_pass_output"))
+            await conn.execute(sa.insert(NORA_PASS_OUTPUT).values(
+                id=f"started-{base}", graph_id=f"started-{base}", unit=UNIT, kind="item",
+                basis="observed", state="live", exposure="internal", writer="SqlActStore",
+                origin_room=room, identities=[], lineage={}, occurred_at=AT, asserted_at=AT,
+                output_kind="started", content=started, **{"pass": said_by}))
         return
     backend.versions += [FakeGraphVersion(row, recorded_at=AT) for row in (
-        GraphRow(UNIT, now, "intention", "intention", "open", AT, asserted_at=AT, replaces=base,
-                 origin_room=f"signal:{ROOM}", exposure="external",
-                 image={"content": now, "identities": [], "occasion": occasion}),
+        GraphRow(UNIT, now, "intention", "intention", "ended" if ended else "open", AT,
+                 asserted_at=AT, replaces=base, origin_room=f"signal:{ROOM}",
+                 exposure="external", ended_at=ended, image={
+                     "content": now, "identities": [], "occasion": occasion, "pass": said_by}),
         GraphRow(UNIT, request, "item", "messages", "live", AT, asserted_at=AT, origin_room=room,
                  exposure="external", image={"person_id": PERSON}),
+        GraphRow(UNIT, f"started-{base}", "item", "nora_pass_output", "live", AT, asserted_at=AT,
+                 origin_room=room, exposure="internal",
+                 image={"pass": said_by, "output_kind": "started", "content": started}),
         GraphRow(UNIT, f"edge:{now}", "edge", "edge", "live", AT, asserted_at=AT,
                  origin_room=f"signal:{ROOM}", exposure="external",
                  edge=GraphEdge(now, request, "cites"), image={}))]

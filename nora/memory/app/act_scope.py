@@ -88,9 +88,8 @@ class ActPass:
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
     internal: set[str] = field(default_factory=set)
-    #: What may be said in this pass's room and not in every other: true where only a room
-    #: without location is closed to it.
-    kept_here: dict[str, bool] = field(default_factory=dict)
+    #: Every word a portal pass was shown: another room hears none of it as written.
+    kept_here: set[str] = field(default_factory=set)
     commit_refused: bool = False
     vetoed: bool = False
     running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
@@ -128,11 +127,11 @@ def remember_internal(text: str) -> None:
         active.saw_do_not_share = True
 
 
-def remember_kept_here(text: str, *, location: bool) -> None:
-    """Note words this room may hear. `location`: so may any room with location enabled."""
+def remember_kept_here(text: str) -> None:
+    """Note words a portal pass was shown."""
     active = _active_pass.get()
     if active is not None and text:
-        active.kept_here[text] = location and active.kept_here.get(text, True)
+        active.kept_here.add(text)
 
 
 def mark_pass_do_not_share() -> None:
@@ -203,14 +202,10 @@ def internal_corpus() -> frozenset[str]:
     return frozenset(active.internal) if active is not None else frozenset()
 
 
-def corpus_kept_from(*, location: bool) -> frozenset[str]:
-    """What this pass's room may hear and another group room, with location enabled or not, may
-    not. What no room may hear is the `internal_corpus`."""
+def kept_here_corpus() -> frozenset[str]:
+    """Every word this portal pass was shown."""
     active = _active_pass.get()
-    if active is None:
-        return frozenset()
-    return frozenset(
-        text for text, by_location in active.kept_here.items() if not (by_location and location))
+    return frozenset(active.kept_here | active.internal) if active is not None else frozenset()
 
 
 @contextmanager

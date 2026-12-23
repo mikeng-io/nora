@@ -6,10 +6,10 @@ from nora.memory.app.act_scope import act_event as act_event
 from nora.memory.app.act_scope import act_pass as act_pass
 from nora.memory.app.act_scope import active_act_authority as active_act_authority
 from nora.memory.app.act_scope import begin_pass_tool as begin_pass_tool
-from nora.memory.app.act_scope import corpus_kept_from as corpus_kept_from
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
+from nora.memory.app.act_scope import kept_here_corpus as kept_here_corpus
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown

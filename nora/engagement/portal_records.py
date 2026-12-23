@@ -19,10 +19,15 @@ async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
 
 
 def keep_in_portal(rows: Iterable[TranscriptRow]) -> None:
-    """Note what the person wrote there: this pass repeats none of it in another room."""
+    """Note every line this portal pass was shown, Nora's own too: another room hears none of it
+    as written."""
     for row in rows:
-        if not row.is_nora:
-            remember_kept_here(row.body or "", location=False)
+        remember_kept_here(row.body or "")
+
+
+def _kept(rows: list[TranscriptRow]) -> list[TranscriptRow]:
+    keep_in_portal(rows)
+    return rows
 
 
 class PortalRoomRecords:
@@ -42,8 +47,8 @@ class PortalRoomRecords:
         kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         if conversation_id != self._conversation_id:
-            return await self._store.recent(
-                conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms, kind=kind)
+            return _kept(await self._store.recent(
+                conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms, kind=kind))
         return await self._window(limit, None, as_of_ms, kind)
 
     async def recent_before(
@@ -51,9 +56,9 @@ class PortalRoomRecords:
         kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         if conversation_id != self._conversation_id:
-            return await self._store.recent_before(
+            return _kept(await self._store.recent_before(
                 conversation_id=conversation_id, before_ts=before_ts, limit=limit,
-                as_of_ms=as_of_ms, kind=kind)
+                as_of_ms=as_of_ms, kind=kind))
         return await self._window(limit, before_ts, as_of_ms, kind)
 
     async def _window(
@@ -70,5 +75,4 @@ class PortalRoomRecords:
                 as_of_ms=now_ms, limit=limit, kind=kind)
         except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
             raise LookupError(f"portal lines unread ({type(error).__name__})") from None
-        keep_in_portal(hit.row for hit in hits)
-        return [hit.row for hit in hits]
+        return _kept([hit.row for hit in hits])
