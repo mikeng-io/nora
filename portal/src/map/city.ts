@@ -61,7 +61,8 @@ export class City {
       this.aim = null;
       onHands();
     };
-    for (const kind of ["dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
+    // What a wheel begins does not say that it was a hand.
+    for (const kind of ["wheel", "dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
     this.map.once("style.load", () => {
       this.map.addLayer(this.shade, "lanes");
       this.map.addLayer(this.routes, "street-names");
