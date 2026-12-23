@@ -17,10 +17,11 @@ from sqlalchemy.exc import DBAPIError
 
 from nora.conversation.domain.picks import NewPick, RecordedPick
 from nora.domain.graph_stimuli import PICK_EVENT, GraphStimulus
-from nora.domain.observations import SourceScope
+from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, INTENTION
 from nora.infra.sql.item_registration import emission_names
-from nora.infra.sql.schema import PLATFORM_OBSERVATION
+from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.schema import PLATFORM_OBJECT_STATE, PLATFORM_OBSERVATION
 from nora.memory import hold_open, remember_internal, remember_kept_here
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.wake import WakePolicy
@@ -84,6 +85,7 @@ async def _walk(offers: Offers, limit: int) -> list[dict]:
         page = body["payload"]
         assert page["complete"] is True and len(page["items"]) <= limit
         seen += page["items"]
+        assert len(seen) <= 101, "a walk of at most 101 offers did not end"
         cursor = page["next_cursor"]
     return seen
 
@@ -123,11 +125,20 @@ async def _statements(offers: Offers) -> AsyncIterator[list[str]]:
 
 
 async def test_a_list_of_threads_without_offers_asks_nothing_for_them(offers):
-    """Three intentions that wait for a fact, and no offer anywhere."""
-    for n in range(3):
+    """Three intentions that wait for a fact, one of them of a poll, and no offer anywhere."""
+    now = int(offers.now.timestamp() * 1000)
+    await SqlObservationStore(offers.engine, registration=offers.registration).append(
+        observation=Observation(
+            object_kind="poll", scope=SourceScope("signal", "", ROOM), object_ref="generated-poll",
+            operation="create", payload=PollPayload(question="When?", options=(("1", "Now"),)),
+            actor_status="not_supplied", occurred_ms=now, received_ms=now,
+            time_quality="upstream"), event_id="generated-poll", source_digest="generated-poll")
+    async with offers.engine.connect() as conn:
+        poll = await conn.scalar(sa.select(PLATFORM_OBJECT_STATE.c.graph_id))
+    for n, fact in enumerate((poll, f"aggregate:{1:064x}", f"aggregate:{2:064x}")):
         await offers.world.intention(ROOM, content=f"Generated plan {n}", condition={
             "form": "predicate", "value": {
-                "graph_id": f"aggregate:{n:064x}", "path": ["count"], "equals": n}})
+                "graph_id": fact, "path": ["source_state", "state"], "equals": "closed"}})
     path = f"/v1/graph/threads?unit={UNIT}"
     async with _statements(offers) as off:
         without = (await offers.ask("GET", path, off=True))[1]
@@ -143,17 +154,17 @@ async def test_a_list_of_threads_without_offers_asks_nothing_for_them(offers):
 
 async def test_an_offer_about_a_step_stands_on_the_thread_of_its_matter(offers):
     make = offers.world.intention
+    before = await make(ROOM, content="Plan the generated dinner")
     matter = await make(ROOM, content="Plan the generated trip")
-    step = await make(ROOM, content="Find a generated place", serves=[matter])
+    step = await make(ROOM, content="Find a generated place", serves=[before])
     deeper = await make(ROOM, content="Ask about the generated evening", serves=[step])
     step = await make(ROOM, op="revise", base=step, content="Find a better place", serves=[matter])
-    await make(ROOM, content="Something else that is going on")
     made = await offers.put([A], matter=deeper)
     assert made["status"] == "ok", made
     threads = {thread["text"]: thread["offer"] for thread in await offers.threads()}
-    assert threads.pop("Something else that is going on") is None
-    ((_, offer),) = threads.items()
-    assert offer is not None and offer["intention"] == made["intention"]
+    assert threads.pop("Plan the generated dinner") is None  # the step serves it no more
+    ((matter_, offer),) = threads.items()
+    assert matter_ == "Plan the generated trip" and offer["intention"] == made["intention"]
 
 
 async def test_no_pick_is_taken_while_cards_are_off(offers):
