@@ -61,7 +61,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps", "Your choices"];
+const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps"];
 const HERS = ["What she can do", "What she learned here", "What she came with"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
@@ -112,7 +112,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
-    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: YOURS },
+    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "Nothing set up yet.", "None."], unread: ["Your open requests to link accounts", ...YOURS] },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,

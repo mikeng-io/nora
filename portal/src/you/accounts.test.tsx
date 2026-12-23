@@ -247,6 +247,20 @@ test.each([
   await sees(() => expect(box.querySelector(".note:not(.bad)")?.textContent).toBe(words));
 });
 
+test.each([
+  ["Nora is linking them", { state: "finishing" }, 600_000],
+  ["both said yes", { asked: { platform: "whatsapp", label: "…0932", yours: false, approved: true } }, 600_000],
+  ["both said yes and its time is over", { asked: { platform: "whatsapp", label: "…0932", yours: false, approved: true } }, -1],
+])("a page that opens while %s, with the accounts moved already, never says that nothing was linked", async (_, over, left) => {
+  held.accounts = [signal, { ...signal, id: "a-9", platform: "whatsapp", label: "…0932" }];
+  held.links = [link({ ...over, until: later(left) }, true)];
+  await draw();
+  await sees(() => expect(box.querySelector(".request")).not.toBeNull());
+  held.links = [];
+  await act(async () => void client.invalidateQueries({ queryKey: ["links"] }));
+  await sees(() => expect(box.querySelector(".note:not(.bad)")?.textContent).toBe("The request to link WhatsApp …0932 is no longer open. Whether it was linked can't be told right now."));
+});
+
 test("after no longer wanting it, and after agreeing, the keyboard is where the thing now stands", async () => {
   held.links = [link()];
   replies = [done({ state: "waiting" }), done()];
@@ -307,7 +321,8 @@ test("an account that wants a sign-in of its own leads there only where Nora off
   ways = { code_platforms: [], passkey: false, providers: ["discord"] };
   await draw();
   await sees(() => expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with it"]));
-  expect(document.getElementById(button("Sign in with it")!.getAttribute("aria-describedby")!.split(" ")[1]!)!.textContent).toContain("Discord signs in whoever it knows in this browser");
+  const line = document.getElementById(button("Sign in with it")!.getAttribute("aria-describedby")!.split(" ")[1]!)!.textContent;
+  expect(line).toBe("ines.kTo do more with it here, sign in with itDiscord signs in whoever it knows in this browser, so check there that the account is yours.");
   const { leaving } = await import("../gate/Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
   replies = [{ body: { ceremony: "c-1", url: "https://discord.example/go" } }];
   await press("Sign in with it");
