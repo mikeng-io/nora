@@ -519,7 +519,9 @@ including the tag turn's own, sends its real content to that collector
 ([ADR 0043](../adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md)).
 Never point a trace exporter off the host: nothing in the code notices, and the
 decision does not hold there. Field-level redaction, if it is wanted, is the
-collector's job.
+collector's job. The one way off the host is
+[a log group on AWS](configuration.md#her-traces-on-aws): there the exporter
+itself drops every word that an event of a span holds, the model calls' included.
 
 The lever is `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=<list>`,
 an allowlist of the keys that stay readable:

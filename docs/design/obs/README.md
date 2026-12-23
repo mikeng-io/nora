@@ -69,9 +69,14 @@ its trace is not evidence.
 - The sink is one the operator owns and operates, on the host. The disclosure
   boundary is whoever can read the sink: the same people who can read the record
   those messages already sit in.
-- Nothing is exported off the host. A sink somewhere else is a new disclosure
-  that needs its own decision; nothing in the code would notice that change on
-  its own.
+- No content is exported off the host. A sink somewhere else is a new disclosure
+  that needs its own decision; for one that an operator merely names, nothing in
+  the code would notice that change on its own.
+- Where Nora runs as functions on AWS there is no such host, and her traces go to
+  the operator's log group there **without words**: which calls, how long, how many
+  tokens, how they ended, and ids. What a call saw and said cannot be read back.
+- A process that is stopped between answers sends its spans before each answer. It
+  waits a bounded time for that, and a sink that is away costs the spans, never the work.
 - Scope is enforced when a pass is assembled, never when a span is exported
   ([boundaries](../cognition/boundaries.md)). By the time a span exists, the
   disclosure it records was already authorised, so the guards that bound what
