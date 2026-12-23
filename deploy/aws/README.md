@@ -205,8 +205,8 @@ Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=
 place of what Neon writes after the database's name, which it refuses. Until then she takes a message,
 answers nobody, and her log says `unmapped sender`.
 
-Passkeys do not work here yet: the sign-in service is still set up for `localhost`, and a passkey belongs
-to one site. People sign in with a code.
+Nobody can sign in to the web app from this stack yet. Passkeys are still set up for `localhost`, and a
+sign-in code goes only by Signal or WhatsApp, which this stack does not run. Telegram is not affected.
 
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. On such an account, keep
@@ -305,8 +305,10 @@ configuration, such as its description, starts it anew.
 
 - **Telegram's address** is open to the internet. A call without the secret you gave Telegram is
   answered 401, and nothing in it is read. The other doors in that function have no address.
-  That function reads who people are and what they may do, and puts work on the queue. It cannot read or
-  delete a file, nor change a person.
+  That function's AWS role lets it read who people are and what they may do, and put work on the queue.
+  With it, it sees the files' names but cannot read or delete one, and has no call that changes a person.
+  The function also holds the database's address, as her other functions do, so it can read and write
+  what her database holds.
 - **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
   the sign-in service, put work on the queue, and call the one model.
 
