@@ -68,12 +68,12 @@ def device_loops(
     """The sweep, and the sender while notifications are on and its private key is the public
     key's. Without managed identity nobody has a device."""
     settings, ory = cfg.api.notifications, cfg.identity.managed
-    if managed.services is None or managed.session is None:
+    if managed.services is None or managed.ory is None:
         return ()
     sessions = KratosSessionAuthority(
-        public=KratosPublicClient(managed.session, ory.kratos_public_url,
+        public=KratosPublicClient(managed.ory, ory.kratos_public_url,
                                   timeout_seconds=ory.timeout_seconds),
-        admin=KratosClient(managed.session, ory.kratos_admin_url,
+        admin=KratosClient(managed.ory, ory.kratos_admin_url,
                            timeout_seconds=ory.timeout_seconds,
                            api_key=cfg.credentials.get(ory.kratos_admin_key_env) or None))
     live, stored = _live(managed.services.bindings, sessions), SqlNotifiedDevices(engine)

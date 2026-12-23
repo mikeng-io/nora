@@ -19,6 +19,7 @@ from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
 from nora.domain.managed import Verdict
 from nora.infra.life360 import Life360Client
+from nora.infra.ory import OrySignInError
 from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import (
@@ -234,7 +235,7 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
             if deps.store is not None:
                 await deps.store.aclose()
         return
-    from nora.people import managed_services
+    from nora.people import managed_services, ory_session
 
     _managed_circles(cfg)
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
@@ -253,13 +254,16 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
     try:
         async with ClientSession() as session:
             try:
-                services = managed_services(managed=cfg.identity.managed, session=session,
+                services = managed_services(managed=cfg.identity.managed,
+                    session=await ory_session(cfg.identity.managed, session),
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
                 if state.verdict is Verdict.UNAVAILABLE:
                     raise PresenceStartupError("managed identity source is unavailable")
                 deps = build_collector(cfg, engine=engine, access=services.access, policy=policy,
                     managed_accounts=ManagedPresenceAccounts(services.bindings, services.registry))
+            except OrySignInError as exc:
+                raise PresenceStartupError(str(exc)) from None
             except Exception as exc:  # noqa: BLE001 — no credential-bearing errors escape startup
                 raise PresenceStartupError(
                     f"managed presence authority failed ({type(exc).__name__})") from None

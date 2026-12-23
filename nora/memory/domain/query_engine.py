@@ -286,6 +286,10 @@ class MemberGraphRead(Protocol):
         self, posts: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, tuple[str, ...]]]: ...
 
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]: ...
+
     async def current(
         self, graph_ids: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, GraphRow]]: ...

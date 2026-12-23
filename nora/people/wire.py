@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         StatementReads,
         TopologySource,
     )
-    from nora.infra.ory import HydraClient, KratosClient
+    from nora.infra.ory import HydraClient, KratosClient, OrySession
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
@@ -156,7 +156,22 @@ def file_services(persons, policy):
     )
 
 
-def issuer(managed: ManagedOryConfig, session: ClientSession) -> HydraClient | None:
+async def ory_session(managed: ManagedOryConfig, session: ClientSession) -> OrySession:
+    """What Ory's clients call with: `session`, or with a `region` one that signs each call as this
+    process's role. `OrySignInError` names the setting when AWS gives it no sign-in."""
+    if not managed.region:
+        return session
+    from nora.infra.aws import AwsSignInError, role_signer
+    from nora.infra.ory import OrySignInError, SignedSession
+
+    try:
+        return SignedSession(session, await role_signer(managed.region, "execute-api"))
+    except AwsSignInError as exc:
+        raise OrySignInError(
+            f'[identity.managed] region "{managed.region}" cannot be used: {exc}') from None
+
+
+def issuer(managed: ManagedOryConfig, session: OrySession) -> HydraClient | None:
     """The issuer of client sign-ins, or None while `hydra_admin_url` is unset."""
     from nora.infra.ory import HydraClient
 
@@ -177,7 +192,7 @@ def sign_in_routes(
 
 
 def managed_services(
-    *, managed: ManagedOryConfig, session: ClientSession, policy: Policy,
+    *, managed: ManagedOryConfig, session: OrySession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
@@ -186,7 +201,7 @@ def managed_services(
     lock_engine: AsyncEngine | None = None, sessions_ended: SessionsEnded | None = None,
     keeps_rooms: bool = False,
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials.
+    """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials.
     Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
     A small `engine` needs a `lock_engine` of four connections beside."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
@@ -304,7 +319,7 @@ def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> Lin
 
 
 def _proof_authority(
-    managed: ManagedOryConfig, session: ClientSession, admin: KratosClient, *,
+    managed: ManagedOryConfig, session: OrySession, admin: KratosClient, *,
     admin_key: str | None,
 ) -> ProofAuthority:
     """Kratos as the holder of people's passkeys and second factors."""
@@ -395,7 +410,7 @@ def manage_people_routes(
 
 
 def provider_sign_in(
-    services: ManagedServices, *, cfg: Any, session: ClientSession, sessions: SessionAuthority,
+    services: ManagedServices, *, cfg: Any, session: OrySession, sessions: SessionAuthority,
     opener: SessionOpener, admin_key: str | None,
 ) -> ProviderSignIn:
     """Signing in at the platforms this configuration names, through its Kratos."""

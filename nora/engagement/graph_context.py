@@ -89,8 +89,8 @@ class EngagementGraph:
                 raise ValueError("Engagement must end with the addressing message")
             prefix = replace(assembled, blocks=tuple(context)).render()
             shown = assembled.shown
-            # Its own block shows it, whatever room it is from. A turn in a portal room has no
-            # tool that writes the graph yet: one that had it could cite this row or revise it.
+            # Its own block shows it, whatever room it is from; admission decides whether this
+            # turn may cite or change it.
             if (asked := _asked_row(ctx)) is not None:
                 shown |= {asked}
             return engagement_prefill(header, context=prefix), stimulus.render(), shown

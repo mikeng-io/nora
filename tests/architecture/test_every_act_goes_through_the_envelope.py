@@ -217,7 +217,8 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
 ORY_OWN_RECORDS = {
     # Keto, Kratos and Hydra hold Nora's identity, access and client sign-in records in her
     # own deployment.
-    "infra/ory/http.py": {"request session.request method": 1},
+    # The second is the first on its way out, with a signature.
+    "infra/ory/http.py": {"request session.request method": 1, "_signing._signed send": 1},
     "infra/ory/hydra.py": {
         "HydraClient.introspect request": 1, "HydraClient._put request": 1,
         "HydraClient.consent_request request": 1, "HydraClient.client_sign_ins request": 1,

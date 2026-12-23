@@ -8,9 +8,15 @@ from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
 from uuid import uuid4
 
-from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
+from nora.agent.egress import (
+    LeakGuard,
+    kept_in_portal,
+    scan_identifiers,
+    scan_reply,
+)
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
+from nora.domain.lineage import PORTAL, split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -55,6 +61,12 @@ from nora.memory.domain.admission_proposals import (
     RoomReference,
     RowFacts,
     SourceReference,
+)
+from nora.memory.domain.asked_change import (
+    as_said_there,
+    changed_row,
+    from_elsewhere,
+    keeps_scope,
 )
 from nora.memory.domain.conditions import (
     ItemMatch,
@@ -335,19 +347,28 @@ class AdmissionService:
                         and row.kind == "entity" and row.state == "admitted"
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
+            place, base = context, None
+            if from_elsewhere(rows.get(changed_row(proposal)), context):
+                base = rows[changed_row(proposal)]
+                if refusal := (await self._not_theirs_to_ask(base, context)
+                               or _unfit_request(data, rows, context, base)):
+                    return refusal, ()
+                place, rows = as_said_there(base, context, rows)
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
                 if subject is not None and (refusal := self._wake_room(rows.get(subject))):
                     return refusal, ()
             choice = await self._choose(
-                proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
+                proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
             )
             if isinstance(choice, Refusal):
                 return choice, ()
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
+            if base is not None and not keeps_scope(choice.row, base):
+                return Refusal("scope_widening", "citations"), ()
             if context.occasion == "wake":
                 for entry in (choice, *choice.topics, *choice.deliveries):
                     if refusal := self._wake_room(entry.row):
@@ -501,6 +522,9 @@ class AdmissionService:
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,
     ) -> Admitted | Refusal:
+        if split_room(destination.id)[0] == PORTAL:
+            # ponytail: the fire path reaches no portal room yet; lift this when it does.
+            return Refusal("no_later_delivery", "delivery")
         if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
             choice.row, destination,
         ):
@@ -544,9 +568,14 @@ class AdmissionService:
         if proposal.id not in shown:
             return Refusal("stale_base", "base")
         try:
-            if context.occasion == "wake":
-                rows = await self._store.read(context.unit, frozenset({proposal.id}))
-                if refusal := self._wake_room(rows.get(proposal.id)):
+            if context.occasion == "wake" or context.portal_room is not None:
+                row = (await self._store.read(
+                    context.unit, frozenset({proposal.id}))).get(proposal.id)
+                if row is not None and from_elsewhere(row, context) and (
+                    refusal := await self._not_theirs_to_ask(row, context)
+                ):
+                    return refusal
+                if context.occasion == "wake" and (refusal := self._wake_room(row)):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
         except AdmissionUnavailableError as exc:
@@ -578,6 +607,18 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 
+    async def _not_theirs_to_ask(self, row: RowFacts, context: PassContext) -> Refusal | None:
+        """Only a request by a group room's speaker changes that room's matter from a portal."""
+        portal, room = context.portal_room, row.origin_room
+        if (context.occasion != "called" or row.kind != "intention" or portal is None
+                or room is None or row.room_is_dm):
+            return Refusal("scope_widening", "base")
+        platform, room_id = split_room(room)
+        if platform is not None and await self._identity.may_speak(
+                platform, room_id, split_room(portal)[1]):
+            return None
+        return Refusal("not_a_speaker", "base")
+
     def _wake_room(self, row: RowFacts | None) -> Refusal | None:
         if row is None or row.kind != "intention" or row.origin_room is None:
             return None
@@ -603,6 +644,22 @@ def _principals(data: CreateIntention) -> tuple[str, ...]:
     said = data.event.event if data.event is not None else None
     asked_by = said.created_by if said is not None else None
     return (data.owner, data.owed_to, *((asked_by,) if asked_by is not None else ()))
+
+
+def _unfit_request(
+    data: ProposalFields, rows: Mapping[str, RowFacts], context: PassContext, base: RowFacts,
+) -> Refusal | None:
+    """The change cites its request and repeats nothing else its room may not hear."""
+    asked = rows.get(context.asked or "")
+    if asked is None or asked.id not in data.citations:
+        return Refusal("missing_evidence", "citations")
+    theirs = "\n".join(filter(None, (asked.words, context.answered, base.words)))
+    said = {name: getattr(data, name, None)
+            for name in ("content", "condition", "drop_when", "trigger", "event")}
+    for field, text in (pair for name, value in said.items() for pair in _text(value, name)):
+        if kept_in_portal(text, but=theirs):
+            return Refusal("private_words", field)
+    return None
 
 
 def _in_room(proposal: CreateIntention, room: str, graph_id: str) -> CreateIntention:

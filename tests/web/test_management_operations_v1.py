@@ -103,8 +103,10 @@ class _Journal(FakeBindingStore):
         return await super().record_operation(record)
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
-        # Not the record of who opened the session: without it nobody is identified.
-        if self.read_raises is not None and not operation_id.startswith("authentication:"):
+        # Not the records of what opened the session: without them nobody is identified.
+        if operation_id.startswith(("authentication:", "passkey-session:")):
+            return await super().operation(operation_id)
+        if self.read_raises is not None:
             raise RuntimeError(self.read_raises)
         if self.miss_once:
             self.miss_once = False

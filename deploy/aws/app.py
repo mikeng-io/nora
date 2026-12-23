@@ -306,8 +306,14 @@ def callers(name: str, *calls: str) -> iam.ManagedPolicy:
             for call in calls])])
 
 
-CfnOutput(stack, "SignInAddress", value=api.api_endpoint,
-          description="Where Kratos and Keto answer signed calls.")
+CfnOutput(stack, "SignInToml", value=f"""\
+[identity.managed]
+region = "{stack.region}"
+kratos_admin_url = "{api.api_endpoint}/kratos-admin"
+kratos_public_url = "{api.api_endpoint}/kratos-public"
+keto_read_url = "{api.api_endpoint}/keto-read"
+keto_write_url = "{api.api_endpoint}/keto-write"
+""", description="What goes into config.toml, in [identity.managed], in place of these keys there.")
 CfnOutput(stack, "SignInPolicy",
           value=callers("SignInCall", *(
               f"{method}/{door}/*" for door, methods in ORDINARY.items() for method in methods

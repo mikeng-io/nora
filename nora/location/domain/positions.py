@@ -62,7 +62,7 @@ class PersonPosition:
     """One viewer-visible person's current sharing state and optional admitted position."""
 
     person_id: str
-    name: str
+    name: str | None
     sharing: SharingState
     position: CurrentPosition | None
     staying: StayingNow | None = None
@@ -112,7 +112,7 @@ def admitted_people(
 
 def resolve_person_position(
     person_id: str,
-    name: str,
+    name: str | None,
     *,
     circles: frozenset[str],
     data: MemberPositionData | None,

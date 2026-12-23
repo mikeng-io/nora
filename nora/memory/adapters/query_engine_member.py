@@ -29,6 +29,7 @@ from nora.memory.adapters.query_engine_holdings import (
     window_rows,
 )
 from nora.memory.adapters.query_engine_ranges import (
+    change_askers,
     deed_ids_serving,
     newest_room_items,
     open_anchor_ids,
@@ -321,6 +322,22 @@ class _MemberSession(SqlGraphRead):
         return GraphReadResult("ok", tuple(
             (post, found["sighted"]) for post, found in people.items()))
 
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        """Of the intentions the member may see: (id, the person whose request the revision
+        answers), whether or not they may see the request."""
+        opened = await self.open_rows(intentions, projection="structure")
+        if opened.status == "unavailable":
+            return GraphReadResult("unavailable", cause=opened.cause)
+        seen = tuple(row.graph_id for row in opened.values if row.kind == "intention")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                askers = await change_askers(self._conn, self._unit, seen) if seen else {}
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult(opened.status, tuple(askers.items()), opened.stop)
+
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         """The accounts of the unit's live learned skills, newest first, of which the member may
         be told the skill, every row it was learned from, and what counts for or against it."""
@@ -487,6 +504,11 @@ class SqlMemberRead:
         self, posts: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, tuple[str, ...]]]:
         return await self._session.sighted(posts)
+
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        return await self._session.changed_by(intentions)
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         return await self._session.current(graph_ids)

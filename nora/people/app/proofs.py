@@ -36,7 +36,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.people.app.authentication import active_canonical_person
+from nora.people.app.authentication import account_of_session, active_canonical_person
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.proof_records import (
@@ -44,7 +44,6 @@ from nora.people.app.proof_records import (
     held_by,
     holds_management,
     record_passkey_session,
-    session_account,
     still_counts,
 )
 from nora.people.app.session_operations import ManagementOperation
@@ -353,7 +352,7 @@ class OwnProofs:
             if isinstance(answer, Mapping) and not owner_checked_at_creation(
                     answer["response"]["attestationObject"]):
                 return OperationOutcome.REJECTED, "proof_refused"
-            through = None if caller.session_id is None else await session_account(
+            through = None if caller.session_id is None else await account_of_session(
                 self._bindings, caller.session_id)
             if through is not None and not await account_counts(self._bindings, through):
                 return OperationOutcome.REJECTED, "proof_refused"  # unlinked meanwhile

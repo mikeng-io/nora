@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Awaitable, Callable, Collection
+from dataclasses import replace
 from functools import partial
 from typing import Annotated, Any
 
@@ -11,8 +12,11 @@ from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, read_time
 from nora.memory.app.act_scope import (
     active_act_authority,
+    graph_handles,
+    pass_answered,
     pass_created_intentions,
     pass_shown,
+    pass_started_by,
     pass_wake_writes,
     record_commit_status,
     record_pass_handoff_note,
@@ -49,6 +53,13 @@ _ENTRY_NOTES = {
 
 _REFUSALS = {
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
+    "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
+        "have it changed. Nothing changed. Tell them so.",
+    "private_words": "This repeats words you read here that are not the matter's own. "
+        "The matter stays as it was. State only how it now stands, or tell them you could not "
+        "change it.",
+    "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
+        "for when it comes up.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
@@ -219,7 +230,9 @@ def _make_graph_commit(deps):
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. For owner and owed_to use nora,
+            operations: Intention operations in order. Asked on portal to change a
+                group's matter, cite that message and state the matter as it now stands,
+                without why or what else was said. For owner and owed_to use nora,
                 an identity ID or a shown person's entity handle or full ID.
                 Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
@@ -361,6 +374,10 @@ async def submit_operations(
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
+    if context is not None and context.portal_room is not None and (asked := pass_started_by()):
+        context = replace(context, asked=asked, answered=pass_answered())
+        if shown is not None:  # she answers it, though its exchange may be shown shortened
+            shown.add(asked)
     writes = pass_wake_writes()
     if admission is None or authority is None or context is None or shown is None:
         if writes is not None:
@@ -417,7 +434,8 @@ async def submit_operations(
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
-        result = _entry(outcome, raw, claim=claim, events=takes_events(admission))
+        result = _entry(
+            outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -524,7 +542,9 @@ def _event_repair(outcome: Refusal, raw: object) -> str | None:
     return _EVENT_REFUSALS.get((outcome.reason, outcome.field))
 
 
-def _repair(outcome: Refusal, raw: dict, claim: bool, *, events: bool = False) -> str:
+def _repair(
+    outcome: Refusal, raw: dict, claim: bool, *, events: bool = False, asked: str | None = None,
+) -> str:
     if events and (note := _event_repair(outcome, raw)):
         return note
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
@@ -535,6 +555,15 @@ def _repair(outcome: Refusal, raw: dict, claim: bool, *, events: bool = False) -
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":
         return "Cite a shown observation or computation that supports the claim."
+    if outcome.reason == "scope_widening" and outcome.field == "base":
+        return ("This cannot be changed from here. If somebody asked, tell them to ask in the "
+                "chat where it began, or in a group if it belongs to no room.")
+    if asked and outcome.reason == "missing_evidence":
+        return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
+    if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)
+            and raw.get("base") and outcome.field in ("citations", "origin_room")):
+        return (f"Cite only {graph_handles({asked})[asked]}, what else they asked of this here, "
+                "and records of the room it belongs to.")
     if outcome.reason == "scope_widening" and outcome.field == "trigger.value.family":
         return "Deliver a presence trigger only to a room with location on."
     if outcome.reason == "unrooted_citation" and isinstance(raw, dict):
@@ -550,10 +579,10 @@ def _repair(outcome: Refusal, raw: dict, claim: bool, *, events: bool = False) -
 
 def _entry(
     outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
-    events: bool = False,
+    events: bool = False, asked: str | None = None,
 ) -> dict:
     if isinstance(outcome, Refusal):
-        repair = _repair(outcome, raw, claim, events=events)
+        repair = _repair(outcome, raw, claim, events=events, asked=asked)
         return {
             "status": "refused", "reason": outcome.reason,
             "field": outcome.field,

@@ -199,7 +199,8 @@ API door on its own from the same image. It is off unless `enabled = true`. The
 command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting.
+refusal names the setting. The portal's pages reach the door through
+[the server of their files](../../deploy/portal/README.md).
 
 | key | default | meaning |
 |---|---|---|
@@ -323,10 +324,10 @@ What it does not do:
   down for a minute, every read that needs rooms answers unavailable, for every platform,
   until she lists the server again; the log says so once, naming no server.
 
-Run exactly one of these processes. Locks on an operation's identity and the
-count of grant writes are kept in one process, so with a second door, or a Nora
-writing beside it, the same operation id can be taken twice across the two, and a
-change of access made in Nora can show here up to a minute late.
+Run exactly one of these processes. Locks on an operation's identity are kept in
+one process, so with a second door, or a Nora writing beside it, the same operation
+id can be taken twice across the two, and a change of access made in Nora can show
+here up to a minute late.
 
 ### Telling a device that Nora wrote
 

@@ -149,6 +149,7 @@ in can also be unlinked from an account the surviving identity held before that 
 borrowed phone cannot join a stranger to it for good. An account brought in has no such power
 over the accounts that were there before it. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
-detaches the binding and revokes the sessions and access that binding carried. The
+detaches the binding and revokes the sessions and access that binding carried, those opened
+by a passkey added through it included, also while the sign-in service is away. The
 alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.

@@ -123,12 +123,12 @@ class ShownPlace:
     lng: float
     radius_m: float | None
     kind: PlaceKind = "saved"
-    #: Who lives there, each with a name: a provider's place alone can be a home.
-    people: tuple[tuple[str, str], ...] = ()
+    #: Who lives there, each with a name if they have one: a provider's place alone can be a home.
+    people: tuple[tuple[str, str | None], ...] = ()
     unit: str | None = None
     room: RoomKey | None = None
     note: str | None = None
-    saved_by: tuple[str, str] | None = None
+    saved_by: tuple[str, str | None] | None = None
     saved_at: datetime | None = None
     revision: int | None = None
 
@@ -138,7 +138,7 @@ class Saver:
     """Who saved a place, as they are now: their id and name, and the units they belong to."""
 
     person_id: str
-    name: str
+    name: str | None
     units: frozenset[str]
 
 

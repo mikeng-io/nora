@@ -1,9 +1,8 @@
 """What Nora herself knows about strong proofs: which count for a person under all their ids,
-and which account a session came through."""
+and which account the passkey that opened a session came through."""
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from types import MappingProxyType
 
@@ -19,17 +18,11 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.people.app.authentication import SESSION_ISSUER, authentication_id
+from nora.people.app.authentication import PASSKEY_SESSION, passkey_session_id
 from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.proof_records")
-
-_SESSION = "passkey-session"
-
-
-def _session_id(session_id: str) -> str:
-    return f"{_SESSION}:{hashlib.sha256(session_id.encode()).hexdigest()}"
 
 
 async def holds_management(
@@ -70,16 +63,6 @@ async def held_by(
     return complete(), tuple(sorted(found, key=lambda proof: (proof.added_at, proof.id)))
 
 
-async def session_account(bindings: BindingStore, session_id: str) -> str | None:
-    """The account a session came through: its own when a code or a provider opened it, the
-    passkey's when a passkey did; None when nothing says."""
-    opened = await bindings.operation(authentication_id(SESSION_ISSUER, session_id))
-    if opened is not None:
-        return str(opened.snapshot["binding"]["account_id"])
-    record = await bindings.operation(_session_id(session_id))
-    return None if record is None else record.detail
-
-
 async def record_passkey_session(
     bindings: BindingStore, session_id: str, proof: HeldProof,
 ) -> None:
@@ -87,7 +70,7 @@ async def record_passkey_session(
     if proof.account is None:
         return
     written = await bindings.record_operation(OperationRecord(
-        _session_id(session_id), _SESSION, OperationJournalState.COMPLETE,
+        passkey_session_id(session_id), PASSKEY_SESSION, OperationJournalState.COMPLETE,
         MappingProxyType({}), detail=proof.account))
     if written.status is not OutcomeStatus.COMPLETE:
         raise RuntimeError("what opened a session could not be recorded")

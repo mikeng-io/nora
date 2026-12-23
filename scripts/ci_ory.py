@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE = (
     "tests/contract/test_binding_store_contract.py",
     "tests/contract/test_statement_record_contract.py",
+    "tests/contract/test_grant_store_across_processes.py",
     "tests/contract/test_grant_store_contract.py",
     "tests/contract/test_admission_identity_contract.py",
     "tests/contract/test_admission_probe_contract.py",

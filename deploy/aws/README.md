@@ -14,8 +14,8 @@ template that asks for one thing, the address of a PostgreSQL. Its stack makes:
 - **an address in front of it** (an API Gateway HTTP API) that lets only calls signed by the right
   AWS role through, and two sets of rights to call it.
 
-It makes no role for Nora: attach the rights to the ones your machine has. Nora does not sign her
-calls yet, so she cannot use this sign-in service until she does.
+It makes no role for Nora: attach the rights to the ones your machine has. Nora signs her calls to
+the sign-in service as that role.
 
 ## What it costs
 
@@ -79,9 +79,14 @@ The stack's outputs say what is left to do:
 2. Put the four lines of `ConfigToml` into `config.toml`, in place of any `[media.rustfs]` table
    that is there. [The guide](../../docs/operations/configuration.md#files-in-amazon-s3) shows them,
    and says what else Nora needs to start with a bucket.
-3. `SignInAddress` is for calls signed with `SignInPolicy`, which reach `/kratos-public/` and
-   `/keto-read/`, or with `SignInAdminPolicy`, which also reach `/kratos-admin/` and `/keto-write/`:
-   whoever has that one can make people and change what they may do.
+3. Attach `SignInAdminPolicy` to the role Nora runs as and to the public door's: both use
+   `/kratos-admin/`, and the public door opens every session there. Whoever has the policy can sign
+   in as anybody, make people and change what they may do.
+   `SignInPolicy` opens `/kratos-public/` and `/keto-read/` alone, which is not enough for either.
+4. Put the lines of `SignInToml` into `config.toml`, in the table `[identity.managed]`, in place of
+   the same keys there, and take out `kratos_admin_key_env` and `keto_key_env`.
+   [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and how and from where a new
+   installation gets its first admin.
 
 When the database's address or its password changes, update the stack with the new address, and then
 choose *Force new deployment* on its service in the ECS console: a running task does not read it
@@ -102,8 +107,8 @@ again.
 
 ## Take it away
 
-1. Put back the `[media.rustfs]` table you had in `config.toml`, or take it out if you had none, and
-   restart Nora. She does not start without her bucket, and no longer reaches the files in it.
+1. Put back what you had in `config.toml` for `[media.rustfs]` and `[identity.managed]`, or take it
+   out if you had nothing there, and restart Nora. She does not start without her bucket, and no longer reaches the files in it.
 2. Detach the policies from their roles.
 3. Delete the stack, in the console or with `npx aws-cdk@2 destroy`.
 

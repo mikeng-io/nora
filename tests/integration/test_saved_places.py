@@ -230,6 +230,20 @@ async def test_another_area_is_told_the_ids_of_places_the_viewer_sees_and_of_no_
     assert await ids("dan", asked) == {}
 
 
+async def test_somebody_without_a_name_is_never_shown_by_their_id(world: World) -> None:
+    """Nor where they live: the page has its own word for a person whose name is null."""
+    await world.bindings.set_display_name(person_id="ada", display_name="")
+    await world.provider_lists(provided("Home", "p-home"))
+    await _learn_home(world, "ada", "p-home")
+    await _shares(world, "ada", "live", 1)
+    await world.saved()
+    _, body = await world.get("ben", "/v1/presence/places")
+    unnamed = {"id": "ada", "name": None}
+    shown = {place["name"]: (place["saved_by"], place["people"])
+             for place in body["payload"]["items"]}
+    assert shown == {"Climbing hall": (unnamed, []), "Home": (None, [unnamed])}
+
+
 async def _shares(world: World, person: str, state: str, at_ms: int) -> None:
     await world.store.record_member_state(
         circle_id=CIRCLE, person_id=person, state=state, at_ms=at_ms)
