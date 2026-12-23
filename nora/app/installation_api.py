@@ -36,14 +36,18 @@ class InstallationItem(BaseModel):
     map_seconds: int | None = Field(
         description="How far back the map goes: a position is kept for so long. Null while no "
         "positions are read.")
+    notification_key: str | None = Field(
+        description="What a browser registers for, as its `applicationServerKey`, to be told that "
+        "Nora wrote: base64url without padding. Null while devices are not told.")
 
 
 def installation_item(cfg: Config) -> InstallationItem:
     """What the settings say this installation offers."""
-    presence = cfg.presence
+    presence, notifications = cfg.presence, cfg.api.notifications
     return InstallationItem(
         id="installation", timezone=cfg.cognition.timezone,
-        map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None)
+        map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None,
+        notification_key=notifications.public_key if notifications.enabled else None)
 
 
 def _now_utc() -> datetime:

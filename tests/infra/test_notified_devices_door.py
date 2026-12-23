@@ -7,25 +7,28 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.conversation import (
+    DeviceChangeAudience,
     DeviceNotifications,
     LookedAt,
     SqlNotifiedDevices,
     SqlOpenPortals,
     new_key_pair,
 )
-from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.api import SESSION_COOKIE_NAME, ContractName
 from nora.domain.authentication import PersonSession, SessionProof
-from nora.infra.sql.engine import create_sql_engine
+from nora.domain.changes import CHANGES_CHANNEL, Change, decode_change
+from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 from nora.obs.metrics import Metrics
 from nora.people import live_session_ids
@@ -40,6 +43,7 @@ OPERATIONS = "/v1/management/operations"
 PORTAL = "https://portal.example"
 PUBLIC_KEY = new_key_pair()[0]
 ADDRESS = "https://push.example/send/fixture-address"
+RENEWED = ADDRESS + "-renewed"
 PHONE, LAPTOP, BOB, OLD = "t-phone", "t-laptop", "t-bob", "t-old"
 
 
@@ -49,6 +53,7 @@ class Door:
     engine: Any
     sessions: FakeSessionAuthority
     bindings: FakeBindingStore
+    url: str
 
     async def get(self, path: str, token: str = PHONE) -> tuple[int, dict[str, Any]]:
         answer = await self.client.get(path, headers={"Authorization": f"Bearer {token}"})
@@ -68,6 +73,11 @@ class Door:
 
 def _add(address: str = ADDRESS, label: str = "Fixture phone") -> dict[str, Any]:
     return {"id": str(uuid4()), "kind": "add_notified_device", "endpoint": address, "label": label}
+
+
+def _renew(device: str, address: str = RENEWED) -> dict[str, Any]:
+    return {"id": str(uuid4()), "kind": "renew_notified_device", "subject": device,
+            "endpoint": address}
 
 
 def _remove(device: str) -> dict[str, Any]:
@@ -105,7 +115,7 @@ async def _opened(url: str, aiohttp_client: Any, key: str | None) -> Door:
         metrics=metrics, bindings=bindings, sessions=sessions, portal_origin=PORTAL,
         changes=ChangesRoute(hub=hub, start=_noop, stop=_noop,
                              looked_at=LookedAt(SqlOpenPortals(engine))))
-    return Door(await aiohttp_client(app), engine, sessions, bindings)
+    return Door(await aiohttp_client(app), engine, sessions, bindings, url)
 
 
 @pytest.fixture
@@ -125,8 +135,8 @@ async def test_a_browser_is_added_listed_as_current_read_back_and_removed(door: 
     assert record == {"id": asked["id"], "kind": "add_notified_device", "subject": device,
                       "outcome": "complete", "reason": None, "recorded_at": record["recorded_at"]}
     (item,) = await door.devices()
-    assert item == {"id": device, "label": "Fixture phone", "added_at": item["added_at"],
-                    "current": True}
+    assert item == {"id": device, "label": "Fixture phone", "session": f"s-{PHONE}",
+                    "added_at": item["added_at"], "current": True}
     assert (await door.get(f"{DEVICES}/{device}", LAPTOP))[1]["payload"]["current"] is False
     assert (await door.get(f"{OPERATIONS}/{asked['id']}"))[1]["payload"] == record
     assert (await door.post(_remove(device), LAPTOP))[1]["outcome"] == "complete"
@@ -174,14 +184,68 @@ async def test_sent_twice_it_is_done_once_and_another_effect_is_refused(door: Do
     assert [item["label"] for item in await door.devices()] == ["Fixture phone"]
 
 
-async def test_the_same_browser_keeps_its_device_and_a_new_registration_replaces_it(
+async def test_the_same_browser_added_again_is_the_same_device(door: Door) -> None:
+    device = (await door.post(_add()))[1]["payload"]["subject"]
+    (first,) = await door.devices()
+    for again, token in ((_add(label="Renamed"), PHONE), (_add(ADDRESS + "-new"), PHONE),
+                         (_add(ADDRESS + "-new"), LAPTOP)):  # signed in once more
+        assert (await door.post(again, token))[1]["payload"]["subject"] == device
+        (item,) = await door.devices(token)
+        assert (item["id"], item["label"], item["session"], item["added_at"], item["current"]) == (
+            device, again["label"], f"s-{token}", first["added_at"], True)
+
+
+async def _address(door: Door, device: str) -> str:
+    async with door.engine.connect() as conn:
+        return str(await conn.scalar(sa.select(NOTIFIED_DEVICE.c.address).where(
+            NOTIFIED_DEVICE.c.id == UUID(device))))
+
+
+async def test_a_browser_renews_its_own_address_without_fresh_proof(door: Door) -> None:
+    device = (await door.post(_add()))[1]["payload"]["subject"]
+    held = door.sessions.by_token[PHONE]
+    door.sessions.mint(PHONE, replace(held, proofs=door.sessions.by_token[OLD].proofs))
+    assert (await door.post(_add()))[0] == 403  # its proof is an hour old
+    asked = _renew(device)
+    _, body = await door.post(asked)
+    assert body["outcome"] == "complete" and body["payload"]["subject"] == device
+    assert await _address(door, device) == RENEWED
+    assert (await door.post(asked))[1]["payload"] == body["payload"]
+    (item,) = await door.devices()
+    assert (item["id"], item["label"]) == (device, "Fixture phone")
+
+
+async def test_only_the_devices_own_session_renews_it_and_to_no_address_in_use(
     door: Door,
 ) -> None:
     device = (await door.post(_add()))[1]["payload"]["subject"]
-    assert (await door.post(_add(label="Renamed")))[1]["payload"]["subject"] == device
-    assert [(i["id"], i["label"]) for i in await door.devices()] == [(device, "Renamed")]
-    replaced = (await door.post(_add(ADDRESS + "-new")))[1]["payload"]["subject"]
-    assert [i["id"] for i in await door.devices()] == [replaced] and replaced != device
+    other = (await door.post(_add(ADDRESS + "-bob"), BOB))[1]["payload"]["subject"]
+    for asked, token in ((_renew(device), LAPTOP), (_renew(device), BOB),
+                         (_renew(str(uuid4())), PHONE), (_renew(device, ADDRESS + "-bob"), PHONE)):
+        _, body = await door.post(asked, token)
+        assert (body["outcome"], body["payload"]["reason"]) == ("rejected", "no_such_device")
+    assert await _address(door, device) == ADDRESS
+    assert await _address(door, other) == ADDRESS + "-bob"
+
+
+async def test_a_change_of_devices_tells_its_person_alone_and_not_which(door: Door) -> None:
+    mine, theirs = [await DeviceChangeAudience().reach(p) for p in ("alice", "bob")]
+    heard: list[str] = []
+    raw = await asyncpg.connect(listen_dsn(door.url))
+    try:
+        await raw.add_listener(CHANGES_CHANNEL, lambda *said: heard.append(said[3]))
+        device = (await door.post(_add()))[1]["payload"]["subject"]
+        await door.post(_remove(str(uuid4())))  # refused, so nothing changed
+        await door.post(_renew(device))
+        await SqlNotifiedDevices(door.engine).forget(UUID(device))
+        await SqlNotifiedDevices(door.engine).forget(UUID(device))  # already gone
+        await raw.fetchval("SELECT 1")  # what was sent before is delivered with this answer
+    finally:
+        await raw.close()
+    changes = [decode_change(payload) for payload in heard]
+    assert changes == [Change(ContractName.MANAGEMENT, ("notified-devices",), ("alice",))] * 3
+    assert all(mine.sees(c) and not theirs.sees(c) for c in changes if c is not None)
+    assert device not in "".join(heard)
 
 
 async def test_ending_a_session_takes_its_device_from_the_list(door: Door) -> None:
@@ -203,7 +267,7 @@ async def test_an_address_inside_or_without_tls_is_refused_and_stored_nowhere(
         assert await conn.scalar(sa.select(sa.func.count()).select_from(NOTIFIED_DEVICE)) == 0
 
 
-async def test_the_address_and_the_session_are_in_no_answer_and_no_log(
+async def test_the_address_is_in_no_answer_and_neither_it_nor_the_session_in_a_log(
     door: Door, caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.DEBUG):
@@ -212,8 +276,8 @@ async def test_the_address_and_the_session_are_in_no_answer_and_no_log(
                 await door.get(f"{OPERATIONS}/{asked['id']}")]
         await door.engine.dispose()
     logs = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("nora"))
-    for text in (json.dumps(said), logs):
-        assert ADDRESS not in text and f"s-{PHONE}" not in text
+    assert ADDRESS not in json.dumps(said)
+    assert ADDRESS not in logs and f"s-{PHONE}" not in logs
 
 
 async def test_what_cannot_be_read_is_unavailable_and_never_empty(
@@ -233,19 +297,16 @@ async def test_what_cannot_be_read_is_unavailable_and_never_empty(
         assert status == 503 and body["outcome"] == "unavailable" and body["payload"] is None
 
 
-async def test_the_callers_identity_gives_the_key_only_while_notifications_are_on(
+async def test_while_off_nothing_is_added_and_what_is_stored_can_be_removed(
     door: Door, clean_pg_url: str, aiohttp_client: Any,
 ) -> None:
-    _, on = await door.get("/v1/management/identities/alice")
-    assert on["payload"]["notification_key"] == PUBLIC_KEY
     off = await _opened(clean_pg_url, aiohttp_client, None)
     try:
         device = (await door.post(_add()))[1]["payload"]["subject"]
-        _, identity = await off.get("/v1/management/identities/alice")
-        assert identity["payload"]["notification_key"] is None
-        status, refused = await off.post(_add(ADDRESS + "-2"))
-        assert status == 200 and refused["outcome"] == "unsupported"
-        assert refused["payload"] is None
+        for asked in (_add(ADDRESS + "-2"), _renew(device)):
+            status, refused = await off.post(asked)
+            assert status == 200 and refused["outcome"] == "unsupported"
+            assert refused["payload"] is None
         assert [i["id"] for i in await off.devices()] == [device]  # it can still be removed
         assert (await off.post(_remove(device)))[1]["outcome"] == "complete"
     finally:

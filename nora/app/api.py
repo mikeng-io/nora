@@ -22,6 +22,7 @@ from nora.computer import (
     is_export_blob_key,
 )
 from nora.conversation import (
+    DeviceChangeAudience,
     DeviceNotifications,
     DirectAccess,
     DirectChangeAudience,
@@ -344,9 +345,7 @@ def public_routes(
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(
-            bindings=bindings, recognition=recognition,
-            notification_key=None if notifications is None else notifications.public_key),
+        identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -583,12 +582,13 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its listening connection. `looked_at` is told of each browser holding a stream."""
+    """The change stream: documents, own devices, and each other audience whose reads are given:
+    direct lines with the direct access, holdings with the member graph, `music`. `looked_at` is
+    told of each browser holding a stream; its listening connection lives as long as the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
-        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms),
+        ChangeFeed.DEVICES: DeviceChangeAudience()}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:

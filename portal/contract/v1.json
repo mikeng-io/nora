@@ -1407,7 +1407,7 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.\nA browser registers for `notification_key`; it is null while notifications are off.",
+    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
     "properties": {
      "display_name": {
       "title": "Display Name",
@@ -1416,18 +1416,6 @@
      "id": {
       "title": "Id",
       "type": "string"
-     },
-     "notification_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Notification Key"
      },
      "recognition": {
       "anyOf": [
@@ -1468,6 +1456,18 @@
       "description": "How far back the map goes: a position is kept for so long. Null while no positions are read.",
       "title": "Map Seconds"
      },
+     "notification_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What a browser registers for, as its `applicationServerKey`, to be told that Nora wrote: base64url without padding. Null while devices are not told.",
+      "title": "Notification Key"
+     },
      "timezone": {
       "description": "The IANA name of the zone that Nora's days are in.",
       "title": "Timezone",
@@ -1477,7 +1477,8 @@
     "required": [
      "id",
      "timezone",
-     "map_seconds"
+     "map_seconds",
+     "notification_key"
     ],
     "title": "InstallationItem",
     "type": "object"
@@ -2279,7 +2280,7 @@
     "type": "object"
    },
    "NotifiedDeviceItem": {
-    "description": "One of the asking person's browsers that is told when Nora writes to the portal and\nnobody looks at it. `current` is the one that asks.",
+    "description": "One of the asking person's browsers that is told when Nora writes to the portal and\nnobody looks at it, while its `session` lives. `current` is the one that asks.",
     "properties": {
      "added_at": {
       "format": "date-time",
@@ -2297,11 +2298,16 @@
      "label": {
       "title": "Label",
       "type": "string"
+     },
+     "session": {
+      "title": "Session",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "label",
+     "session",
      "added_at",
      "current"
     ],
@@ -2318,6 +2324,7 @@
      "kind": {
       "enum": [
        "add_notified_device",
+       "renew_notified_device",
        "remove_notified_device"
       ],
       "title": "Kind",
@@ -4687,6 +4694,35 @@
      },
      "contract": {
       "const": "graph",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "notified-devices"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
       "type": "string"
      },
      "kind": {
@@ -7252,6 +7288,40 @@
     "title": "RemoveNotifiedDeviceOperation",
     "type": "object"
    },
+   "notified_device_operations.renew_notified_device": {
+    "additionalProperties": false,
+    "description": "Typed request body for `renew_notified_device`: the `endpoint` a browser was given in place\nof its last one, for the device of the very session that asks.",
+    "properties": {
+     "endpoint": {
+      "maxLength": 2048,
+      "title": "Endpoint",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "renew_notified_device",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "endpoint"
+    ],
+    "title": "RenewNotifiedDeviceOperation",
+    "type": "object"
+   },
    "notified_devices.item": {
     "properties": {
      "from": {
@@ -8159,6 +8229,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }
@@ -11471,6 +11544,7 @@
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "end_session": "#/components/schemas/management_operations.end_session",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
+          "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
          },
@@ -11488,6 +11562,9 @@
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/notified_device_operations.renew_notified_device"
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.remove_notified_device"
@@ -11634,6 +11711,7 @@
      "turn_off_recognition",
      "turn_on_recognition",
      "add_notified_device",
+     "renew_notified_device",
      "remove_notified_device"
     ],
     "x-nora-outcomes": [

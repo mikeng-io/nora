@@ -106,7 +106,10 @@ nothing; a device that cannot be notified loses no message.
 
 - **A device is one browser of one session**, and is told only while that session
   lives. Its person alone reads it, adds it with [fresh proof](sign-in.md#fresh-proof)
-  and removes it. A browser that changes hands is told for whoever added it last.
+  and removes it. The same browser added again is the same device. A browser that changes hands
+  is told for whoever added it last.
+- **A browser may renew its address by itself**, with nobody there to prove anything. It may do so
+  only for the device of its own session, which gives nobody more than adding it did.
 - **Looking is an open connection.** The portal holds its [live
   connection](../api/conventions.md#live-changes) only while its page is looked at. The
   door stores that a person holds one, and Nora reads it before she notifies.
@@ -121,5 +124,5 @@ nothing; a device that cannot be notified loses no message.
 - **She calls only the address a browser registered**, under the rules for any address from
   outside: no private network, and no redirect followed.
 - **It is off until the installation turns it on**, with a key pair of its own made at the
-  host. A person's own [identity](../api/contracts.md) gives the public half, which a browser
-  registers for, and none while it is off.
+  host. What the [installation offers](../api/contracts.md#reading) gives the public half, which
+  a browser registers for, and none while it is off.

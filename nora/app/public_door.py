@@ -390,7 +390,6 @@ def public_door(parts: DoorParts) -> web.Application:
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, notifications=parts.notifications,
-        recorded_health=parts.recorded_health,
         installation=parts.installation,
     )
     operations = public_operations(

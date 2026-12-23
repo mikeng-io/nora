@@ -13,8 +13,9 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 from uuid import UUID
 
-DeviceKind = Literal["add_notified_device", "remove_notified_device"]
+DeviceKind = Literal["add_notified_device", "renew_notified_device", "remove_notified_device"]
 ADD_DEVICE: DeviceKind = "add_notified_device"
+RENEW_DEVICE: DeviceKind = "renew_notified_device"
 REMOVE_DEVICE: DeviceKind = "remove_notified_device"
 
 ADDRESS_MAX_CHARS = 2048
@@ -102,7 +103,16 @@ class NotifiedDevices(Protocol):
         label: str, public_key: str,
     ) -> DeviceOperation:
         """Record the operation with its effect, or return the record its identity already has.
-        One device per session and per address; the same three together keep their device."""
+        A browser is known by its session or its address: the actor's own keeps its device, and
+        another person's gives way."""
+        ...
+
+    async def renew(
+        self, *, actor: str, operation_id: UUID, digest: str, session_id: str, device: UUID,
+        address: str, public_key: str,
+    ) -> DeviceOperation:
+        """Likewise, the new address of the device of this very session. Any other device, or an
+        address that another holds, is recorded as no such device."""
         ...
 
     async def remove(

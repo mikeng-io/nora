@@ -25,3 +25,20 @@ class OwnLinesView:
 
     def gained_since(self, earlier: ChangeView) -> bool:
         return isinstance(earlier, OwnLinesView) and not self.owners <= earlier.owners
+
+
+@dataclass(frozen=True)
+class OwnDevicesView:
+    """A person's own notified devices, which nothing takes from them but their own change."""
+
+    person_id: str
+
+    def sees(self, change: Change) -> bool:
+        """Only a change of this person's own devices."""
+        return change.contract is ContractName.MANAGEMENT and change.scope == (self.person_id,)
+
+    def lost_since(self, earlier: ChangeView) -> bool:
+        return earlier != self
+
+    def gained_since(self, _earlier: ChangeView) -> bool:
+        return False

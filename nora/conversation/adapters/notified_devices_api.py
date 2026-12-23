@@ -1,5 +1,5 @@
-"""The `management` `notified-devices` collection on Nora's API, and the two operations that add
-this browser and remove a device."""
+"""The `management` `notified-devices` collection on Nora's API, and the operations that add
+this browser, renew its address and remove a device."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from nora.conversation.domain.notified_devices import (
     ADDRESS_MAX_CHARS,
     LABEL_MAX_CHARS,
     REMOVE_DEVICE,
+    RENEW_DEVICE,
     DeviceKind,
     NotifiedDevice,
     valid_address,
@@ -42,10 +43,11 @@ _PERSON = frozenset({CallerKind.PERSON})
 
 class NotifiedDeviceItem(BaseModel):
     """One of the asking person's browsers that is told when Nora writes to the portal and
-    nobody looks at it. `current` is the one that asks."""
+    nobody looks at it, while its `session` lives. `current` is the one that asks."""
 
     id: str
     label: str
+    session: str
     added_at: datetime
     current: bool
 
@@ -75,6 +77,18 @@ class AddNotifiedDeviceOperation(BaseModel):
     label: Annotated[str, Field(max_length=LABEL_MAX_CHARS), AfterValidator(_label)]
 
 
+class RenewNotifiedDeviceOperation(BaseModel):
+    """Typed request body for `renew_notified_device`: the `endpoint` a browser was given in place
+    of its last one, for the device of the very session that asks."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["renew_notified_device"]
+    subject: UUID
+    endpoint: Annotated[str, Field(max_length=ADDRESS_MAX_CHARS), AfterValidator(_address)]
+
+
 class RemoveNotifiedDeviceOperation(BaseModel):
     """Typed request body for `remove_notified_device`: one of the asking person's devices."""
 
@@ -97,8 +111,8 @@ class NotifiedDeviceOperationItem(BaseModel):
 
 
 def _device_item(device: NotifiedDevice, session_id: str | None) -> NotifiedDeviceItem:
-    return NotifiedDeviceItem(id=str(device.id), label=device.label, added_at=device.added_at,
-                              current=device.session_id == session_id)
+    return NotifiedDeviceItem(id=str(device.id), label=device.label, session=device.session_id,
+                              added_at=device.added_at, current=device.session_id == session_id)
 
 
 def _operation_item(done: DeviceAnswer) -> NotifiedDeviceOperationItem:
@@ -140,14 +154,17 @@ def notified_devices_route(
 def notified_device_operations_route(
     notifications: DeviceNotifications, *, fresh_proof: FreshProofCheck,
 ) -> OperationRoute:
-    """Declare the two kinds beside people's on `POST /v1/management/operations`. Removing only
-    takes away, so it alone needs no fresh proof."""
+    """Declare the kinds beside people's on `POST /v1/management/operations`. Only adding needs
+    fresh proof: removing takes away, and renewing gives a session no more than it was given."""
 
     async def _submit(request: OperationRequest) -> OperationAnswer[NotifiedDeviceOperationItem]:
         body = request.payload
         if isinstance(body, AddNotifiedDeviceOperation):
             done = await notifications.add(
                 request.caller, operation_id=body.id, address=body.endpoint, label=body.label)
+        elif isinstance(body, RenewNotifiedDeviceOperation):
+            done = await notifications.renew(
+                request.caller, operation_id=body.id, device=body.subject, address=body.endpoint)
         elif isinstance(body, RemoveNotifiedDeviceOperation):
             done = await notifications.remove(
                 request.caller, operation_id=body.id, device=body.subject)
@@ -165,6 +182,7 @@ def notified_device_operations_route(
         contract=ContractName.MANAGEMENT, stable_name="notified_device_operations",
         callers=_PERSON,
         kinds=(OperationKindSpec(ADD_DEVICE, AddNotifiedDeviceOperation, fresh_proof=True),
+               OperationKindSpec(RENEW_DEVICE, RenewNotifiedDeviceOperation),
                OperationKindSpec(REMOVE_DEVICE, RemoveNotifiedDeviceOperation)),
         result_type=NotifiedDeviceOperationItem, submit_handler=_submit, get_handler=_get,
         fresh_proof=fresh_proof,

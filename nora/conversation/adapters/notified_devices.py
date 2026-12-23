@@ -4,7 +4,7 @@ notice in the transaction that writes it (`nora.infra.sql.record_insert`); here 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -13,11 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.conversation.domain.notified_devices import (
     ADD_DEVICE,
     REMOVE_DEVICE,
+    RENEW_DEVICE,
     DeviceKind,
     DeviceOperation,
     NotifiedDevice,
     OwedNotice,
 )
+from nora.domain.changes import device_change
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_notified_devices import (
     NOTIFIED_DEVICE,
     NOTIFIED_DEVICE_OPERATION,
@@ -78,6 +81,8 @@ class SqlNotifiedDevices:
             if held is not None:
                 return held
             changed = await apply(conn)
+            if changed is not None:
+                await publish(conn, device_change(actor))
             row = (await conn.execute(sa.insert(NOTIFIED_DEVICE_OPERATION).values(
                 actor=actor, id=operation_id, kind=kind, digest=digest, device=changed or device,
                 outcome="rejected" if changed is None else "complete",
@@ -90,22 +95,38 @@ class SqlNotifiedDevices:
         label: str, public_key: str,
     ) -> DeviceOperation:
         async def _apply(conn: AsyncConnection) -> UUID:
-            held = (await conn.execute(
-                sa.update(NOTIFIED_DEVICE).values(label=label).where(
-                    _D.person_id == actor, _D.session_id == session_id, _D.address == address,
-                    _D.public_key == public_key).returning(_D.id))).scalar_one_or_none()
-            if held is not None:
-                return cast("UUID", held)
-            added = uuid4()
+            mine = (await conn.execute(
+                sa.select(_D.id).where(_D.person_id == actor, sa.or_(
+                    _D.session_id == session_id, _D.address == address))
+                .order_by((_D.session_id == session_id).desc()).limit(1)
+                .with_for_update())).scalar_one_or_none()
+            device = mine or uuid4()
             # The browser is this session's now, whoever had it added before.
             await conn.execute(sa.delete(NOTIFIED_DEVICE).where(
-                sa.or_(_D.session_id == session_id, _D.address == address)))
-            await conn.execute(sa.insert(NOTIFIED_DEVICE).values(
-                id=added, person_id=actor, session_id=session_id, label=label,
-                address=address, public_key=public_key))
-            return added
+                _D.id != device, sa.or_(_D.session_id == session_id, _D.address == address)))
+            values = {"session_id": session_id, "label": label, "address": address,
+                      "public_key": public_key}
+            await conn.execute(
+                sa.insert(NOTIFIED_DEVICE).values(id=device, person_id=actor, **values)
+                if mine is None else
+                sa.update(NOTIFIED_DEVICE).where(_D.id == device).values(**values))
+            return device
 
         return await self._once(actor, operation_id, ADD_DEVICE, digest, _apply)
+
+    async def renew(
+        self, *, actor: str, operation_id: UUID, digest: str, session_id: str, device: UUID,
+        address: str, public_key: str,
+    ) -> DeviceOperation:
+        async def _apply(conn: AsyncConnection) -> UUID | None:
+            other = NOTIFIED_DEVICE.alias()
+            return (await conn.execute(
+                sa.update(NOTIFIED_DEVICE).values(address=address, public_key=public_key).where(
+                    _D.id == device, _D.person_id == actor, _D.session_id == session_id,
+                    ~sa.exists().where(other.c.address == address, other.c.id != device))
+                .returning(_D.id))).scalar_one_or_none()
+
+        return await self._once(actor, operation_id, RENEW_DEVICE, digest, _apply, device=device)
 
     async def remove(
         self, *, actor: str, operation_id: UUID, digest: str, device: UUID,
@@ -154,7 +175,10 @@ class SqlNotifiedDevices:
 
     async def forget(self, device: UUID) -> None:
         async with self._engine.begin() as conn:
-            await conn.execute(sa.delete(NOTIFIED_DEVICE).where(_D.id == device))
+            person = (await conn.execute(sa.delete(NOTIFIED_DEVICE).where(
+                _D.id == device).returning(_D.person_id))).scalar_one_or_none()
+            if person is not None:
+                await publish(conn, device_change(person))
 
     async def sessions(self) -> dict[str, dict[str, UUID]]:
         async with self._engine.connect() as conn:

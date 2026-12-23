@@ -45,8 +45,9 @@ NOTIFIED_DEVICE_OPERATION = sa.Table(
     sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("clock_timestamp()")),
     sa.PrimaryKeyConstraint("actor", "id", name="pk_notified_device_operation"),
-    sa.CheckConstraint("kind IN ('add_notified_device', 'remove_notified_device')",
-                       name="ck_notified_device_operation_kind"),
+    sa.CheckConstraint(
+        "kind IN ('add_notified_device', 'renew_notified_device', 'remove_notified_device')",
+        name="ck_notified_device_operation_kind"),
     sa.CheckConstraint("digest ~ '^[0-9a-f]{64}$'", name="ck_notified_device_operation_digest"),
     sa.CheckConstraint(
         "(outcome = 'complete' AND reason IS NULL) "

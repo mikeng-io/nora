@@ -1,4 +1,5 @@
-"""A person's own notified devices: reading them, adding this browser and removing one."""
+"""A person's own notified devices: reading them, adding this browser, storing the new address its
+push service gave it, and removing one."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from uuid import UUID
 from nora.conversation.domain.notified_devices import (
     ADD_DEVICE,
     REMOVE_DEVICE,
+    RENEW_DEVICE,
     DeviceKind,
     DeviceOperation,
     LiveSessions,
@@ -63,7 +65,7 @@ def _shown(record: DeviceOperation) -> DeviceAnswer:
 
 class DeviceNotifications:
     """What a person reads and changes of their devices. Without `public_key` notifications are
-    off: adding a device is unsupported, and what is stored can still be read
+    off: adding or renewing a device is unsupported, and what is stored can still be read
     and removed."""
 
     def __init__(
@@ -87,11 +89,6 @@ class DeviceNotifications:
         return OperationAnswer(
             outcome=outcome, payload=payload, observed_at=self._clock(), source=_SOURCE,
             scope=_SELF, failed_sources=(_SOURCE,) if failed else (), complete=not failed)
-
-    @property
-    def public_key(self) -> str | None:
-        """What a browser registers for; None while notifications are off."""
-        return self._public_key
 
     async def list_devices(self, caller: Caller) -> Read[Page[NotifiedDevice]]:
         """The caller's devices whose session still lives, oldest first."""
@@ -131,16 +128,33 @@ class DeviceNotifications:
         if key is None or session is None:  # a client with no session of its own is no browser
             return self._answer(OperationOutcome.UNSUPPORTED)
         digest = operation_digest({"kind": ADD_DEVICE, "address": address, "label": label})
-
-        async def _apply() -> DeviceOperation | None:
-            live = await self._live_sessions(actor)
-            if live is None or session not in live:
-                return None
-            return await self._devices.add(
+        return await self._submit(operation_id, ADD_DEVICE, digest, lambda: self._while_live(
+            actor, session, lambda: self._devices.add(
                 actor=actor, operation_id=operation_id, digest=digest, session_id=session,
-                address=address, label=label, public_key=key)
+                address=address, label=label, public_key=key)))
 
-        return await self._submit(operation_id, ADD_DEVICE, digest, _apply)
+    async def renew(
+        self, caller: Caller, *, operation_id: UUID, device: UUID, address: str,
+    ) -> OperationAnswer[DeviceAnswer]:
+        """Store the address a browser was given in place of its last one, for its own device."""
+        actor, session, key = caller.person_id, caller.session_id, self._public_key
+        if caller.kind is not CallerKind.PERSON or actor is None:
+            return self._answer(OperationOutcome.UNAVAILABLE)
+        if key is None or session is None:
+            return self._answer(OperationOutcome.UNSUPPORTED)
+        digest = operation_digest(
+            {"kind": RENEW_DEVICE, "device": str(device), "address": address})
+        return await self._submit(operation_id, RENEW_DEVICE, digest, lambda: self._while_live(
+            actor, session, lambda: self._devices.renew(
+                actor=actor, operation_id=operation_id, digest=digest, session_id=session,
+                device=device, address=address, public_key=key)))
+
+    async def _while_live(
+        self, actor: str, session: str, apply: Callable[[], Awaitable[DeviceOperation]],
+    ) -> DeviceOperation | None:
+        """The session is asked about again right before the change it is to hold."""
+        live = await self._live_sessions(actor)
+        return None if live is None or session not in live else await apply()
 
     async def remove(
         self, caller: Caller, *, operation_id: UUID, device: UUID,

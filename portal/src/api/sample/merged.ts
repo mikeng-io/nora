@@ -13,7 +13,7 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
-  return ok(page([{ id: you.id, display_name: you.name, recognition: sampleState.recognition, notification_key: null }], "id"));
+  return ok(page([{ id: you.id, display_name: you.name, recognition: sampleState.recognition }], "id"));
 }
 
 export function accounts(): S["accounts.list"] {

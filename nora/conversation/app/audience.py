@@ -1,12 +1,12 @@
-"""Ask, in one question, whose direct lines a person may be told of, for the graph notices and the
-notices to devices."""
+"""Who is told that something of a person's own changed: their direct lines, asked of access in one
+question for change notices and for notices to devices, and their notified devices."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
 
-from nora.conversation.domain.changes import OwnLinesView
+from nora.conversation.domain.changes import OwnDevicesView, OwnLinesView
 from nora.conversation.domain.direct_transcript import DirectAccess
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -40,3 +40,10 @@ class DirectChangeAudience:
         except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
             log.info("direct audience unanswered: %s", type(exc).__name__)
             return None
+
+
+class DeviceChangeAudience:
+    """Satisfies `ChangeAudience` for notified devices: each person is told of their own."""
+
+    async def reach(self, person_id: str) -> OwnDevicesView:
+        return OwnDevicesView(person_id)
