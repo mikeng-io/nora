@@ -1,0 +1,225 @@
+"""The bridge runtime outlives its database (nora-work#96): real Postgres refuses connections
+and lets them in again, and nothing is restarted."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+
+from nora.app import bridge_outage
+from nora.app.bridge_queue import BridgeRuntime
+from nora.app.runtime import BackgroundTasks
+from nora.infra.sql.bridge_store import WORK_UNFINISHED
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import BRIDGE_WORK
+from nora.obs.metrics import Metrics
+from nora.platform.bridge.inspection import QueueInspector
+from tests.integration.test_bridge_queue import (
+    PLATFORM,
+    _envelope,
+    _produce,
+    _reader,
+    _runner,
+)
+from tests.integration.test_bridge_queue import bridge as bridge
+
+pytestmark = [pytest.mark.integration, pytest.mark.fresh_database]
+
+WAITING = "nora_bridge_queue_waiting_entries"
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bridge_outage, "RETRY_SECONDS", 0.05)
+
+
+async def _until(met: Callable[[], Awaitable[bool]], what: str) -> None:
+    for _ in range(120):
+        if await met():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"never: {what}")
+
+
+class Database:
+    """The test's database, refused and let in again from the server's own `postgres`."""
+
+    def __init__(self, url: str) -> None:
+        self._name = make_url(url).database
+        self._admin = create_sql_engine(
+            make_url(url).set(database="postgres").render_as_string(hide_password=False)
+        ).execution_options(isolation_level="AUTOCOMMIT")
+
+    async def refuse(self) -> None:
+        async with self._admin.connect() as conn:
+            await conn.exec_driver_sql(f'ALTER DATABASE "{self._name}" ALLOW_CONNECTIONS false')
+            await conn.execute(sa.text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :name"),
+                {"name": self._name})
+
+    async def admit(self) -> None:
+        async with self._admin.connect() as conn:
+            await conn.exec_driver_sql(f'ALTER DATABASE "{self._name}" ALLOW_CONNECTIONS true')
+
+    async def aclose(self) -> None:
+        await self.admit()
+        await self._admin.dispose()
+
+
+@pytest.fixture
+async def database(clean_pg_url: str) -> AsyncIterator[Database]:
+    made = Database(clean_pg_url)
+    yield made
+    await made.aclose()
+
+
+@asynccontextmanager
+async def _running(bridge: Any, harness: Any, **runner: Any) -> AsyncIterator[Any]:
+    store, redis, stream = bridge
+    metrics = Metrics()
+    runtime = BridgeRuntime(
+        redis=redis, store=store, readers=[_reader(redis, store, stream)],
+        runner=_runner(store, redis, harness, **runner),
+        inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
+    background = BackgroundTasks()
+    background.spawn(runtime.run())
+    background.spawn(runtime.inspect_forever(interval_seconds=0.05))
+    try:
+        yield runtime, metrics, background
+    finally:
+        runtime.stop()
+        await background.cancel_all()
+
+
+async def _finished(store: Any, event_id: str) -> bool:
+    async with store._engine.connect() as conn:
+        states = (await conn.scalars(sa.select(BRIDGE_WORK.c.state).where(
+            BRIDGE_WORK.c.event_id == event_id))).all()
+    return bool(states) and not set(states) & set(WORK_UNFINISHED)
+
+
+async def _well(runtime: BridgeRuntime) -> bool:
+    return bool((await runtime.health())["ok"])
+
+
+async def _unwell(runtime: BridgeRuntime) -> bool:
+    return not await _well(runtime)
+
+
+async def test_work_reading_and_inspection_go_on_after_the_database_was_away(
+    bridge, harness, database,
+):
+    store, redis, stream = bridge
+    before, during = _envelope("before", 1000), _envelope("during", 2000)
+    async with _running(bridge, harness) as (runtime, metrics, background):
+        async def measured() -> bool:
+            return any(name == WAITING for name, _ in metrics.snapshot())
+
+        async def forgotten() -> bool:
+            return not await measured()
+
+        await _produce(redis, stream, before)
+        await _until(lambda: _finished(store, before.event_id), "the first message is worked")
+        await _until(measured, "the backlog is measured")
+        assert await _well(runtime)
+
+        await database.refuse()
+        await _until(lambda: _unwell(runtime), "health says so")
+        await _produce(redis, stream, during)
+
+        await _until(forgotten, "the old backlog is gone from the gauges")
+        # Every worker has failed at least once, and none has ended.
+        await _until(lambda: _all_failing(runtime), "every lane and reader met the outage")
+        assert len(background) == 2
+
+        await database.admit()
+        await _until(lambda: _finished(store, during.event_id), "the waiting message is worked")
+        await _until(lambda: _well(runtime), "health is well again")
+
+        await _until(measured, "the backlog is measured again")
+    assert (await runtime.health())["detail"] == "not running"
+    assert not any(name == WAITING for name, _ in metrics.snapshot())
+
+
+async def _lanes_failing(runtime: BridgeRuntime) -> bool:
+    return len(runtime.runner.outage._failing) == 4
+
+
+async def _all_failing(runtime: BridgeRuntime) -> bool:
+    """A reader asks the database only when a message comes."""
+    return await _lanes_failing(runtime) and all(r.outage.lasts for r in runtime.readers)
+
+
+async def test_work_held_when_the_database_went_is_done_after_its_lease(
+    bridge, harness, database, monkeypatch,
+):
+    store, redis, stream = bridge
+    held, go = asyncio.Event(), asyncio.Event()
+    ingest = harness.handler._dispatcher._ingest
+    run = ingest.run
+
+    async def waits(**kwargs: Any) -> Any:
+        held.set()
+        await go.wait()
+        return await run(**kwargs)
+
+    monkeypatch.setattr(ingest, "run", waits)
+    message = _envelope("held", 1000)
+    async with _running(bridge, harness, lease_seconds=1) as (runtime, _, background):
+        await _produce(redis, stream, message)
+        await held.wait()
+        await database.refuse()
+        go.set()
+        await _until(lambda: _unwell(runtime), "health says so")
+        await database.admit()
+        await _until(lambda: _finished(store, message.event_id), "it is claimed again and done")
+        assert len(background) == 2
+
+
+async def _stops(background: BackgroundTasks) -> None:
+    """One cancel ends every worker; the limit only ends a test that hangs."""
+    stopping = asyncio.ensure_future(background.cancel_all())
+    done, _ = await asyncio.wait({stopping}, timeout=10)
+    assert done and len(background) == 0
+
+
+async def test_a_stop_while_the_database_is_away_ends_every_worker(bridge, harness, database):
+    async with _running(bridge, harness) as (runtime, _, background):
+        await _until(lambda: _well(runtime), "it runs")
+        await database.refuse()
+        await _until(lambda: _lanes_failing(runtime), "every lane met the outage")
+        await _stops(background)
+
+
+async def test_work_held_when_stopped_during_the_outage_still_stops(
+    bridge, harness, database, monkeypatch,
+):
+    """Giving the claim back fails then; that failure must not pass for one to wait out."""
+    _, redis, stream = bridge
+    held = asyncio.Event()
+
+    async def waits(**_: Any) -> Any:
+        held.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(harness.handler._dispatcher._ingest, "run", waits)
+    async with _running(bridge, harness) as (_, _, background):
+        await _produce(redis, stream, _envelope("held", 1000))
+        await held.wait()
+        await database.refuse()
+        await _stops(background)
+
+
+def test_a_platform_without_a_reading_has_no_backlog():
+    metrics = Metrics()
+    metrics.gauge(WAITING, 7, platform=PLATFORM)
+    metrics.gauge(WAITING, 3, platform="discord")
+    QueueInspector(None, metrics=metrics).forget(PLATFORM)
+    kept = {labels for name, labels in metrics.snapshot() if name == WAITING}
+    assert kept == {(("platform", "discord"),)}
