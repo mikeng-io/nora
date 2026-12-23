@@ -93,7 +93,6 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type Doctrine = { sections: { title: string; text: string }[] };
 export type Tool = { name: string; description: string };
 export type Skill = {
   name: string;

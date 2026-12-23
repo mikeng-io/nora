@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
   Offer, Passkey, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -312,15 +312,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async doctrine(): Promise<Read<Doctrine>> {
-    return read({
-      sections: [
-        { title: "Who she is", text: "Nora is an assistant for groups and for one person at a time. She keeps track of what is going on and follows up when she said she would." },
-        { title: "How she speaks", text: "Briefly and plainly. She says when something is a guess, and she does not repeat what someone said in one room in another." },
-        { title: "When she acts", text: "When someone asks her, when something she promised is due, or when something she holds changes in a way that matters to the people it concerns." },
-      ],
-    });
   },
   async tools(): Promise<Read<Tool[]>> {
     return read([
