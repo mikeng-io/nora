@@ -157,6 +157,7 @@ class SqlMemoryIntake:
             return await _write_operation(conn, record)
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
+        """Apply a person's operation once per id; refused when it cannot be linked to them."""
         async with self._engine.connect() as conn:
             trans = await conn.begin()
             committed = False
@@ -175,12 +176,12 @@ class SqlMemoryIntake:
                 if record.kind == "forget":
                     await self._forget_in(
                         conn, unit=record.unit, author=record.actor,
-                        targets=(record.subject,), at=at,
+                        targets=(record.subject,), at=at, linked=True,
                     )
                 else:
                     await self._dispute_in(
                         conn, unit=record.unit, author=record.actor,
-                        claim_id=record.subject, at=at, claim=claim,
+                        claim_id=record.subject, at=at, claim=claim, linked=True,
                     )
                 written = await _write_operation(conn, record)
                 if written.status != "written":
@@ -207,14 +208,14 @@ class SqlMemoryIntake:
 
     async def _forget_in(
         self, conn: AsyncConnection, *, unit: str, author: str, targets: Sequence[str],
-        at: datetime, delete_now: bool = False,
+        at: datetime, delete_now: bool = False, linked: bool = False,
     ) -> ForgetResult:
         targets = tuple(sorted(set(targets)))
         tombstoned: list[str] = []
         blocked: list[BlockedTarget] = []
         exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
         planes = await self._registration.planes(
-            conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
+            conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,), linked=linked,
         )
         graph_id: str = planes["graph_id"]
         await conn.execute(sa.update(CLAIM).where(
@@ -279,7 +280,7 @@ class SqlMemoryIntake:
 
     async def _dispute_in(
         self, conn: AsyncConnection, *, unit: str, author: str, claim_id: str, at: datetime,
-        claim: sa.RowMapping | None = None,
+        claim: sa.RowMapping | None = None, linked: bool = False,
     ) -> str:
         if claim is None:
             claim = await _lock_claim(conn, unit, claim_id)
@@ -287,7 +288,7 @@ class SqlMemoryIntake:
             raise sa.exc.NoResultFound("no claim of this unit has this id")
         planes = await self._registration.planes(
             conn, DISPUTE, unit=unit, occurred_at=at, identities=(author,),
-            room=claim["origin_room"],
+            room=claim["origin_room"], linked=linked,
         )
         await conn.execute(sa.insert(DISPUTE).values(
             **planes, author=author, claim_id=claim_id,

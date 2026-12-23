@@ -29,6 +29,7 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, room_hub_ref
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.managed_registration import _canonical_person as canonical_person_in
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.version import DEFAULT_MANIFEST_PATH
 
@@ -218,6 +219,10 @@ def _item_edges(candidates: FromClause, targets: list[dict[str, str]]) -> FromCl
     ))).distinct().subquery()
 
 
+class UnlinkedPersonError(RuntimeError):
+    """A row that must be linked to its person names someone nobody holds: it is not written."""
+
+
 class RegistrationScope:
     """The current process's policy and identity snapshot at a source write."""
 
@@ -240,6 +245,13 @@ class RegistrationScope:
             return None
         canonical = self._persons.subject_id_for(person)
         return canonical if canonical in self._persons.by_person else None
+
+    async def _canonical_in(self, conn: AsyncConnection, person: str) -> str | None:
+        # A second connection taken while this one is held would leave the writers waiting for
+        # each other once the pool is empty.
+        if self._managed is not None:
+            return await canonical_person_in(conn, person)
+        return await self._canonical_person(person)
 
     async def register_pointers_in(self, conn: AsyncConnection) -> None:
         pointers: set[tuple[str, str, str]] = set()
@@ -264,12 +276,16 @@ class RegistrationScope:
                     m.person_id for m in unit_members if m.state is MembershipState.MEMBER
                 )
             for person in people:
-                if canonical := await self._canonical_person(person):
+                if canonical := await self._canonical_in(conn, person):
                     pointers.add((unit, "identity", canonical))
         # The authored snapshot supplies the same anchors at every registered cut.
         await SqlCognitiveGraph.pointers_in(conn, pointers, historical_at=_EPOCH)
 
-    async def write_about_in(self, conn: AsyncConnection, items: Sequence[ItemPointers]) -> None:
+    async def write_about_in(
+        self, conn: AsyncConnection, items: Sequence[ItemPointers], *, linked: bool = False,
+    ) -> None:
+        """Link each item to what it is about. With `linked`, raise when a person of theirs
+        cannot be; otherwise that link is left out."""
         records = [{
             "graph_id": item.graph_id, "unit": item.unit, "people": item.people, "room": item.room,
             "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
@@ -282,7 +298,8 @@ class RegistrationScope:
         keys.update((item.unit, "nora", "nora") for item in items if item.own)
         keys.update((item.unit, "source", item.source_key)
                     for item in items if item.source_key is not None)
-        await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False)
+        await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False,
+                                         linked=linked)
 
     async def write_stored_about_in(
         self, conn: AsyncConnection, records: list[dict[str, Any]],
@@ -294,7 +311,7 @@ class RegistrationScope:
 
     async def _write_resolved_about(
         self, conn: AsyncConnection, candidates: FromClause, keys: set[tuple[str, str, str]], *,
-        historical: bool,
+        historical: bool, linked: bool = False,
     ) -> None:
         if not keys:
             return
@@ -311,8 +328,10 @@ class RegistrationScope:
             resolved = room_hub_ref(ref) if kind == "room" else ref
             if kind == "identity":
                 if ref not in canonical:
-                    canonical[ref] = await self._canonical_person(ref)
+                    canonical[ref] = await self._canonical_in(conn, ref)
                 if (person := canonical[ref]) is None:
+                    if linked:
+                        raise UnlinkedPersonError
                     continue
                 resolved = person
             pointers.add((unit, kind, resolved))
@@ -540,8 +559,10 @@ class SqlItemRegistration:
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
         mentioned_people: tuple[str, ...] = (),
         source_key: tuple[str, str] | None = None, stimulate: bool = True,
-        platform: str | None = None, event_kind: str | None = None,
+        platform: str | None = None, event_kind: str | None = None, linked: bool = False,
     ) -> dict[str, Any]:
+        """Register one row and answer its plane columns. With `linked`, raise unless the row is
+        in a unit and every person of it is linked."""
         if asserted_at is None:
             asserted_at = self.semantic_now()
         room = room_ref(platform, room)
@@ -552,6 +573,8 @@ class SqlItemRegistration:
             "asserted_at": asserted_at if asserted_at is not None else sa.func.clock_timestamp(),
             **self._revisions.current(),
         }
+        if linked and not (unit and people):
+            raise UnlinkedPersonError
         if unit is None:
             return values
         if key is None:
@@ -570,7 +593,7 @@ class SqlItemRegistration:
             graph_id, unit, (*people, *mentioned_people), room, occurred_at, asserted_at,
             own and table is MESSAGES,
             json.dumps(source_key, ensure_ascii=False) if source_key else None,
-        ),))
+        ),), linked=linked)
         if stimulate and stimulates_graph_item(
             table.name, own=own, failed=failed, platform=platform, event_kind=event_kind,
             emission=self.emission,

@@ -569,6 +569,9 @@ async def obtain(spec: SubjectSpec) -> Subject:
         history_as_of=spec.semantic_clock,
         graph_read_timeout_seconds=spec.graph_read_timeout_seconds,
     )
+    # A copied record carries the source's marks of owed readings, which are not this subject's.
+    if deps.owed_readings is not None:
+        deps.owed_readings.keep_no_record()
     subject = None
     try:
         convo = _conversation_for(spec, deps.config_reload.policy)

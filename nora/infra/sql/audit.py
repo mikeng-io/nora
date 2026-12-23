@@ -399,6 +399,7 @@ class SqlRecordStore:
                     mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
+                    linked=owner_required and not is_nora,
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
             await publish_portal_line(conn, message, owner)

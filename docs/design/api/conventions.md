@@ -172,9 +172,7 @@ People talking with Nora come first, so a page never makes her slower to answer.
 - **A read waits for no writer.** It takes no lock a change holds, and holds nothing in
   the database while it asks another service.
 - **The public door has its own small share** of the database, with a time limit on each
-  read.
-- **The API can be moved out.** It runs beside the loops, and needs nothing that only
-  their memory holds, so it can become a process of its own from the same image.
+  read, and runs [outside Nora's process](callers.md#two-doors-one-api).
 
 ## Versions
 

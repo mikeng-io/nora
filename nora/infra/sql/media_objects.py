@@ -123,9 +123,11 @@ class SqlMediaObjectStore:
                     insert.excluded.describe_model,
                     MEDIA_OBJECTS.c.describe_model,
                 ),
-                "provenance": MEDIA_OBJECTS.c.provenance.op("||")(
-                    insert.excluded.provenance
-                ),
+                # A reading names its model and ends what was owed; stored words alone do not.
+                "provenance": sa.case(
+                    (insert.excluded.describe_model.is_(None), MEDIA_OBJECTS.c.provenance),
+                    else_=MEDIA_OBJECTS.c.provenance.op("-")(sa.literal("reading", sa.Text)),
+                ).op("||")(insert.excluded.provenance),
             },
         )
         try:

@@ -211,6 +211,7 @@ class PublicDoorProcess:
         self.reload: ReloadFiles | None = None
         self._running: _Running | None = None
         self._tasks: tuple[asyncio.Task[None], ...] = ()
+        self._servers: frozenset[str] = frozenset()
 
     @property
     def parts(self) -> DoorParts:
@@ -237,9 +238,7 @@ class PublicDoorProcess:
         except (PolicyError, PersonsError, ValueError) as exc:
             raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
                                          ) from None
-        if any(room.guild for room in self.reload.policy.conversations):
-            log.warning("public door: the policy names a Discord server, whose channels only a "
-                        "running Nora lists; reads that need rooms answer unavailable")
+        self._say_new_servers(self.reload)
         timeout = cfg.identity.managed.timeout_seconds
         engine = create_sql_engine(
             self._database_url, pool_size=door.pool_size,
@@ -305,6 +304,15 @@ class PublicDoorProcess:
         while True:
             await asyncio.sleep(self._reload_seconds)
             await reload.apoll()
+            self._say_new_servers(reload)
+
+    def _say_new_servers(self, reload: ReloadFiles) -> None:
+        """Warn, naming none, when the policy names a Discord server it did not name before."""
+        servers = frozenset(room.guild for room in reload.policy.conversations if room.guild)
+        if servers - self._servers:
+            log.warning("public door: the policy names a Discord server, whose channels only a "
+                        "running Nora lists; reads that need rooms answer unavailable")
+        self._servers = servers
 
     async def shutdown(self) -> None:
         """Close the streams with the listener, then what the parts built, then the pool."""

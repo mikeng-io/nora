@@ -343,6 +343,8 @@ class App:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        if deps.owed_readings is not None and not self.driven:
+            deps.background.spawn(deps.owed_readings.run())
         # Codes are made and sent here, where the accounts' platforms are held; any process
         # sharing the database may record the request.
         if deps.otp is not None and not self.driven:

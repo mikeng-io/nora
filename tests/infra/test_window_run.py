@@ -352,6 +352,19 @@ class _GradingReviewAssembler:
         )
 
 
+def _stub_review(kind: type[ReviewPass], scenario: Any, clock: Any) -> ReviewPass:
+    """A review whose `kind` overrides `_judge`; every collaborator behind it is unused."""
+    unused = SimpleNamespace()
+    return kind(
+        targets=wire.SqlReviewTargets(scenario.engine),
+        rooms=_StubReviewRooms(IdentityAccess.for_files(scenario.persons, scenario.policy),
+                               LineagePolicy.from_policy(scenario.policy)),
+        assembler=_GradingReviewAssembler(scenario), surface=unused, admission=unused,
+        agent=unused, instructions=unused, budget=unused, model="stub", revisions=dict,
+        policy=scenario.policy, clock=clock,
+    )
+
+
 async def test_window_advances_to_due_guess_window_end_between_wakes(scenario):
     since = AT
     review_at = AT + timedelta(minutes=5)
@@ -464,28 +477,13 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
         GraphStimulus(UNIT, "new_item", "later-msg", wake_at, "messages", room=ROOM),
     )
     clock = moving_semantic_clock(since)
-    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
-    lineage = LineagePolicy.from_policy(scenario.policy)
 
     class _NoAdmitReview(ReviewPass):
         async def _judge(self, scope, direct, assembled, now, handles, pass_id):
             del scope, direct, assembled, now, handles, pass_id
             return False
 
-    review = _NoAdmitReview(
-        targets=wire.SqlReviewTargets(scenario.engine),
-        rooms=_StubReviewRooms(access, lineage),
-        assembler=_GradingReviewAssembler(scenario),
-        surface=SimpleNamespace(),
-        admission=SimpleNamespace(),
-        agent=SimpleNamespace(),
-        instructions=SimpleNamespace(),
-        budget=SimpleNamespace(),
-        model="stub",
-        revisions=dict,
-        policy=scenario.policy,
-        clock=clock,
-    )
+    review = _stub_review(_NoAdmitReview, scenario, clock)
     # A wake at `wake_at` polls ReviewPass again during cooldown; failure must stay stranded.
     driver = _driver(
         scenario, clock, _ScriptedWakePass([WakeClosed()]), config=_config(), review=review,
@@ -495,7 +493,7 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
             driver, clock, since=since, until=until,
             advance=lambda at, _r: clock.advance_to(at),
         )
-    # Direct cooldown poll confirms `_failed` persists until the obligation disappears.
+    # A cooldown poll changes nothing: the row is stranded until it is graded.
     mid = review_at + timedelta(seconds=30)
     review.poll(mid)
     await review.drain()
@@ -506,6 +504,42 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
     review.poll(mid)
     await review.drain()
     assert await review.next_admission(UNIT, mid, until) is None
+
+
+async def test_a_row_left_ungraded_ends_the_window_unfinished_after_its_other_work(scenario):
+    until = AT + timedelta(minutes=5)
+    wake_at = AT + timedelta(minutes=3)
+    for name, minutes in (("left", 1), ("graded", 2)):
+        await scenario.claim(name, part="guess", prediction="Generated prediction",
+                             asserted_at=AT, window_end=AT + timedelta(minutes=minutes))
+    await scenario.item("later-msg", at=wake_at)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "later-msg", wake_at, "messages", room=ROOM),
+    )
+    clock = moving_semantic_clock(AT)
+    judged: list[str] = []
+
+    class _GradesOne(ReviewPass):
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, handles, pass_id
+            [target] = [row for row, _revision in assembled.review_due]
+            judged.append(target)
+            if target == "graded":
+                await scenario.claim("grade", part="grade", grade="confirmed", asserted_at=now)
+                await write_edge(scenario, "grade", target, "grades")
+            return target == "graded"
+
+    review = _stub_review(_GradesOne, scenario, clock)
+    wake_pass = _ScriptedWakePass([WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=_config(), review=review)
+    with pytest.raises(EvidenceError, match="failed scheduled review"):
+        await run_window(
+            driver, clock, since=AT, until=until,
+            advance=lambda at, _r: clock.advance_to(at),
+        )
+    assert judged == ["left", "graded"]
+    assert len(wake_pass.claimed) == 1
+    assert clock() >= until
 
 
 async def test_window_fails_closed_when_released_wake_retry_falls_past_last_grid_tick(scenario):
