@@ -498,6 +498,23 @@ test("what the page kept for the visit goes with the beliefs when no answer come
   stop();
 });
 
+test("an answer that comes after the beliefs were let go of brings none of them back", async () => {
+  const { held, client } = await open(off, [done], [TEA, RUN]);
+  const { lose, stop } = await noticed(client);
+  const { api } = await import("../api/client");
+  let answer = () => {};
+  const late = new Promise<void>((go) => { answer = go; }), post = vi.mocked(api.POST).getMockImplementation() as (...a: unknown[]) => unknown;
+  vi.mocked(api.POST).mockImplementation(((...a: unknown[]) => late.then(() => post(...a))) as never);
+  await press(inSlip(RUN.text!, "That's wrong"));
+  held.beliefs = undefined;
+  await act(async () => lose());
+  await sees(() => expect(slips()).toEqual([]));
+  held.beliefs = [TEA];
+  await act(async () => { answer(); await new Promise((told) => setTimeout(told, 50)); });
+  await sees(() => expect(slips()).toEqual([TEA.text]));
+  stop();
+});
+
 /* The two sides of the page, and where the keyboard goes. */
 
 const row = (name: string) => [...box.querySelectorAll(".rows > li")].filter((li) => li.querySelector("b")!.textContent === name);
