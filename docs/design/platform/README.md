@@ -88,8 +88,8 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    journal where it is while capture goes on. A queued receipt, such as a
    reaction, means *queued*: handed over, by either route, and nothing more. It
    is sent only for an addressed event from an admitted sender, once the event
-   is handed over, never for one set aside, and never for a room or sender the
-   policy denies.
+   is handed over, and never for a room or sender the policy denies. Over `intake` none is
+   sent for an event set aside; on the queue it may be, as the entry is judged only later.
 5. **Ownership until durable.** The app keeps a queue entry pending until the
    event's ingest and turn are finished, or each piece of deferred work has a
    durable owner. A swallowed failure is a typed outcome (done, intentionally

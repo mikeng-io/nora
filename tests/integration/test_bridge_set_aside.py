@@ -195,7 +195,7 @@ async def test_the_kept_bytes_can_be_handed_in_again(bridge, harness_factory, mo
     store, redis, stream = bridge
     message = _envelope("nora from a newer bridge", 1000)
     entry = json.dumps({**message.to_fields(), "v": 9}).encode()
-    async with _running(bridge, harness):
+    async with _running(bridge, harness) as (runtime, _, _):
         await redis.xadd(stream, {"e": entry})
 
         async def is_kept() -> bool:
@@ -209,4 +209,9 @@ async def test_the_kept_bytes_can_be_handed_in_again(bridge, harness_factory, mo
             {**fields, "v": 1} if fields["v"] == 9 else fields))
         await redis.xadd(stream, _bytes(kept))
         await _until(lambda: _finished(store, message.event_id), "it is worked")
+        assert (await runtime.set_aside())[PLATFORM][0] == 1, "open until it is closed"
+        async with store._engine.begin() as conn:
+            await conn.execute(sa.update(BRIDGE_WORK).where(
+                BRIDGE_WORK.c.id == kept["id"]).values(state="cancelled"))
+        assert (await runtime.set_aside())[PLATFORM] == (0, None)
     assert harness.sink.texts == ["answer"]

@@ -570,13 +570,15 @@ docker compose exec -T db psql -U nora -d nora -c "SELECT id, platform, created_
 `unknown_version` or `unknown_kind` on many entries means a bridge newer than Nora: deploy
 Nora, then hand them in again, the oldest first. Handing in puts the same bytes at the end of
 the stream, so she answers them as a message that arrives now; then close the row, which ends
-the page and keeps the evidence.
+the page and keeps the evidence. A hand-in that fails leaves the row open: `-e` makes
+`redis-cli` fail when Redis answers with an error.
 
 ```bash
+set -o pipefail
 docker compose exec -T db psql -U nora -d nora -Atc \
   "SELECT payload->'fields'->0->>1 FROM bridge_work WHERE id = $ID" | base64 -d |
   docker compose exec -T redis sh -c 'REDISCLI_AUTH="$NORA_REDIS_PRODUCER_PASSWORD" \
-    redis-cli --user nq-producer -x XADD "$1" "*" e' sh "$STREAM"
+    redis-cli -e --user nq-producer -x XADD "$1" "*" e' sh "$STREAM" &&
 docker compose exec -T db psql -U nora -d nora -c \
   "UPDATE bridge_work SET state = 'cancelled' WHERE id = $ID AND state = 'failed_retained'"
 ```
