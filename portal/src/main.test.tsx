@@ -1,8 +1,9 @@
 // The app as it is opened, from its real start, asking Nora as the real build does.
+import type * as Dom from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const FAULTS = "/v1/system/page-faults", SLOW = { timeout: 15_000 };
-let sent: { caught_by: string; page: string }[];
+let sent: { caught_by: string; page: string }[], root: Dom.Root | undefined;
 const breaks = () => { throw new TypeError("Theo said: dinner"); };
 
 async function start(path: string) {
@@ -28,9 +29,12 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   document.body.innerHTML = '<div id="root"></div>';
   sent = [];
+  vi.doMock("react-dom/client", async (real) => { const dom = await real<typeof Dom>(); return { ...dom, createRoot: (...of: Parameters<typeof Dom.createRoot>) => (root = dom.createRoot(...of)) }; });
 });
 afterEach(() => {
-  for (const file of ["./nora/NoraPage", "./shell/Jump", "./gate/SignIn"]) vi.doUnmock(file);
+  // Left standing, a timer of the app fires when this file's page is gone.
+  root?.unmount();
+  for (const file of ["react-dom/client", "./nora/NoraPage", "./shell/Jump", "./gate/SignIn"]) vi.doUnmock(file);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
