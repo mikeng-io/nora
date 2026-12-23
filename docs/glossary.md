@@ -258,6 +258,7 @@
 | proactive | acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | profile | the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | progress | which step a running pass is at, named in plain words and never with its content |  | [design/web/chat.md](design/web/chat.md) |
+| proof ceremony | one challenge a person's device answers once, to sign in, or to become a new strong proof |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | proven case | a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world or a seed, or when all of its expectations are judged |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | provenance trailers |  |  | [engineering/documents.md](engineering/documents.md) |
 | provider sign-in | the one-time grant that gives Nora's account read-only access to a file provider |  | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) |
@@ -317,7 +318,7 @@
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
 | sign-in | proving to the portal which registered person this is |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |
-| sign-in step | a request on the public door that opens a session or a client sign-in and does nothing else: made before anyone knows who is asking, except the issuer's hand-offs, which need the browser's session |  | [design/web/sign-in.md](design/web/sign-in.md) |
+| sign-in step | a request on the public door that takes part in proving who somebody is, or in a client sign-in, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
 | silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
@@ -338,6 +339,7 @@
 | status place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
+| strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | surface | where Nora's words land: a room is a private surface she belongs to, a public post a public surface read by strangers, and a voice channel a surface of a room, not a room |  | [design/cognition/acts.md](design/cognition/acts.md) |

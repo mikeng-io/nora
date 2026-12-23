@@ -138,7 +138,7 @@ async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choic
         async with world.http.post(f"{world.base}/v1/sign-in/ways", json={},
                                    headers={"Origin": PORTAL_ORIGIN}) as resp:
             assert (resp.status, await resp.json()) == (
-                200, {"code_platforms": [], "passkey": False})
+                200, {"code_platforms": [], "passkey": False, "providers": []})
 
 
 async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(

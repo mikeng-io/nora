@@ -8032,7 +8032,7 @@
     "description": "The ways this installation offers, never whether anybody has set one up.",
     "properties": {
      "code_platforms": {
-      "description": "Where a sign-in code can be sent; empty when no codes are.",
+      "description": "Where a sign-in code can be sent, by platform; empty when no codes are.",
       "items": {
        "type": "string"
       },
@@ -8040,13 +8040,23 @@
       "type": "array"
      },
      "passkey": {
+      "description": "Whether a passkey signs in here.",
       "title": "Passkey",
       "type": "boolean"
+     },
+     "providers": {
+      "description": "Platforms whose own sign-in opens Nora here; empty when none does.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Providers",
+      "type": "array"
      }
     },
     "required": [
      "code_platforms",
-     "passkey"
+     "passkey",
+     "providers"
     ],
     "title": "SignInWaysResponse",
     "type": "object"

@@ -410,7 +410,7 @@ async def test_a_suspended_persons_passkey_reads_as_an_unknown_one(world: _World
 
 async def test_the_ways_are_the_installations_and_the_same_for_everybody(world: _World) -> None:
     _, browser = await world.person()
-    offered = (200, {"code_platforms": ["signal"], "passkey": True})
+    offered = (200, {"code_platforms": ["signal"], "passkey": True, "providers": []})
     assert await world.stranger().step("ways") == offered
     await _add_passkey(browser)
     assert await browser.step("ways") == offered
