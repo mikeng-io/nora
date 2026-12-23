@@ -220,7 +220,7 @@ async def test_the_caller_comes_first_and_then_whoever_shares_a_viewable_room_by
 
     mine, *others = body["payload"]["items"]
     assert mine == {"id": VIEWER, "name": "Zoe", "self": True, "look": None,
-                    "recognition": None}
+                    "recognition": None, "social_reading": None}
     assert others == [
         {"id": "person-ada", "name": "ada", "self": False, "look": None},
         {"id": "person-ben", "name": "Ben", "self": False, "look": None}]
@@ -515,8 +515,9 @@ async def test_a_look_is_chosen_by_its_holder_and_read_by_whoever_sees_them(worl
     op = uuid4()
     status, body = await _profile(world, mine, op)
     assert status == 200 and body["outcome"] == "complete"
-    assert body["payload"] == {"id": str(op), "kind": "profile", "subject": None,
-                               "outcome": "complete", "reason": None}
+    assert {name: said for name, said in body["payload"].items() if said is not None} == {
+        "id": str(op), "kind": "profile", "outcome": "complete",
+        "recorded_at": body["payload"]["recorded_at"]}
     assert (await world.get(f"/v1/management/operations/{op}"))[1]["payload"] == body["payload"]
     assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["look"] == mine
 

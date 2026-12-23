@@ -11,8 +11,10 @@ from uuid import uuid4
 import pytest
 
 from nora.domain.account_linking import ConsentSurface
+from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import Identifier
 from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
+from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.holder_link import HolderProof
 from tests.web.link_door_helpers import ACCOUNTS, LINKS, OPERATIONS, LinkWorld
 
@@ -184,7 +186,10 @@ async def test_two_administrators_link_with_a_passkey_and_never_without(world):
     for person in ("ada", "ben"):
         await world.manage(person)
     refused = await world.do(world.ada, "link_code", world.ada_account)
-    assert (refused["outcome"], refused["reason"]) == ("rejected", "second_factor_needed")
+    assert refused == {"error": "fresh_proof_required", "step": "second_factor", "steps": [],
+                       "reason": "set_up_at_host"}
+    assert await _acts(world, world.ada) == {
+        world.ada_account: (["unlink"], "second_factor_needed")}
 
     # A passkey stands for any account of theirs, whichever way the session was opened.
     ada = await world.sign_in("ada", None, passkey=True)
@@ -193,6 +198,23 @@ async def test_two_administrators_link_with_a_passkey_and_never_without(world):
     assert (await world.approve(ada))["state"] == "waiting"
     assert (await world.approve(ben))["state"] == "linked"
     assert await world.holder_of(BEN) == "ada"  # registered first
+
+
+async def test_a_passkey_shown_within_a_session_opened_by_code_links_too(world):
+    await world.manage("ada")
+    world.sessions.strong["ada"] = frozenset({"passkey"})
+    needed = await world.do(world.ada, "link_code", world.ada_account)
+    assert needed == {"error": "fresh_proof_required", "step": "second_factor",
+                      "steps": ["passkey"]}
+
+    outcome, session = await world.sessions.whoami(world.ada)
+    assert session is not None, outcome
+    fresh_proof = FreshProof(bindings=world.bindings, sessions=world.sessions,
+                             statements=world.statements, window=timedelta(minutes=5))
+    await fresh_proof.renew(Caller(CallerKind.PERSON, "ada", session_id=session.session_id),
+                            strong=True, proved_at=world.now())
+
+    assert (await world.do(world.ada, "link_code", world.ada_account))["code"]
 
 
 async def test_the_only_administrator_survives_and_approves_from_no_chat(world):
@@ -269,7 +291,8 @@ async def test_every_link_operation_needs_a_recent_proof(world):
         ("approve_link", {"revision": "r"}), ("refuse_link", {"revision": "r"}),
     ):
         answer = await world.do(old, kind, world.ada_account, **said)
-        assert answer == {"error": "fresh_proof_required", "step": "sign_in"}
+        assert answer == {
+            "error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]}
     assert (await world.do(world.ada, "link_code", world.ada_account))["code"]
 
 
@@ -278,9 +301,11 @@ async def test_a_code_is_in_its_own_operations_answers_and_in_no_record_log_or_m
     op_id = str(uuid4())
     with caplog.at_level(logging.DEBUG):
         first = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
-        assert await world.do(world.ben, "link_code", world.ben_account, op_id=op_id) == first
+        resent = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
+        when = resent["recorded_at"]  # its record says when, and the first answer does not
+        assert when is not None and resent == {**first, "recorded_at": when}
         read_back = (await world.read(world.ben, f"{OPERATIONS}/{op_id}"))["payload"]
-        assert read_back == {**first, "code": None, "until": None}
+        assert read_back == {**resent, "code": None, "until": None}
         opened_id = str(uuid4())
         opened = await world.do(
             world.ada, "link", world.ada_account, op_id=opened_id, code=first["code"])
@@ -288,9 +313,9 @@ async def test_a_code_is_in_its_own_operations_answers_and_in_no_record_log_or_m
             world.ada, "link", world.ada_account, op_id=opened_id, code="0000-0000-0000")
     again = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
     assert first["until"] is not None  # and used now, so it is not shown again
-    assert again == {**first, "code": None, "until": None}
+    assert again == {**resent, "code": None, "until": None}
     read_back = (await world.read(world.ada, f"{OPERATIONS}/{opened_id}"))["payload"]
-    assert read_back == opened and opened["link"]
+    assert read_back == {**opened, "recorded_at": when} and opened["link"]
     assert (other["outcome"], other["reason"]) == ("rejected", "operation_conflict")
     stored = repr(world.bindings.operations) + repr(world.links.requests)
     for written in (first["code"], first["code"].replace("-", "")):

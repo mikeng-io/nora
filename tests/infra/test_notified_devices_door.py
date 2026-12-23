@@ -168,7 +168,8 @@ async def test_somebody_elses_device_looks_like_one_that_does_not_exist(door: Do
 
 async def test_adding_needs_fresh_proof_and_removing_does_not(door: Door) -> None:
     status, body = await door.post(_add(), OLD)
-    assert status == 403 and body == {"error": "fresh_proof_required", "step": "sign_in"}
+    assert status == 403 and body == {
+        "error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]}
     device = (await door.post(_add()))[1]["payload"]["subject"]
     assert (await door.post(_remove(device), OLD))[1]["outcome"] == "complete"
 

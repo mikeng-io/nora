@@ -43,6 +43,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -85,7 +86,7 @@ class LinkWorld:
             self.bindings, self.statements, FakeGrantStore(),
             FakeTopologySource(rooms={}, units={UNIT.id: "synthetic-workspace"},
                                workspaces={"synthetic-workspace"}),
-            self.registry, self.links)
+            self.registry, self.links, proofs=FakeProofAuthority())
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,
             self.services.registration, clock=self.now, code_key=code_key)

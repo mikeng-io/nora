@@ -1,8 +1,7 @@
 """The link publication executor, against the real fake stores.
 
-`observe` grounds the request in live revisions; `commit` runs the whole
-journaled effect; every refusal and partial failure is measured on the
-actual service — nothing here answers for the store.
+`observe` grounds the request in live revisions; `commit` runs the whole journaled effect; every
+refusal and partial failure is measured on the actual service — nothing here answers for the store.
 """
 
 import asyncio
@@ -56,7 +55,7 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.people.app.link_publication import LinkPublicationService, _journal_id
-from nora.people.app.managed import ManagedServices
+from nora.people.app.managed import ManagedServices, RegistrationService
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.testing.grant_store import FakeGrantStore
@@ -449,9 +448,8 @@ async def test_unlink_is_holder_exact_and_drops_derived_sessions():
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
     registry.sessions[PERSON_A] = 3
-    from nora.people.app.managed import RegistrationService
-    registration = RegistrationService(
-        store, registry, UnlinkedProofs(store, statements, FakeProofAuthority()))
+    proofs = UnlinkedProofs(store, statements, FakeProofAuthority())
+    registration = RegistrationService(store, registry, proofs)
     bound = await store.record_for(account=ACCT_R)
     person = await store.person(PERSON_A)
     revisions = {
@@ -499,9 +497,8 @@ async def test_unlink_refuses_a_registered_non_holder_speaking_for_the_holders_a
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
     await _person(store, registry, PERSON_C, ACCT_C)
-    from nora.people.app.managed import RegistrationService
-    registration = RegistrationService(
-        store, registry, UnlinkedProofs(store, statements, FakeProofAuthority()))
+    proofs = UnlinkedProofs(store, statements, FakeProofAuthority())
+    registration = RegistrationService(store, registry, proofs)
     bound = await store.record_for(account=ACCT_R)
     intruder = await store.person(PERSON_C)
     wrong = Operation(

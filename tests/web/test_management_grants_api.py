@@ -379,7 +379,8 @@ async def test_a_change_needs_fresh_proof(desk: Desk) -> None:
         SessionProof(datetime(2026, 12, 1, tzinfo=UTC), second_factor=True),))
     for kind in ("grant", "retract"):
         assert await desk.post("unitadmin", {**body, "kind": kind}) == (
-            403, {"error": "fresh_proof_required", "step": "second_factor"})
+            403, {"error": "fresh_proof_required", "step": "second_factor",
+                  "steps": ["passkey"]})
     contract = await (await desk.client.get("/v1/contract", headers=_h("bob"))).json()
     submit = contract["paths"][OPERATIONS]["post"]
     assert {"grant", "retract"} <= set(submit["x-nora-fresh-proof"])
@@ -657,7 +658,7 @@ async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reac
             return await whole(**of)
         monkeypatch.setattr(sessions, name, told)
 
-    watched("second_factor")
+    watched("strong_proofs")
     watched("list_sessions")
     sessions.strong["carol"] = frozenset({"passkey"})
     before = desk.world.grants.asks

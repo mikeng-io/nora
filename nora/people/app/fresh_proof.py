@@ -41,6 +41,17 @@ def _renewal_id(session_id: str, *, strong: bool) -> str:
     return f"{_RENEWAL}:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
+async def proved_again(bindings: BindingStore, session_id: str) -> tuple[SessionProof, ...]:
+    """The proofs given again within a session, beside those it began with."""
+    found: list[SessionProof] = []
+    for strong in (True, False):
+        record = await bindings.operation(_renewal_id(session_id, strong=strong))
+        if record is not None:
+            found.append(SessionProof(
+                datetime.fromisoformat(record.detail), second_factor=strong))
+    return tuple(found)
+
+
 class FreshProof:
     """Answers which proof, if any, a person caller must give before an act needing fresh proof,
     and records one given again within their session."""
@@ -107,15 +118,6 @@ class FreshProof:
             raise FreshProofUnavailableError("renewal-unrecorded")
         return proved_at + self._window - _CLOCK_SKEW
 
-    async def _renewals(self, session_id: str) -> tuple[SessionProof, ...]:
-        found: list[SessionProof] = []
-        for strong in (True, False):
-            record = await self._bindings.operation(_renewal_id(session_id, strong=strong))
-            if record is not None:
-                found.append(SessionProof(
-                    datetime.fromisoformat(record.detail), second_factor=strong))
-        return tuple(found)
-
     async def missing_step(self, caller: Caller) -> MissingProof | None:
         """`None` when the caller's session carries a fresh enough proof, else what would do.
         Raises `FreshProofUnavailableError` when Kratos or the caller cannot be read."""
@@ -132,7 +134,7 @@ class FreshProof:
         session = next(item for item in live if item.session_id == caller.session_id)
         if not session.proofs:
             raise FreshProofUnavailableError("session-proofs-unlisted")
-        proofs = (*session.proofs, *await self._renewals(caller.session_id))
+        proofs = (*session.proofs, *await proved_again(self._bindings, caller.session_id))
         now = self._clock()
         if any(proof.completed_at > now + _CLOCK_SKEW for proof in proofs):
             raise FreshProofUnavailableError("proof-dated-in-the-future")

@@ -448,10 +448,10 @@ async def test_a_proof_is_not_added_through_an_account_that_was_unlinked_meanwhi
     _, opened = await browser.step("new-proof", kind="passkey")
     device = PasskeyDevice(ORIGIN)
     await world.bindings.revoke_binding(account=Identifier("signal", "uuid", second))
-    _, body = await browser.do(
+    status, _ = await browser.do(
         "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]))
-    assert (body["outcome"], body["payload"]["reason"]) == ("rejected", "proof_refused")
-    assert await browser.proofs() == []
+    assert status == 401  # the session it was opened in ended with that account
+    assert await (await world.through(name)).proofs() == []
 
 
 async def test_an_administrators_last_proof_outlives_the_account_and_still_signs_in(
