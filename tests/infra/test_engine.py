@@ -30,6 +30,20 @@ async def test_the_readwrite_engine_can_write(clean_pg_url):
         await engine.dispose()
 
 
+@pytest.mark.fresh_database
+async def test_a_refused_write_does_not_list_the_values_it_carried(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("CREATE TABLE t (words text CHECK (words = 'a'))"))
+        with pytest.raises(DBAPIError) as refused:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("INSERT INTO t VALUES (:words)"), {"words": "b" * 40})
+    finally:
+        await engine.dispose()
+    assert "[parameters:" not in str(refused.value)
+
+
 # The ts→BigInteger guard is
 # tests/test_migration.py::test_a_signal_magnitude_timestamp_round_trips_through_the_store,
 # which inserts 1785950108283 through the MIGRATED `messages` table — reverting

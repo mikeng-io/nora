@@ -1,11 +1,16 @@
 """Group exceptions without capturing locals. Leave tracing to Langfuse because a second pipeline
 would assign incompatible IDs. Sentry needs a release to identify new errors since deployment.
 Failures returned as unavailable remain visible through counters. Never load-bearing: a missing
-DSN, unreachable Sentry or failed import costs only error reporting."""
+DSN, unreachable Sentry or failed import costs only error reporting.
+
+An error leaves as its kind, its place in the code and the log line's own wording. The values put
+into that wording and an exception's own text stay here, in the log under the same trace id: they
+can hold what somebody wrote, as when Postgres quotes the row it refused."""
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +21,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("nora.errors")
 
+#: A value that only names a kind of error, as in `error=%s` with `type(exc).__name__`.
+_KIND = re.compile(r"[A-Z][A-Za-z]{0,60}(Error|Exception|Timeout|Interrupt|Exit)")
 _REQUEST_FACTS = ("http.method", "method", "http.response.status_code", "status_code", "reason")
 
 
@@ -38,13 +45,44 @@ def otel_span_processor() -> SpanProcessor | None:
         return None
 
 
-def _without_address(crumb: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
-    """An outgoing request's address can hold what somebody typed, so only its outcome is kept."""
-    if crumb.get("type") == "http" or crumb.get("category") == "httplib":
-        data = crumb.get("data") or {}
-        return {**crumb, "message": None,
-                "data": {k: data[k] for k in _REQUEST_FACTS if k in data}}
-    return crumb
+def _shown(value: object) -> str:
+    kind = type(value).__name__ if isinstance(value, BaseException) else str(value)
+    return kind if _KIND.fullmatch(kind) else "…"
+
+
+def _own_wording(record: logging.LogRecord) -> str:
+    """What Nora's code itself says in a log line; of a library's line, only the logger's name."""
+    # A library may have put values into its wording already, as asyncio does for a lost task.
+    if record.name.partition(".")[0] != "nora" or not isinstance(record.msg, str):
+        return f"a line of {record.name}"
+    if not isinstance(record.args, tuple) or not record.args:
+        return record.msg
+    try:
+        return record.msg % tuple(map(_shown, record.args))
+    except (TypeError, ValueError):  # a number was wanted, as for `%d`
+        return record.msg
+
+
+def _plain_crumb(crumb: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
+    """A step before the error, without a value. A request keeps only its outcome."""
+    names = ("type", "category", "level", "timestamp")
+    kept: dict[str, Any] = {k: crumb[k] for k in names if k in crumb}
+    record = hint.get("log_record")
+    if record is not None:
+        return {**kept, "message": _own_wording(record)}
+    data = crumb.get("data") or {}
+    return {**kept, "data": {k: data[k] for k in _REQUEST_FACTS if k in data}}
+
+
+def _plain_event(event: Any, hint: dict[str, Any]) -> Any:
+    """The error without a value. If this raises, the SDK drops the event."""
+    plain = {k: v for k, v in event.items() if k not in ("extra", "logentry", "message")}
+    for thrown in (plain.get("exception") or {}).get("values") or ():
+        thrown.pop("value", None)
+    record = hint.get("log_record")
+    if record is not None:
+        plain["logentry"] = {"message": _own_wording(record)}
+    return plain
 
 
 def setup_errors(
@@ -97,7 +135,8 @@ def setup_errors(
             # disabled.
             include_local_variables=False,
             send_default_pii=False,
-            before_breadcrumb=_without_address,
+            before_breadcrumb=_plain_crumb,
+            before_send=_plain_event,
             attach_stacktrace=True,
         )
     except Exception:
