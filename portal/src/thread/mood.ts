@@ -1,7 +1,9 @@
+import type { Step } from "../conversation/progress";
 import { store } from "../shell/store";
+import type { HerState } from "../status/vitals";
 
 /** What Nora is doing, as her rosette shows it. The words beside it say the same. */
-export type Mood = "away" | "resting" | "awake" | "listening" | "thinking" | "speaking";
+export type Mood = "away" | "awake" | "listening" | "thinking" | "speaking";
 
 /** What happens in the conversation, for as long as it stirs her: someone types, and her words arrive. */
 export const stirred = store<"typed" | "spoke" | null>(null);
@@ -17,9 +19,11 @@ export function stir(by: "typed" | "spoke") {
   over = setTimeout(() => stirred.set(null), LASTS[by]);
 }
 
-export function moodOf(state: "awake" | "resting" | "unavailable" | undefined, working: boolean, by: "typed" | "spoke" | null): Mood {
-  if (!state || state === "unavailable") return "away";
+/** That she answers or works is seen here, so it counts for more than what was last recorded of her. While she gives no answer at all, that she works is only what was read before. */
+export function moodOf(state: HerState | null, step: Step | null, by: "typed" | "spoke" | null): Mood {
   if (by === "spoke") return "speaking";
-  if (working) return "thinking";
-  return by === "typed" ? "listening" : state;
+  if (step && step !== "taken" && state !== "silent") return "thinking";
+  if (state !== "awake") return "away";
+  if (step) return "thinking";
+  return by === "typed" ? "listening" : "awake";
 }

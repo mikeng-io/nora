@@ -14,15 +14,14 @@ import { Nothing, Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
-import { stepsOf, threadsQuery, titleName, unitsOf, type Unit } from "./data";
+import { stepsOf, threadsQuery, titleName, useUnits, type Unit } from "./data";
 import { holdOrder, type Order } from "./heldOrder";
 import { useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units, again, answered, error } = useUnits();
   const unit = units.find((u) => u.id === chosen) ?? units[0];
   return (
     <div className="in wide">
@@ -30,12 +29,12 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <div>
           <h1>{t("threads.title")}</h1>
         </div>
-        {units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
+        {!again && units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
-      <ReadNotice error={rooms.error} what={t("read.rooms")} />
-      {rooms.isPending && <Waiting what={t("read.threads")} like="rows" />}
+      <ReadNotice error={error} what={t("read.rooms")} />
+      {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {rooms.data && units.length === 0 && <Nothing>{t("threads.noRooms")}</Nothing>}
+      {answered && units.length === 0 && <Nothing>{t("threads.noRooms")}</Nothing>}
     </div>
   );
 }
@@ -131,7 +130,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
           </span>
           <span className="meta">
             <Avatars people={th.people} />
-            <span>{th.room ?? names(th.people)}</span>
+            <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
             {((offer && !offer.mine && !closed(offer)) || invite?.open) && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

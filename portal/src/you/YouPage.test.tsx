@@ -20,15 +20,20 @@ type Sent = { id: string; kind: string; unit?: string; subject?: string };
 let checking: Promise<void> | null = null;
 
 /** The page over the sample, whose own identity and operations answer as told. */
-async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas["ClaimItem"][]) {
+async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas["ClaimItem"][], devices?: string[]) {
   const { api } = await import("../api/client");
   const { YouPage } = await import("./YouPage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const held = { recognition: first, who: "person-you", silent: false, beliefs }, sent: Sent[] = [];
+  const held = { recognition: first, who: "person-you", silent: false, beliefs, devices, /** While set, the rooms are not answered until it resolves. */ rooms: null as Promise<void> | null }, sent: Sent[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
-  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/identities"
-    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
+  const device = (id: string) => ({ id, current: id === "here", method: "code", opened_at: "2026-12-01T00:00:00Z" });
+  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/rooms" && held.rooms
+    ? held.rooms.then(() => (get as (...a: unknown[]) => unknown)(path, ...rest))
+    : path === "/v1/management/sessions" && held.devices
+    ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: held.devices.map(device), complete: true, next_cursor: null } }, response: new Response() })
+    : path === "/v1/management/identities"
+    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, name: "Ines", recognition: held.recognition }] } }, response: new Response() })
     : path === "/v1/graph/claims" && beliefs
       ? Promise.resolve(held.beliefs ? { data: { outcome: held.beliefs.length ? "ok" : "nothing_found", when: "2026-12-01T00:00:00Z", payload: held.beliefs.length ? { items: held.beliefs, complete: true, next_cursor: null, order: "asserted_at desc,id" } : null }, response: new Response() } : { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) })
       : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
@@ -201,11 +206,42 @@ test("where nobody is recognised there is nothing to switch", async () => {
   expect(box.textContent).toContain("This Nora recognises nobody in pictures");
 });
 
+const signOuts = () => [...box.querySelectorAll("button")].filter((b) => b.textContent === "Sign it out");
+const refusedAs = (reason: string): Reply => ({ status: 200, body: { outcome: "rejected", payload: { reason } } });
+
+test("a device that was signed out leaves the list, which is read again, and so does one that had ended already", async () => {
+  for (const reply of [done, refusedAs("no_such_session")]) {
+    const { held } = await open({ state: "on", since: null }, [reply], undefined, ["here", "tablet"]);
+    await sees(() => expect(signOuts()).toHaveLength(1));
+    // Signed in on yet another one meanwhile: only a list that was read again has it.
+    held.devices = ["here", "phone", "laptop"];
+    await press(signOuts()[0]);
+    await sees(() => expect(signOuts()).toHaveLength(2));
+    expect(box.querySelector(".danger")).toBeNull();
+    await act(async () => root!.unmount());
+    box.remove();
+    vi.restoreAllMocks();
+  }
+  root = undefined;
+});
+
+test("a device whose end Nora did not confirm stays, and the next try is the same operation", async () => {
+  const { held, sent } = await open({ state: "on", since: null }, [{ status: 503, body: { outcome: "unavailable" } }, done], undefined, ["here", "tablet"]);
+  await sees(() => expect(signOuts()).toHaveLength(1));
+  await press(signOuts()[0]);
+  await sees(() => expect(box.querySelector(".danger")?.textContent).toContain("Nora did not answer"));
+  expect(signOuts()).toHaveLength(1);
+  held.devices = ["here"];
+  await press(signOuts()[0]);
+  await sees(() => expect(signOuts()).toHaveLength(0));
+  expect([sent.length, new Set(sent.map((s) => s.id)).size, sent[0]!.subject]).toEqual([2, 1, "tablet"]);
+});
+
 /* What its person says about a belief. */
 
 const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
-  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, window_end: null,
-  sources: [{ text: "as they said it", said_at: `2026-11-${day}T09:00:00Z`, said_by: null }], ...more,
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, until: null,
+  sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null }], ...more,
 });
 const TEA = belief("tea", "You drink tea.", 20), RUN = belief("run", "You run on Tuesdays.", 15), CAT = belief("cat", "You have a cat.", 10);
 const slips = () => [...box.querySelectorAll(".slip .belief")].map((b) => b.textContent);
@@ -409,4 +445,50 @@ test("a belief that Nora refuses to speak about is not kept", async () => {
   await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")).not.toBeNull());
   await press(inSlip(TEA.text!, "That's wrong"));
   await sees(() => expect(slips()).toEqual([RUN.text]));
+});
+
+/** The page with Nora's notices, and what sends the one that comes when something may no longer be seen. */
+async function noticed(client: QueryClient) {
+  const { listen } = await import("../api/changes");
+  let stream: { onmessage?: (e: { data: string }) => void } = {};
+  vi.stubGlobal("EventSource", class { static CLOSED = 2; onmessage = (_: { data: string }) => {}; constructor() { stream = this; } close() {} });
+  const stop = listen(client);
+  return { lose: () => stream.onmessage!({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' }), stop: () => { stop(); vi.unstubAllGlobals(); } };
+}
+
+test("one's own forgetting leaves the page and the keyboard where they are, though its notice lets go of the rooms", async () => {
+  const { held, client } = await open(off, [done, done], [TEA, RUN, CAT]);
+  const { lose, stop } = await noticed(client);
+  held.beliefs = [TEA, CAT];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  await press(inSlip(TEA.text!, "Forget"));
+  held.beliefs = [CAT];
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([RUN.text, CAT.text]));
+  const stands = slip(RUN.text!), at = document.activeElement;
+  expect(stands.contains(at)).toBe(true);
+  let answer = () => {};
+  held.rooms = new Promise((go) => { answer = go; });
+  await act(async () => { lose(); await new Promise((drawn) => setTimeout(drawn, 50)); });
+  expect([client.getQueryData(["rooms"]), slip(RUN.text!)]).toEqual([undefined, stands]);
+  answer();
+  await sees(() => expect([client.isFetching(), !!client.getQueryData(["rooms"])]).toEqual([0, true]));
+  expect([slip(RUN.text!), document.activeElement, slips()]).toEqual([stands, at, [RUN.text, CAT.text]]);
+  stop();
+});
+
+test("what the page kept for the visit goes with the beliefs when no answer comes", async () => {
+  const { held, client } = await open(off, [done], [TEA, RUN]);
+  const { lose, stop } = await noticed(client);
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  held.beliefs = undefined;
+  await act(async () => lose());
+  await sees(() => expect(slips()).toEqual([]));
+  held.beliefs = [TEA];
+  await act(async () => void client.invalidateQueries({ queryKey: ["claims"] }));
+  await sees(() => expect(slips()).toEqual([TEA.text]));
+  stop();
 });
