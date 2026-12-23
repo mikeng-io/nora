@@ -2910,6 +2910,45 @@
     "title": "PagePayload[StatementItem]",
     "type": "object"
    },
+   "PagePayload_Stay_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Stay"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[Stay]",
+    "type": "object"
+   },
    "PagePayload_ThreadItem_": {
     "properties": {
      "complete": {
@@ -2947,6 +2986,127 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PagePayload_TimeTogether_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/TimeTogether"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[TimeTogether]",
+    "type": "object"
+   },
+   "PagePayload_Trip_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Trip"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[Trip]",
+    "type": "object"
+   },
+   "PlaceName": {
+    "additionalProperties": false,
+    "description": "A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora\nknows only the street.",
+    "properties": {
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Id"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "home",
+         "saved"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Kind"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "PlaceName",
     "type": "object"
    },
    "PlacedStatementItem": {
@@ -3085,6 +3245,26 @@
      "stale"
     ],
     "title": "PositionReading",
+    "type": "object"
+   },
+   "PresencePerson": {
+    "additionalProperties": false,
+    "description": "Somebody the signed-in person may see on the map.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PresencePerson",
     "type": "object"
    },
    "ReadOutcome": {
@@ -3651,6 +3831,50 @@
      "in_force"
     ],
     "title": "StatementItem",
+    "type": "object"
+   },
+   "Stay": {
+    "additionalProperties": false,
+    "description": "A time somebody stayed at one place, cut to the window asked for.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PresencePerson"
+     },
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null where no name is known, and where the place belongs to a circle that the signed-in person does not share: the two are not told apart."
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "description": "When they left, or the last position there: a stay that goes on is not marked.",
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "person",
+     "since",
+     "until"
+    ],
+    "title": "Stay",
     "type": "object"
    },
    "SubjectItem": {
@@ -4309,6 +4533,188 @@
      "id"
     ],
     "title": "ThreadRow",
+    "type": "object"
+   },
+   "TimeTogether": {
+    "additionalProperties": false,
+    "description": "A time the people named stayed at one place together. It names only people the signed-in\nperson may see, and does not say that somebody else was there.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PresencePerson"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "people",
+     "since",
+     "until"
+    ],
+    "title": "TimeTogether",
+    "type": "object"
+   },
+   "Trip": {
+    "additionalProperties": false,
+    "description": "One trip between two stays, whole even where it passes the end of the window.",
+    "properties": {
+     "from_place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "how": {
+      "description": "How they travelled. Always `unknown` until Nora works it out.",
+      "enum": [
+       "driving",
+       "train",
+       "unknown"
+      ],
+      "title": "How",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PresencePerson"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "to_place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "person",
+     "since",
+     "until",
+     "how"
+    ],
+    "title": "Trip",
+    "type": "object"
+   },
+   "TripDetail": {
+    "additionalProperties": false,
+    "description": "One chosen trip with its line: the positions received, in order, and none between.",
+    "properties": {
+     "from_place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "how": {
+      "description": "How they travelled. Always `unknown` until Nora works it out.",
+      "enum": [
+       "driving",
+       "train",
+       "unknown"
+      ],
+      "title": "How",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "line": {
+      "items": {
+       "$ref": "#/components/schemas/Coordinate"
+      },
+      "title": "Line",
+      "type": "array"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PresencePerson"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "to_place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceName"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "person",
+     "since",
+     "until",
+     "how",
+     "line"
+    ],
+    "title": "TripDetail",
     "type": "object"
    },
    "accounts.item": {
@@ -7433,6 +7839,62 @@
     "title": "ReadEnvelope[PagePayload[StatementItem]]",
     "type": "object"
    },
+   "stays.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_Stay_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[Stay]]",
+    "type": "object"
+   },
    "subjects.list": {
     "properties": {
      "from": {
@@ -7673,6 +8135,174 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ThreadItem]]",
+    "type": "object"
+   },
+   "times-together.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_TimeTogether_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[TimeTogether]]",
+    "type": "object"
+   },
+   "trips.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TripDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[TripDetail]",
+    "type": "object"
+   },
+   "trips.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_Trip_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[Trip]]",
     "type": "object"
    }
   }
@@ -13164,6 +13794,658 @@
     "x-nora-contract": "presence",
     "x-nora-kind": "list",
     "x-nora-name": "positions",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/stays": {
+   "get": {
+    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, in the installation's timezone, whose offset every time in the answer carries, or for a window of at most 31 days with `since` and `until`; `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A day that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, before positions are kept, or not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "operationId": "list_stays",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/stays.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/stays.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "stays",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "stays",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/times-together": {
+   "get": {
+    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, in the installation's timezone, whose offset every time in the answer carries, or for a window of at most 31 days with `since` and `until`; `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A day that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, before positions are kept, or not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "operationId": "list_times-together",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/times-together.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/times-together.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "times-together",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "times-together",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/trips": {
+   "get": {
+    "description": "How people moved between stays, newest first, without a line: one trip read by id has it. Ask for one calendar day with `date`, in the installation's timezone, whose offset every time in the answer carries, or for a window of at most 31 days with `since` and `until`; `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A day that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, before positions are kept, or not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "operationId": "list_trips",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/trips.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/trips.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "trips",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "trips",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/trips/{id}": {
+   "get": {
+    "operationId": "get_trips",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/trips.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/trips.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "trips",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "item",
+    "x-nora-name": "trips",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

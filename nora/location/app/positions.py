@@ -66,7 +66,8 @@ class PositionReads:
         self._location_unit = location_unit
         self._clock = clock
 
-    async def _snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
+    async def snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
+        """Everyone `viewer` may see on the map now, asked anew on every call."""
         rooms = await self._named_rooms(viewer)
         if isinstance(rooms, CheckResult):
             raise _Unsettled
@@ -87,11 +88,12 @@ class PositionReads:
             room_rosters[(platform, conv_id)] = (unit, frozenset(roster))
         return admitted_people(viewer, circles=circles, room_rosters=room_rosters)
 
-    async def _resolve_targets(
+    async def resolve_targets(
         self,
         ordered_ids: list[str],
         admitted: Mapping[str, AdmittedPerson],
     ) -> tuple[dict[str, str], list[PositionTarget]]:
+        """The name and identity family of each of `ordered_ids` who is active and not held."""
         names: dict[str, str] = {}
         targets: list[PositionTarget] = []
         for person_id in ordered_ids:
@@ -120,11 +122,11 @@ class PositionReads:
         `MAX_PAGE_LIMIT` and revalidated against rooms, circles and rosters before release."""
         observed_at = self._clock()
         try:
-            before = await self._snapshot_access(viewer)
+            before = await self.snapshot_access(viewer)
             ordered_before = sorted(before)[:MAX_PAGE_LIMIT]
-            names, targets = await self._resolve_targets(ordered_before, before)
+            names, targets = await self.resolve_targets(ordered_before, before)
             fetched = await self._store.read_positions(targets)
-            after = await self._snapshot_access(viewer)
+            after = await self.snapshot_access(viewer)
             if set(after) - set(before):
                 raise _Unsettled
             kept_ids = sorted(after)
