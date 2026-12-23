@@ -13,8 +13,10 @@ log = logging.getLogger("nora.ingest.exif")
 
 #: The kinds whose further frames are movement; in a phone's MPO they are a preview or depth.
 _MOVING = frozenset({"GIF", "PNG", "WEBP"})
-#: What the library calls the notes that may say where a picture was made, and by what.
-_TELLING = frozenset({"exif", "xmp", "XML:com.adobe.xmp", "Raw profile type exif"})
+#: What a file holds when it has notes that may say where it was made, and by what. Looked for in
+#: its bytes, because the library does not tell of every one in a moving picture.
+_TELLING = (b"eXIf", b"EXIF", b"XMP ", b"XMP DataXMP", b"XML:com.adobe.xmp", b"Raw profile type",
+            b"exif:")
 _ORIENTATION = 0x0112
 #: What makes a picture upright, by its orientation tag.
 _TURNS = {
@@ -43,7 +45,7 @@ def strip_exif(data: bytes, media_type: str) -> bytes:
             fmt = img.format
             img.load()  # A TIFF turns itself here, and its tag then says so.
             moving = fmt in _MOVING and getattr(img, "n_frames", 1) > 1
-            if moving and not _TELLING & img.info.keys():
+            if moving and not any(mark in data for mark in _TELLING):
                 return data
             # The orientation tag goes with the rest, so the pixels are turned as it says first.
             turn = _turn(img)

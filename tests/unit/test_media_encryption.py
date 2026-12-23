@@ -229,6 +229,16 @@ def test_a_moving_picture_that_says_what_made_it_loses_that(kind):
     assert b"SecretPhone" not in strip_exif(data, f"image/{kind.lower()}")
 
 
+def test_a_moving_gif_that_says_where_it_was_made_loses_that():
+    """The library does not count such a note among the picture's own."""
+    from nora.ingest.exif import strip_exif
+
+    still, note = Image.new("RGB", (20, 20), "red"), b"<x>SecretPlace</x>"
+    data = _written(still, "GIF", save_all=True, append_images=[Image.new("RGB", (20, 20), "blue")])
+    xmp = b"\x21\xff\x0bXMP DataXMP" + bytes([len(note)]) + note + b"\x00"
+    assert b"SecretPlace" not in strip_exif(data[:-1] + xmp + data[-1:], "image/gif")
+
+
 def strip_for_test(data: bytes) -> bytes:
     from nora.ingest.exif import strip_exif
 
