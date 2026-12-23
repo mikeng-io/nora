@@ -1,8 +1,31 @@
 """Nora's AWS deployment, written as one CloudFormation template that needs nothing beside it."""
 
-from aws_cdk import App, CfnOutput, LegacyStackSynthesizer, RemovalPolicy, Stack
+import json
+import re
+from base64 import b64encode
+from pathlib import Path
+
+import yaml
+from aws_cdk import (
+    App,
+    CfnOutput,
+    CfnParameter,
+    Duration,
+    LegacyStackSynthesizer,
+    RemovalPolicy,
+    SecretValue,
+    Stack,
+)
+from aws_cdk import aws_apigatewayv2 as gateway
+from aws_cdk import aws_apigatewayv2_authorizers as authorizers
+from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_ec2 as ec2
+from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_secretsmanager as secrets
+from aws_cdk import aws_servicediscovery as discovery
 
 app = App(outdir="cdk.out", analytics_reporting=False)
 # The other synthesizers name roles or a bucket that only a bootstrapped account has.
@@ -12,9 +35,10 @@ files = s3.Bucket(
     stack, "Files",
     block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
     enforce_ssl=True,
-    removal_policy=RemovalPolicy.RETAIN,
+    removal_policy=RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,  # but not if its first deploy fails
 )
-files.policy.apply_removal_policy(RemovalPolicy.RETAIN)  # the rule that asks for TLS
+files.policy.apply_removal_policy(  # the rule that asks for TLS
+    RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE)
 
 # A bucket of the same name in somebody else's account is never used.
 in_this_account = {"StringEquals": {"aws:ResourceAccount": stack.account}}
@@ -48,5 +72,249 @@ CfnOutput(stack, "WritePolicy", value=write.managed_policy_arn,
           description="Attach it to the role Nora runs as.")
 CfnOutput(stack, "DoorPolicy", value=door.managed_policy_arn,
           description="Attach it to the role of the public door, if it has its own.")
+
+# --- Sign-in: Ory Kratos and Keto, in one task that only signed calls reach.
+
+ORY = Path(__file__).resolve().parents[1] / "ory"
+# The first step needs psql and the public certificate authorities; this image has both.
+POSTGRES = "postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+NGINX = "nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
+
+
+def ory_image(service: str) -> str:
+    """The image `deploy/ory/` pins, by its digest alone."""
+    pinned = yaml.safe_load((ORY / "compose.yaml").read_text())["services"][service]["image"]
+    return re.sub(r"^\$\{.*?\}|:v[\d.]+(?=@)", "", pinned)
+
+
+def ory_settings(service: str) -> dict:
+    """The settings of `deploy/ory/`, but for the database, which each start works out."""
+    settings = yaml.safe_load((ORY / service / f"{service}.dev.yaml").read_text())
+    del settings["dsn"]
+    return settings
+
+
+def inline(path: str) -> str:
+    """A file of `deploy/ory/` as an address that holds it."""
+    return "base64://" + b64encode((ORY / path).read_bytes()).decode()
+
+
+kratos_settings = ory_settings("kratos")
+kratos_settings["identity"]["schemas"][0]["url"] = inline("kratos/identity.schema.json")
+keto_settings = ory_settings("keto")
+keto_settings["namespaces"]["location"] = inline("keto/namespaces.ts")
+
+# Each role owns its own database and may open no other of the installer's. A password is set only
+# when it does not work already, and in plain text over TLS, because Neon takes no hashed one.
+PREPARE = """\
+set -eu
+verified='sslmode=verify-full&sslrootcert=system'
+owner="${ADDRESS%%\\?*}?$verified"
+psql -X -w -q -v ON_ERROR_STOP=1 "$owner" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', name) FROM (VALUES ('kratos'), ('keto')) AS service(name)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = name)
+\\gexec
+GRANT kratos, keto TO CURRENT_USER;
+SELECT format('CREATE DATABASE %I OWNER %I', name, name)
+  FROM (VALUES ('kratos'), ('keto')) AS service(name)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = name)
+\\gexec
+BEGIN;
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), rolname) FROM pg_roles
+ WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')
+   AND has_database_privilege(rolname, current_database(), 'CONNECT')
+\\gexec
+REVOKE CONNECT ON DATABASE :"DBNAME", kratos, keto FROM PUBLIC;
+COMMIT;
+DO $$ BEGIN
+  ASSERT NOT (SELECT bool_or(has_database_privilege(name, current_database(), 'CONNECT'))
+                FROM (VALUES ('kratos'), ('keto')) AS service(name)),
+    'the role in the address does not own the database in it';
+END $$;
+\\t
+\\a
+\\o /database/server
+SELECT :'HOST' || ':' || :'PORT';
+SQL
+login() {
+  psql -X -w -c 'SELECT 1' "postgresql://$1:$2@$(cat /database/server)/$1?$verified" >/dev/null
+}
+set_password() {
+  if login "$1" "$2" 2>/dev/null; then return; fi
+  echo "ALTER ROLE $1 PASSWORD '$2'" | psql -X -w -q -v ON_ERROR_STOP=1 "$owner"
+  # Neon can go on checking against the old password for a moment.
+  for pause in 0 2 4 8 16; do
+    sleep "$pause"
+    if login "$1" "$2" 2>/dev/null; then return; fi
+  done
+  login "$1" "$2"
+}
+set_password kratos "$KRATOS_PASSWORD"
+set_password keto "$KETO_PASSWORD"
+"""
+
+# Migrations run before the service in its own container, so one that fails stops the task.
+SERVE = """\
+set -eu
+server=$(cat /database/server)
+export DSN="postgres://{service}:$PASSWORD@$server/{service}?sslmode=verify-full"
+printf %s "$SETTINGS" > /tmp/settings.json
+{service} migrate {migrate} --yes -c /tmp/settings.json
+exec {service} serve -c /tmp/settings.json
+"""
+
+# A load balancer costs more than all the rest, and ECS registers only one port of a task
+# without one. The gateway names the door in a header that a caller cannot set.
+DOORS = {"kratos-public": 4433, "kratos-admin": 4434, "keto-read": 4466, "keto-write": 4467}
+DOOR_HEADER = "x-nora-door"
+ROUTER = """\
+events {{}}
+http {{
+  access_log off;
+  client_max_body_size 10m;
+  map $http_{header} $door {{ {doors} }}
+  map $request_uri $inside {{ "~^/[^/?]+(?<rest>/.*)$" $rest; }}
+  server {{
+    listen 8080;
+    location / {{ proxy_pass http://$door$inside; }}
+  }}
+}}
+""".format(header=DOOR_HEADER.replace("-", "_"),
+           doors=" ".join(f"{door} 127.0.0.1:{port};" for door, port in DOORS.items()))
+
+# Public subnets alone, because CDK pays for a NAT gateway in each zone to serve private ones.
+network = ec2.Vpc(
+    stack, "Network", max_azs=2,
+    subnet_configuration=[
+        ec2.SubnetConfiguration(name="Public", subnet_type=ec2.SubnetType.PUBLIC)])
+
+# psql prints an address it cannot read, password and all, so none but a well-formed one gets in.
+TEXT = r"(?:[A-Za-z0-9._~!$&'()*+,;=-]|%(?!00)[0-9A-Fa-f]{2})+"
+ADDRESS = (rf"postgres(?:ql)?://{TEXT}:{TEXT}@[A-Za-z0-9.-]+(?::[0-9]{{1,5}})?/{TEXT}"
+           r"(?:\?[A-Za-z0-9._~%&=+-]*)?")
+address = CfnParameter(
+    stack, "DatabaseAddress", no_echo=True, allowed_pattern=ADDRESS,
+    description="The PostgreSQL address, with its password. On Neon, the direct one, not pooled.",
+    constraint_description="must be a whole address, postgresql://ROLE:PASSWORD@HOST/DATABASE, "
+    "with nothing around it. In the password, write %40 for @, %2F for /, %3F for ?, %3A for :, "
+    "%23 for # and %25 for %.")
+
+
+def generated(name: str) -> secrets.Secret:
+    """A value AWS makes: 32 letters and digits, as Ory's settings and an address allow."""
+    return secrets.Secret(stack, name, generate_secret_string=secrets.SecretStringGenerator(
+        password_length=32, exclude_punctuation=True))
+
+
+database_address = secrets.Secret(
+    stack, "DatabaseAddressSecret", secret_string_value=SecretValue.cfn_parameter(address))
+kratos_password = generated("KratosPassword")
+keto_password = generated("KetoPassword")
+kratos_secret = generated("KratosSecret")
+
+task = ecs.FargateTaskDefinition(
+    stack, "SignInTask", cpu=256, memory_limit_mib=512,
+    runtime_platform=ecs.RuntimePlatform(cpu_architecture=ecs.CpuArchitecture.ARM64),
+    volumes=[ecs.Volume(name="database")])
+# It stays when the stack is deleted, because it says why a first deploy failed and was undone.
+log = ecs.LogDrivers.aws_logs(stream_prefix="sign-in", log_group=logs.LogGroup(
+    stack, "SignInLog", retention=logs.RetentionDays.ONE_MONTH,
+    removal_policy=RemovalPolicy.RETAIN))
+
+
+def container(
+    name: str, image: str, script: str, *, environment: dict[str, str] | None = None,
+    needs: dict[str, secrets.Secret] | None = None, **settings,
+) -> ecs.ContainerDefinition:
+    """One container of the task, run by its own shell."""
+    return task.add_container(
+        name, image=ecs.ContainerImage.from_registry(image), logging=log,
+        entry_point=["/bin/sh", "-c"], command=[script], environment=environment,
+        secrets={k: ecs.Secret.from_secrets_manager(v) for k, v in (needs or {}).items()},
+        **settings)
+
+
+prepare = container("prepare", POSTGRES, PREPARE, essential=False, needs={
+    "ADDRESS": database_address, "KRATOS_PASSWORD": kratos_password,
+    "KETO_PASSWORD": keto_password})
+prepare.add_mount_points(
+    ecs.MountPoint(source_volume="database", container_path="/database", read_only=False))
+
+
+def ory(service: str, migrate: str, settings: dict, needs: dict, port: int) -> None:
+    """Migrate, then serve, once the first step has ended well."""
+    made = container(
+        service, ory_image(service), SERVE.format(service=service, migrate=migrate),
+        environment={"SETTINGS": json.dumps(settings, separators=(",", ":"))}, needs=needs,
+        # Alive, never ready: the ready check asks the database and would keep it awake.
+        health_check=ecs.HealthCheck(
+            command=["CMD", "wget", "-q", "-O", "/dev/null",
+                     f"http://127.0.0.1:{port}/health/alive"],
+            start_period=Duration.seconds(300)))
+    made.add_mount_points(
+        ecs.MountPoint(source_volume="database", container_path="/database", read_only=True))
+    made.add_container_dependencies(ecs.ContainerDependency(
+        container=prepare, condition=ecs.ContainerDependencyCondition.SUCCESS))
+
+
+ory("kratos", "sql -e", kratos_settings,
+    {"PASSWORD": kratos_password, "SECRETS_DEFAULT": kratos_secret}, DOORS["kratos-admin"])
+ory("keto", "up", keto_settings, {"PASSWORD": keto_password}, DOORS["keto-read"])
+router = container(
+    "router", NGINX, 'printf %s "$SETTINGS" > /tmp/nginx.conf\n'
+    "exec nginx -c /tmp/nginx.conf -g 'daemon off;'", environment={"SETTINGS": ROUTER})
+router.add_port_mappings(ecs.PortMapping(container_port=8080))
+
+cluster = ecs.Cluster(stack, "Cluster", vpc=network)
+cluster.add_default_cloud_map_namespace(name="nora.internal")
+task_doors = ec2.SecurityGroup(stack, "SignInTaskGroup", vpc=network)
+link_doors = ec2.SecurityGroup(stack, "GatewayLinkGroup", vpc=network)
+task_doors.add_ingress_rule(link_doors, ec2.Port.tcp(8080))
+sign_in = ecs.FargateService(
+    stack, "SignIn", cluster=cluster, task_definition=task, assign_public_ip=True,
+    security_groups=[task_doors], min_healthy_percent=100,
+    # Without it, a stack whose first step fails is retried for hours before it says so.
+    circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True),
+    cloud_map_options=ecs.CloudMapOptions(
+        container=router, container_port=8080, dns_record_type=discovery.DnsRecordType.SRV))
+
+api = gateway.HttpApi(
+    stack, "SignInApi", default_authorizer=authorizers.HttpIamAuthorizer())
+link = gateway.VpcLink(
+    stack, "GatewayLink", vpc=network, security_groups=[link_doors],
+    subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PUBLIC))
+for door in DOORS:
+    api.add_routes(
+        path=f"/{door}/{{proxy+}}", methods=[gateway.HttpMethod.ANY],
+        integration=integrations.HttpServiceDiscoveryIntegration(
+            door, sign_in.cloud_map_service, vpc_link=link,
+            parameter_mapping=gateway.ParameterMapping().overwrite_header(
+                DOOR_HEADER, gateway.MappingValue.custom(door))))
+
+
+# What Nora sends to the doors that change nobody's rights. Each method is named, because a `*`
+# in front of a door also matches the path of another door.
+ORDINARY = {"kratos-public": ("GET", "POST", "DELETE"), "keto-read": ("GET", "POST")}
+
+
+def callers(name: str, *calls: str) -> iam.ManagedPolicy:
+    """The right to make these calls, each a method and a path, and no other."""
+    return iam.ManagedPolicy(stack, name, statements=[iam.PolicyStatement(
+        actions=["execute-api:Invoke"],
+        resources=[stack.format_arn(
+            service="execute-api", resource=api.api_id, resource_name=f"$default/{call}")
+            for call in calls])])
+
+
+CfnOutput(stack, "SignInAddress", value=api.api_endpoint,
+          description="Where Kratos and Keto answer signed calls.")
+CfnOutput(stack, "SignInPolicy",
+          value=callers("SignInCall", *(
+              f"{method}/{door}/*" for door, methods in ORDINARY.items() for method in methods
+          )).managed_policy_arn,
+          description="Lets a role check sessions and rights.")
+CfnOutput(stack, "SignInAdminPolicy",
+          value=callers("SignInAdmin", "*").managed_policy_arn,
+          description="Lets a role also make and change people and rights.")
 
 app.synth()
