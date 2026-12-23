@@ -193,6 +193,9 @@ p.danger { color: var(--bad); }
 .found .take::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .found .take:hover { background: none; }
 .found .song .ib:not(.take) { position: relative; z-index: 1; color: var(--soft); }
+.found .cloth { width: 56px; overflow: hidden; }
+.pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .24s var(--in); }
+.pic.there { opacity: 1; }
 .found .done .cloth { opacity: .5; }
 .found .done .take { color: var(--ok); }
 .found mark { background: none; color: var(--copper-t); }

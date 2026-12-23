@@ -75,6 +75,9 @@ A song has a longest length.
 She also works out where it is first and last heard, and the silence at its two ends is not played.
 Nothing is kept once it is played.
 
+She sends the small picture the music service has of a song in the same way, to the people of the
+unit it was found for, and only when it is shown. Without one, the song is known by its cloth.
+
 ## How it is drawn
 
 Nora's [clasp](../appearance/identity.md#the-clasp-emblem) stands in her thread in a loose cloud of
@@ -90,7 +93,8 @@ their name, and petal where Nora picked it. What comes next hangs on one thread,
 lies on shelves, newest first and all of it in sight. How far a song has come is shown on a thread as
 thick as the song is loud.
 
-What a search finds opens over the page and moves nothing on it. A song that is added is carried from
+What a search finds opens over the page and moves nothing on it. There a song also shows the music
+service's picture, laid over its cloth, because people know the one they look for by sight. A song that is added is carried from
 there to the list.
 
 ## Why this shape

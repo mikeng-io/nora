@@ -1,6 +1,7 @@
 """Reads of a group's music for a person: the list, the songs played, finding one, one song with
-its loudness, and the sound of a song on their list. Each asks once whether the person is in the
-unit; to anyone else there is no such list, song or sound. No read fetches anything.
+its loudness, the sound of a song on their list, and a song's picture. Each asks whether the
+person is in the unit; to anyone else there is no such list, song, sound or picture. No read
+fetches a sound.
 """
 
 from __future__ import annotations
@@ -59,8 +60,8 @@ class SongView:
 
 
 @dataclass(frozen=True, slots=True)
-class Heard:
-    """A song's sound, checked against its hash."""
+class SongBytes:
+    """A song's sound or picture, with its hash."""
 
     data: bytes
     sha256: str
@@ -174,10 +175,28 @@ class MusicReads:
 
         return await self._guarded("queries", _work)
 
-    async def sound(self, viewer: str, key: str) -> Read[Heard]:
+    async def picture(self, viewer: str, song_id: str) -> Read[SongBytes]:
+        """The source's picture of a song found for the viewer's unit, which Nora asks for so the
+        viewer's device does not."""
+
+        async def _work() -> Read[SongBytes]:
+            song = await self._store.song(song_id)
+            if song is None or song.unit not in await self._member_units(viewer):
+                return self._read(None)
+            data = await self._source.picture(song.locator) if self._source else None
+            # Asked again before the bytes go: the source took its time.
+            if song.unit not in await self._member_units(viewer):
+                return self._read(None)
+            if data is None:
+                return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
+            return self._read(SongBytes(data=data, sha256=hashlib.sha256(data).hexdigest()))
+
+        return await self._guarded("pictures", _work)
+
+    async def sound(self, viewer: str, key: str) -> Read[SongBytes]:
         """The sound of a song on the viewer's list: unavailable while it is on its way."""
 
-        async def _work() -> Read[Heard]:
+        async def _work() -> Read[SongBytes]:
             song = await self._store.song(key)
             if song is None or song.unit not in await self._member_units(viewer):
                 return self._read(None)
@@ -195,6 +214,6 @@ class MusicReads:
             # Asked again before the bytes go: the slow read above may outlast membership.
             if song.unit not in await self._member_units(viewer):
                 return self._read(None)
-            return self._read(Heard(data=data, sha256=sound.sha256))
+            return self._read(SongBytes(data=data, sha256=sound.sha256))
 
         return await self._guarded("blobs", _work)

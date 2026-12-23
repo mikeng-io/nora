@@ -1,6 +1,7 @@
-"""Songs from the track source, and their sound. Every outside address is the track source's: the
-bytes are fetched from the stream address it resolved, its host checked on every redirect, and
-ffmpeg reads only the file they were written to. Nothing a person typed reaches either as an
+"""Songs from the track source, their sound and their pictures. Every outside address is the
+track source's: a sound is fetched from the stream address it resolved, its host checked on every
+redirect, and ffmpeg reads only the file it was written to; a picture from its one picture host,
+no redirect followed. Nothing a person typed reaches either as an
 option, and no word, link, title or source id is logged.
 """
 
@@ -12,6 +13,7 @@ import logging
 import sys
 import tempfile
 from array import array
+from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Protocol
@@ -40,6 +42,12 @@ _PER_SECOND = 22_050
 POWER_RATE = 500
 _INPUT_GUARD = ("-protocol_whitelist", "file", "-format_whitelist", "mov,matroska")
 
+#: The most a picture may weigh, and how many are kept in memory; one is usually ~10 KB.
+MOST_PICTURE_BYTES = 128 * 1024
+PICTURES_KEPT = 200
+_PICTURE_FETCH = aiohttp.ClientTimeout(total=8)
+_JPEG = b"\xff\xd8\xff"
+
 Fetched = Literal["ok", "refused", "never", "failed"]
 
 
@@ -57,6 +65,8 @@ class Tracks(Protocol):
     async def refresh_session(self) -> None: ...
 
     def streams_from(self, url: str) -> bool: ...
+
+    def picture_at(self, locator: str) -> str | None: ...
 
 
 def _found(track: ResolvedTrack) -> FoundTrack | None:
@@ -126,6 +136,7 @@ class SourceSounds:
         self._tracks = tracks
         self._session = session
         self._ffmpeg = ffmpeg
+        self._pictures: OrderedDict[str, bytes] = OrderedDict()
 
     async def find(self, words: str, limit: int) -> Sequence[FoundTrack]:
         if words.startswith(("http://", "https://")):
@@ -142,6 +153,38 @@ class SourceSounds:
 
     async def like(self, locator: str) -> Sequence[FoundTrack]:
         return [f for f in map(_found, await self._tracks.related(locator=locator)) if f]
+
+    async def picture(self, locator: str) -> bytes | None:
+        """Kept in memory once fetched, so a list opened again asks the source for nothing."""
+        kept = self._pictures.get(locator)
+        if kept is not None:
+            self._pictures.move_to_end(locator)
+            return kept
+        url = self._tracks.picture_at(locator)
+        data = await self._fetch_picture(url) if url else None
+        if data is not None:
+            self._pictures[locator] = data
+            if len(self._pictures) > PICTURES_KEPT:
+                self._pictures.popitem(last=False)
+        return data
+
+    async def _fetch_picture(self, url: str) -> bytes | None:
+        try:
+            async with self._session.get(
+                url, allow_redirects=False, timeout=_PICTURE_FETCH,
+            ) as got:
+                # For a song without one, the source answers 404 with a grey picture.
+                if got.status != 200:
+                    return None
+                data = bytearray()
+                async for part in got.content.iter_chunked(1 << 14):
+                    data += part
+                    if len(data) > MOST_PICTURE_BYTES:
+                        return None
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            log.warning("music picture not fetched: %s", type(exc).__name__)
+            return None
+        return bytes(data) if data.startswith(_JPEG) else None
 
     async def make(self, locator: str) -> Made | NotMade:
         for _ in range(_REFUSALS):
