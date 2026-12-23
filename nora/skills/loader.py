@@ -9,7 +9,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,9 @@ class Skill:
     #: The tools its procedure requires, from the `tools` frontmatter key; empty means none.
     #: A mention of what to use instead is not a requirement.
     tools: tuple[str, ...] = ()
+    #: What people read of it, from the `for_people` key: its `title`, and `when` it is used in one
+    #: plain sentence. Never shown to the model; empty when the file has none.
+    for_people: Mapping[str, str] = field(default_factory=dict)
 
 
 def parse_skill(path: Path) -> Skill:
@@ -78,6 +81,7 @@ def parse_skill(path: Path) -> Skill:
         )
     description = str(meta.pop("description")).strip()
     tools = _declared_tools(path, meta.pop("tools", None))
+    for_people = _words_for_people(path, meta.pop("for_people", None))
     body = match.group(2).strip("\n")
     if not body.strip():
         raise SkillError(f"{path.name}: a skill with no instructions bundles nothing")
@@ -89,7 +93,19 @@ def parse_skill(path: Path) -> Skill:
         sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
         metadata=dict(meta),
         tools=tools,
+        for_people=for_people,
     )
+
+
+def _words_for_people(path: Path, raw: object) -> dict[str, str]:
+    """The `for_people` key: a `title` and a `when`, both or neither."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) != {"title", "when"} or not all(
+        isinstance(words, str) and words.strip() for words in raw.values()
+    ):
+        raise SkillError(f"{path.name}: 'for_people' must hold a title and a when")
+    return {key: words.strip() for key, words in raw.items()}
 
 
 def _declared_tools(path: Path, raw: object) -> tuple[str, ...]:
@@ -208,15 +224,8 @@ def _with_variant(skill: Skill, child: Path, variant: str) -> Skill:
     if not guide:
         return skill
     body = f"{skill.instructions}\n\n## Writing for the model that draws it\n\n{guide}"
-    return Skill(
-        name=skill.name,
-        description=skill.description,
-        instructions=body,
-        path=skill.path,
-        sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
-        metadata=skill.metadata,
-        tools=skill.tools,
-    )
+    return replace(
+        skill, instructions=body, sha256=hashlib.sha256(body.encode("utf-8")).hexdigest())
 
 
 def _skill_md(skill_dir: Path) -> Path | None:

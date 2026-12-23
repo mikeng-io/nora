@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Root } from "../blocks/blocks";
 import { t } from "../i18n";
 
@@ -16,6 +16,7 @@ export const contentsOf = (root: Root) => {
 export function Contents({ root, sheet }: { root: Root; sheet: RefObject<HTMLElement | null> }) {
   const all = useMemo(() => contentsOf(root), [root]);
   const [here, setHere] = useState(0);
+  const list = useRef<HTMLDetailsElement>(null);
   const sections = () => [...sheet.current?.querySelectorAll<HTMLElement>(".doc > section") ?? []];
   useEffect(() => {
     if (!all.length) return;
@@ -28,6 +29,7 @@ export function Contents({ root, sheet }: { root: Root; sheet: RefObject<HTMLEle
   if (!all.length) return null;
   const go = (at: number) => {
     const to = sections()[at];
+    list.current!.open = false;
     // What comes near is laid out only then and moves the rest, so it is gone to until it stays.
     const until = performance.now() + 400;
     const settle = () => { to?.scrollIntoView(); if (performance.now() < until) requestAnimationFrame(settle); };
@@ -37,7 +39,7 @@ export function Contents({ root, sheet }: { root: Root; sheet: RefObject<HTMLEle
   const items = <ol>{all.map(({ at, title }) => <li key={at}><button type="button" dir="auto" aria-current={here === at || undefined} onClick={() => go(at)}>{title}</button></li>)}</ol>;
   return (
     <nav className="contents" aria-label={t("document.contents")}>
-      <details><summary>{t("document.contents")}<ChevronDown className="i" aria-hidden="true" /></summary>{items}</details>
+      <details ref={list} onKeyDown={(e) => { if (e.key !== "Escape" || !list.current!.open) return; e.preventDefault(); list.current!.open = false; list.current!.querySelector("summary")!.focus(); }}><summary><span className="soft">{t("document.contents")}</span><b dir="auto">{(all.findLast(({ at }) => at <= here) ?? all[0]!).title}</b><ChevronDown className="i" aria-hidden="true" /></summary>{items}</details>
       <div><h2>{t("document.contents")}</h2>{items}</div>
     </nav>
   );
