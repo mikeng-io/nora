@@ -279,6 +279,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
         # shares its name with a store's.
         "cancel",
+        # The portal's record store answers a room's files by owner, and the cleaning of unsent
+        # files shares its sweep and its question with the message record's and the stories'.
+        "external_file_rows", "media_rows", "held_elsewhere", "prune_all",
         "revisions",
         # The graph embedding tick shares its name with other workers.
         "run_once",

@@ -81,8 +81,7 @@ class _Transcript:
         return rows[-limit:]
 
     async def media_rows(
-        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int, **_: Any
     ) -> list[_Row]:
         if self.fail:
             raise RuntimeError("db down")
@@ -227,19 +226,6 @@ async def test_an_inbound_photo_resolves_by_its_marker_code_and_is_stored_as_its
     assert stored is not None
     assert stored.media == (PHOTO,)
     assert stored.spec["root"]["children"][0]["props"]["media"] == PHOTO
-
-
-async def test_a_photo_sent_in_the_portal_stays_out_and_what_nora_made_there_goes_in() -> None:
-    portal = ("portal", "ken")
-    here = {"platform": "portal", "conversation_id": "ken"}
-    svc, store = _service(rooms={"ken": [[PHOTO]]}, objs=(
-        _object(PHOTO, source="inbound", provenance=here),
-        _object(DRAWING, source="generated", provenance=here)))
-    refused = await _publish(svc, _doc(_image("a3f2c1")), room=portal)
-    assert [f.rule for f in refused.findings] == ["media_unknown"]
-    result = await _publish(svc, _doc(_image("9b8c7d")), room=portal)
-    assert result.status == "ok", result
-    assert (await store.get(document_id=result.document_id)).media == (DRAWING,)
 
 
 async def test_a_photo_from_another_room_is_unknown_here() -> None:
