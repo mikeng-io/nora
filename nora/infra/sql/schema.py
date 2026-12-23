@@ -74,6 +74,8 @@ from nora.infra.sql.schema_documents import (
 from nora.infra.sql.schema_documents import (
     IDX_DOCUMENTS_ROOM as IDX_DOCUMENTS_ROOM,
 )
+from nora.infra.sql.schema_drafts import DRAFTS as DRAFTS
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS as FILE_UPLOADS
 from nora.infra.sql.schema_gallery import SMALL_COPY as SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_LISTS as MUSIC_LISTS
 from nora.infra.sql.schema_managed import (
@@ -87,6 +89,26 @@ from nora.infra.sql.schema_managed import (
 )
 from nora.infra.sql.schema_memory_operation import (
     MEMORY_OPERATION as MEMORY_OPERATION,
+)
+from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE as NOTIFIED_DEVICE
+from nora.infra.sql.schema_notified_devices import (
+    NOTIFIED_DEVICE_OPERATION as NOTIFIED_DEVICE_OPERATION,
+)
+from nora.infra.sql.schema_notified_devices import PORTAL_OPEN as PORTAL_OPEN
+from nora.infra.sql.schema_observation import (
+    IDX_PLATFORM_OBSERVATION_OBJECT as IDX_PLATFORM_OBSERVATION_OBJECT,
+)
+from nora.infra.sql.schema_observation import (
+    IDX_PLATFORM_OBSERVATION_PICK as IDX_PLATFORM_OBSERVATION_PICK,
+)
+from nora.infra.sql.schema_observation import (
+    IDX_PLATFORM_OBSERVATION_TARGET as IDX_PLATFORM_OBSERVATION_TARGET,
+)
+from nora.infra.sql.schema_observation import (
+    IDX_PLATFORM_OBSERVATION_UNRESOLVED as IDX_PLATFORM_OBSERVATION_UNRESOLVED,
+)
+from nora.infra.sql.schema_observation import (
+    PLATFORM_OBSERVATION as PLATFORM_OBSERVATION,
 )
 from nora.infra.sql.schema_otp import (
     IDX_OTP_CHALLENGE_PERSON as IDX_OTP_CHALLENGE_PERSON,
@@ -111,6 +133,8 @@ from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
+from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
+from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -204,8 +228,8 @@ MESSAGES = sa.Table(
     sa.CheckConstraint("conversation_type IN ('group','dm')"),
     # An uncertain send may have landed and cannot safely be retried.
     sa.CheckConstraint(
-        "delivery_status IN ('pending','sent','failed','uncertain')",
-        name="ck_messages_delivery_status"),
+        "delivery_status IN ('pending','sent','failed','uncertain','withheld')",
+        name="ck_messages_delivery_status", postgresql_not_valid=True),
 )
 
 #: An edit names its target by the platform's handle, within one room.
@@ -4406,97 +4430,6 @@ BRIDGE_ACTION = sa.Table(
 sa.Index("idx_bridge_action_owner", BRIDGE_ACTION.c.owner_kind,
          BRIDGE_ACTION.c.owner_id)
 
-
-# Keep typed observation history separate from the latest folded object state.
-
-PLATFORM_OBSERVATION = sa.Table(
-    "platform_observation", METADATA,
-    # Arrival order; the fold's honest fallback when no comparable source
-    # position exists (`nora.domain.observations.fold_observation`).
-    sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
-    sa.Column("contract", sa.Integer, nullable=False),
-    sa.Column("source_kind", sa.Text, nullable=False),
-    # Source provenance by value — the bridge's public event alias and the
-    # key-version-independent source digest (the replay/dedupe identity).
-    sa.Column("event_id", sa.Text, nullable=False),
-    sa.Column("source_digest", sa.Text, nullable=False),
-    # Source scope: platform/account/room (+ thread span where the source
-    # scopes one).
-    sa.Column("platform", sa.Text, nullable=False),
-    sa.Column("account_key", sa.Text, nullable=False),
-    sa.Column("conversation_id", sa.Text, nullable=False),
-    sa.Column("thread", sa.Text, nullable=False, server_default=""),
-    # OBJECT identity — stable across the revisions that observe it.
-    sa.Column("object_ref", sa.Text, nullable=False),
-    sa.Column("operation", sa.Text, nullable=False),
-    # Preserve a canonical target key so an observation can link to a message that
-    # arrives later.
-    sa.Column("target_key", sa.Text),
-    sa.Column("target_author_id", sa.Text),
-    sa.Column("target_message_id", sa.BigInteger,
-              sa.ForeignKey("messages.id",
-                            name="platform_observation_target_fkey",
-                            ondelete="SET NULL")),
-    # Actor/subject, per the source — '' / NULL are 'not supplied', never
-    # invented.
-    sa.Column("delivered_message_id", sa.BigInteger,
-              sa.ForeignKey("messages.id",
-                            name="platform_observation_delivered_fkey",
-                            ondelete="SET NULL")),
-    sa.Column("actor_id", sa.Text),
-    sa.Column("actor_status", sa.Text, nullable=False),
-    sa.Column("subject_ref", sa.Text),
-    sa.Column("occurred_ms", sa.BigInteger),
-    sa.Column("received_ms", sa.BigInteger, nullable=False),
-    sa.Column("time_quality", sa.Text, nullable=False),
-    # Order the source proved, only inside the declared scope — both NULL
-    # where upstream orders nothing (arrival order is then `id`).
-    sa.Column("source_revision", sa.Text),
-    sa.Column("source_position", sa.BigInteger),
-    sa.Column("revision_scope", sa.Text),
-    # The validated typed variant body and the observation's own coverage
-    # claim (partial/complete + named gaps) — never an inferred whole.
-    sa.Column("payload", pg.JSONB, nullable=False),
-    sa.Column("coverage", pg.JSONB, nullable=False),
-    _recorded_at(),
-    sa.UniqueConstraint("platform", "account_key", "source_digest",
-                        name="uq_platform_observation_source"),
-    sa.CheckConstraint(
-        "source_kind IN ('reaction','message_metadata','poll','room','membership',"
-        "'pin','artifact')",
-        name="ck_platform_observation_kind"),
-    sa.CheckConstraint(
-        "operation IN ('create','revise','withdraw','add','remove','clear',"
-        "'snapshot')",
-        name="ck_platform_observation_op"),
-    sa.CheckConstraint(
-        "actor_status IN ('known','anonymous','not_supplied','not_applicable')",
-        name="ck_platform_observation_actor"),
-    sa.CheckConstraint(
-        "time_quality IN ('upstream','bridge_local','unknown')",
-        name="ck_platform_observation_timeq"),
-)
-
-IDX_PLATFORM_OBSERVATION_OBJECT = sa.Index(
-    "idx_platform_observation_object",
-    PLATFORM_OBSERVATION.c.platform, PLATFORM_OBSERVATION.c.account_key,
-    PLATFORM_OBSERVATION.c.conversation_id, PLATFORM_OBSERVATION.c.source_kind,
-    PLATFORM_OBSERVATION.c.object_ref, PLATFORM_OBSERVATION.c.id,
-)
-
-IDX_PLATFORM_OBSERVATION_UNRESOLVED = sa.Index(
-    "idx_platform_observation_unresolved",
-    PLATFORM_OBSERVATION.c.platform, PLATFORM_OBSERVATION.c.account_key,
-    PLATFORM_OBSERVATION.c.conversation_id, PLATFORM_OBSERVATION.c.target_key,
-    postgresql_where=sa.text("target_message_id IS NULL"),
-)
-
-# The transcript-annotation union read: reaction rows against a bounded
-# `target_message_id IN (...)` window (`audit.reaction_states`).
-IDX_PLATFORM_OBSERVATION_TARGET = sa.Index(
-    "idx_platform_observation_target",
-    PLATFORM_OBSERVATION.c.source_kind, PLATFORM_OBSERVATION.c.target_message_id,
-)
 
 PLATFORM_OBJECT_STATE = sa.Table(
     "platform_object_state", METADATA,

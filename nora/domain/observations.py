@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 from nora.domain.external_files import render_file_links
 from nora.domain.models import (
@@ -19,6 +19,9 @@ from nora.domain.models import (
     display_reactions,
     emoji_display,
 )
+from nora.domain.observation_payload import ObservationPayload as ObservationPayload
+from nora.domain.observation_payload import Operation as Operation
+from nora.domain.offers import OfferPayload, apply_offer, offer_state, offer_summary
 
 #: The observation payload contract version the wire `contract` field carries.
 #: Bumped only when a payload shape changes incompatibly; an unrecognized
@@ -27,19 +30,10 @@ OBSERVATION_CONTRACT = 1
 
 ObjectKind = Literal[
     "reaction", "message_metadata", "poll", "room", "membership", "pin",
-    "artifact",
+    "artifact", "offer",
 ]
-OBJECT_KINDS: tuple[str, ...] = (
-    "reaction", "message_metadata", "poll", "room", "membership", "pin",
-    "artifact",
-)
-
-Operation = Literal[
-    "create", "revise", "withdraw", "add", "remove", "clear", "snapshot",
-]
-OPERATIONS: tuple[str, ...] = (
-    "create", "revise", "withdraw", "add", "remove", "clear", "snapshot",
-)
+OBJECT_KINDS: tuple[str, ...] = get_args(ObjectKind)
+OPERATIONS: tuple[str, ...] = get_args(Operation)
 
 #: Who acted, per the source — distinct from the SUBJECT an observation is
 #: about (a moderator removes a member: actor known-or-not, subject the member).
@@ -82,6 +76,8 @@ KIND_OPERATIONS: dict[str, frozenset[str]] = {
     "pin": frozenset({"add", "remove", "snapshot"}),
     # A shared post/artifact reference: custody and metadata, never the bytes.
     "artifact": frozenset({"create", "revise", "withdraw"}),
+    # Nora's own offer (create) and each pick of its options (revise).
+    "offer": frozenset({"create", "revise"}),
 }
 
 
@@ -126,23 +122,6 @@ class Coverage:
 # ── Payload union ─────────────────────────────────────────────────────────
 # Each variant validates its operation's required fields in `validate`; the
 # shared header rules live in `Observation.__post_init__`.
-
-
-class ObservationPayload:
-    """The union's base: `validate` enforces the op's field shape,
-    `to_dict`/`from_dict` the wire form."""
-
-    kind: str = ""
-
-    def validate(self, operation: Operation) -> None:
-        raise NotImplementedError
-
-    def to_dict(self) -> dict[str, Any]:
-        raise NotImplementedError
-
-    @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> ObservationPayload:
-        raise NotImplementedError
 
 
 def _pairs(d: dict[str, int] | None) -> tuple[tuple[str, int], ...]:
@@ -511,6 +490,7 @@ PAYLOAD_TYPES: dict[str, type[ObservationPayload]] = {
     "membership": MembershipPayload,
     "pin": PinPayload,
     "artifact": ArtifactPayload,
+    "offer": OfferPayload,
 }
 
 
@@ -1028,6 +1008,8 @@ def _initial_state(kind: str) -> dict[str, Any]:
         return {"artifacts": {}}
     if kind == "message_metadata":
         return {"fields": {}}
+    if kind == "offer":
+        return offer_state()
     return {}
 
 
@@ -1048,6 +1030,8 @@ def _apply(state: dict[str, Any], obs: Observation, cmp: int) -> dict[str, Any]:
         return _apply_artifact(state, obs)
     if kind == "message_metadata":
         return _apply_metadata(state, obs)
+    if kind == "offer":
+        return apply_offer(state, cast(OfferPayload, obs.payload), obs.actor_id, obs.occurred_ms)
     return state
 
 
@@ -1818,6 +1802,8 @@ def observation_summary(
         return ((option_label(ref) if option_label is not None else None)
                 or _option_handle(ref, account_key=obs.scope.account_key,
                                   thread=obs.scope.thread))
+    if isinstance(p, OfferPayload):
+        return _clip(offer_summary(p, obs.actor_id))
     if isinstance(p, PollPayload):
         if p.question:
             tail = f"“{_clip(p.question, 80)}”"

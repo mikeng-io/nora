@@ -47,7 +47,8 @@ class LinkErasure:
 
 class LeaveUnitErasure:
     """A membership ended: when the person holds no other membership in its unit, they left
-    that unit, and every owner erases what it learned of them there."""
+    that unit, and every owner erases what it learned of them there. Where a room cannot be
+    placed and may exist all the same, it raises: the membership stands until Nora ends it."""
 
     def __init__(self, topology: TopologySource, erasers: Sequence[LearnedErasure]) -> None:
         self._topology = topology
@@ -57,11 +58,17 @@ class LeaveUnitErasure:
         current: Scope | None = scope
         while current is not None and current.kind in (ScopeKind.ROOM, ScopeKind.SPACE):
             current = await self._topology.parent_of(current)
-        return current.id if current is not None and current.kind is ScopeKind.UNIT else None
+        if current is not None and current.kind is ScopeKind.UNIT:
+            return current.id
+        if current is None and not await self._topology.rooms_known():
+            raise RuntimeError("a membership's room is not known to this process")
+        return None
 
     async def __call__(self, conn: AsyncConnection, person_id: str, scope: Scope) -> None:
+        if not self._erasers:
+            return
         unit = await self._unit_of(scope)
-        if unit is None or not self._erasers:
+        if unit is None:
             return
         held = (await conn.execute(
             sa.select(MANAGED_MEMBERSHIP.c.scope_kind, MANAGED_MEMBERSHIP.c.scope_id).where(

@@ -42,6 +42,8 @@ ITEM_SOURCES = MappingProxyType({
     "presence_event": ItemSource(("subject_id",), "location", "SqlMobilityStore"),
     "forget_request": ItemSource(("author",), "internal", "SqlMemoryIntake"),
     "dispute": ItemSource(("author",), "internal", "SqlMemoryIntake"),
+    # Written at the limits of the intention it ends, so its thread can say it was stopped.
+    "intention_stop": ItemSource(("author",), "internal", "SqlThreadStops"),
 })
 
 # ponytail: Nora's own act records are kept until a design ruling sets their retention.
@@ -161,6 +163,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "document_revision": "operational",
     "document_state": "operational",
     "documents": "operational",
+    "drafts": "operational",
     "dream_schedule_state": "operational",
     "edge": "graph kind",
     "entity": "graph kind",
@@ -178,6 +181,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "fact_candidate": "legacy",
     "fact_entity": "legacy",
     "fact_premise": "legacy",
+    "file_uploads": "operational",
     "geocode_cache": "operational",
     "face_operation": "operational",
     "face_reference": "operational",
@@ -244,10 +248,15 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "note_revision": "legacy",
     "notebook_entry": "legacy",
     "notebook_entry_revision": "legacy",
+    "notified_device": "operational",
+    "notified_device_operation": "operational",
     "otp_attempt": "operational",
     "otp_challenge": "operational",
     "otp_claim": "operational",
     "person_consent": "operational",
+    "person_look": "operational",
+    "place_operation": "operational",
+    "portal_open": "operational",
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
     "presence_member_state": "operational",
@@ -258,6 +267,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "registry": "graph kind",
     "reminders": "legacy",
     "rendered_claim": "legacy",
+    "resource_channel_listing": "operational",
     "resource_channel_observation": "operational",
     "revision_blob": "blob storage",
     "rollup_build": "operational",
@@ -285,6 +295,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "tag_debounce_state": "operational",
     "tag_trace": "operational",
     "turn_verdict": "operational",
+    "unit_place": "operational",
     "version_announcements": "transport",
     "video_readings": "legacy",
 })

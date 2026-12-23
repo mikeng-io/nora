@@ -1,7 +1,6 @@
 import { KeyRound, Slash, X } from "lucide-react";
 import { Fragment, memo, useCallback, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import type { Place, Statement } from "../api/managed";
-import type { Managed } from "../api/proposed";
+import { readable, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
@@ -43,7 +42,7 @@ type Cell = { own: Statement[]; here: Given; wide: Statement[]; over: Given; say
 
 /** Everyone in a unit against every room of it, with what was given. A knot is given in that room; a line runs through all the rooms of a place it was given for, and is cut where a deny stands on all of it. */
 export function Board({ stands, people, anyone, unit, rooms, places, open, onOpen, children }: {
-  stands: Stands; people: Managed[]; anyone: boolean; unit: Place; rooms: Place[]; places: Place[]; open: Who | null; onOpen: (who: Who | null) => void; children: (who: Who) => ReactNode;
+  stands: Stands; people: Somebody[]; anyone: boolean; unit: Place; rooms: Place[]; places: Place[]; open: Who | null; onOpen: (who: Who | null) => void; children: (who: Who) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null), pressed = useRef<{ row: Element; top: number } | null>(null);
   // Another row above may close with this, and the one that was pressed has to stay where it was pressed.
@@ -76,7 +75,7 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
         </thead>
         <tbody>
           {[...people, ...(anyone ? [null] : [])].map((member) => {
-            const who = member?.person.id ?? "anyone";
+            const who = member?.id ?? "anyone";
             return (
               <Fragment key={who}>
                 <Row {...row} member={member} open={open === who} />
@@ -105,21 +104,22 @@ function show(box: HTMLElement, row: Element) {
 }
 
 /** Everybody's row but that of the one that changes stays as it is drawn. Without a member it is that of anyone at all. */
-const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpen }: { member: Managed | null; stands: Stands; unit: Place; rooms: Place[]; places: Place[]; open: boolean; onOpen: (who: Who | null, row: Element) => void }) {
-  const names = useNames(), person = member?.person, who = person?.id ?? "anyone";
+const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpen }: { member: Somebody | null; stands: Stands; unit: Place; rooms: Place[]; places: Place[]; open: boolean; onOpen: (who: Who | null, row: Element) => void }) {
+  const names = useNames(), who = member?.id ?? "anyone";
   const cells = rooms.map((room): Cell => {
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
     return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), waits(own) && t("manage.notYet"), ...around(stands, who, places, room)]) || t("manage.given.none") };
   });
-  const where = person && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;
+  // Opened, all of it is said in full right below.
+  const where = member && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;
   return (
-    <tr className={person ? "soul" : "soul any"} data-open={open || undefined} style={person && ({ "--h": hue(person.id) } as CSSProperties)} onClick={(e) => onOpen(open ? null : who, e.currentTarget)}>
+    <tr className={member ? "soul" : "soul any"} data-open={open || undefined} style={member ? ({ "--h": hue(member.id) } as CSSProperties) : undefined} onClick={(e) => onOpen(open ? null : who, e.currentTarget)}>
       <th scope="row">
         <button type="button" aria-expanded={open}>
-          {person ? <Avatar person={person} /> : <span className="av none" aria-hidden="true" />}
+          {member ? <Avatar person={member} /> : <span className="av none" aria-hidden="true" />}
           <span>
-            <b>{person ? names([person]) : t("manage.anyone")}{person && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
-            <span className="small soft" title={where?.all}>{!person ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : where?.short}</span>
+            <b>{member ? names([member]) : t("manage.anyone")}{member && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
+            <span className="small soft" title={where?.all}>{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : !open && where?.short}</span>
           </span>
         </button>
       </th>
@@ -185,6 +185,7 @@ function sum(stands: Stands, who: Who, places: Place[]) {
   const out = where.find(({ p, g }) => p.kind !== "room" && g === "shut"), some = where.filter(({ g }) => allows(g)).map(({ p }) => p);
   const [first, ...more] = [...some.filter((p) => p.kind !== "room"), ...some.filter((p) => p.kind === "room")].map((p) => told(places, p));
   if (out) return { short: t("manage.shutFrom", { place: nameOf(out.p) }) };
-  if (!first) return { short: t("manage.nowhere") };
+  // Where some of it is not theirs to read, it is not said that there is nothing.
+  if (!first) return { short: places.every(readable) ? t("manage.nowhere") : "" };
   return more.length ? { short: t("manage.andMore", { place: first, count: more.length }), all: listed([first, ...more]) } : { short: first };
 }

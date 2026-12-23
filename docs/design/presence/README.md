@@ -50,10 +50,11 @@ else, so either can be down without the other.
   failure or a restart; historical fixes cannot restore them. They are served
   through an authenticated service-private read without credentials or coordinates,
   and a failed source supplies no file fallback.
-- Saved places are static landmarks refreshed on a slow schedule that never outpaces
+- The provider's saved places are static landmarks refreshed on a slow schedule that never outpaces
   the back-off. Each saved place is its own place, with its own id and name, and is
   never merged with another, even one at the same spot in another circle; a stay
-  belongs to the nearest saved place that reaches it.
+  belongs to the nearest of them that reaches it. A place a [person
+  saved](../location/README.md#place-resolution) for their unit is none of these.
 - A live read may ask the collector to refresh one person now. The collector paces
   that request against its own back-off, never past it.
 
@@ -81,14 +82,34 @@ once each. A history replay may read one only through the audience as it stood a
 source time; where that audience is not recorded, the event is reported as
 unreconstructable, never admitted and never dropped unseen.
 
+**How a stay and a trip are told apart.** Somebody is staying or moving, never both and never
+neither.
+
+- A stay begins once the positions of the last ten minutes or more lie in one small circle,
+  and dates from the first of them.
+- It ends when two positions in a row are elsewhere, and dates from the last one inside. One
+  alone may be a stray reading. A phone at rest scatters, which lengthens a stay and does not
+  move it.
+- **Silence never ends a stay.** A phone at rest may report late, so a stay in progress lasts
+  as long as nothing shows otherwise, and is known only until its newest position.
+- **Nothing is joined across a long silence.** After half a day without a position nobody
+  knows what happened in between: the next one closes what was in progress where it was last
+  seen and begins afresh, and neither boundary is proved. A boundary first shown that long
+  after it happened is recorded and is no presence change.
+- A trip is the positions between two stays, however long it takes.
+- A position that arrives after a newer one is counted and left out, so a finished stay or
+  trip never changes.
+
+These rules read one position at a time and nothing else, so a rebuild and the running fold
+agree.
+
 - A fix is never a graph row, an edge or a stimulus. The interval of fixes behind an
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
 - Each presence event references [source coverage](../cognition/observation.md#source-coverage)
   for its **proof interval**: from the last admitted fix
-  before an arrival, or from a departure until the admitted fix or the clock that
-  closed it; a fix the fold does not admit never bounds it. The collector
+  before an arrival, or from a departure until the next admitted fix; a fix the fold does not admit never bounds it. The collector
   proves it from its own polls, before the event is placed in any unit. It is
   healthy only if the collector polled without failure or gap and the person stayed
   locatable across that whole interval; otherwise it is recorded but stimulates
@@ -100,7 +121,7 @@ unreconstructable, never admitted and never dropped unseen.
   a guess she writes from their routines, never presence.
 - Raw fixes are never indexed, rendered to her or disclosed. Presence events and computed
   episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
-  which draws an admitted current position and a trip's line through the
+  which draws an admitted current position, a stay's point and a trip's line through the
   [map read](../location/README.md#the-map-read). Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
 

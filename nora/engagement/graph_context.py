@@ -88,7 +88,12 @@ class EngagementGraph:
             if stimulus.name != "message_to_consider":
                 raise ValueError("Engagement must end with the addressing message")
             prefix = replace(assembled, blocks=tuple(context)).render()
-            return engagement_prefill(header, context=prefix), stimulus.render(), assembled.shown
+            shown = assembled.shown
+            # Its own block shows it, whatever room it is from; admission decides whether this
+            # turn may cite or change it.
+            if (asked := _asked_row(ctx)) is not None:
+                shown |= {asked}
+            return engagement_prefill(header, context=prefix), stimulus.render(), shown
 
     async def _assemble(
         self, pass_name: EngagementPass, ctx: TagContext, floor: Sequence[ContextBlock],
@@ -101,7 +106,10 @@ class EngagementGraph:
         try:
             async with self._timeout(self._timeout_seconds):
                 try:
-                    if scope.unit and not ctx.room_members and room is not None:
+                    # What a message was asked about was often said in another room: only who is
+                    # here now lets the pass show it.
+                    if scope.unit and room is not None and (
+                            not ctx.room_members or _asked_row(ctx) is not None):
                         view = await room.scope()
                         live = LiveRoom(frozenset(person.person_id for person in view.people),
                                         view.unnamed, view.available, view.degraded)
@@ -149,12 +157,18 @@ class EngagementGraph:
             AnchorItem(trigger_graph_id, msg.body,
                        tuple(dict.fromkeys(people))),
             ids.get(quote_id) if quote_id is not None else None,
+            _asked_row(ctx),
         )
 
     async def _read_ids(self, scope: PassScope, ids: tuple[int, ...]) -> dict[int, str]:
         if not scope.unit or self._ids is None:
             return {}
         return await self._ids.read(scope.room, scope.unit, ids)
+
+
+def _asked_row(ctx: TagContext) -> str | None:
+    """The graph's row a portal message was asked about, when it resolved to one."""
+    return ctx.asked_about.graph_id if ctx.asked_about is not None else None
 
 
 def _unavailable(floor: Sequence[ContextBlock], cause: str) -> AssembledPass:

@@ -37,6 +37,12 @@ test("the device's own language decides until one is chosen", () => {
     .toEqual(["zh-Hant-HK", "zh-Hant-HK", "zh-Hant-HK", "zh-Hans", "zh-Hans", "zh-Hans", "zh-Hant-HK", "en", "en", "en"]);
 });
 
+test("a language chosen on another open page is taken up", () => {
+  localStorage.setItem("nora.language", "zh-Hans");
+  dispatchEvent(new StorageEvent("storage", { key: "nora.language" }));
+  expect([language.get(), document.documentElement.lang]).toEqual(["zh-Hans", "zh-Hans"]);
+});
+
 test("words, counts, times and lists follow the language chosen, and the page says which it is", () => {
   const now = new Date(2026, 11, 22, 19, 5), then = new Date(2026, 11, 21, 9, 0).toISOString();
   const said = (l: Language) => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Collection
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -98,6 +99,25 @@ async def test_a_no_after_a_yes_takes_everything_at_once_and_gathers_no_more(
     assert await world.sighted("held") == ["ada"]
     assert await _run(world) == {"ada"}
     assert await world.held() == {"ada": 14}
+
+
+async def test_a_face_without_a_yes_that_fills_anothers_posts_is_kept_as_theirs(
+    engine: AsyncEngine,
+) -> None:
+    """The known limit: to tell the two apart she would have to weigh the face of who said no."""
+    world = await World.agreed(engine, "ada")
+    for n in range(14):
+        await world.post(f"of-bea-{n}", "ada", world.picture("bea"), ago=timedelta(days=2 + n))
+        await world.store.record_perception(
+            network="instagram", item_id=f"of-bea-{n}", person="ada", units=(), origin="poll",
+            outcome="nothing_found", calls=0, at=world.now)
+    await _run(world)
+    assert await world.held() == {"ada": 14}
+
+    await world.choices.turn_off(("bea",), set_by="bea", erasers=recognition_erasers())
+    await _run(world)
+    assert await world.held() == {"ada": 14}
+    assert await world.sighted("of-bea-0") == ["ada"], "and never as bea"
 
 
 async def test_a_no_said_while_a_run_gathers_is_no_longer_weighed_in_it(

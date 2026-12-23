@@ -2,9 +2,9 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta
-from functools import cache
+from functools import cache, partial
 from types import SimpleNamespace
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -15,6 +15,8 @@ from nora.domain.ticks import due_tick_of_at
 from nora.memory.adapters.query_engine_items import ITEM_FAMILIES
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
+from nora.memory.app.admission import AdmissionService
+from nora.memory.app.events import IntentionEvents
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, ItemMatch, Op
 from nora.memory.domain.intention_operations import ItemMatchValue, RepeatUnit
@@ -23,7 +25,7 @@ from nora.obs.metrics import Metrics
 from tests.tool_view import _wake_specs
 from tests.unit.test_cognitive_graph_admission import INTENTION, PASS, _one
 
-_WHEN = "2099-01-01T00:00:00+00:00"
+_WHEN, _LATER = "2099-01-01T00:00:00+00:00", "2099-01-01T01:00:00+00:00"
 _MAINTAIN = replace(INTENTION, id="old-maintain", form="maintain")
 #: The text a published string field takes, by field name; an unnamed field takes plain text.
 _TEXT = {
@@ -31,7 +33,8 @@ _TEXT = {
     "zone": "UTC", "room": "group", "platform": "signal", "rooms": "signal:group",
     "identity_id": "person-a", "owner": "nora", "owed_to": "author", "citations": "item",
     "rests_on": "old-claim", "serves": INTENTION.id, "base": INTENTION.id,
-    "target": "old-entity", "path": "state",
+    "target": "old-entity", "path": "state", "since": _WHEN, "date": "2099-01-01",
+    "places": "The pier", "created_by": "author",
 }
 _SCALARS = {"integer": 1, "number": 1.5, "boolean": True, "null": None}
 _OWN = {"form": "act_event", "value": {"own_delivery": True}}
@@ -39,6 +42,13 @@ _OWN = {"form": "act_event", "value": {"own_delivery": True}}
 
 @cache
 def _surfaces():
+    offered: Any = AdmissionService(
+        SimpleNamespace(), SimpleNamespace(), SimpleNamespace(),  # type: ignore[arg-type]
+        content_checks=False, room_slots=SimpleNamespace(),  # type: ignore[arg-type]
+        events=IntentionEvents(SimpleNamespace(), SimpleNamespace(), timezone="UTC"))  # type: ignore[arg-type]
+    with_events = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
+        intention_admission=offered, metrics=Metrics(),
+    ))))
     engagement = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
         intention_admission=None, metrics=Metrics(),
     ))))
@@ -47,6 +57,11 @@ def _surfaces():
                  PASS),
         "engagement": (engagement.tool_spec["inputSchema"]["json"], _parse_commit,
                        replace(PASS, occasion="called")),
+        "wake, events on": (_wake_specs(offered)["graph_commit"]["inputSchema"]["json"],
+                            partial(_parse_wake_commit, events=True), PASS),
+        "engagement, events on": (with_events.tool_spec["inputSchema"]["json"],
+                                  partial(_parse_commit, events=True),
+                                  replace(PASS, occasion="called")),
     }
 
 
@@ -114,12 +129,16 @@ def _published(surface: str) -> list[dict]:
                 raw = {**raw, "trigger": _item_match(raw["trigger"]["value"])}
             if raw["op"] == "revise" and raw["form"] == "maintain":
                 raw = {**raw, "base": _MAINTAIN.id}
+            if (raw.get("event") or {}).get("until"):
+                raw = {**raw, "event": {**raw["event"], "until": _LATER}}
             operations.append(raw)
     return operations
 
 
-@pytest.mark.parametrize("surface", ("wake", "engagement"))
+@pytest.mark.parametrize("surface", (
+    "wake", "engagement", "wake, events on", "engagement, events on"))
 def test_every_published_open_and_revise_is_admitted(surface: str) -> None:
+    assert any("event" in raw for raw in _published(surface)) is ("events" in surface)
     refused = [(raw, decision) for raw in _published(surface)
                if not isinstance(decision := _admit(surface, raw), Admitted)]
     assert not refused, refused[:3]

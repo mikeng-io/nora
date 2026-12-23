@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -21,6 +21,7 @@ from nora.domain.access_contract import (
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     CheckResult,
+    ManagedAccount,
     OperationJournalState,
     OperationRecord,
     Outcome,
@@ -32,6 +33,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import (
     BindingStore,
+    IdentityRegistry,
     TopologySource,
 )
 from nora.domain.management import (
@@ -53,6 +55,33 @@ from nora.people.domain.statement_record import StatementRecord
 #: un-awaited.
 StepEffect = Callable[[], Awaitable[Outcome]]
 StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
+
+#: The source of a place on a room's member list that an authored grant gave: by hand, or by
+#: the import of an installation's files.
+MEMBER_BY_HAND = "authored"
+
+#: The management action a scoped operation requires of an OPERATOR actor,
+#: revalidated live at commitment against the target scope.
+_REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
+    {
+        "grant_access": Action.MANAGE_GRANTS,
+        "revoke_access": Action.MANAGE_GRANTS,
+        "delegate": Action.DELEGATE,
+        "revoke_delegation": Action.DELEGATE,
+        "register_account": Action.MANAGE_MEMBERS,
+        "update_profile": Action.MANAGE_MEMBERS,
+    }
+)
+
+#: The kinds `AuthorityService` owns — reconcile routes on this.
+_AUTHORITY_KINDS = frozenset(
+    {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
+)
+
+
+async def bound_records(store: BindingStore, person_id: str) -> dict[str, ManagedAccount]:
+    """The accounts bound to `person_id` now, by account id."""
+    return {held.account_id: held for held in await store.bound_accounts((person_id,))}
 
 
 async def _publication_refusal(
@@ -86,6 +115,17 @@ async def _publication_refusal(
     return None
 
 
+async def end_every_sign_in(
+    bindings: BindingStore, registry: IdentityRegistry, person_id: str,
+) -> Outcome:
+    """End the person's sessions, then once more their client sign-ins: one may have been approved
+    from a session that outlived the write which ended the others."""
+    outcome = await registry.drop_sessions(external_id=person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return outcome
+    return await bindings.end_client_sign_ins(person_id)
+
+
 def _scope_snapshot(scope: Scope) -> dict[str, str]:
     return {"kind": scope.kind.value, "id": scope.id}
 
@@ -117,7 +157,7 @@ def _subject_from(value: Any) -> Subject:
 
 
 def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
-    """The journaled effect — enough to rebuild the write side (the actor is never journaled)."""
+    """The journaled effect — enough to rebuild the write side (the actor stands beside it)."""
     payload = op.payload
     snap: dict[str, Any] = {"kind": op.kind}
     if isinstance(payload, AccountObservation):
@@ -143,6 +183,8 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         snap["actions"] = sorted(a.value for a in payload.actions)
     elif isinstance(payload, Unlink):
         snap["expected_person"] = payload.expected_person
+        if payload.brought_by is not None:
+            snap["brought_by"] = payload.brought_by
     elif isinstance(payload, ProfileEdit):
         if payload.display_name is not None:
             snap["display_name"] = payload.display_name
@@ -168,23 +210,25 @@ async def _record(
         state=OperationJournalState.PENDING,
         steps=MappingProxyType(dict.fromkeys(steps, "pending")),
         snapshot=_op_snapshot(op),
+        actor=op.actor.person_id,
     )
     outcome = await store.record_operation(record)
     return record if outcome.status is OutcomeStatus.COMPLETE else outcome
 
 
+def _steps_for(op: Operation) -> tuple[str, ...]:
+    if op.kind in ("delegate", "revoke_delegation"):
+        return ("record", "publish")
+    return ("record", "binding", "publish")
+
+
 async def _step_done(store: BindingStore, record: OperationRecord, step: str) -> None:
     steps = dict(record.steps)
     steps[step] = "done"
-    await store.update_operation(
-        OperationRecord(
-            operation_id=record.operation_id,
-            kind=record.kind,
-            state=OperationJournalState.INCOMPLETE,
-            steps=MappingProxyType(steps),
-            snapshot=record.snapshot,
-        )
-    )
+    await store.update_operation(replace(
+        record, state=OperationJournalState.INCOMPLETE, steps=MappingProxyType(steps),
+        outcome="", detail="",
+    ))
     object.__setattr__(record, "steps", MappingProxyType(steps))
 
 
@@ -195,21 +239,16 @@ async def _finish(
     outcome: str,
     detail: str = "",
 ) -> None:
-    await store.update_operation(
-        OperationRecord(
-            operation_id=record.operation_id,
-            kind=record.kind,
-            state=state,
-            steps=record.steps,
-            outcome=outcome,
-            detail=detail,
-            snapshot=record.snapshot,
-        )
-    )
+    await store.update_operation(replace(record, state=state, outcome=outcome, detail=detail))
 
 
 def _pending(record: OperationRecord, step: str) -> bool:
     return record.steps.get(step) != "done"
+
+
+def _unrecorded(record: OperationRecord) -> bool:
+    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
+    return any(_pending(record, step) for step in record.steps if step != "publish")
 
 
 async def _fail(

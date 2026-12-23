@@ -93,6 +93,12 @@ _NOT_A_LINE = {
         "The same body cut to its first `excerpt` characters, for the same "
         "reason as the whole one above."
     ),
+    (
+        "nora/engagement/portal_records.py", "with_card", "render_file_links(row.body)",
+    ): (
+        "Builds the body of a row, not a line of a prompt: what her card said is put "
+        "after her words, and the renderer the row then goes through collapses both."
+    ),
 }
 
 

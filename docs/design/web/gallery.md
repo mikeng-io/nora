@@ -73,7 +73,7 @@ the foot of a page and takes no focus. It waits while that page is still being r
 what will stand there, or is the map or the graph, so nobody meets two things at once. Closing it is no
 answer and sends nothing, and it stays away until they sign in anew. What they see under You
 tells apart that nobody is recognised here, that they have not answered, their yes and their no. A no
-deletes what was learned of their face. A reference whose picture has expired is still
+deletes the face kept under their name. A reference whose picture has expired is still
 listed, by its date, and can still be removed.
 
 ## Why this shape

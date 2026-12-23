@@ -325,6 +325,7 @@ async def _media_fetch__resolve_handle(c):
     try:
         c.reach = await room_sightings(
             c.store,
+            platform=c.room.platform,
             conversation_id=c.bound_conversation_id,
             now_ms=c._now_ms(),
             window=c._media_window,
@@ -374,7 +375,8 @@ async def _media_fetch__resolve_handle(c):
                 if obj.source == ("fetched")
             }
     c.links = await resolve_file_code(
-        c.store, code=c.hex_handle, conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+        c.store, code=c.hex_handle, platform=c.room.platform,
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
     )
     if c.links.status == "unavailable" and (not c.matches):
         _record_media(c.metrics, "unavailable", reason="store")

@@ -23,7 +23,6 @@ from nora.domain.reminders import (
     Series,
 )
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.testing.reminders import FakeReminderStore
 
@@ -50,7 +49,6 @@ def _row(**kw) -> Reminder:
 async def store(_pg_engine_scope, request):
     if request.param == "sql":
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s: ReminderStore = SqlReminderStore(create_sql_engine(clean_pg_url))
     else:
         s = FakeReminderStore()
@@ -995,7 +993,6 @@ async def test_concurrent_two_process_creates_cannot_split_the_act(
     empty store: the advisory lock serialises them and the SECOND writer's
     in-lock conflict check must see the first's committed row — the act can
     never be silently split across rooms by a race."""
-    run_migrations(clean_pg_url)
     store_a = SqlReminderStore(create_sql_engine(clean_pg_url))
     store_b = SqlReminderStore(create_sql_engine(clean_pg_url))
     rooms = [("signal", "room-a"), ("signal", "room-b")]

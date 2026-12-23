@@ -1,8 +1,9 @@
 // The city as one object the pages drive: a camera that eases to where it is asked to look,
-// the sun, the routes, and the way down to the railway.
+// the sun and the routes.
 import type { GeoJSONSource } from "maplibre-gl";
 import type { LngLat } from "../api/proposed";
 import type { Ground } from "../circle/ground";
+import { t } from "../i18n";
 import { cameraFor, lngLat, merc, type Camera, type Insets } from "./frame";
 import { hex } from "./gl";
 import { middleOf } from "./extent";
@@ -28,12 +29,11 @@ export class City {
   private routes = new Routes();
   private ready = false;
   private queue: (() => void)[] = [];
-  private under = false;
   private hills = true;
   private sunAzimuth = NaN;
   private slow = 0;
   private still: boolean;
-  private credit: number;
+  private credit = 0;
 
   /** The installation's own city, once it is known how far its streets reach. `named` is what a screen reader calls the map. */
   static async open(el: HTMLElement, dark: boolean, ground: Ground, named: string, onHands: () => void) {
@@ -49,20 +49,23 @@ export class City {
       style: cityStyle({ dark, words: true, reach }),
       center: centre, zoom: this.camera.zoom, pitch: this.camera.pitch, bearing: this.camera.bearing,
       maxPitch: 68, minZoom: 1.5, maxZoom: 18.5,
-      locale: { "Map.Title": named }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
+      locale: { "Map.Title": named, "AttributionControl.ToggleAttribution": t("circle.mapCredit") }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
       canvasContextAttributes: { antialias: true },
     });
     this.map.addControl(new AttributionControl({ compact: true }), "top-right");
-    // The credit has been up long enough to read; its mark opens it again.
-    this.credit = window.setTimeout(() => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"), 6000);
+    // OpenStreetMap lets its credit fold at the first move of a hand, or once it could be read for five seconds; its mark opens it again.
+    const fold = () => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+    this.map.once("load", () => (this.credit = window.setTimeout(fold, 5000)));
     this.map.touchZoomRotate.enable();
     this.turning();
     const hands = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return;
       this.aim = null;
+      fold();
       onHands();
     };
-    for (const kind of ["dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
+    // What a wheel begins does not say that it was a hand.
+    for (const kind of ["wheel", "movestart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
     this.map.once("style.load", () => {
       this.map.addLayer(this.shade, "lanes");
       this.map.addLayer(this.routes, "street-names");
@@ -113,10 +116,11 @@ export class City {
   private over(points: LngLat[], closest: number, pitch = TILT, bearing = TURN): Camera {
     const { clientWidth: w, clientHeight: h } = this.map.getContainer();
     const r = this.room;
-    // A picture stands around its spot, so a little of what is free is left at each side, and never much of a small space.
-    const margin = Math.max(30, Math.min(64, 0.08 * (w - r.left - r.right)));
+    // A picture and its name stand around their spot, so a little of what is free is left at each end, and more at the sides.
+    const free = w - r.left - r.right, some = (part: number, most: number) => Math.max(30, Math.min(most, part * free));
+    const side = some(0.16, 120), end = some(0.08, 64);
     const seen = this.stance(pitch, bearing);
-    return cameraFor(points, w, h, { top: r.top + margin, right: r.right + margin, bottom: r.bottom + margin, left: r.left + margin }, closest, seen.pitch, seen.bearing);
+    return cameraFor(points, w, h, { top: r.top + end, right: r.right + side, bottom: r.bottom + end, left: r.left + side }, closest, seen.pitch, seen.bearing);
   }
 
   /** What the page leaves free of the map, in its own pixels. */
@@ -219,16 +223,6 @@ export class City {
 
   setRoutes(routes: Route[]) { this.when(() => this.routes.set(routes)); }
 
-  setRail(line: LngLat[], stations: { name: string; at: LngLat }[]) {
-    this.when(() => {
-      this.map.getSource<GeoJSONSource>("rail")?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } });
-      this.map.getSource<GeoJSONSource>("stations")?.setData({
-        type: "FeatureCollection",
-        features: stations.map((s) => ({ type: "Feature", properties: { name: s.name }, geometry: { type: "Point", coordinates: s.at } })),
-      });
-    });
-  }
-
   /** The ground a saved place covers. */
   setRing(place: { at: LngLat; radius_m: number | null } | null) {
     this.when(() => {
@@ -245,39 +239,19 @@ export class City {
     });
   }
 
-  /** Under the city: the ground goes flat, the buildings thin to glass and the railway shows. */
-  setUnder(on: boolean) {
-    if (on === this.under) return;
-    this.under = on;
-    this.when(() => {
-      this.paint();
-      this.setHills();
-    });
-  }
-
   private setHills() {
-    this.map.setTerrain(this.hills && !this.under && this.ground !== "flat" ? { source: "hills", exaggeration: 1 } : null);
+    this.map.setTerrain(this.hills && this.ground !== "flat" ? { source: "hills", exaggeration: 1 } : null);
     this.routes.reground();
   }
 
-  /** What the ground chosen and being under it change in the style. */
+  /** What the ground chosen changes in the style. */
   private paint() {
-    const on = this.under ? 1 : 0;
     const flat = this.ground === "flat";
     const c = paperOf(this.dark);
-    this.map.setPaintProperty("blocks", "fill-extrusion-opacity", on ? 0.1 : 1);
     if (flat) for (const side of ["height", "base"] as const) this.map.setPaintProperty("blocks", `fill-extrusion-${side}`, 0);
     if (flat) this.map.setPaintProperty("blocks", "fill-extrusion-color", c.street);
-    this.map.setPaintProperty("relief", "hillshade-exaggeration", (this.dark ? 0.5 : 0.42) * (1 - 0.7 * on) * (flat ? 0.5 : 1));
-    for (const l of ["lanes", "streets", "rail"]) this.map.setPaintProperty(l, "line-opacity", 1 - 0.65 * on);
-    this.map.setPaintProperty("green", "fill-opacity", 1 - 0.65 * on);
-    this.shade.quiet(!!on || flat);
-    this.map.setPaintProperty("land", "fill-color", on ? c.under : c.land);
-    for (const l of ["tunnel", "tunnel-edge"]) this.map.setPaintProperty(l, "line-opacity", on);
-    this.map.setPaintProperty("stations", "circle-opacity", on);
-    this.map.setPaintProperty("stations", "circle-stroke-opacity", on);
-    this.map.setPaintProperty("station-names", "text-opacity", on);
-    for (const l of ["street-names", "places", "towns"]) this.map.setPaintProperty(l, "text-opacity", 1 - on);
+    this.map.setPaintProperty("relief", "hillshade-exaggeration", (this.dark ? 0.5 : 0.42) * (flat ? 0.5 : 1));
+    this.shade.quiet(flat);
   }
 
   /** Light the city as the sun stood at a moment. */

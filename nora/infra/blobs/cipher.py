@@ -10,7 +10,11 @@ import binascii
 import os
 
 from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers import AEADDecryptionContext, Cipher
+from cryptography.hazmat.primitives.ciphers import (
+    AEADDecryptionContext,
+    AEADEncryptionContext,
+    Cipher,
+)
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.ciphers.algorithms import AES
 from cryptography.hazmat.primitives.ciphers.modes import CTR, GCM
@@ -59,6 +63,11 @@ class BlobCipher:
         docstring on why reuse cannot happen under content addressing."""
         nonce = os.urandom(NONCE_BYTES)
         return nonce + self._aead.encrypt(nonce, plaintext, None)
+
+    def sealing(self, nonce: bytes) -> AEADEncryptionContext:
+        """Seals a text in order, a part at a time; `nonce` is fresh, goes before the first part
+        and is never used again, and `finalize`'s `tag` goes after the last."""
+        return Cipher(self._key, GCM(nonce)).encryptor()
 
     def open(self, sealed: bytes) -> bytes:
         """Reject tampered ciphertext, a wrong key or missing nonce because none can establish

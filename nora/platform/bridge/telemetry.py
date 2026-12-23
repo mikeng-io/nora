@@ -31,6 +31,7 @@ LifecycleEvent = Literal[
     "attempt_started", "deferred", "attempt_failed", "delivery_started",
     "delivery_confirmed", "delivery_uncertain", "completed",
     "intentional_silence", "failed_retained", "acked", "ack_failed",
+    "set_aside",
 ]
 LIFECYCLE_EVENTS: frozenset[str] = frozenset(get_args(LifecycleEvent))
 
@@ -89,6 +90,7 @@ _EVENT_LEVELS: dict[str, int] = {
     "delivery_uncertain": logging.WARNING,
     "failed_retained": logging.WARNING,
     "ack_failed": logging.WARNING,
+    "set_aside": logging.WARNING,
 }
 
 
@@ -328,7 +330,7 @@ def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
                 safe[key] = value
         log.log(level if level is not None
                 else _EVENT_LEVELS.get(event, logging.INFO),
-                f"bridge {event}", extra=safe)
+                f"bridge {event}", extra=safe)  # noqa: G004 — a name from the code
     except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
         log.debug("bridge lifecycle line %s not emitted (%s)",
                   event, type(exc).__name__)

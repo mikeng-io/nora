@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.api import Caller, CallerKind, OperationOutcome
-from nora.domain.managed import OutcomeStatus, room_scope_id
+from nora.domain.managed import MembershipState, OutcomeStatus, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
@@ -39,7 +39,7 @@ OTHER = "person-face-b"
 FORMER = "person-face-a-old"
 UNIT, ELSEWHERE = "unit-face-1", "unit-face-2"
 AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-ROOM_1, ROOM_2, ROOM_3 = (room_scope_id("signal", f"group-{n}") for n in (1, 2, 3))
+ROOM_1, ROOM_2, ROOM_3, ROOM_4 = (room_scope_id("signal", f"group-{n}") for n in (1, 2, 3, 4))
 
 
 class _Gate:
@@ -136,7 +136,8 @@ async def _a_lock_is_waited_on(engine: AsyncEngine, unless: asyncio.Task[Any] | 
     async with engine.connect() as conn:
         for _ in range(200):
             waiting = await conn.scalar(sa.text(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"))
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"))
             if waiting or (unless is not None and unless.done()):
                 return
             await asyncio.sleep(0.05)
@@ -337,6 +338,24 @@ async def test_leaving_a_unit_erases_what_was_learned_there_and_no_other(
         person_id=PERSON, scope=Scope(ScopeKind.ROOM, ROOM_2), source="roster")
     assert await _held(engine) == [(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
     assert await _seen(engine) == {(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)}
+
+    # A process that cannot place every room erases nothing and leaves the membership to Nora.
+    for known in (ROOM_3, ROOM_4):
+        partial = FakeTopologySource(rooms={known: ELSEWHERE})
+        partial.partial = True
+        door = SqlBindingStore(
+            engine, membership_left=LeaveUnitErasure(partial, recognition_erasers()))
+        for room in (ROOM_3, ROOM_4):
+            await bindings.set_membership(person_id=OTHER, scope=Scope(ScopeKind.ROOM, room),
+                                          member=True, source="roster")
+        with pytest.raises(RuntimeError, match="not known"):
+            await door.drop_membership_support(
+                person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_3), source="roster")
+        assert await _held(engine) == [(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
+        assert len([m for m in await bindings.memberships_for(OTHER)
+                    if m.state is MembershipState.MEMBER]) == 2
+    await bindings.drop_membership_support(
+        person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_4), source="roster")
 
     # An operator removal of the last room of the other unit.
     await bindings.set_membership(person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_3),

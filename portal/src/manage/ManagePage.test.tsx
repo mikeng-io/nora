@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Action, Place, Statement } from "../api/managed";
-import type { Managed } from "../api/proposed";
+import type { Schemas } from "../api/client";
+import type { Action, Change, Place, Statement } from "../api/managed";
 import type { View } from "./views";
 
 type Items = { items: { value: string; label: ReactNode }[]; value: string | null; onValueChange: (v: string) => void };
@@ -19,7 +19,8 @@ vi.mock("glisse", () => ({
 let root: Root | undefined, box: HTMLElement;
 /** A statement without the place that it stands on. */
 type StatementItem = Omit<Statement, "resource">;
-type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Managed[]) => Managed[] | null };
+type Known = Schemas["PersonItem"];
+type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Known[], within: string) => Known[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
 async function open(view: View = "people", { proven = true, until = ".soul, .room", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
@@ -29,11 +30,19 @@ async function open(view: View = "people", { proven = true, until = ".soul, .roo
   const { standing } = await import("../api/sample/manage");
   const { onAnnounce } = await import("../api/sample/state");
   if (proven) await nora.prove();
-  const read = <T,>(payload: T | null) => ({ outcome: payload ? "ok" as const : "unavailable" as const, when: "2026-12-01T00:00:00Z", payload });
-  const { managedPeople } = nora, { places: all, on } = standing;
+  // Opened again in one test, it is made of the sample itself and not of what was made of it before.
+  if (vi.isMockFunction(standing.people)) standing.people.mockRestore();
+  const { places: all, on, people: known } = standing;
   if (places) vi.spyOn(standing, "places").mockImplementation(() => places(all()));
   if (statements) vi.spyOn(standing, "on").mockImplementation((at) => statements(on(at), at).map((s) => ({ ...s, resource: at })));
-  if (people) vi.spyOn(nora, "managedPeople").mockImplementation(async (within) => read(people((await managedPeople(within)).payload!)));
+  // As in Nora, whoever holds something in a place is among the people there. Null is what cannot be read.
+  const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
+  vi.spyOn(standing, "people").mockImplementation((within) => {
+    const there = people ? people(known(within), within) : known(within);
+    if (!there) throw new Error("unavailable");
+    const holding = below(within).flatMap((place) => standing.on(place)).flatMap((s): Known[] => (s.subject === "anyone" ? [] : [{ ...s.subject, suspended: false, ready: true, accounts: [] }]));
+    return [...new Map([...holding, ...there].map((p) => [p.id, p])).values()];
+  });
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onAnnounce(() => void client.invalidateQueries());
@@ -202,7 +211,7 @@ test("a change that stops half way says that part of it was done", async () => {
 
 /** One person's statement as Nora gives it. */
 const says = (name: string, action: Action, more: Partial<StatementItem> = {}): StatementItem =>
-  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T00:00:00Z", in_force: true, ...more });
+  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T00:00:00Z", in_force: true, revision: "one", ...more });
 const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
 /** Nothing but these statements, by the place they stand on. */
 const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];
@@ -248,25 +257,28 @@ test("the rooms of one server stand together, however the answer orders them", a
 });
 
 test("many people are drawn a page at a time, and one can be found among all of them", async () => {
-  const many = Array.from({ length: 120 }, (_, i): Managed => ({ person: { id: `person-${i}`, name: `Person ${i}` }, suspended: false, ready: true, accounts: [] }));
+  const many = Array.from({ length: 120 }, (_, i): Known => ({ id: `person-${i}`, name: `Person ${i}`, suspended: false, ready: true, accounts: [] }));
   await open("people", { people: () => many, statements: only({}) });
   expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(50);
-  await press(button(box, "Show 70 more people"));
-  expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(100);
+  await press(button(box, "Show more people"));
+  await sees(() => expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(100));
   await find("person 119");
-  expect(souls()).toEqual(["Person 119"]);
+  await sees(() => expect(souls()).toEqual(["Person 119"]));
+  expect(row("Person 119").textContent).toContain("Nothing yet");
 });
 
+/** Nobody but those who hold something. */
+const alone = () => [];
 /** So many people, each with something in one room. */
 const crowd = (n: number) => Array.from({ length: n }, (_, i) => both(`Person ${String(i).padStart(3, "0")}`)).flat();
 
 test("of a great many people so many are read at a time, nobody moves meanwhile, and one not read yet is asked for by name", async () => {
-  const { asked } = await real({ statements: only({ "room-flat": crowd(120), "place-friends": [says("Person 119", "delegate")] }) });
+  const { asked } = await real({ people: alone, statements: only({ "room-flat": crowd(120), "place-friends": [says("Person 119", "delegate")] }) });
   const first = souls();
   expect(first).toHaveLength(50);
   // Whoever looks after it is said though their own row was not read yet.
   await sees(() => expect(box.querySelector(".top")!.textContent).toContain("Looked after by Person 119"));
-  expect(box.textContent).toContain("Only people who were given something are listed here");
+  expect(box.textContent).not.toContain("Only people who were given something");
   expect(asked.filter((url) => url.includes("cursor"))).toEqual([]);
   await find("person 119");
   await sees(() => expect(souls()).toEqual(["Person 119"]));
@@ -286,15 +298,15 @@ test("of a great many people so many are read at a time, nobody moves meanwhile,
 });
 
 test("that nobody has a name is said only once Nora has answered for that name", async () => {
-  let answer = () => {};
-  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("Person 11") ? new Promise((done) => { answer = () => done(null); }) : null));
+  const waiting: (() => void)[] = [];
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("Person 11") ? new Promise((done) => { waiting.push(() => done(null)); }) : null));
   await find("nobody");
   await sees(() => expect(said()).toEqual(["Nobody here has that name."]));
   await find("Person 11");
   // Until then those who were read already are looked through, and it is said that she is asked.
   expect([souls(), said()]).toEqual([[], ["Looking for that name…"]]);
   expect(button(box, "Show more people")).toBeUndefined();
-  await act(async () => answer());
+  await act(async () => waiting.forEach((answer) => answer()));
   await sees(() => expect(souls()).toHaveLength(10));
   expect(said()).toEqual([]);
 });
@@ -305,7 +317,7 @@ const missing = "Part of this list can't be read right now, so somebody may be m
 const notes = () => [...box.querySelectorAll(".blk > .note:not(.bad)")].map((p) => p.textContent);
 
 test("a name that is not found is not said to be nobody's where part of the list could not be read", async () => {
-  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("nobody") ? inPart() : null));
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("nobody") ? inPart() : null));
   expect(notes()).toEqual([]);
   await find("nobody");
   await sees(() => expect(notes()).toEqual([missing]));
@@ -314,7 +326,7 @@ test("a name that is not found is not said to be nobody's where part of the list
 
 test("where part of the list could not be read, nobody known from elsewhere is drawn as having nothing more", async () => {
   let part = false;
-  const { client } = await real({ places: under, statements: only({ [WORK.id]: [says("Somebody", "delegate")] }) }, (url) => (part && url.pathname === "/v1/management/subjects" && !url.searchParams.has("action") ? inPart() : null));
+  const { client } = await real({ people: alone, places: under, statements: only({ [WORK.id]: [says("Somebody", "delegate")] }) }, (url) => (part && url.pathname === "/v1/management/subjects" && !url.searchParams.has("action") ? inPart() : null));
   expect([souls(), notes()]).toEqual([["Somebody"], []]);
   part = true;
   await act(async () => client.invalidateQueries());
@@ -323,14 +335,14 @@ test("where part of the list could not be read, nobody known from elsewhere is d
 });
 
 test("a name that could not be asked for is not said to be nobody's", async () => {
-  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body ? new Response("", { status: 503 }) : null));
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body ? new Response("", { status: 503 }) : null));
   await find("Person 11");
   await sees(() => expect(box.querySelector(".blk .note.bad")).not.toBeNull());
   expect(said()).toEqual([]);
 });
 
 test("that no more of those with a name can be read is said once, where the button is", async () => {
-  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"cursor":"') ? new Response("", { status: 503 }) : null));
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"cursor":"') ? new Response("", { status: 503 }) : null));
   await find("person");
   await sees(() => expect(said()).toEqual([]));
   await press(button(box, "Show more people"));
@@ -345,10 +357,16 @@ test("where it cannot be read who looks after the unit, that is said", async () 
   expect(knots("Lin")[1]).toBe("talk");
 });
 
-test("whoever may only add people is not shown an empty board as if nobody were there", async () => {
-  await real({ places: (all) => all.map((p) => ({ ...p, actions: ["manage_members"] })) }, undefined, ".blk .note");
+test("whoever may only add people sees who is there and by which accounts, and nobody is said to have nothing", async () => {
+  await real({ places: (all) => all.map((p) => ({ ...p, actions: ["manage_members"] })) });
   expect(box.querySelector(".blk .note")!.textContent).toContain("shown only to those who decide it");
-  expect([box.querySelector(".reach"), box.textContent!.includes("Only people who were given something")]).toEqual([null, false]);
+  expect(souls()).toContain("Theo");
+  expect(box.querySelectorAll(".soul td, .soul.any")).toHaveLength(0);
+  expect(box.textContent).not.toContain("Nothing yet");
+  await press(row("Theo").querySelector("button"));
+  expect([...box.querySelectorAll(".accounts li")].map((li) => li.textContent)).toEqual(["theo_k", "Theo K.", "ends in 4127"]);
+  // What changed is not theirs to read either.
+  expect(box.querySelector(".person1")!.textContent).not.toContain("What changed");
 });
 
 test("a unit without a name is spoken of all the same", async () => {
@@ -361,7 +379,7 @@ test("a unit without a name is spoken of all the same", async () => {
 test("where the place to go on from is gone, that is said, and the next try begins again and goes on", async () => {
   // The last one of the first page holds nothing any more once the next page is asked for.
   let all = crowd(60);
-  const { asked } = await real({ statements: (_, at) => (at === "room-flat" ? all : []) });
+  const { asked } = await real({ people: alone, statements: (_, at) => (at === "room-flat" ? all : []) });
   all = all.filter((s) => s.subject !== "anyone" && s.subject.id !== "person-person 049");
   asked.length = 0;
   await press(button(box, "Show more people"));
@@ -386,15 +404,19 @@ test("nobody is drawn before what stands around the unit is read, for they may b
   expect(box.querySelector(".note.bad")).toBeNull();
 });
 
-test("somebody who may only have nothing yet is not drawn as that before all are read", async () => {
-  await open("people", { statements: only({ "room-flat": [...crowd(60), ...both("Tobias"), { ...says("x", "speak"), subject: "anyone" }] }) });
-  // Anyone is one of the first fifty, so there is room for one more.
-  expect(souls()).toHaveLength(49);
-  expect(souls().filter((name) => !name!.startsWith("Person"))).toEqual([]);
+test("somebody is drawn only when what stands for them is read too", async () => {
+  let answer = () => {};
+  await real({ statements: only({ "room-flat": [...crowd(60), ...both("Tobias"), { ...says("x", "speak"), subject: "anyone" }] }) }, (url) => (url.pathname.endsWith("/subjects") && url.searchParams.has("cursor") ? new Promise((done) => { answer = () => done(null); }) : null));
+  expect(souls()).toHaveLength(50);
+  expect(row("Jonas").textContent).toContain("Nothing yet");
   await press(button(box, "Show more people"));
+  // Anyone is one of the first fifty who hold something, so it is known as far as the forty-ninth.
+  await sees(() => expect(souls().at(-1)).toBe("Person 048"));
+  expect(souls()).not.toContain("Theo");
+  await act(async () => answer());
   await sees(() => expect(souls()).toContain("Tobias"));
   expect(knots("Tobias")[1]).toBe("talk");
-  expect(row("Jonas").textContent).toContain("Nothing yet");
+  expect(row("Theo").textContent).toContain("Nothing yet");
 });
 
 test("somebody shut out of a room who is let look there still may not talk, though they may in the rest of the server", async () => {
@@ -415,6 +437,13 @@ test("the more that was given around a room is what its line shows, and a deny o
   expect(line("Lin")).toEqual(["talk", "talk", "look+shut", "look+shut", "look+shut", "talk"]);
   expect(knots("Lin", "data-beneath")).toEqual([null, null, null, null, "true", null]);
   expect(row("Lin").querySelectorAll("td")[4]!.textContent).toBe("Talk, Shut out of talking only in all of Crag club, Talk in all of Friends");
+});
+
+test("nobody is said to be let in where all around it is shut, and of what is shut only in part the rest is said", async () => {
+  await open("people", { statements: only({ "place-friends": both("Jonas", { effect: "deny" }), "room-flat": [...both("Jonas"), ...both("Lin")], "place-crag": [says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
+  const told = async (name: string) => { await press(row(name).querySelector("button")); return [...box.querySelectorAll(".sum p")].map((p) => p.textContent); };
+  expect(await told("Jonas")).toEqual(["Given in Flat 12, but shut out of everything around.", "Shut out of all of Friends."]);
+  expect(await told("Lin")).toEqual(["Let in to talk and look in Flat 12.", "Let in to look in lifts.", "Shut out of talking in all of Crag club."]);
 });
 
 test("a deny of one of the two is said as that, is not drawn as a shut-out, and the other can still be denied", async () => {
@@ -512,11 +541,7 @@ test("what is not in force yet is marked wherever it reaches, and said", async (
 
 test("another unit has its own people, and takes nothing along that was begun in the first", async () => {
   const other: Place = { ...WORK, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
-  const { nora, manage } = await open("people", { places: (all) => [...all, other] });
-  await act(async () => root!.unmount());
-  const { managedPeople } = nora;
-  vi.spyOn(nora, "managedPeople").mockImplementation(async (within) => { const all = await managedPeople("place-friends"); return { ...all, payload: all.payload!.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.person.name)) }; });
-  await open();
+  const { manage } = await open("people", { places: (all) => [...all, other], people: (all, within) => all.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.name!)) });
   await press(row("You").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
   expect(button(box, "Give it up")).toBeDefined();
@@ -527,7 +552,7 @@ test("another unit has its own people, and takes nothing along that was begun in
 });
 
 test("a suspended person is said to be, and nothing of theirs is changed meanwhile", async () => {
-  await open("people", { people: (all) => all.map((m) => ({ ...m, suspended: m.person.name === "Jonas" })) });
+  await open("people", { people: (all) => all.map((m) => ({ ...m, suspended: m.name === "Jonas" })) });
   expect(row("Jonas").textContent).toContain("Suspended");
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelectorAll(".person1 [role=radio], .person1 [role=switch]")).toHaveLength(0);
@@ -606,7 +631,7 @@ test("what anyone may do in a room is said beside what stands for each person", 
 test("what anyone may do is not said of somebody it is denied or who is suspended, and is said not to be in force yet", async () => {
   const anyone = (action: Action, more: Partial<StatementItem> = {}): StatementItem => ({ ...says("x", action, more), subject: "anyone" });
   await open("people", {
-    people: (all) => all.map((m) => ({ ...m, suspended: m.person.name === "Lin" })),
+    people: (all) => all.map((m) => ({ ...m, suspended: m.name === "Lin" })),
     statements: only({ "place-friends": [anyone("speak")], "room-flat": [anyone("view", { in_force: false })], "room-kyoto": both("Jonas", { effect: "deny" }) }),
   });
   await press(row("Jonas").querySelector("button"));
@@ -638,12 +663,10 @@ test("what stands on the unit itself can be taken back though the workspace give
 });
 
 test("those a statement names are there though nobody can say who else is", async () => {
-  const { nora } = await open();
-  await act(async () => root!.unmount());
-  vi.spyOn(nora, "managedPeople").mockResolvedValue({ outcome: "unavailable", when: "2026-12-01T00:00:00Z", payload: null });
-  await open();
+  await open("people", { people: () => null });
   await sees(() => expect(box.querySelector(".note.bad")).not.toBeNull());
   expect(knots("Ravi")[0]).toBe("talk");
+  expect(box.textContent).toContain("Only people who were given something are listed here");
 });
 
 test("somebody Nora gives no name for is there all the same", async () => {
@@ -762,7 +785,7 @@ test("nobody is offered to give themselves a management action, not even one the
 test("what is about oneself is said to oneself", async () => {
   await open();
   await press(row("You").querySelector("button"));
-  expect(box.querySelector(".person1")!.textContent).toContain("Only you ever see them.");
+  expect(box.querySelector(".person1")!.textContent).toContain("In the portal they are shown to you alone.");
   await press(button(at("All of Friends"), "Shut out"));
   expect(at("All of Friends").textContent).toContain("This is about you. Nora stops answering you in all of Friends");
   expect(button(at("All of Friends"), "Shut yourself out")).toBeDefined();
@@ -772,9 +795,10 @@ test("where nothing can be changed yet that is said once, and a place reached fr
   await real({ statements: only({ "place-crag": both("Jonas") }) });
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelectorAll(".person1 > .unserved")).toHaveLength(1);
-  expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("!!!member remove @name");
+  expect(box.querySelector(".person1 > .unserved")!.textContent).not.toContain("!!!");
+  // The words that do it stand once on the page, that which takes it back among them.
+  expect([...box.querySelectorAll(".tell > [lang=en]")].map((l) => l.textContent)).toEqual(["!!!member register @name", "!!!member add @name", "!!!member remove @name"]);
   expect(["lifts", "Flat 12"].map((place) => at(place).querySelector(".st")!.textContent)).toEqual(["Not set here", "Nothing given"]);
-  expect([box.querySelector(".changes"), box.textContent!.includes("What changed")]).toEqual([null, false]);
 });
 
 test("rooms of the same name in two servers are told apart", async () => {
@@ -797,6 +821,7 @@ test("a mark is explained where it is drawn, and a name that is looked for is al
   await real({ statements: only({ "place-friends": both("Bo", { effect: "deny" }), "room-flat": [...both("Bo"), ...crowd(60)] }) });
   expect(box.querySelector(".manage-legend ul")!.textContent).toContain("Given, but shut out of all around it");
   expect(box.querySelector(".manage-legend ul")!.textContent).not.toContain("Looks after it");
+  expect(box.querySelector(".manage-legend ul")!.textContent).not.toContain("Given for all of it");
   expect(box.querySelector(".soul.any")).not.toBeNull();
   await find("bo");
   await sees(() => expect(souls()).toEqual(["Bo"]));
@@ -817,13 +842,13 @@ test("what changed for somebody is told newest first, a few at a time, what was 
   await press(row("Mei").querySelector("button"));
   const lines = () => [...box.querySelectorAll(".changes li")].map((li) => li.textContent);
   await sees(() => expect(lines()).toHaveLength(5));
-  expect(lines()[0]).toContain("Taken back: TalkFlat 12, by Theo");
-  expect(lines()[3]).toContain("Taken back: Add peopleAll of Friends, by you");
+  expect(lines()[0]).toContain("Taken back: TalkFlat 12, Tue");
+  expect(lines()[3]).toContain("Taken back: Add peopleAll of Friends, ");
   await press(button(box, "Show earlier"));
   expect(lines()).toHaveLength(8);
   expect(lines().filter((line) => line!.includes("from the member list"))).toHaveLength(1);
   await press(button(at("lifts"), "Look"));
-  await sees(() => expect(lines()[0]).toContain("Given: Looklifts, by you"));
+  await sees(() => expect(lines()[0]).toContain("Given: Looklifts, "));
 });
 
 test("a row pressed at the end of the board brings the beginning of its person into sight, and stays there itself", async () => {
@@ -853,7 +878,7 @@ test("a row pressed at the end of the board brings the beginning of its person i
 test("what a search found is asked for again as well while it is not in force yet", async () => {
   const every = setInterval;
   let settled = false;
-  await real({ statements: only({ "room-flat": crowd(60) }) }, (_, body) => (body.includes("Theo") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.subjects", complete: true, failed: [] }, scope: null, trace: null, payload: { items: [{ subject: { id: "person-theo", name: "Theo" }, statements: both("Theo", { in_force: settled }).map(({ subject: _s, ...s }) => ({ ...s, resource: "room-flat" })) }], order: "anyone,name,id", complete: true, next_cursor: null } }), { headers: { "Content-Type": "application/json" } }) : null));
+  await real({ statements: only({ "room-flat": crowd(60) }) }, (_, body) => (body.includes("Theo") && body.includes("subjects") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.subjects", complete: true, failed: [] }, scope: null, trace: null, payload: { items: [{ subject: { id: "person-theo", name: "Theo" }, statements: both("Theo", { in_force: settled }).map(({ subject: _s, ...s }) => ({ ...s, resource: "room-flat" })) }], order: "anyone,name,id", complete: true, next_cursor: null } }), { headers: { "Content-Type": "application/json" } }) : null));
   vi.stubGlobal("setInterval", (does: () => void, ms: number) => every(does, ms / 40));
   await find("Theo");
   await sees(() => expect(knots("Theo", "data-pending")[1]).toBe("true"));
@@ -884,4 +909,101 @@ test("after one's own management action is given up the focus is on one's own ro
 test("the key is explained only where a row has one", async () => {
   await open("people", { statements: only({ "room-flat": [...both("Jonas"), says("Jonas", "delegate")] }) });
   expect([box.querySelector(".soul b svg"), box.querySelector(".manage-legend")!.textContent!.includes("Looks after it")]).toEqual([null, false]);
+});
+
+/** What Nora tells of what changed, from the newest back. */
+const changed = (all: Partial<Change>[], next_cursor: string | null = null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.changes", complete: true }, scope: null, trace: null, payload: {
+  items: all.map((c) => ({ kind: "given", resource: "room-flat", subject: { id: "person-jonas", name: "Jonas" }, action: "speak", effect: "allow", source: { kind: "authored", resource: null }, changed_at: "2026-11-01T09:00:00Z", changed_by: null, ...c })), order: "changed_at desc", complete: true, next_cursor,
+} }), { headers: { "Content-Type": "application/json" } });
+const lines = () => [...box.querySelectorAll(".changes li")].map((li) => li.textContent);
+
+test("what was taken back at once is one change though its times are a little apart, and nobody is named who is not known", async () => {
+  await real({}, (url) => (url.pathname.endsWith("/changes") ? changed([
+    { kind: "taken_back", changed_at: "2026-11-02T09:00:00.420Z" }, { kind: "taken_back", action: "view", changed_at: "2026-11-02T09:00:00.150Z" },
+    { kind: "given", changed_at: "2026-11-01T09:00:00Z", changed_by: { id: "person-theo", name: "Theo" } }, { kind: "given", action: "view", changed_at: "2026-11-01T08:00:00Z", changed_by: { id: "person-theo", name: "Theo" } },
+    { kind: "taken_back", source: { kind: "member_list", resource: null }, changed_at: "2026-10-01T08:00:00Z" },
+  ]) : null));
+  await press(row("Jonas").querySelector("button"));
+  await sees(() => expect(lines()).toHaveLength(4));
+  expect(lines()[0]).toMatch(/^Taken back: TalkFlat 12, (2 Nov|Nov 2)$/);
+  expect(lines()[1]).toContain("Given: TalkFlat 12, by Theo");
+  expect(lines()[3]).toContain("No longer given: TalkFlat 12, from the member list");
+});
+
+test("the changes beyond the first page are read when they are asked for, and one that goes on there is not told by half", async () => {
+  await real({}, (url) => (!url.pathname.endsWith("/changes") ? null : url.searchParams.has("cursor") ? changed([{ action: "speak", changed_at: "2026-10-01T09:00:00Z" }]) : changed([{ kind: "taken_back" }, { action: "view", changed_at: "2026-10-01T09:00:00Z" }], "on")));
+  await press(row("Jonas").querySelector("button"));
+  await sees(() => expect(lines()).toHaveLength(1));
+  await press(button(box, "Show earlier"));
+  await sees(() => expect(lines()).toHaveLength(2));
+  expect(lines()[1]).toContain("Given: Talk");
+  expect(button(box, "Show earlier")).toBeUndefined();
+});
+
+test("that changes cannot be read is said, and not that there are none", async () => {
+  await real({}, (url) => (url.pathname.endsWith("/changes") ? new Response("", { status: 503 }) : null));
+  await press(row("Jonas").querySelector("button"));
+  await sees(() => expect(box.querySelector(".person1 .note.bad")!.textContent).toContain("What changed can't be read right now."));
+  expect(box.textContent).not.toContain("No changes to show");
+});
+
+test("that it is not known who has a passkey is said, and never as a no", async () => {
+  await real({}, async (url) => {
+    if (!url.pathname.endsWith("/people")) return null;
+    const { sampleFetch } = await import("../api/sample/fetch");
+    const said = (await (await sampleFetch(new Request(url))).json()) as { from: object; payload: { items: Known[] } };
+    return new Response(JSON.stringify({ ...said, from: { ...said.from, complete: false, failed: ["people.proofs"] }, payload: { ...said.payload, items: said.payload.items.map((p) => ({ ...p, ready: null })) } }), { headers: { "Content-Type": "application/json" } });
+  });
+  expect(box.textContent).toContain("Who has a passkey or a second factor can't be told right now.");
+  await press(row("Jonas").querySelector("button"));
+  expect(box.textContent).not.toContain("Jonas needs a passkey");
+});
+
+test("whoever loses what they looked after while the page is open is told so", async () => {
+  let mine = true;
+  const { client } = await real({ places: (all) => (mine ? all : []) });
+  mine = false;
+  await act(async () => void client.invalidateQueries({ queryKey: ["managed", "people"] }));
+  await sees(() => expect(box.textContent).toContain("You don't look after Friends any more."));
+  expect([box.querySelector(".reach"), box.querySelector(".tabs")]).toEqual([null, null]);
+});
+
+test("where Nora knows nobody yet, that is said", async () => {
+  await real({ people: alone, statements: only({}) });
+  await sees(() => expect(said()).toEqual(["Nobody that Nora knows is here yet."]));
+});
+
+/** One page of a list as Nora gives it. */
+const page = (items: object[], next_cursor: string | null = null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management", complete: true }, scope: null, trace: null, payload: { items, order: "name,id", complete: true, next_cursor } }), { headers: { "Content-Type": "application/json" } });
+const down = () => new Response("", { status: 503 });
+const unread = () => [...box.querySelectorAll(".blk .note.bad span")].map((s) => s.textContent);
+
+test("that nobody has a name is not said where only those who hold something could be looked through", async () => {
+  await real({ people: alone, statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"people"') ? down() : null));
+  await find("nobody");
+  await sees(() => expect(unread()).toEqual(["People can't be read right now."]));
+  expect(said()).toEqual([]);
+});
+
+test("nor where it can't be read who is there at all", async () => {
+  await real({ statements: only({ "room-flat": crowd(20) }) }, (url) => (url.pathname.endsWith("/people") ? down() : null));
+  await find("nobody");
+  await sees(() => expect(souls()).toEqual([]));
+  expect([said(), unread()]).toEqual([[], ["People can't be read right now."]]);
+});
+
+test("nobody is drawn as having nothing because of somebody who came to be there between the two reads", async () => {
+  const who = (name: string) => ({ id: `person-${name.toLowerCase()}`, name }), talks = (name: string) => ({ subject: who(name), statements: both(name).map(({ subject: _, ...s }) => ({ ...s, resource: "room-flat" })) });
+  let fails = true;
+  await real({}, (url) => {
+    if (url.pathname.endsWith("/people")) return page(url.searchParams.has("cursor") ? [] : ["Ana", "Cleo", "Dora"].map((name) => ({ ...who(name), suspended: false, ready: true, accounts: [] })), url.searchParams.has("cursor") ? null : "on");
+    if (!url.pathname.endsWith("/subjects") || url.searchParams.has("action")) return null;
+    if (url.searchParams.has("cursor")) return fails ? down() : page([talks("Cleo")]);
+    return page([talks("Ana"), talks("bea")], "on");
+  });
+  expect(souls()).toEqual(["Ana"]);
+  fails = false;
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls().slice(0, 3)).toEqual(["Ana", "Cleo", "Dora"]));
+  expect(knots("Cleo")[1]).toBe("talk");
 });

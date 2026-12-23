@@ -86,11 +86,18 @@ def _card(**kw: Any) -> SummonsCard:
     )
 
 
+def _relay() -> _Explode:
+    """A relay whose one setting a registry may read while it is built, and nothing else."""
+    relay = _Explode("relay")
+    relay.drafts = None
+    return relay
+
+
 def _registry(*, content_checks: bool = True) -> ToolRegistry:
     return ToolRegistry(
         content_checks=content_checks,
         rooms=_Explode("room directory"),
-        relay=_Explode("relay"), mobility=_Explode("mobility store"),
+        relay=_relay(), mobility=_Explode("mobility store"),
     )
 
 

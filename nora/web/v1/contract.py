@@ -36,8 +36,21 @@ from .envelope import (
 from .envelope import (
     register_schema_defs as _register_defs,
 )
-from .operations import OperationRoute, add_operation_paths
+from .operations import OperationRoute, add_operation_paths, close_operation_kind_names
+from .reports import ReportRoute, add_report_paths
+from .responses import FRESH_PROOF_PROPERTIES
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
+
+_STEP_REFUSED: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "error": {
+            "type": "string", "enum": ["forbidden", "refused", "fresh_proof_required"],
+        },
+        **FRESH_PROOF_PROPERTIES,
+    },
+    "required": ["error"],
+}
 
 
 def _query_parameters(
@@ -180,6 +193,10 @@ def _sign_in_responses(
         "403": {
             "description": "Request origin refused.",
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        } if not step.needs_session else {
+            "description": "The origin or what was shown was refused, or fresh proof is "
+            "missing and `steps` names each that would do.",
+            "content": {"application/json": {"schema": _STEP_REFUSED}},
         },
         "413": {
             "description": "Request body too large.",
@@ -193,6 +210,30 @@ def _sign_in_responses(
     if step.success_status == 200:
         responses["401"] = _UNAUTHORIZED
     return responses
+
+
+def _add_sign_in_paths(
+    paths: dict[str, Any], schemas: dict[str, Any], sign_in_steps: Sequence[SignInStep[Any, Any]],
+) -> None:
+    for step in sign_in_steps:
+        req_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.request", step.request_type,
+        )
+        resp_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.response", step.response_type,
+        )
+        paths[step.path] = {
+            "post": {
+                "operationId": f"sign_in_{step.step.value}",
+                "x-nora-kind": "sign_in_step",
+                "x-nora-step": step.step.value,
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": req_ref}},
+                },
+                "responses": _sign_in_responses(step, resp_ref),
+            },
+        }
 
 
 def _add_sub_collection_paths(
@@ -309,6 +350,7 @@ def build_contract_document(
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
+    reports: Sequence[ReportRoute] = (),
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
     schemas: dict[str, Any] = {}
@@ -392,27 +434,9 @@ def build_contract_document(
     _add_contract_query_paths(paths, schemas, query_routes)
     add_operation_paths(paths, schemas, operations)
 
-    for step in sign_in_steps:
-        req_ref = _register_envelope_schema(
-            schemas, f"sign_in.{step.step.value}.request", step.request_type,
-        )
-        resp_ref = _register_envelope_schema(
-            schemas, f"sign_in.{step.step.value}.response", step.response_type,
-        )
-        paths[step.path] = {
-            "post": {
-                "operationId": f"sign_in_{step.step.value}",
-                "x-nora-kind": "sign_in_step",
-                "x-nora-step": step.step.value,
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": req_ref}},
-                },
-                "responses": _sign_in_responses(step, resp_ref),
-            },
-        }
-
+    _add_sign_in_paths(paths, schemas, sign_in_steps)
     add_blob_paths(paths, schemas, blobs)
+    add_report_paths(paths, schemas, reports)
     if changes is not None:
         add_changes_path(paths, schemas, changes)
 
@@ -420,5 +444,5 @@ def build_contract_document(
         "openapi": "3.1.0",
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
-        "components": {"schemas": schemas},
+        "components": {"schemas": close_operation_kind_names(schemas, operations)},
     }

@@ -89,7 +89,6 @@ async def test_the_composed_reload_is_recorded_before_it_is_live(running, cfg):
     assert content_sha256(text) in shas
 
 
-@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
     cfg, monkeypatch, tmp_path, caplog,
 ):

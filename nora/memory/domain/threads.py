@@ -12,7 +12,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
-from nora.memory.domain.conditions import IdentityEvent, decode_condition
+from nora.memory.domain.conditions import IdentityEvent, awaited_person, decode_condition
+from nora.memory.domain.operations import StopRefusal
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
@@ -76,6 +77,21 @@ def was_anchor(
         if other.state == "ended" and (other_end is None or other_end > end):
             return False
     return True
+
+
+def stop_refusal(row: GraphRow, viewer_ids: frozenset[str]) -> StopRefusal | None:
+    """Why the viewer may not stop the thread this row anchors, or None when they may: what is
+    owed to them alone, or an alert that waits for their own acts, whoever asked for it. A
+    situation is owed to nobody, and what Nora owes herself to no person."""
+    if not is_open(row):
+        return "already_ended"
+    if row.kind == "intention" and awaited_person(
+            (row.image or {}).get("trigger")) in viewer_ids:
+        return None
+    owed = _text(row.image, "owed_to") if row.kind == "intention" else None
+    if owed is None or owed == "nora":
+        return "owed_to_no_one_person"
+    return None if owed in viewer_ids else "owed_to_someone_else"
 
 
 def due_at(row: GraphRow, now: datetime) -> datetime | None:

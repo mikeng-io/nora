@@ -7,6 +7,7 @@ import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { useNear } from "../blocks/shared";
 import { t } from "../i18n";
+import { First } from "../shell/First";
 import { Cut, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
@@ -55,7 +56,8 @@ function Documents({ state }: { state: "active" | "archived" }) {
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
       {list.isPending && <Waiting what={t("read.documents")} like="leaves" />}
-      {pages && items.length === 0 && !partly && <Nothing>{t(query ? "documents.noneFound" : state === "archived" ? "documents.noneArchived" : "documents.none")}</Nothing>}
+      {pages && items.length === 0 && !partly && (query || state === "archived" ? <Nothing>{t(query ? "documents.noneFound" : "documents.noneArchived")}</Nothing>
+        : <First of="documents" title="documents.none"><p className="soft">{t("documents.noneBrings")}</p></First>)}
       <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
       {partly && <p className="small soft">{t("read.partly")}</p>}
       {query && found.hasNextPage && <button type="button" className="b further" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{t("documents.further")}</button>}
@@ -79,7 +81,7 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
 
 function Files() {
   return (
-    <Held read={useQuery(q.files)} what={t("read.files")} none={t("files.none")}>{({ items }) => (
+    <Held read={useQuery(q.files)} what={t("read.files")} none={<First of="files" title="files.none"><p className="soft">{t("files.noneBrings")}</p></First>}>{({ items }) => (
       <ul className="list">
         {items.map((f) => {
           const { icon: Icon, name } = KIND[kindOf(f.media_type)];

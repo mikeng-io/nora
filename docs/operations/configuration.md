@@ -94,8 +94,9 @@ in private `secret.toml` as shown in the example.
 
 `[identity.managed] fresh_proof_seconds` (default 300, from 30 to 900) is how
 recent a person's [fresh proof](../design/web/sign-in.md#fresh-proof) must be before
-a management act. Kratos records when each proof in a session was made; a person
-with a second factor or a passkey must have used it within that window.
+a management act. Kratos records when each proof in a session was made, and Nora when one was
+given again within it; a person with a second factor or a passkey must have used it within that
+window.
 
 Before rolling back to a release that predates this key, set it to false, apply
 with the current wrapper to remove the Ory containers and network, and then
@@ -198,24 +199,37 @@ API door on its own from the same image. It is off unless `enabled = true`. The
 command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting.
+refusal names the setting. The portal's pages reach the door through
+[the server of their files](../../deploy/portal/README.md).
 
 | key | default | meaning |
 |---|---|---|
 | `enabled` | `false` | whether the command serves the door |
 | `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
+| `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
+| `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 
-It holds at most `pool_size + 7` database connections: the requests' pool, four
-for recording that a sign-in code was asked for, and one each for the change
+It holds at most `pool_size + 10` database connections: the requests' pool, four
+for recording that a sign-in code was asked for, three for the locks of people whose
+passkeys or choices are being changed, and one each for the change
 stream's listener, readiness and the lock an account change holds. It runs no migration: it
 is ready only while its database's schema is not behind its image, and Kratos
 (admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
 anyone at its root and name nothing; while it is not ready, every other request is
 unavailable. Policy and identity reload as they do in Nora. It records the circle
 audiences it serves, as Nora does. It keeps metrics but does not serve them.
+
+Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
+span for each, named by its route. A span holds the method, the route's template, the
+status, the time and the door's own address, and nothing the caller sent: no header,
+query, id, body or person. What a request asks of the database, Kratos and Keto stands
+under it, without values. The door joins no trace a caller names. `/live`, `/ready` and
+requests refused while it is not ready have no span. The span of a file or of the live
+stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
+make a stop up to 6 s longer, after the port is closed.
 
 While `[media.recognition]` is enabled the door asks the face recogniser itself about a
 picture somebody opened, at the same `url`, so its process must reach that address: in
@@ -231,6 +245,12 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
+  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
+  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
+  first. The door gives Kratos the accounts itself, at its start and every minute.
+- **Passkeys.** They are offered while the deployment's Kratos has them switched on for
+  `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
   runner answers it. Every Nora runs these turns; no setting turns them off. They
   need a primary unit in the policy, and without one a message is unavailable and
@@ -240,6 +260,36 @@ settings. It records and she acts:
   `waiting`, and she answers it when she is back. If she is killed in the middle of
   an answer, it reads `working` until her lease on it ends (`[bridges]
   lease_seconds`), and then it is answered.
+
+- **Cards.** With `[cards] enabled = true`, Nora can put a [card](../design/web/cards.md)
+  beside her words in the portal. It is off by default and needs `[api.public]` enabled.
+  Off, her tools and instructions are unchanged, and the door still shows the cards of
+  earlier lines. A place on a card is looked up through `[route]`; without it, a card
+  that names one is left out and her words go alone.
+- **Offers.** With `[cards] enabled = true`, Nora can put a choice to people of a room,
+  and the door takes their picks. The door records a pick itself; the Nora that is
+  running ends the intention once everyone asked has picked.
+- **Drafts.** With `[cards] enabled = true`, Nora can propose the words for another
+  room, the door serves them to the person who asked, and the Nora that is running
+  sends them once that person approves. It is off by default and needs `[api.public]`
+  enabled: without the door nobody could approve one. Off, she has neither tool, her
+  other tools and instructions are unchanged, and the door still shows a person their
+  earlier drafts but takes no approval. A draft waits 24 hours; an approved one that
+  has not left within 10 minutes is reported as not sent. While it is on, a draft
+  is removed 30 days after it ended.
+
+**Crash reports of the web app** go to Sentry only when `[obs.errors]` has both
+`enabled = true` and `page_faults = true`, and the variable its `dsn_env` names
+resolves for the door. All of it is off by default. The web app sends a report to the
+door either way and gets the same answer; while this is off, the door lets it go. What
+goes to Sentry is the kind of error, how it was noticed, the file, line and column in
+the web app's own code, the page's pattern without the record it showed, the version,
+the browser and its major version, the language, whether the device was online, and
+`environment`. Who sent it, their address and their browser's own line do not, nor the
+host's name. Sentry sees the connection come from Nora, and each report tells it not to
+put that address in the event. At most 30 wait to be sent: more are dropped, and so is
+what is left one second into a stop. This switches on no error reporting for the door
+itself.
 
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.
@@ -266,15 +316,75 @@ What it does not do:
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder. With
   [`region`](#files-in-amazon-s3), a door without the media key or an AWS sign-in does not start.
-- A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door logs it when the
-  policy first names a server, at start or on a reload.
-- It has no client sign-in.
+- It never lists a Discord server's channels itself. It takes them from the database,
+  where a running Nora stores them and says when she last read them whole. While that is
+  under a minute old the door serves the server's rooms, and a channel added, renamed or
+  removed shows within about 15 seconds, or 25 while the bridge hangs on another server,
+  and never later than a minute after the bridge last read the old one. Without it, as when Nora or her bridge has been
+  down for a minute, every read that needs rooms answers unavailable, for every platform,
+  until she lists the server again; the log says so once, naming no server.
 
-Run exactly one of these processes. Locks on an operation's identity and the
-count of grant writes are kept in one process, so with a second door, or a Nora
-writing beside it, the same operation id can be taken twice across the two, and a
-change of access made in Nora can show here up to a minute late.
+Run exactly one of these processes. Locks on an operation's identity are kept in
+one process, so with a second door, or a Nora writing beside it, the same operation
+id can be taken twice across the two, and a change of access made in Nora can show
+here up to a minute late.
+
+### Telling a device that Nora wrote
+
+A person can let a browser tell them that Nora wrote to the portal while they are not looking
+([how it works](../design/web/chat.md#notifications)). It is off until you turn it on:
+
+1. Run `nora auth notifications` on the host. It prints a key pair once and stores nothing.
+2. Put the public key in `config.toml`, and the private key in `secret.toml` as
+   `NORA_NOTIFICATIONS_KEY`:
+
+   ```toml
+   [api.notifications]
+   enabled = true
+   public_key = "<the public key>"
+   private_key_env = "NORA_NOTIFICATIONS_KEY"
+   ```
+
+3. Restart Nora and the public door. The deployment's check refuses a private key that is
+   missing or does not belong to the public one. A Nora that starts with one all the same says
+   so once in her log, tells no device and forgets none. The check and the start both refuse
+   notifications without `[identity] backend = "managed"`, or with an `[api.public] portal_origin`
+   that is not `https`.
+
+**What leaves the installation.** Every browser has a push service that its maker runs, such as
+Google's, Mozilla's or Apple's. That service learns that this device got a notice from your
+portal's address, and when. The notice itself is empty: no word, name, room or count.
+
+Nora sends, never the door, so the machine she runs on must reach those services over `https`.
+She connects to public addresses only and follows no redirect. A new key pair ends every
+registration, and each person turns notifications on again. A line older than an hour is not told
+any more, so turning notifications off and on, or a long stop, rings nobody for old lines.
+
+### Client sign-ins
+
+They are off, and no installed release carries the issuer, Ory Hydra, yet. A door with
+them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
+as unavailable and names no issuer.
+
+They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
+admin address; the door does not start with one of the two alone. Give Nora the same file:
+suspending a person, unlinking an account or merging two people ends their client sign-ins
+at once, Hydra away or not, and with `hydra_admin_url` she then clears them from Hydra,
+trying again every `[identity.onboarding] retry_seconds` until it is done. The log says how
+many are still owed. The door is ready without Hydra: only a client's token, the list and
+`end_session` for a client sign-in are then `unavailable`, and `end_session` can be sent
+again once Hydra is back.
+
+- `url` is what every token names as its audience. Changing it ends the use of every token
+  issued before, and they stay in the list until they are ended.
+- Hydra's `urls.self.issuer` is `issuer_url`. Its `urls.login`, `urls.consent`,
+  `urls.device.verification` and `urls.device.success` are the portal's pages
+  `/sign-in/issuer/login`, `consent`, `code` and `approved`, as in
+  `deploy/ory/hydra/hydra.dev.yaml`, and its admin address is reached by Nora and the door
+  only.
+- An access token lives an hour, Hydra's default. The door refuses one that lives longer.
+- The door answers `GET /.well-known/oauth-protected-resource`, by which a client given only
+  `url` finds the issuer. The proxy in front must let that path through to the door.
 
 ### What the status read shows
 
@@ -445,14 +555,17 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
 
 What the role needs, and nothing else:
 
-- `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on
-  what is in it. Without `ListBucket` the start is refused, and a file that is missing could
-  not be told from one that is refused.
+- `s3:ListBucket` and `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`,
+  `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on what is in it. Without
+  `ListBucket` the start is refused, and a file that is missing could not be told from one that
+  is refused. The two about multipart uploads clear what was left of a file that never came
+  whole; without them that step fails, is told in the log, and the rest of the cleaning goes on.
 - The condition `aws:ResourceAccount` with your account's number on each of them, so that a
   bucket of the same name in somebody else's account is never used.
 
-The public door only reads, so its own role can be `s3:ListBucket` and `s3:GetObject` alone.
-Give nobody else the right to write or delete, and keep these roles away from anything that runs
+The public door reads files and takes in what people send in the portal, so its own role needs
+only `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:AbortMultipartUpload`; it deletes
+nothing. Give nobody else the right to write or delete, and keep these roles away from anything that runs
 code you do not trust.
 
 What the bucket needs:
@@ -507,6 +620,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | transport, alert, social and voice bridges; the platform bridges' /v1 bearer (API_TOKEN is the canonical name, TOKEN is the fallback) | authenticated non-send bridge read |
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
 | each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
+| NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
 | TELEGRAM_BOT_TOKEN | credentials | telegram-bridge only: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |

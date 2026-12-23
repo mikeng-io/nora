@@ -67,7 +67,7 @@ from tests.integration.subject.test_eval_replay_checkpoint import (
 )
 from tests.integration.subject.test_eval_saved_database import _db_exists, _saved_runner
 
-pytestmark = pytest.mark.fresh_database
+pytestmark = pytest.mark.own_postgres  # compares the server's list of eval databases
 
 
 @pytest.fixture(autouse=True)

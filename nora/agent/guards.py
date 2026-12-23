@@ -11,7 +11,8 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
-from ..domain.audience import ONE_TIME_CODE
+from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
+from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -23,9 +24,9 @@ from ..domain.models import (
     TranscriptRow,
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
-from ..memory import ActRefused
+from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, internal_span, scan_reply
+from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -46,6 +47,7 @@ from .tool_hooks import (
 from .tool_hooks import (
     unknown_arguments_veto as unknown_arguments_veto,
 )
+from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
 
@@ -132,6 +134,7 @@ class Deliverer(PollActs):
         self._polled = False
         self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
@@ -197,9 +200,10 @@ class Deliverer(PollActs):
         return self._attempts >= self._message_cap
 
     def _log_failure(self, event: str, error: Exception) -> None:
-        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge
+        notice = self._audience in NOTICE_AUDIENCES  # an error may quote the row with its text
         log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
-                  type(error).__name__, exc_info=None if otp else error)
+                  type(error).__name__, exc_info=None if notice else error)
 
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""
@@ -210,6 +214,19 @@ class Deliverer(PollActs):
         except Exception:                  # decoration is never fatal
             log.exception("compose raised (tag=%s); sending plain text", self._tag_id)
             return Outbound(styled)
+
+    async def _withheld(self, text: str) -> bool:
+        """Whether this send may not go now: held for publication, or its matter was stopped."""
+        try:
+            allowed = (await self._send_permitted() if callable(self._send_permitted)
+                       else self._send_permitted)
+        except ActRefused as refusal:
+            self._last_outcome = str(refusal)
+            return True
+        if not allowed:
+            self._held_texts.append(text)
+            self._last_outcome = "held"
+        return not allowed
 
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
@@ -236,12 +253,34 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = failure
             return False
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            self._held_texts.append("\n".join(texts))
-            self._last_outcome = "held"
-            return False
-        return True
+        return not await self._withheld("\n".join(texts))
+
+    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
+        its own whatever is wrong with the text, then with the text as it leaves. A text at fault
+        itself is `deliver`'s."""
+        def fault(written: str, drawn: str) -> str:
+            if self._leak.check(written) or self._leak.check(drawn):
+                return "doctrine_leak"
+            return internal_span(written, drawn=drawn) or next(
+                (k for f in (written, drawn)
+                 if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
+
+        card = card_texts(spec)
+        if any(self._links.scrub(form) != form for form in card):
+            return "document_link"
+        # The portal withholds positions from what it shows, whatever the content checks say.
+        found = fault(*card) or ("coordinate" if has_position(card_lines(spec)) else "")
+        if not found:
+            text = self._links.scrub(text)
+            plain = render_markdown(text).text
+            if not fault(text, plain):
+                found = fault(f"{text}\n{card[0]}", f"{plain}\n{card[1]}")
+        if found == "doctrine_leak":
+            self._metrics.inc("nora_leak_blocks_total")
+        elif found:
+            self._metrics.inc("nora_egress_blocks_total", kind=found)
+        return found
 
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
@@ -249,7 +288,7 @@ class Deliverer(PollActs):
         if not await self._admit((emoji,)):
             return False
         self._attempts += 1
-        ok = False
+        ok = withdrawn = False
         supported = True
         try:
             await self._on_delivered.prepare_reaction()
@@ -267,10 +306,15 @@ class Deliverer(PollActs):
             )
             if result is not None:
                 ok, supported = result.ok, result.supported
+        except ActRefused as refusal:
+            withdrawn = str(refusal) == STOPPED
         except Exception:
             log.exception("reaction failed (tag=%s)", self._tag_id)
         finally:
             self._on_delivered.finish_reaction(ok=ok)
+        if withdrawn:
+            self._last_outcome = STOPPED
+            return False
         status = "sent" if ok else "failed" if supported else "unsupported"
         self._last_outcome = "sent" if ok else "send_failed" if supported else "unsupported"
         self._metrics.inc("nora_reactions_total", phase="reply", status=status,
@@ -301,6 +345,14 @@ class Deliverer(PollActs):
             log.exception("reaction audit failed (tag=%s)", self._tag_id)
         self._on_delivered.settle()
         return True
+
+    def _settled(self, result: SendResult, *, answers: bool) -> bool:
+        """The send has its outcome; an answer that may have arrived stands for unsent words."""
+        self.send_unresolved -= 1
+        arrived = result.ok or getattr(result, "uncertain", False)
+        if self.unsent is not None and answers and arrived:
+            self.unsent.answered()
+        return result.ok
 
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
@@ -390,14 +442,9 @@ class Deliverer(PollActs):
             return False
 
         # Apply the last-inch send decision before auditing or reaching the wire.
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            log.info(
-                "send held for publication (tag=%s, %d chars)",
-                self._tag_id, len(styled.text),
-            )
-            self._held_texts.append(styled.text)
-            self._last_outcome = "held"
+        if await self._withheld(styled.text):
+            log.info("send withheld: %s (tag=%s, %d chars)",
+                     self._last_outcome, self._tag_id, len(styled.text))
             return False
 
         self._attempts += 1
@@ -418,9 +465,9 @@ class Deliverer(PollActs):
                  **({} if record_metadata is None else dict(record_metadata))},
             media_blobs=media_blobs,
         )
-        # In a portal room her line is the delivery: written once, sent, never left pending.
-        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1, fulfils,
-                           bool(attachments)) if self._target.platform == PORTAL else None)
+        line = (await PortalLine.of(self._store, self._adapter, row, self._attempts - 1, fulfils,
+                                    attachments, outbound.text)
+                if self._target.platform == PORTAL else None)
         try:                                                   # record-first
             row_id = line.row_id if line else await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
@@ -453,12 +500,12 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                otp = self._audience == ONE_TIME_CODE
+                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
                 result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
+                    "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
+                    self._target, self._tag_id.removeprefix("otp-"),
+                    self._attempts - 1, send, from_pass=turn, fulfils=fulfils and turn,
+                    author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:
@@ -473,7 +520,8 @@ class Deliverer(PollActs):
                 await self._store.set_delivery_outcome(
                     row_id=row_id,
                     status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                            if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
+                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
                     ts=result.timestamp,          # the platform's stamp, not ours
                     # Save a handle for edits, reactions and quotes only on confirmed sends
                     # because failures and uncertain sends cannot establish an ID.
@@ -503,7 +551,7 @@ class Deliverer(PollActs):
                 "nora_silent_failures_total", reason="send_uncertain",
                 platform=self._target.platform, audience=self._audience,
             )
-        else:
+        elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
             self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
             self._metrics.inc(
                 "nora_silent_failures_total", reason="send_failed",
@@ -520,5 +568,4 @@ class Deliverer(PollActs):
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )
-        self.send_unresolved -= 1
-        return result.ok
+        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))

@@ -8,12 +8,13 @@ audience decides who is told.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, get_args
 
+from nora.domain.access_contract import Action, ResourceAddress
 from nora.domain.api import ContractName
 
 CHANGES_CHANNEL = "nora_changes"
@@ -52,8 +53,14 @@ FilesCollection = Literal["documents", "revisions"]
 PostsCollection = Literal["media"]
 ReferencesCollection = Literal["references"]
 LinesCollection = Literal["messages"]
+DraftsCollection = Literal["drafts"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
+PlacesCollection = Literal["places"]
+ManagementCollection = Literal[
+    "identities", "rooms", "accounts", "links", "proofs", "notified-devices", "client-sign-ins",
+    "resources", "statements", "subjects", "people",
+]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000
@@ -67,8 +74,42 @@ class ChangeFeed(StrEnum):
     POSTS = "files.media"
     REFERENCES = "files.references"
     LINES = ContractName.GRAPH.value
+    DRAFTS = "graph.drafts"
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
+    PLACES = ContractName.PRESENCE.value
+    PEOPLE = ContractName.MANAGEMENT.value
+    OWN = "management.own"
+    MANAGED = "management.managed"
+
+
+class Told(StrEnum):
+    """Who is told of a change in a `management` collection."""
+
+    SEERS = "whoever sees the person"
+    VIEWERS = "whoever may view the room"
+    HOLDER = "the person alone"
+    MANAGERS = "whoever reads such a statement on the resource"
+
+
+#: Every `management` collection that is told of, and to whom: the one place that decides it.
+MANAGEMENT_TOLD: Mapping[ManagementCollection, Told] = MappingProxyType({
+    "identities": Told.SEERS,
+    "rooms": Told.VIEWERS,
+    "accounts": Told.HOLDER,
+    "links": Told.HOLDER,
+    "proofs": Told.HOLDER,
+    "notified-devices": Told.HOLDER,
+    "client-sign-ins": Told.HOLDER,
+    "resources": Told.MANAGERS,
+    "statements": Told.MANAGERS,
+    "subjects": Told.MANAGERS,
+    "people": Told.MANAGERS,
+})
+
+
+def _told(*whom: Told) -> frozenset[str]:
+    return frozenset(name for name, told in MANAGEMENT_TOLD.items() if told in whom)
 
 
 @dataclass(frozen=True)
@@ -88,9 +129,9 @@ class ChangeShape:
                 and len(change.scope) in self.scope_parts and change.kind in self.kinds)
 
 
-# Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); posts and music, a unit; references and lines, whose they are;
-# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# Any role may NOTIFY, so a payload outside these shapes is unreadable. Scopes: files (platform,
+# conversation id); posts and music, a unit; references, lines and drafts, whose; places, a unit or
+# a circle and a unit; holdings, as `holding_notices` says; the rest, as `management_notice` does.
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
@@ -101,11 +142,21 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         ContractName.FILES, frozenset(get_args(ReferencesCollection)), range(1, 2)),
     ChangeFeed.LINES: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
+    ChangeFeed.DRAFTS: ChangeShape(
+        ContractName.GRAPH, frozenset(get_args(DraftsCollection)), range(1, 2)),
     ChangeFeed.HOLDINGS: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(HoldingsCollection)),
         range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
     ChangeFeed.MUSIC: ChangeShape(
         ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
+    ChangeFeed.PLACES: ChangeShape(
+        ContractName.PRESENCE, frozenset(get_args(PlacesCollection)), range(1, 3)),
+    ChangeFeed.PEOPLE: ChangeShape(
+        ContractName.MANAGEMENT, _told(Told.SEERS, Told.VIEWERS), range(2, 3)),
+    ChangeFeed.OWN: ChangeShape(
+        ContractName.MANAGEMENT, _told(Told.HOLDER), range(1, 2)),
+    ChangeFeed.MANAGED: ChangeShape(
+        ContractName.MANAGEMENT, _told(Told.MANAGERS), range(2, 3 + len(Action))),
 })
 
 
@@ -117,6 +168,36 @@ def feed_of(change: Change) -> ChangeFeed | None:
 def line_change(owner: str) -> Change:
     """The change a new line of `owner`'s portal room publishes; the owner is the scope."""
     return Change(ContractName.GRAPH, ("messages",), (owner,))
+
+
+def management_notice(
+    *collections: ManagementCollection, person: str | None = None, room: str | None = None,
+    resource: ResourceAddress | None = None, actions: Iterable[Action] = (),
+) -> Change:
+    """A change in `management`, told as `MANAGEMENT_TOLD` says: of a `person` by current id, a
+    `room` by its id in `rooms`, or a `resource` with the `actions` whose statements changed there.
+    What no registered resource holds, as a statement on a direct room, is told to nobody."""
+    told = {MANAGEMENT_TOLD[name] for name in collections}
+    named = sorted({action.value for action in actions})
+    scope: tuple[str, ...] | None = None
+    if len(told) == 1 and (person, room, resource).count(None) == 2:
+        whom, = told
+        if resource is not None:
+            # Whose statements changed decides who is told: only the place itself needs no action.
+            if whom is Told.MANAGERS and (named or set(collections) == {"resources"}):
+                scope = (resource.kind.value, resource.key, *named)
+        elif person is not None and whom in (Told.SEERS, Told.HOLDER) and not named:
+            scope = ("person", person) if whom is Told.SEERS else (person,)
+        elif room is not None and whom is Told.VIEWERS and not named:
+            scope = ("room", room)
+    if scope is None:
+        raise ValueError("a notice names one place, and collections told to the same people")
+    return Change(ContractName.MANAGEMENT, tuple(sorted(set(collections))), scope)
+
+
+def draft_change(asker: str) -> Change:
+    """The change a new or changed draft publishes; whoever asked for it is the scope."""
+    return Change(ContractName.GRAPH, ("drafts",), (asker,))
 
 
 def media_changed(unit: str) -> Change:

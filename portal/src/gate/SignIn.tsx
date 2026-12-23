@@ -55,6 +55,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
             <button className="b pri" onClick={enter}><KeyRound className="i" aria-hidden="true" />{t("signin.passkey")}</button>
             <button className="b" onClick={() => setByCode(true)}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>
             <button className="b" onClick={enter}><Brand of="discord" />{t("signin.discord")}</button>
+            <p className="small soft">{t("signin.stays")}</p>
           </>
         )}
         {byCode && <CodeSteps stays done={enter} leave={sampled ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}

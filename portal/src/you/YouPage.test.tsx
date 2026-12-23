@@ -34,7 +34,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
     : path === "/v1/management/sessions" && held.devices
     ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: held.devices.map(device), complete: true, next_cursor: null } }, response: new Response() })
     : path === "/v1/management/identities"
-    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, name: "Ines", recognition: held.recognition }] } }, response: new Response() })
+    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, name: "Ines", self: true, look: null, recognition: held.recognition }] } }, response: new Response() })
     : path === "/v1/graph/claims" && beliefs
       ? Promise.resolve(held.beliefs ? { data: { outcome: held.beliefs.length ? "ok" : "nothing_found", when: "2026-12-01T00:00:00Z", payload: held.beliefs.length ? { items: held.beliefs, complete: true, next_cursor: null, order: "asserted_at desc,id" } : null }, response: new Response() } : { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) })
       : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
@@ -73,14 +73,14 @@ const write = (id: string, value: string) => act(async () => {
 const send = () => act(async () => { box.querySelector("[role=dialog] form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 const done: Reply = { status: 200, body: { outcome: "complete" } };
 
-beforeEach(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeEach(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 afterEach(async () => { await act(async () => root?.unmount()); box.remove(); vi.restoreAllMocks(); checking = null; });
 
 test("turning recognition off is asked once more, with what is deleted, before anything is sent", async () => {
   const { held, sent } = await open({ state: "on", since: null }, [done]);
   await press(lever());
   expect(sent).toEqual([]);
-  expect(box.textContent).toContain("deletes what she learned of your face");
+  expect(box.textContent).toContain("deletes the face she keeps under your name");
   held.recognition = { state: "off", since: "2026-12-01T00:00:00Z" };
   await press(button("Turn it off"));
   await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));
@@ -631,7 +631,7 @@ test("where the window that asks for proof is left, the keyboard is back on what
 test("a person who is in no group is told that nothing is held about them", async () => {
   const { client } = await open(off, [], [TEA]);
   await act(async () => { client.setQueryData(["rooms"], { outcome: "nothing_found", when: "2026-12-01T00:00:00Z", payload: null }); });
-  await sees(() => expect(box.querySelector(".nothing")?.textContent).toBe("Nora holds nothing about you yet."));
+  await sees(() => expect(box.querySelector(".nothing h2")?.textContent).toBe("Nora gets to know you as you talk."));
 });
 
 test("signing out with something unsent takes the keyboard to staying, and gives it back", async () => {

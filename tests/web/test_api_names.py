@@ -58,6 +58,11 @@ def _changed_by_post(document: Document) -> None:
     methods["post"] = copy.deepcopy(methods["get"])
 
 
+def _report_that_is_read(document: Document) -> None:
+    methods = document["paths"]["/v1/system/page-faults"]
+    methods["get"] = copy.deepcopy(document["paths"]["/v1/graph/claims"]["get"])
+
+
 def _own_person(document: Document) -> None:
     schemas = document["components"]["schemas"]
     schemas["MusicPerson"] = copy.deepcopy(schemas["PersonRef"])
@@ -93,6 +98,7 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
     "words of a collection not joined by a hyphen": (
         _move("/v1/graph/claims", "/v1/graph/own_claims"), "joined by a hyphen"),
     "a collection that is changed by a method": (_changed_by_post, "a change is an operation"),
+    "a report that is read as well": (_report_that_is_read, "a change is an operation"),
     "a collection the design does not name": (
         _move("/v1/graph/claims", "/v1/graph/beliefs"),
         "put the collection `beliefs` in contracts.md's table under `graph`"),
@@ -117,6 +123,9 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
     "an id of a body that is too long": (
         _put("intake_operations.dispute", "subject", {"type": "string", "maxLength": 256}),
         "the id `subject` has at most 128"),
+    "an id inside a body's own shape that is too long": (
+        _put("ReplyTo", "unit", {"type": "string", "maxLength": 256}),
+        "ReplyTo.unit: the id `unit` has at most 128"),
     "another word for a name": (_rename("IdentityItem", "name", "display_name"), "call it `name`"),
     "a person of a route's own": (_own_person, "use `PersonRef` or `RoomRef`"),
     "a person of a route's own that says more": (
@@ -201,10 +210,10 @@ def test_a_name_the_design_adds_is_built_or_listed() -> None:
 
 def test_a_name_that_is_built_leaves_the_list_of_those_that_are_not() -> None:
     document = served_document()
-    document["paths"]["/v1/presence/stays"] = document["paths"]["/v1/presence/positions"]
+    document["paths"]["/v1/presence/activity"] = document["paths"]["/v1/presence/positions"]
 
     assert faults(document) == [
-        "collection presence/stays: it is built or no longer in contracts.md: take it off "
+        "collection presence/activity: it is built or no longer in contracts.md: take it off "
         "NOT_BUILT"]
 
 
@@ -254,7 +263,8 @@ def test_what_the_vocabulary_allows_is_no_fault(add: Callable[[Document], None])
     (_own_person, "shape MusicPerson"),
     (_put("ThreadItem", "owner", _TEXT), "field ThreadItem.owner"),
     (_put("ClaimItem", "tone", {"type": "string", "enum": ["Warm"]}), "field ClaimItem.tone"),
-], ids=["a shape", "a field", "a choice"])
+    (_put("ReplyTo", "unit", {"type": "string", "maxLength": 256}), "id ReplyTo.unit"),
+], ids=["a shape", "a field", "a choice", "an id"])
 def test_an_exception_that_is_written_down_holds(
     break_it: Callable[[Document], None], key: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -145,12 +145,12 @@ async def test_a_non_object_admin_metadata_is_malformed(api):
     assert outcome.status is OutcomeStatus.UNAVAILABLE and identity is None
 
 
-@pytest.mark.parametrize("credentials,second_factor", [
-    (None, False), ({"password": {}}, False), ({"code": {}, "totp": {}}, True),
-    ({"passkey": {}}, True),
+@pytest.mark.parametrize("credentials,strong", [
+    (None, set()), ({"password": {}}, set()), ({"code": {}, "totp": {}}, {"totp"}),
+    ({"passkey": {}, "webauthn": {}}, {"passkey", "webauthn"}),
 ])
 async def test_a_second_factor_is_read_from_the_credentials_kratos_lists(
-    api, credentials, second_factor,
+    api, credentials, strong,
 ):
     client, state = api
     state["body"] = {"id": state["identity"], "external_id": state["external"],
@@ -159,7 +159,7 @@ async def test_a_second_factor_is_read_from_the_credentials_kratos_lists(
         state["body"]["credentials"] = credentials
     outcome, identity = await client.get_by_external_id(state["external"])
     assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
-    assert identity.second_factor is second_factor
+    assert identity.strong == strong
 
 
 async def test_get_by_id_cannot_return_another_identity(api):

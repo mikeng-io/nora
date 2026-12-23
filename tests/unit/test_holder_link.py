@@ -35,6 +35,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -78,7 +79,8 @@ def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     )
     registry = FakeIdentityRegistry()
     links = links if links is not None else FakeLinkRequests()
-    services = ManagedServices(store, statements, grants, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links,
+                               proofs=FakeProofAuthority())
     holder = HolderLinkService(
         store, registry, links, services.publication, services.registration,
         signal_delivery=signal_delivery, clock=clock)
@@ -191,7 +193,7 @@ async def test_challenge_survives_a_service_restart_through_the_store():
     assert isinstance(again, HolderLinkView) and again.nonce == view.nonce
 
 
-async def test_request_denied_for_an_unbound_pair_a_non_owner_survivor_or_an_unsupported_platform():
+async def test_request_denied_for_an_unbound_pair_another_survivor_or_an_unsupported_platform():
     w = _world()
     await _person(w.store, w.registry, PERSON_A, ACCT_I)
     await _person(w.store, w.registry, PERSON_C, ACCT_X)
@@ -206,6 +208,12 @@ async def test_request_denied_for_an_unbound_pair_a_non_owner_survivor_or_an_uns
         _discord_auth(), request_id="r2", receiving=ACCT_R,
         surviving_person=PERSON_C)
     assert isinstance(not_owner, Outcome) and not_owner.status is OutcomeStatus.DENIED
+
+    # Nobody chooses: the old web app may name only the one who stays, here who came first.
+    chosen = await w.holder.request_link(
+        _discord_auth(), request_id="r4", receiving=ACCT_R, surviving_person=PERSON_B)
+    assert isinstance(chosen, Outcome)
+    assert (chosen.status, chosen.detail) == (OutcomeStatus.DENIED, "link-refused")
 
     unsupported = await w.holder.request_link(
         _discord_auth(), request_id="r3",

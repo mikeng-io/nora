@@ -2,20 +2,24 @@
 
 import re
 from collections.abc import Iterable, Mapping, Sequence, Set
-from datetime import datetime
+from datetime import UTC, datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.external_files import render_file_links
 from nora.domain.graph_registration import may_disclose
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.lineage import PORTAL, RoomFacts, room_key
+from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
     remember_deed_revision,
+    remember_in_portal,
     remember_internal,
+    remember_kept_here,
 )
+from nora.memory.domain.events import Event
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
@@ -117,6 +121,9 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         }[row.source]
         return _sentences([label, *(f"{title} {render_graph_content(data[key], now)}".strip()
                                     for key, title in fields if data.get(key))])
+    if row.source == "platform_observation" and data.get("asked"):
+        said = offer_summary(OfferPayload.from_dict(data), str(data.get("by") or ""))
+        return _sentences([f"{'Answer to your offer:' if data.get('picked') else 'Choice'} {said}"])
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
@@ -182,6 +189,8 @@ def _condition(value: object, now: datetime) -> str:
             return start
         if set(value) == {"at"}:
             return render_graph_content(value["at"], now)
+        if value.get("path") == list(ANSWERED):
+            return "everyone asked has picked"
         if value.get("identity_id") and value.get("room"):
             reference = _room_reference(str(value["room"]), value.get("platform"))
             return f"{value['identity_id']} replies in {reference}"
@@ -191,6 +200,24 @@ def _condition(value: object, now: datetime) -> str:
                 if isinstance(inner, Mapping) and "text" in inner else ""
             return _condition(inner, now) + extra
     return render_graph_content(value, now) or "unknown"
+
+
+def _takes_place(event: Event, now: datetime) -> str:
+    """When and where it takes place as it was said, and what nobody said of the hour."""
+    parts = ["Takes place"]
+    if event.since is not None:
+        parts.append(f"from {when(event.since, now)} to {when(event.until, now)}"
+                     if event.until else f"at {when(event.since, now)}")
+    elif event.day is not None:
+        part = f", {event.part_of_day}" if event.part_of_day else ""
+        parts.append(f"on {event.day:%a %Y-%m-%d}{part}, no hour said")
+    else:
+        parts.append("at no time said")
+    parts.append("at " + " or ".join(f"“{place.name}”" for place in event.places)
+                 if event.places else "with no place said")
+    if event.created_by:
+        parts.append(f"as {event.created_by} asked")
+    return " ".join(parts)
 
 
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
@@ -204,6 +231,8 @@ def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
             state += f" at {when(ended, now)}"
     conditions = [f"{label} {_condition(row.close_when[k], now)}"
                   for k, label in labels.items() if row.close_when.get(k) is not None]
+    if event := Event.from_json(row.close_when.get("event")):
+        conditions.append(_takes_place(event, now))
     if row.state == "open":
         trigger = decode_time_trigger(row.close_when.get("trigger"))
         if trigger and trigger.recurrence:
@@ -266,6 +295,12 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
     if row.source == "intention_verdict":
         return _outcome(row, now)
     data = row.content if isinstance(row.content, Mapping) else {}
+    if row.source == "platform_object_state" and data.get("asked"):
+        closes = data.get("close_ms")
+        return _sentences([
+            offer_standing(data),
+            f"Closes at {when(datetime.fromtimestamp(closes / 1000, UTC), now)}" if closes else "",
+        ])
     if row.source == "lesson_tally":
         return (f"Lesson results at {when(row.asserted_at, now)}. "
                 f"Support {data.get('support')}, contradiction {data.get('contradiction')}")
@@ -352,8 +387,25 @@ def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str
     return "From a private conversation" if private else ""
 
 
+def from_direct_room(row: RetrievedRow, dm_rooms: Set[str]) -> bool:
+    return any(source in dm_rooms for source in (row.origin_room, *row.source_rooms))
+
+
 def _other_dm(sources: Iterable[str | None], room: RoomFacts, dm_rooms: Set[str]) -> bool:
     return any(source in dm_rooms and not room.is_room(source) for source in sources)
+
+
+def _keep_here(fragments: Iterable[str], exposure: str, *, direct: bool) -> None:
+    """Note words this room may hear and another may not: a direct room's, or a location's."""
+    if direct or exposure != "external":
+        for fragment in fragments:
+            remember_kept_here(mask_coordinates(fragment), location=not direct)
+
+
+def _keep_in_portal(room: RoomFacts, fragments: Iterable[str]) -> None:
+    if room.platform == PORTAL:
+        for fragment in fragments:
+            remember_in_portal(mask_coordinates(fragment))
 
 
 def _line(
@@ -370,6 +422,7 @@ def _line(
     else:
         main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
                 "item": _item}[row.kind](row, now)
+    _keep_in_portal(room, (*text_fragments(row.content), render_graph_content(row.content), main))
     private = origin_marker(row, room, dm_rooms)
     internal = bool(private) or not may_disclose(row.exposure, room.location)
     parts = [private, "Do not share" if internal else ""]
@@ -411,10 +464,14 @@ def _line(
         else:
             value = render_graph_content(ref.content, now)
             private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
+            _keep_in_portal(room, (*text_fragments(ref.content), value))
             if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 mark_pass_do_not_share()
                 for fragment in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(fragment))
+            elif value:
+                _keep_here((*text_fragments(ref.content), value), ref.exposure,
+                           direct=any(source in dm_rooms for source in ref.source_rooms))
             reference = f"{label} {handles[ref.graph_id]}"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
@@ -432,6 +489,9 @@ def _line(
         mark_pass_do_not_share()
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
             remember_internal(mask_coordinates(fragment))
+    else:
+        _keep_here((*text_fragments(row.content), render_graph_content(row.content), main),
+                   row.exposure, direct=from_direct_room(row, dm_rooms))
     line = f"{handle} {_sentences(parts)}"
     return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
 

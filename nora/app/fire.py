@@ -27,6 +27,7 @@ from nora.agent.lineage import (
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
+from nora.agent.relay import failed_as
 from nora.agent.room import Room
 from nora.agent.toolkit.results import send_message_text
 from nora.doctrine.loader import DoctrineStore
@@ -112,7 +113,6 @@ AUDIENCE = audience_names.HEARTBEAT
 SENT = "sent"
 FAILED_POLICY = "failed_policy"
 FAILED_TIMEOUT = "failed_timeout"
-
 FAILED_ERROR = "failed_error"
 
 SILENT = "silent"
@@ -665,7 +665,7 @@ class FirePath:
             )
             if not handle.deliverer.delivered:
                 if failure is not None:
-                    return failure
+                    return failed_as(failure, occasion.kind, handle.deliverer)
                 if proactive:
                     # A fresh check can invalidate an earlier intention. Declining it
                     # is healthy.
@@ -680,7 +680,7 @@ class FirePath:
                         stop_reason=stop_reason,
                     )
                     return SILENT
-                return FAILED_ERROR
+                return failed_as(FAILED_ERROR, occasion.kind, handle.deliverer)
 
             # A delivered reply implies a successful invocation; without this touch, a
             # process whose only recent speech was a reminder reports a stale LLM on /health.
@@ -703,7 +703,7 @@ class FirePath:
                 platform=occasion.platform, audience=audience,
             )
             completed = False
-            return FAILED_ERROR
+            return failed_as(FAILED_ERROR, occasion.kind, handle and handle.deliverer)
         finally:
             try:
                 if (completed and handle is not None and not handle.deliverer.delivered

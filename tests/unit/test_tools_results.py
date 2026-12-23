@@ -14,7 +14,7 @@ from nora.testing import (
     FakeMediaObjectStore,
 )
 from tests.fakes import SinkSender
-from tests.test_tools import (
+from tests.tool_helpers import (
     _DASHES,
     TARGET,
     _assert_noted,
@@ -34,10 +34,10 @@ from tests.test_tools import (
     _tools_over,
     _with_image_tools,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring as wiring,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring_with as wiring_with,
 )
 

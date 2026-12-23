@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes"
+subject: "the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes, and the event an intention is about"
 owns:
   - agenda
   - delivery kind
@@ -11,6 +11,7 @@ owns:
   - at-most-once: "a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens"
   - delivery trigger: "what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired"
   - watch: "an outside source polled on behalf of a maintain intention while it holds, its results recorded as items"
+  - event: "when and where what an intention is about takes place, as Nora was told it: part of the intention's own revision, and never a schedule or a condition"
 area: agenda
 links:
   - {to: docs/design/cognition/loop.md, rel: uses}
@@ -18,6 +19,7 @@ links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
   - {to: docs/design/api/contracts.md, rel: uses}
+  - {to: docs/design/location/README.md, rel: uses}
 ---
 
 # Agenda
@@ -125,11 +127,43 @@ selects how the proactive pass is framed and how its words are rendered.
 - **The payload is flat and closed.** A kind that needs structure is its own
   decision, not an automatic widening.
 
+## An event
+
+What an intention is about may take place somewhere, at some time: a dinner, a match, a
+repair. Before it, the plan is a claim and Nora's own part is an intention
+([graph](../cognition/graph.md)), which carries the **event**; once it happens it is an
+item. An event says when it begins and perhaps when it ends, or only the day and perhaps
+the part of it; and where: one place, or several while the choice is open.
+
+- **What she was not told stays unknown.** A day gets no hour, a beginning no end and a
+  dinner no place until someone says so. Code never reads any of it out of a sentence.
+- **Nora writes it with the intention**, when she opens or revises it, and cites who told
+  her. A revision that says nothing of the event keeps it. The earlier revision keeps what
+  it said.
+- **It belongs to the intention that stays open until its own ending**, never to a step that
+  [serves](../cognition/graph.md#intentions) it: a reminder of the event is such a step, so that
+  having sent it takes nothing out of what is coming. Code refuses an event on a step.
+- **An intention holds one time.** One that recurs is coming once, and two intentions about one
+  event move separately.
+- **Who asked for it** is a person whose own message she cites. Code checks that they wrote
+  it, and moving the event does not change who asked.
+- **A place is what it was called.** When one saved place that the intention's room may be
+  told of has that name ([place resolution](../location/README.md#place-resolution)), code
+  keeps which it is beside the name. With none, or two alike, it keeps the name alone. So it
+  does with a place of the location provider's that somebody
+  [lives at](../location/README.md#place-resolution), and with every one of the provider's
+  while it is not known who lives where. A place a person saved for the unit is linked by its
+  name, whatever the name is, because they chose to show it to the unit.
+- **It decides nothing.** An event makes nothing due and ends nothing: the trigger, the
+  deadline and the conditions do. One that has passed is no longer coming, and its
+  intention stays open until its own ending.
+- **It is coming** until it ends, or until it begins when no end is known; a day, until
+  that day is over where Nora lives.
+
 ## A gathering
 
-An event is an item once it happens. Before it, the plan is a claim and Nora's own
-part is an intention ([graph](../cognition/graph.md)); its notification is that
-intention's scheduled delivery, of kind gathering.
+A gathering is the notification of an event: the scheduled delivery of its intention, of
+kind gathering.
 
 - The delivery names the room's real platform, so it resolves a real adapter. There is
   no placeholder platform.

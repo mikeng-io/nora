@@ -64,6 +64,9 @@ export function type(draft: string, answers = unsent.get().answers) {
   keep("draft", draft);
 }
 
+/** Puts words under those being typed already, for their writer to send or not. */
+export const add = (words: string) => type([unsent.get().draft.trimEnd(), words].filter(Boolean).join("\n"));
+
 /** Says what the words being typed are about, or which of hers they answer. */
 export function point(to: Partial<Subject>) {
   const { about, answers } = { ...unsent.get(), ...to };

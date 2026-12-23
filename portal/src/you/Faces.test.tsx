@@ -37,7 +37,7 @@ beforeEach(() => {
   recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false;
   signedOut(); askAgain();
   present({ person: people.you, operator: false });
-  vi.spyOn(api, "GET").mockImplementation((async () => unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", recognition }] } }, response: new Response() })) as never);
+  vi.spyOn(api, "GET").mockImplementation((async () => unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", self: true, recognition }] } }, response: new Response() })) as never);
   vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string } }) => {
     sent.push(body.kind);
     if (fails) return { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) };

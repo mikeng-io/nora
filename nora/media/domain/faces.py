@@ -152,12 +152,11 @@ class MatcherSettings:
     reference_min_detector_score: float = 0.9
     reference_min_sharpness: float = 0.0
     # From the trial, over all 63 ways that some of its 6 people said yes: at 0.48 two faces of
-    # somebody who had not were given another's name, at 0.50 none and 66% of the faces were
-    # named, at 0.52 none and 60%. 0.52 leaves room, for others are not weighed against. 0.40 was
-    # the lowest cut tried. The lead over the second-nearest person was not set by the trial.
+    # somebody who had not got another's name, at 0.50 none and 66% of the faces were named, at
+    # 0.52 none and 60%. 0.52 leaves room, for others are not weighed against.
     sure_similarity: float = 0.52
-    possible_similarity: float = 0.40
-    sure_lead: float = 0.05
+    possible_similarity: float = 0.40  # The lowest cut the trial tried.
+    sure_lead: float = 0.05  # Over the second-nearest person; not set by the trial.
 
     def __post_init__(self) -> None:
         if not self.matcher:

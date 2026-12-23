@@ -46,7 +46,6 @@ from tests.infra.test_window_run import (
 )
 
 #: The backfill's state tables live in their own schema, so each case owns its database.
-pytestmark = pytest.mark.fresh_database
 
 #: Three inputs: two in the first 20-minute window, one in the second.
 ITEMS = {"first": AT + timedelta(minutes=1), "second": AT + timedelta(minutes=10),

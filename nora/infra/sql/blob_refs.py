@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.lineage import PORTAL
 from nora.domain.media import SOCIAL_MEDIA_SOURCE
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -24,6 +25,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS, KEPT
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SOUNDS
 
@@ -50,6 +52,11 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # A song on a group's list, or one another unit still plays.
     ("music_sounds", "blob_key"),
     ("music_sounds", "sha256"),
+    # A file somebody uploaded and may still send, and Nora's copy of it.
+    ("file_uploads", "sha256"),
+    ("file_uploads", "read_sha256"),
+    # The files of a person's portal line as they sent them.
+    ("messages", "raw_json"),
     # Bytes of its own, which go with the original they were made from.
     ("small_copy", "small_sha256"),
 })
@@ -116,6 +123,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,
     ("dispute", "lineage"): _LINEAGE,
+    ("intention_stop", "lineage"): _LINEAGE,
     ("forget_request", "lineage"): _LINEAGE,
     ("media_item", "lineage"): _LINEAGE,
     ("media_item", "sha256"): (
@@ -126,6 +134,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("room_roster", "members"): "platform member ids of one room, never blob custody",
     ("room_roster", "member_names"): "the names a room's members are listed under, never blobs",
     ("intention", "done_when"): "condition form and operands, never blob custody",
+    ("intention", "event"): "when and where it takes place, never blob custody",
     ("intention", "drop_when"): "condition form and operands, never blob custody",
     ("intention", "holds_while"): "condition form and operands, never blob custody",
     ("intention", "lineage"): _LINEAGE,
@@ -311,7 +320,10 @@ async def held_elsewhere(
     if gone:
         others = others.where(sa.tuple_(i.c.network, i.c.item_id).not_in(gone))
     held = sa.or_(
-        sa.exists().where(MESSAGES.c.media_json.contains(k)),
+        # Of a portal line's own record, its files: JSON escapes the quotation marks in its words.
+        sa.exists().where(sa.or_(MESSAGES.c.media_json.contains(k), sa.and_(
+            MESSAGES.c.platform == PORTAL,
+            MESSAGES.c.raw_json.contains('"sha256": "' + k + '"')))),
         sa.exists().where(STICKER_INDEX.c.sha256 == k),
         sa.exists().where(sa.or_(
             text(ev.c.request).contains(k), text(ev.c.result).contains(k),
@@ -322,6 +334,8 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
+        sa.exists().where(sa.or_(FILE_UPLOADS.c.sha256 == k, FILE_UPLOADS.c.read_sha256 == k),
+                          FILE_UPLOADS.c.begun_at > sa.func.clock_timestamp() - KEPT),
         sa.exists().where(SMALL_COPY.c.small_sha256 == k, SMALL_COPY.c.state == "kept"),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
         sa.exists().where(

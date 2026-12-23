@@ -16,15 +16,16 @@ import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/peo
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
+import { Pin } from "../shell/drawings";
 import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { known, knownTogether, metAt, useWeek, type Part, type Week } from "./data";
+import { known, knownTogether, metAt, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
-import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
+import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
 import { Block, Head, NAME, PlaceMark } from "./parts";
-import { allPlaced, goesOn, knownUntil, lived, placed, signal, usePeople } from "./signal";
-import { dayWords, legHow, legName, spanOf, useWhereNow, whereabouts } from "./words";
+import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
+import { dayWords, legName, spanOf, useWhereNow, whereabouts } from "./words";
 
 const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", CalendarDays], ["places", MapPin]];
 const FAILED = { places: "read.places", events: "read.events", day: "read.theDay", dayPart: "read.partOfDay" } as const;
@@ -40,7 +41,7 @@ export function Panel() {
   const { who, place, event, adding: wanted, day } = view.use();
   // Nothing can be put on the map until Nora takes it.
   const adding = sampled ? wanted : null;
-  const week = useWeek(day);
+  const week = useWeek([0, day]);
   const { people, error, complete } = usePeople();
   const box = useRef<HTMLDivElement>(null);
   const shown = adding ? "add" : who ?? place ?? event ?? (day > 0 ? `day${day}` : "all");
@@ -91,8 +92,10 @@ function useFocus(box: { current: HTMLDivElement | null }, shown: string) {
 const failedOf = (week: Week, days: readonly number[]) => week.failed.filter((f) => f.day === undefined || days.includes(f.day));
 /** One notice for all that cannot be read of what is shown, which one press asks for again. */
 export function Unread({ week, days }: { week: Week; days: readonly number[] }) {
-  const { people, error } = usePeople();
+  const { people, error } = usePeople(), reach = useReach();
   const failed = failedOf(week, days);
+  // To ask for it again would change nothing.
+  if (failed.length === 1 && failed[0]!.what === "day" && failed[0]!.day! < (reach ?? -Infinity)) return <p className="soft dayword">{t("circle.dayGone")}</p>;
   const what = [...new Set([...(error && !people ? ["read.whereabouts" as const] : []), ...failed.map((f) => (f.day !== undefined && days.length > 1 ? "read.fewDays" : FAILED[f.what]))])];
   return what.length > 0 && <ReadNotice error={error && !people ? error : failed[0]?.error} what={t(what.length > 1 ? "read.map" : what[0]!)} />;
 }
@@ -113,13 +116,15 @@ function Everyone({ week }: { week: Week }) {
   const kinds = KINDS.filter(([kind]) => kind === "people" || week[kind === "events" ? "coming" : "places"] !== "unserved");
   const people = !off.includes("people");
   const away = !live && d.part === "unserved";
-  const nobody = !!all && !all.length && !week.read.places.length && !week.events.length && day === 0;
+  // Of what could not be read, or not whole, it is not known that there is nothing.
+  const known = [week.places, week.coming].every((part) => part === "whole" || part === "unserved");
+  const nobody = !!all && complete && known && !all.length && !week.read.places.length && !week.events.length && day === 0;
   return (
     <>
       {kinds.length > 1 && <Kinds kinds={kinds} />}
       <Unread week={week} days={[day]} />
       {away && <NotYet week={week} />}
-      {nobody && <Nothing>{t("circle.nothing")}</Nothing>}
+      {nobody && <Nothing drawn={<Pin />}><p>{t("circle.nothing")}</p>{week.coming === "whole" && week.places === "whole" && <p>{t("circle.nothingPlanned")}</p>}</Nothing>}
       {people && !away && <Block title={t("circle.people")}>
         {day !== 0 && d.part === "waits" && <Waiting what={t("read.theDay")} many={3} />}
         <Partly week={week} day={day} />
@@ -151,7 +156,7 @@ function Everyone({ week }: { week: Week }) {
                 <button className="li" onClick={(e) => (showAt((g.from + Math.min(g.to, g.until)) / 2, [g.place ? week.placeOf(g.place)?.at : null]), toMap(e.currentTarget))}>
                   <div>
                     <b>{metAt(week, g, names)}</b>
-                    <div className="small soft">{spanOf(g, g.until, g.people.every((p) => placed(p.id)))}</div>
+                    <div className="small soft">{spanOf(g, g.until, g.people.map((p) => p.id))}</div>
                   </div>
                   <Avatars people={g.people} />
                 </button>
@@ -242,7 +247,10 @@ export function PlaceRow({ place, here, linked = false }: { place: MapPlace; her
 function peopleAt(week: Week, place: string, ms: number, day: number, live: boolean): Person[] {
   const { heard } = signal.get();
   if (day > 0) return [];
-  const there = ({ person, legs }: Track) => (live ? !heard.get(person.id)!.driving && week.placeAt(heard.get(person.id)!.place)?.id === place : legAt(lived({ person, legs }), Math.min(ms, knownUntil(person.id)))?.place === place);
+  const there = (tr: Track) => {
+    const newest = heard.get(tr.person.id);
+    return live ? !newest!.driving && week.placeNow(newest!)?.id === place : legAt(tr, Math.min(ms, knownUntil(tr.person.id)))?.place === place;
+  };
   return week.tracks(day).filter((tr) => placed(tr.person.id, ms) && (!live || heard.has(tr.person.id)) && there(tr)).map((tr) => tr.person);
 }
 
@@ -290,15 +298,14 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
   const { day, live } = view.use();
   signal.use();
   const names = useNames();
-  const me = useMe()?.person.id;
   const w = whereabouts(week, track, ms, live);
   const until = knownUntil(track.person.id);
   const { part } = week.day(day);
   const legs = known(track).reverse();
-  const here = legs.find((l) => l.from <= Math.min(ms, until) && Math.min(ms, until) < l.to && (!live || goesOn(track.person.id, l)));
-  const guess = day === 0 && track.person.id === me ? week.read.guess : null, going = guess && week.nameOf(guess.place);
-  const name = names([track.person]);
-  const others = (l: Leg) => week.tracks(day).filter((o) => o.person.id !== track.person.id && o.legs.some((x) => x.place && x.place === l.place && Math.min(x.to, l.to, until, knownUntil(o.person.id)) - Math.max(x.from, l.from) > 20 * MINUTE)).map((o) => o.person);
+  const here = legAt(track, Math.min(ms, until));
+  const name = names([track.person]), id = track.person.id;
+  const met = knownTogether(week.day(day)).filter((g) => g.people.some((p) => p.id === id));
+  const others = (l: Leg) => [...new Map(met.filter((g) => Math.min(g.to, g.until, l.to) > Math.max(g.from, l.from)).flatMap((g) => g.people).filter((p) => p.id !== id).map((p) => [p.id, p])).values()];
   return (
     <>
       <Head mark={<Avatar person={track.person} />} title={name} line={w.line} side={w.age || undefined} />
@@ -307,21 +314,13 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
       <Partly week={week} day={day} />
       {!live && part === "unserved" && <NotYet week={week} />}
       {part === "whole" && legs.length === 0 && until > startOf(day) && <p className="soft dayword">{t("circle.noMovement")}</p>}
-      {(legs.length > 0 || going) && <ol className="line dayl" style={{ "--h": hue(track.person.id), "--k": "18px" } as CSSProperties}>
-        {guess && going && (
-          <li className="will">
-            <div className="go">
-              <div><span className="tag">{t("tag.guess")}</span> {t("move.guess", { place: going, time: hourMinute(Date.parse(guess.about)) })}</div>
-              <div className="small soft">{guess.why}</div>
-            </div>
-          </li>
-        )}
+      {legs.length > 0 && <ol className="line dayl" style={{ "--h": hue(track.person.id), "--k": "18px" } as CSSProperties}>
         {legs.map((l) => {
           const place = l.place ? week.placeOf(l.place) : undefined;
           const with_ = l.kind === "stay" ? others(l) : [];
           const title = legName(week, l, until);
-          const detail = parts([spanOf(l, until, goesOn(track.person.id, l)), legHow(l), with_.length > 0 && t("move.with", { names: names(with_, true) })]);
-          const show = () => (l.to > startOf(1) || (day === 0 && l === here && live) ? seek(instant()) : showAt(l.kind === "stay" ? (l.from + Math.min(l.to, until)) / 2 : l.from + (l.to - l.from) * 0.6, l.kind === "stay" ? [l.at] : l.line));
+          const detail = parts([spanOf(l, until, [id]), with_.length > 0 && t("move.with", { names: names(with_, true) })]);
+          const show = () => (l === here && live ? seek(instant()) : showAt((l.from + Math.min(l.to, until)) / 2, l.kind === "stay" ? [l.at] : l.ways.flatMap((w) => w.line)));
           return (
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={l === here || undefined}>
               <div className="ev">
@@ -329,7 +328,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                   <div className={l.kind === "trip" ? "soft" : undefined}>{title}</div>
                   <div className="small soft">{detail}</div>
                 </button>
-                {refers && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
+                {refers(place ? "place" : "person") && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />
                 </button>}
               </div>
@@ -355,7 +354,7 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
   const here = peopleAt(week, place.id, ms, day, live);
   const time = hourMinute(ms);
   // A gap in somebody's day, or nothing of it at all, is no word that they were elsewhere.
-  const seen = (id: string) => { const tr = week.tracks(day).find((o) => o.person.id === id); return !!tr && !!legAt(lived(tr), Math.min(ms, knownUntil(id))); };
+  const seen = (id: string) => { const tr = week.tracks(day).find((o) => o.person.id === id); return !!tr && !!legAt(tr, Math.min(ms, knownUntil(id))); };
   const sure = allPlaced(ms) && (live || (part === "whole" && week.tracks(0).every((tr) => seen(tr.person.id))));
   const line = here.length ? t(live ? "place.here" : "place.hereAt", { time, names: names(here, true) }) : t(sure ? (live ? "place.nobody" : "place.nobodyAt") : live ? "place.cantSay" : "place.cantSayAt", { time });
   return (
@@ -368,20 +367,20 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
 
 function PlaceView({ place }: { place: MapPlace }) {
   const { day: turned, hidden } = view.use();
-  const week = useWeek(...LATELY, turned);
+  const week = useWeek([turned], LATELY);
   signal.use();
   const visits = LATELY.flatMap((day) => {
     const stays = week.tracks(day).flatMap((track) => {
       const { person } = track, until = knownUntil(person.id);
-      return known(track).filter((l) => l.place === place.id).map((l) => ({ person, from: l.from, until: Math.min(l.to, until), goes: l.to > until, still: goesOn(person.id, l) }));
+      return known(track).filter((l) => l.place === place.id).map((l) => ({ person, from: l.from, since: l.since ?? l.from, until: Math.min(l.to, until), on: l.on && (placed(person.id) || null) }));
     });
-    const groups: { from: number; to: number; until: number; still: boolean | null; people: Person[] }[] = [];
-    for (const { person, from, until, goes, still } of stays.sort((a, b) => a.from - b.from)) {
-      const g = groups.find((x) => from < x.until && until > x.from) ?? groups[groups.push({ from, to: until, until, still: null, people: [] }) - 1]!;
+    const groups: { from: number; since: number; until: number; on: boolean | null; people: Person[] }[] = [];
+    for (const { person, from, since, until, on } of stays.sort((a, b) => a.from - b.from)) {
+      const g = groups.find((x) => from < x.until && until > x.from) ?? groups[groups.push({ from, since, until, on, people: [] }) - 1]!;
+      g.since = Math.min(g.since, since);
       g.until = Math.max(g.until, until);
-      // While one of them may still be there, the visit has no end.
-      g.to = goes ? Infinity : Math.max(g.to, until);
-      if (goes) g.still ||= still ?? g.still;
+      // It goes on while one of them is there, and has no known end while one of them may be.
+      g.on = g.on || on || (g.on === null || on === null ? null : false);
       if (!g.people.some((p) => p.id === person.id)) g.people.push(person);
     }
     return groups.reverse().map((g) => ({ ...g, day }));
@@ -410,7 +409,7 @@ function PlaceView({ place }: { place: MapPlace }) {
               <button className="li" onClick={(e) => (showAt((v.from + v.until) / 2, [place.at]), toMap(e.currentTarget))}>
                 <div>
                   <b>{v.day ? weekdayOf(v.from, true) : t("circle.today")}</b>
-                  <div className="small soft">{spanOf(v, v.until, v.still)}</div>
+                  <div className="small soft">{spanOf({ ...v, to: v.until }, v.until, [])}</div>
                 </div>
                 <Avatars people={v.people} />
               </button>
@@ -419,7 +418,7 @@ function PlaceView({ place }: { place: MapPlace }) {
         </ul>
       </Block>}
       {place.circle && <p className="small soft" style={{ marginTop: 24 }}>{t("place.seenBy", { circle: place.circle })}</p>}
-      {refers && <div className="acts">
+      {refers("place") && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
           {t("circle.askThis")}

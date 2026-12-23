@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { api, type ThreadDetail } from "../api/client";
 import { proposed } from "../api/proposed";
@@ -12,6 +12,10 @@ import { sampleState } from "../api/sample/state";
 import { sampleThreads } from "../api/sample/threads";
 import { useLiveChanges } from "../shell/live";
 import { askAgain, present } from "../shell/session";
+import { nowMs } from "../now";
+import { calendarDay, onDay } from "../time";
+import { zone } from "../zone";
+import { Ahead } from "./Ahead";
 import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
@@ -60,13 +64,23 @@ test("a reminder that is due by itself is told in its row, in what comes next an
   await show(() => <ThreadsPage />);
   await sees(() => expect(titles()).toHaveLength(6));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("passport"))!;
-  expect([row.querySelector(".next")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00 Nora's next step$/), true]);
+  expect([row.querySelector(".will-t")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00$/), true]);
   expect(box.querySelector(".steps")!.textContent).toContain("Remind you to renew your passport before Kyoto");
   expect(box.textContent).not.toContain("Nothing is planned.");
   await act(async () => root.unmount());
   await show(() => <ThreadPage id="thread-passport" />);
   await sees(() => expect(box.querySelectorAll(".line .will")).toHaveLength(2));
   expect(box.querySelector(".line .will")!.textContent).toMatch(/09:00Nora's next step$/);
+});
+
+test("a step's words are said once: on the line of what comes next, or in the row where it has no time", async () => {
+  const boiler = sample("thread-boiler"), step = (text: string, next_delivery_at: string | null) => ({ text, people: [], next_delivery_at });
+  const dinner = { ...sample("thread-dinner"), next: [step("Ask who is in", new Date(nowMs() + 3_600_000).toISOString())] };
+  answers((path) => (path === LIST ? ok(page([dinner, { ...boiler, next_delivery_at: null, next: [step("Call the plumber", null)] }] as never[])) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect(titles()).toHaveLength(2));
+  const said = (words: string) => [".steps", ".threads"].map((part) => box.querySelector(part)!.textContent!.split(words).length - 1);
+  expect([said("Ask who is in"), said("Call the plumber")]).toEqual([[1, 0], [0, 1]]);
 });
 
 test("more threads come at the end of the list, and the keyboard goes on there", async () => {
@@ -127,7 +141,7 @@ test("stopping says what it does and is pressed once more; the end is said once,
   await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped, /));
   expect(document.activeElement).toBe(box.querySelector(".meta [role=status]"));
   expect(box.textContent!.match(/Stopped/g)).toHaveLength(1);
-  expect([button("Stop this"), button("Ask to change it"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
+  expect([button("Stop this"), button("Ask Nora about this"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
   await sees(() => expect(headings()).toEqual(["What it rests on"]));
 });
 
@@ -171,23 +185,29 @@ test("what a thread rests on and what happened stand in the order of time", asyn
   expect([...lines(1)].map((l) => l.textContent)).toEqual(["a deed", "a step"]);
 });
 
-test("how a thread came about is told of the row it stands on, and not offered where that row is not named", async () => {
+test("how a thread came about is told of the row it stands on", async () => {
   const way = () => box.querySelector<HTMLAnchorElement>("a[href*=tell]");
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(way()).toBeTruthy());
   const told = new URL(way()!.href).searchParams.get("tell")!;
   expect([holding(told)?.thread, holding("thread-dinner")]).toEqual(["thread-dinner", null]);
-  await act(async () => root.unmount());
-  const { anchor: _, ...unnamed } = sample("thread-dinner");
-  one(unnamed);
-  await show(() => <ThreadPage id="thread-dinner" />);
-  await sees(() => expect(headings()).toContain("What it rests on"));
-  expect(way()).toBeNull();
 });
 
 test("a thread whose answers cannot be asked for says nothing about them", async () => {
   vi.spyOn(proposed, "threadExtra").mockResolvedValue({ outcome: "unavailable", when: "2026-12-20T09:00:00Z", payload: null });
   await show(() => <><ThreadsPage /><ThreadPage id="thread-passport" /></>);
   await sees(() => expect([titles().length, headings().includes("What it rests on")]).toEqual([6, true]));
-  expect([box.querySelector(".note"), button("Stop this")]).toEqual([null, undefined]);
+  expect(box.querySelector(".note")).toBeNull();
+  // Whether it may be stopped is the thread's own word, not theirs.
+  expect(button("Stop this")).toBeTruthy();
+});
+
+test("what comes next is parted where the group's day ends", async () => {
+  const home = zone.get();
+  onTestFinished(() => zone.set(home));
+  zone.set("America/New_York");
+  const midnight = onDay(calendarDay(nowMs()) + 3), step = (id: string, ms: number) => ({ ...sample("thread-dinner"), id, next: [{ text: id, people: [], next_delivery_at: new Date(ms).toISOString() }] });
+  await show(() => <Ahead threads={[step("last", midnight - 60_000), step("first", midnight)] as never} />);
+  expect([...box.querySelectorAll(".when-day")].map((d) => !!d.textContent)).toEqual([true, true]);
+  expect([...box.querySelectorAll(".mono")].map((d) => d.textContent)).toEqual(["23:59", "00:00"]);
 });

@@ -261,7 +261,9 @@ async def _blocked(world: World) -> None:
     async with world.engine.connect() as conn:
         for _ in range(200):
             if await conn.scalar(sa.text(
-                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")):
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                    "AND database = (SELECT oid FROM pg_database "
+                    "WHERE datname = current_database())")):
                 return
             await asyncio.sleep(0.05)
     raise AssertionError("no connection ever waited")

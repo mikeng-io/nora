@@ -7,6 +7,7 @@ import type { HoldingKind } from "../api/holdings";
 import { inLanguage, t } from "../i18n";
 import { talk } from "../conversation/state";
 import { useDark } from "../shell/dark";
+import { night } from "../shell/theme";
 import { useMe } from "../shell/session";
 import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -18,6 +19,7 @@ import { Mark } from "./Mark";
 import { mattersOf, type Graph, type Knot } from "./model";
 import { Opened } from "./Opened";
 import { Passage } from "./Passage";
+import { Pattern } from "./Pattern";
 import { scene, type Room, type Scene } from "./scene";
 import { tellable, wayTo } from "./story";
 import { Telling } from "./Telling";
@@ -52,7 +54,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
   // Whatever shows words is drawn again when some came.
   (held?.came ?? quiet).use();
-  const dark = useDark();
+  const dark = useDark(), which = night.use();
   const navigate = useNavigate();
   /** What had the keyboard when a row or a telling was opened. It is given back when that is closed, as soon as it shows again. */
   const from = useRef<HTMLElement | null>(null);
@@ -100,7 +102,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     setReady(graph ? drawn.current : null);
   }, [graph]);
   useEffect(() => held?.came.subscribe(() => drawn.current?.ask()), [held]);
-  useEffect(() => drawn.current?.colour(), [dark]);
+  useEffect(() => drawn.current?.colour(), [dark, which]);
   useEffect(() => { const room = fitted(root.current!); drawn.current?.resize(room); }, [listed, ready, talking]);
   // A row that is read or told lights its own, whatever kind it is.
   const kind = told || knot ? null : hovered ?? pinned;
@@ -176,7 +178,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   };
 
   const far = useCallback((s: Scene) => {
-    root.current?.toggleAttribute("data-far", s.eye.day < s.whole.day * 1.25 && s.wound < 0.2 && s.now);
+    const near = s.eye.day >= s.whole.day * 1.25 || !s.now;
+    root.current?.toggleAttribute("data-near", near);
+    root.current?.toggleAttribute("data-far", !near && s.wound < 0.2);
     if (latest.current.over && latest.current.over.t > s.moment) setOver(null);
     if (late.current && document.activeElement === stage.current) late.current.focus({ preventScroll: true });
     if (document.activeElement !== stage.current) late.current = null;
@@ -189,10 +193,11 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const reading = !told && knot;
   return (
     <section className="world" aria-label={t("graph.title")}>
-      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined}>
+      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
         {held && !gone && !bare && <Labels held={held} open={open} onScene={labels} />}
+        {why && end && <Pattern />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
           {graph ? (bare ? why : <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>) : !read.error && <Coming />}

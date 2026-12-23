@@ -16,24 +16,29 @@ import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { wanted } from "../gate/way";
+import { toPage } from "./arrive";
 import { Glaze } from "./Glaze";
 import { useUnits } from "../threads/data";
+import { group, pick } from "../threads/group";
 import { Jump, jump } from "./Jump";
-import { Broken } from "./Lost";
-import { doubt, endedItself, onOthers, present, recall, session, useManages, useMe } from "./session";
+import { Again, Broken } from "./Lost";
+import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
+import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
+import { attempt } from "./store";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { FacesAsked } from "../you/Faces";
-import { setTheme, theme, type Theme } from "./theme";
+import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
 
-const PHONE = "(max-width: 639px)";
+/** Where the places are behind one round button: on a phone, also one that is held sideways. */
+const PHONE = "(max-width: 639px), (max-width: 1099px) and (max-height: 580px)";
 
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -49,8 +54,10 @@ function useMedia(query: string): boolean {
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
 
-/** Whether somebody was here since this page was loaded. Going back from the sign-in page opens the frame anew, and it has to know. */
-let shown = false;
+/** Whether somebody was here since this tab was last sent to an address. Going back from the sign-in page opens the frame anew, after a reload
+    too, and it has to know. */
+const HERE = "nora/here";
+let shown = attempt(() => sessionStorage.getItem(HERE) !== null && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).type !== "navigate", false);
 
 /** Asks Nora who is signed in and opens the portal for them. Until she has said, there is no page at all. */
 export function Frame() {
@@ -70,7 +77,11 @@ export function Frame() {
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
   // Whoever comes after somebody who left starts from nothing. A link opened here first, or a session that ended by itself, goes on where it was.
-  useEffect(() => { shown ||= person !== null; }, [person]);
+  useEffect(() => {
+    if (person === null || shown) return;
+    shown = true;
+    attempt(() => sessionStorage.setItem(HERE, ""), undefined);
+  }, [person]);
   if (error instanceof SignedOut) {
     const ended = person !== null || (shown && endedItself());
     return <ToSignIn ended={ended} left={shown && !ended} />;
@@ -105,6 +116,7 @@ function Asking({ away }: { away: boolean }) {
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         <p className="soft" role="status">{t(away ? "who.away" : "who.asking")}</p>
+        {away && <Again />}
       </div>
     </main>
   );
@@ -116,6 +128,7 @@ function Away() {
     <div className="in">
       <h1>{t("away.title")}</h1>
       <p className="soft" style={{ marginTop: 8 }}>{t("away.line")}</p>
+      <Again />
     </div>
   );
 }
@@ -135,7 +148,7 @@ function Inside({ away }: { away: boolean }) {
   useLayoutEffect(() => besideMap(map), [map]);
   useStep();
   // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
-  const navigate = useNavigate(), asked = useRouterState({ select: (s) => "talk" in s.location.search });
+  const navigate = useNavigate(), asked = useRouterState({ select: (s) => (s.location.search as { talk?: unknown }).talk !== undefined });
   useEffect(() => {
     if (asked) void navigate({ to: ".", search: ({ talk: _, ...rest }) => rest, hash: true, replace: true, viewTransition: false }).then(() => talk.open.set(true));
   }, [asked, navigate]);
@@ -166,6 +179,7 @@ function Inside({ away }: { away: boolean }) {
   const cls = ["frame", over ? "over" : "", open ? (over ? "sheet" : "") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
+      <button className="skip b" inert={sheet} onClick={toPage}>{t("frame.skip")}</button>
       <Rail inert={sheet} />
       <main className="main" inert={sheet}>
         <div className="off" role="status">
@@ -174,6 +188,7 @@ function Inside({ away }: { away: boolean }) {
             {away && t(offline ? "frame.offline" : "frame.away")}
           </span>
         </div>
+        <Clocks />
         {wide && !open && (
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}
@@ -195,9 +210,9 @@ function Inside({ away }: { away: boolean }) {
 function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
-  const { units } = useUnits();
+  const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE);
-  const mayManage = useManages();
+  const mayManage = useManageNamed();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
@@ -205,7 +220,7 @@ function Rail({ inert }: { inert: boolean }) {
         <img src={emblem} alt="" />
         <span>NORA</span>
       </div>
-      {units[0] && <div className="unit" title={t("nav.group")}>{units[0].rooms.join(" · ")}</div>}
+      {unit && <div className="unit" title={t("nav.group")}>{unit.rooms.join(" · ")}</div>}
       <button className="find" onClick={() => jump.set(true)}>
         <Search className="i" aria-hidden="true" />
         <span className="l">{t("jump.open")}</span>
@@ -230,7 +245,7 @@ function Rail({ inert }: { inert: boolean }) {
         <span className="sr">{t("talk.open")}</span>
         <Wrote />
       </button>
-      {wide && <NowMap map={path !== "/circle"} />}
+      {wide && path !== "/circle" && <NowMap />}
       <NoraStatus />
       <div className="grow" />
       <ThemeSwitch />
@@ -269,4 +284,13 @@ function ThemeSwitch() {
   );
 }
 
-export { ThemeSwitch };
+/** Which dark it is, when it is dark. */
+function NightSwitch() {
+  const current = night.use();
+  const options: Night[] = ["black", "navy"];
+  return (
+    <SegmentedControl aria-label={t("settings.night")} value={current} onValueChange={(o) => setNight(o as Night)} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />
+  );
+}
+
+export { NightSwitch, ThemeSwitch };

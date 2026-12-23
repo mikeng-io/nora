@@ -1,20 +1,8 @@
 """Shared contract for the managed `BindingStore` and its PostgreSQL race regression.
 
-Two implementations: `nora.infra.sql.managed_identity.SqlBindingStore` over
-real Postgres in a testcontainer, and `nora.testing.managed.FakeBindingStore`
-built on dicts. The port's own docstring states the rules this suite pins:
-
-- registration is ATOMIC and IDEMPOTENT — person + account + identifiers +
-  membership commit together; replaying the same effect is a no-op;
-- one matchable identifier, one owner — a claimed identifier raises
-  `IdentifierConflictError`, never merges, and never re-binds to a
-  DIFFERENT person even after revocation;
-- `record_for`/`account_for`/`resolve` see BOUND bindings only;
-- the journal refuses a reused `operation_id` carrying a different effect
-  (`OperationConflictError`).
-
-The database and its migrations are built once per module and the managed
-tables are truncated between tests, per the contract-suite house rule.
+Two implementations run it: `SqlBindingStore` over real Postgres and `FakeBindingStore` over
+dicts. The rules are the port's own docstring. The database is built once for the module, and
+the managed tables are truncated between tests.
 """
 
 from __future__ import annotations
@@ -67,6 +55,7 @@ class _Store(Protocol):
     SHAPE, not whichever class the fixture yielded."""
 
     def mutation(self) -> AbstractAsyncContextManager[None]: ...
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]: ...
     async def identity_held(self, person_id: str) -> bool: ...
     async def hold_identity(self, **kw: Any) -> Any: ...
     async def release_identity_hold(self, **kw: Any) -> Any: ...
@@ -78,6 +67,8 @@ class _Store(Protocol):
     async def account_for(self, platform: str, kind: str, value: str) -> Any: ...
     async def resolve(self, platform: str, value: str) -> Any: ...
     async def accounts_for(self, person_id: str) -> Any: ...
+    async def accounts_on(self, platform: str) -> Any: ...
+    async def identifiers_of(self, person_ids: Any) -> Any: ...
     async def set_lifecycle(self, **kw: Any) -> Any: ...
     async def set_display_name(self, **kw: Any) -> Any: ...
     async def person_lifecycle(self, person_id: str) -> Any: ...
@@ -147,6 +138,7 @@ async def test_registration_commits_person_account_identifiers_and_membership(
     assert outcome.status is OutcomeStatus.COMPLETE
     person = await store.person(PERSON)
     assert person is not None and person.lifecycle is PersonLifecycle.ACTIVE
+    assert person.registered_at is not None  # who of two was first decides over a link
     # Every identifier — whichever kind — resolves to the one account.
     for ident in (ACCT, PHONE):
         bound = await store.record_for(account=ident)
@@ -224,6 +216,27 @@ async def test_two_accounts_on_one_person_are_distinct_bindings(store: _Store):
     assert outcome.status is OutcomeStatus.COMPLETE
     accounts = await store.accounts_for(PERSON)
     assert len(accounts) == 2
+    held = {("signal", ACCT.value), ("signal", ACCT_2.value)}
+    assert (await store.identifiers_of([PERSON, "nobody"])).get(PERSON) == held
+    await store.revoke_binding(account=ACCT_2)
+    assert (await store.identifiers_of([PERSON]))[PERSON] == {("signal", ACCT.value)}
+
+
+async def test_a_platforms_accounts_are_the_bound_ones_of_active_people(store: _Store):
+    others = [(f"person_{n}", Identifier("signal", "uuid", f"generated-{n}")) for n in range(3)]
+    await store.register(person=_person(), membership=None,
+                         account=_account(ACCOUNT_1, identifiers=frozenset({ACCT, PHONE})))
+    for person_id, identifier in others:
+        await store.register(person=_person(person_id), membership=None, account=_account(
+            person_id=person_id, identifiers=frozenset({identifier})))
+    assert len(await store.accounts_on("signal")) == 4
+
+    await store.revoke_binding(account=others[0][1])
+    await store.set_lifecycle(person_id=others[1][0], lifecycle=PersonLifecycle.SUSPENDED)
+    found = await store.accounts_on("signal")
+    assert {(a.person_id, a.identifiers) for a in found} == {
+        (PERSON, frozenset({ACCT, PHONE})), (others[2][0], frozenset({others[2][1]}))}
+    assert await store.accounts_on("discord") == ()
 
 
 async def test_revoked_bindings_stop_resolving_and_never_rebind_elsewhere(
@@ -573,6 +586,21 @@ async def test_incomplete_operations_surface_for_reconciliation(store: _Store):
     assert [r.operation_id for r in incomplete] == ["op-1"]
 
 
+async def test_who_asked_and_when_are_kept_as_first_recorded(store: _Store):
+    record = OperationRecord(
+        "op-asked", "grant_access", OperationJournalState.PENDING,
+        MappingProxyType({"record": "pending"}), actor="person_asking")
+    await store.record_operation(record)
+    first = await store.operation("op-asked")
+    assert first is not None and first.actor == "person_asking"
+    assert first.recorded_at is not None
+    await store.update_operation(replace(
+        record, state=OperationJournalState.COMPLETE, outcome="complete", actor=None))
+    done = await store.operation("op-asked")
+    assert done is not None and done.state is OperationJournalState.COMPLETE
+    assert (done.actor, done.recorded_at) == ("person_asking", first.recorded_at)
+
+
 async def test_mutation_gate_serializes_journal_read_modify_write(store: _Store):
     record = OperationRecord("generated-counter", "grant_access", OperationJournalState.PENDING,
                             MappingProxyType({"counter": "0"}))
@@ -590,6 +618,22 @@ async def test_mutation_gate_serializes_journal_read_modify_write(store: _Store)
 
     await asyncio.gather(*(increment() for _ in range(8)))
     assert (await store.operation(record.operation_id)).steps["counter"] == "8"
+
+
+async def test_a_persons_lock_keeps_their_changes_apart_and_nobody_elses(store: _Store):
+    inside: list[str] = []
+
+    async def change(person_id: str) -> None:
+        async with store.person_lock(person_id):
+            assert person_id not in inside
+            inside.append(person_id)
+            await asyncio.sleep(0.01)
+            inside.remove(person_id)
+
+    await asyncio.gather(*(change("person-ada") for _ in range(6)))
+    async with (asyncio.timeout(10), store.person_lock("person-ada"),
+                store.person_lock("person-bea"), store.mutation()):
+        assert await store.operation("generated-beside") is None
 
 
 async def test_mutation_gate_release_preserves_committed_saga_steps(store: _Store):
@@ -712,71 +756,3 @@ async def test_drop_membership_support_retracts_only_its_source(store: _Store):
         person_id=PERSON, scope=ROOM, source="delegation")
     room = {m for m in await store.memberships_for(PERSON) if m.scope == ROOM}
     assert room.pop().state is MembershipState.LEFT
-
-
-def _observation(
-    observed_ms: int, *, service: str = "generated-bridge",
-    collection: str = "generated-guild", scope: Scope = ROOM,
-    operation_id: str = "generated-op", effect: str = "generated-effect",
-) -> SourceObservation:
-    return SourceObservation(
-        service=service, collection=collection, scope=scope,
-        observed_ms=observed_ms, operation_id=operation_id, effect=effect)
-
-
-async def test_an_observation_mark_round_trips_per_source(store: _Store):
-    """Absent before the first write; the newest accepted instant answers
-    back with its operation and effect identity intact."""
-    assert await store.observation_for(
-        service="generated-bridge", collection="generated-guild",
-        scope=ROOM) is None
-    outcome = await store.record_observation(_observation(1_700_000_000_000))
-    assert outcome.status is OutcomeStatus.COMPLETE
-    mark = await store.observation_for(
-        service="generated-bridge", collection="generated-guild",
-        scope=ROOM)
-    assert mark == _observation(1_700_000_000_000)
-
-
-async def test_observation_marks_are_isolated_by_service_collection_scope(store: _Store):
-    """Each exact (service, collection, scope kind, scope id) keeps its own
-    mark — nothing bleeds across a neighbour's ordering."""
-    other_room = Scope(ScopeKind.ROOM, "signal/conv-2")
-    unit = Scope(ScopeKind.UNIT, "unit-a")
-    await store.record_observation(_observation(2_000))
-    await store.record_observation(_observation(
-        1_000, collection="generated-guild-two"))
-    await store.record_observation(_observation(
-        3_000, service="generated-other"))
-    await store.record_observation(_observation(4_000, scope=other_room))
-    await store.record_observation(_observation(5_000, scope=unit))
-    marks = {
-        key: (await store.observation_for(
-            service=key[0], collection=key[1], scope=key[2])).observed_ms
-        for key in (
-            ("generated-bridge", "generated-guild", ROOM),
-            ("generated-bridge", "generated-guild-two", ROOM),
-            ("generated-other", "generated-guild", ROOM),
-            ("generated-bridge", "generated-guild", other_room),
-            ("generated-bridge", "generated-guild", unit),
-        )
-    }
-    assert marks == {
-        ("generated-bridge", "generated-guild", ROOM): 2_000,
-        ("generated-bridge", "generated-guild-two", ROOM): 1_000,
-        ("generated-other", "generated-guild", ROOM): 3_000,
-        ("generated-bridge", "generated-guild", other_room): 4_000,
-        ("generated-bridge", "generated-guild", unit): 5_000,
-    }
-
-
-async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
-    """An upsert replaces the instant, operation and effect together."""
-    await store.record_observation(_observation(1_000, effect="first"))
-    await store.record_observation(_observation(
-        2_000, operation_id="generated-op-2", effect="second"))
-    mark = await store.observation_for(
-        service="generated-bridge", collection="generated-guild",
-        scope=ROOM)
-    assert mark == _observation(
-        2_000, operation_id="generated-op-2", effect="second")

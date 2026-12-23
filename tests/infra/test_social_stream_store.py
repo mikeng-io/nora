@@ -19,7 +19,6 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM, SOCIAL_ITEM_STATE, SOCIAL_PERCEPTION
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory import wire
@@ -43,7 +42,6 @@ T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
 
 @pytest.fixture
 async def stores(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         yield SqlSocialStreamStore(engine), engine

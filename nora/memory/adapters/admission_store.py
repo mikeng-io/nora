@@ -47,6 +47,7 @@ from nora.memory.adapters.delivery_arbitration import (
     lock_deliveries,
 )
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
@@ -99,6 +100,13 @@ class SqlAdmissionStore:
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def waits_on_offer(self, unit: str, intention: str) -> bool:
+        try:
+            async with self._engine.connect() as conn:
+                return await waits_on_offer(conn, unit, intention)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
     async def lesson_inventory(self, unit: str) -> LessonInventory:
         clock = self._engine.get_execution_options().get("semantic_clock")
@@ -617,4 +625,5 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,
         "date_moves": decision.row.date_moves,
+        "event": decision.row.event.to_json() if decision.row.event is not None else None,
     }

@@ -157,7 +157,7 @@ How such a room sits beside the configured ones is in
 
 ## Registering the people in it
 
-Registering a group room approves it as a [collection](access.md#roster-synchronisation).
+Registering a group room approves it as a [collection](registration.md#roster-synchronisation).
 Its people become identities without anyone being asked to do anything: a small closed
 group from its member list, and a server, an open group or a large one as each person
 first speaks ([who is registered, and when](registration.md)). Being

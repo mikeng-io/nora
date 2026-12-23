@@ -42,6 +42,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.infra.ory import OrySignInError
 from nora.people.app.managed_ops import _effect_digest, _op_snapshot
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ _REASONS = frozenset({
     "unknown-scope", "operation-conflict", "journal-conflict",
     "invalid-journal-effect", "identity-publication-pending",
     "store-failure", "read-back-mismatch", "readback-mismatch", "remote-unavailable",
-    "target-failure", "interrupted", "invalid-statement",
+    "target-failure", "interrupted", "invalid-statement", "rooms-unknown",
 })
 
 
@@ -77,6 +78,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--keto-write-url", required=True)
     parser.add_argument("--kratos-admin-key-env", default="")
     parser.add_argument("--keto-key-env", default="")
+    parser.add_argument("--region", default="")
     parser.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser
 
@@ -102,7 +104,7 @@ async def _target_services(
     import aiohttp
 
     from nora.infra.sql.engine import create_sql_engine
-    from nora.people.wire import managed_services
+    from nora.people.wire import managed_services, ory_session
     from nora.policy import load_policy
 
     policy = load_policy(args.policy)
@@ -110,8 +112,8 @@ async def _target_services(
     try:
         async with aiohttp.ClientSession() as session:
             services = managed_services(
-                managed=managed, session=session, policy=policy, engine=engine,
-                credentials=os.environ,
+                managed=managed, session=await ory_session(managed, session), policy=policy,
+                engine=engine, credentials=os.environ,
             )
             try:
                 yield services
@@ -168,7 +170,7 @@ async def _delegate(
 
 def _report(outcome: Outcome, *, command: str) -> int:
     detail = outcome.detail or ("complete" if outcome.status is OutcomeStatus.COMPLETE else "")
-    if detail.startswith(("transport:", "status:", "redirect:")):
+    if detail.startswith(("transport:", "status:", "redirect:", "gateway:")):
         detail = "remote-unavailable"
     if detail not in _REASONS:
         detail = "detail-withheld"
@@ -199,6 +201,7 @@ async def run(argv: list[str] | None = None) -> int:
             keto_write_url=args.keto_write_url,
             kratos_admin_key_env=args.kratos_admin_key_env,
             keto_key_env=args.keto_key_env,
+            region=args.region,
             timeout_seconds=args.timeout_seconds,
         )).managed
     except (ValueError, ArgumentError):
@@ -209,6 +212,9 @@ async def run(argv: list[str] | None = None) -> int:
                 services, command=args.command, scope=scope, delegatee=args.delegatee, op=op,
             )
         return _report(outcome, command=args.command)
+    except OrySignInError as exc:  # it names the setting and holds nothing of a sign-in
+        print(f"unavailable: {exc}")
+        return 3
     except Exception:  # noqa: BLE001 — backend and cleanup failures stay private
         return _report(unavailable("target-failure"), command=args.command)
 

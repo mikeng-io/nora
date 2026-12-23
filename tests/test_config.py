@@ -585,12 +585,7 @@ def test_the_analytics_section_is_optional_and_ships_inert(toml_path):
     cfg = load(toml_path)
     assert cfg.analytics.enabled is False
     assert cfg.analytics.tick_seconds == 120.0
-    assert cfg.analytics.safety_lag == 600
-    assert cfg.analytics.settled_seconds == 900.0
-    assert cfg.analytics.max_age_seconds == 86_400.0
     assert cfg.analytics.batch_limit == 400
-    assert cfg.analytics.backfill_batch_limit == 20_000
-    assert cfg.analytics.backfill_threshold == 4_000
     assert cfg.analytics.metrics_port == 9103
 
 
@@ -699,15 +694,16 @@ def test_corridor_cluster_batch_limit_defaults_to_the_measured_bound():
         AnalyticsConfig(corridor_cluster_batch_limit=0)
 
 
-def test_max_trip_duration_seconds_defaults_to_three_hours():
-    """Tier 5. Trip settlement: the safety valve against a stuck `is_driving`
-    signal — if Life360 ever reports `True` indefinitely (a stale flag, a phone
-    that stopped updating mid-drive), a trip could otherwise never settle and
-    hold the watermark back forever. The default is a judgment call, not a
-    measured value: 3 hours is generous enough to cover a real long drive
-    without leaving a stuck signal unbounded."""
-    assert AnalyticsConfig().max_trip_duration_seconds == 10800.0
-    assert AnalyticsConfig(max_trip_duration_seconds=7200.0).max_trip_duration_seconds == 7200.0
+@pytest.mark.parametrize("key", [
+    "safety_lag", "settled_seconds", "max_age_seconds", "backfill_batch_limit",
+    "backfill_threshold", "max_trip_duration_seconds",
+])
+def test_an_analytics_setting_nothing_reads_is_refused_by_name(toml_path, key):
+    toml_path.write_text(
+        toml_path.read_text().replace("[analytics]\n", f"[analytics]\n{key} = 600\n"),
+    )
+    with pytest.raises(ConfigError, match=rf"\[analytics\] {key} has been removed"):
+        load(toml_path)
 
 
 def test_a_cluster_batch_limit_below_corridor_min_samples_is_refused():

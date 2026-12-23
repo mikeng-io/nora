@@ -5,15 +5,22 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from nora.domain.asked_about import AboutReference
+from nora.domain.media import MediaBlob, SentFile, blobs_from_media_json, media_json
 from nora.domain.models import NormalizedMessage
 
 #: The most characters one message holds once trimmed.
 MESSAGE_MAX_CHARS = 4000
+#: The most files one message carries, as many as Discord and Instagram take in one.
+ATTACHMENTS_MAX = 10
+#: The most characters of a file's name.
+FILE_NAME_MAX_CHARS = 255
 
 #: A line's id as `GET /v1/graph/messages` gives it: a positive number, no other spelling.
 _ROW_ID = re.compile(r"[1-9][0-9]{0,9}")
@@ -29,6 +36,36 @@ def row_id_of(message_id: str) -> int | None:
 
 
 @dataclass(frozen=True, slots=True)
+class AttachedFile:
+    """A file a message carries: the key its sender uploaded it under, the name they gave it, and
+    whether they spoke it into the portal as a voice note."""
+
+    key: UUID
+    name: str | None = None
+    voice: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class FilesTaken:
+    """The uploads a line takes with it: `keys` of whoever holds one of the ids `owners`."""
+
+    owners: frozenset[str]
+    keys: frozenset[UUID]
+
+
+class UnknownFileError(Exception):
+    """A key names no file its sender has uploaded and not yet sent."""
+
+
+class SentFiles(Protocol):
+    """The files people uploaded and did not send yet (`nora.media`)."""
+
+    async def find(self, owners: frozenset[str], keys: frozenset[UUID]) -> Mapping[UUID, SentFile]:
+        """The files among `keys` that one of `owners` uploaded and that may still be sent."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class LineReference:
     """The line a person's message answers, by row id, and the part of it they picked and that
     line says; never words the person claims she said."""
@@ -37,12 +74,17 @@ class LineReference:
     part: str | None
 
 
-def line_envelope(digest: str, reference: LineReference | None) -> dict[str, Any]:
-    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and the
-    reference as it was kept."""
-    if reference is None:
-        return {"digest": digest}
-    return {"digest": digest, "reply_to": {"row_id": reference.row_id, "part": reference.part}}
+def line_envelope(
+    digest: str, reference: LineReference | None, about: AboutReference | None = None,
+) -> dict[str, Any]:
+    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and its
+    references as they were kept."""
+    kept: dict[str, Any] = {"digest": digest}
+    if reference is not None:
+        kept["reply_to"] = {"row_id": reference.row_id, "part": reference.part}
+    if about is not None:
+        kept["about"] = {"kind": about.kind, "id": about.id}
+    return kept
 
 
 def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | None]:
@@ -64,6 +106,27 @@ def answered_turn(raw_json: str | None) -> int | None:
         return None
     parts = str(raw.get("message_id", "")).split(":")
     return int(parts[1]) if len(parts) == 3 and parts[0] == "turn" and parts[1].isdigit() else None
+
+
+def files_envelope(said: str, kept: tuple[MediaBlob, ...]) -> dict[str, Any]:
+    """What a person's line with files keeps in `raw_json` for them alone: their words without
+    the marks of the files, and the files as they sent them, in order."""
+    return {"said": said, "files": json.loads(media_json(kept) or "[]")}
+
+
+def files_kept(raw_json: str | None) -> tuple[MediaBlob, ...] | None:
+    """The files of a person's portal line as they sent them; None on every other line."""
+    raw = json.loads(raw_json) if raw_json else {}
+    held = raw.get("files") if isinstance(raw, dict) else None
+    return None if held is None else blobs_from_media_json(json.dumps(held))
+
+
+def said_with_files(raw_json: str | None) -> str | None:
+    """The words of a portal line that carried files, where its record also names what was sent;
+    None on every other line."""
+    raw = json.loads(raw_json) if raw_json else {}
+    said = raw.get("said") if isinstance(raw, dict) else None
+    return said if isinstance(said, str) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +157,9 @@ class PortalLines(Protocol):
         """The line one of `owners` recorded for `operation_id` in their portal room, or None."""
         ...
 
-    async def record(self, message: NormalizedMessage, *, person_id: str) -> int:
-        """Commit the line, owned by `person_id`, with its owed turn; its row id."""
+    async def record(
+        self, message: NormalizedMessage, *, person_id: str, files: FilesTaken | None = None,
+    ) -> int:
+        """Commit the line, owned by `person_id`, with its owed turn, taking `files` from what is
+        still to be sent; its row id. `UnknownFileError` when one of them no longer is."""
         ...

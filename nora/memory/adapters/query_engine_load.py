@@ -136,6 +136,8 @@ async def _load_rows(
             grade = "confirmed"
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())
         close_when = {} if unavailable else {key: image.get(key) for key in keys}
+        if close_when and image.get("event") is not None:
+            close_when["event"] = image["event"]
         if graph_id in scheduled:
             close_when["published_occurrences"] = (
                 None if publication_partial else published.get(graph_id, 0)

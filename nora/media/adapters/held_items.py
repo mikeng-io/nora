@@ -122,7 +122,7 @@ class SqlHeldItems:
                 "known": row.excluded.known, "weighed_at": sa.func.clock_timestamp()}))
 
     async def unlooked(
-        self, *, limit: int, without: Collection[str],
+        self, units: Collection[str], *, limit: int, without: Collection[str],
     ) -> tuple[HeldItem, ...]:
         m = self._media()
         latest = sa.select(_P.outcome, _P.faces).where(
@@ -131,7 +131,8 @@ class SqlHeldItems:
         waiting = sa.exists(sa.select(1).select_from(latest).where(
             latest.c.faces == "unavailable", latest.c.outcome.in_(_SETTLED)))
         occasion = m.c.network + ":" + m.c.item_id
-        return await self._newest(m, waiting & occasion.not_in(sorted(without)), limit=limit)
+        return await self._newest(m, sa.and_(
+            waiting, m.c.unit.in_(units), occasion.not_in(sorted(without))), limit=limit)
 
     async def _newest(
         self, m: sa.Subquery, which: sa.ColumnElement[bool], *, limit: int,

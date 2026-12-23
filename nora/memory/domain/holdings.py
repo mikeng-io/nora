@@ -61,6 +61,7 @@ NOT_SENT = MappingProxyType({
     "forget_request": _INTERNAL, "dispute": _INTERNAL, "rollup_tie": _INTERNAL,
     "rollup_daybook": _INTERNAL, "claim_support": _INTERNAL, "intention_verdict": _INTERNAL,
     "lesson_tally": _INTERNAL, "graph_deed": "a deed: only its account is read, on a thread",
+    "intention_stop": "how an intention ended, which the intention itself is sent as",
     "social_item_count": "a reading of a post's counts, not something that happened",
     "social_item_state": "a reading of a post's state at its source, not something that happened",
     "social_poll": "Nora's check of an account's feed, not something that happened",

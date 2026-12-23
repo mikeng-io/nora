@@ -28,6 +28,7 @@ from nora.domain.managed import (
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PORTAL_ORIGIN = "https://portal.example"
@@ -102,6 +103,9 @@ class _Journal(FakeBindingStore):
         return await super().record_operation(record)
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
+        # Not the records of what opened the session: without them nobody is identified.
+        if operation_id.startswith(("authentication:", "passkey-session:")):
+            return await super().operation(operation_id)
         if self.read_raises is not None:
             raise RuntimeError(self.read_raises)
         if self.miss_once:
@@ -137,7 +141,8 @@ async def _door(
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions),
         operations=public_operations(
-            bindings=bindings, sessions=sessions, fresh_proof_seconds=300),
+            bindings=bindings, sessions=sessions,
+            statements=FakeStatementRecord(), fresh_proof_seconds=300),
         metrics=metrics if metrics is not None else Metrics(),
         bindings=bindings,
         sessions=sessions,
@@ -164,15 +169,19 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     client, _, _ = await _door(aiohttp_client)
     contract = await (await client.get("/v1/contract", headers=_bearer(TOKEN_A1))).json()
     assert contract["paths"][OPERATIONS]["post"]["x-nora-operation-kinds"] == [
-        "end_session", "turn_off_recognition", "turn_on_recognition"]
+        "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
+        "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
+        "unlink", "add_proof", "remove_proof", "grant", "retract"]
 
     op_id = str(uuid4())
     resp = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
     body = await resp.json()
     assert resp.status == 200 and body["outcome"] == "complete"
     record = {"id": op_id, "kind": "end_session", "subject": "sess-a2",
-              "outcome": "complete", "reason": None}
-    assert body["payload"] == record
+              "outcome": "complete", "reason": None, "link": None, "state": None,
+              "code": None, "until": None, "still": None, "revision": None,
+              "recorded_at": body["payload"]["recorded_at"]}
+    assert body["payload"] == record and record["recorded_at"] is not None
 
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 401
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A1))).status == 200
@@ -187,8 +196,26 @@ async def test_ending_the_asking_session_answers_then_refuses_it(aiohttp_client:
     resp = await client.post(
         OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers=_bearer(TOKEN_A1))
     assert resp.status == 200 and (await resp.json())["outcome"] == "complete"
-    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A1))).status == 401
-    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 200
+    assert SESSION_COOKIE_NAME not in resp.cookies  # it came without one
+    gone = await client.get(SESSIONS, headers=_bearer(TOKEN_A1))
+    live = await client.get(SESSIONS, headers=_bearer(TOKEN_A2))
+    assert (gone.status, live.status) == (401, 200)
+    assert {r.headers["Cache-Control"] for r in (resp, gone, live)} == {"no-store"}
+
+
+async def test_only_signing_out_tells_the_browser_to_drop_its_cookie(aiohttp_client: Any) -> None:
+    client, _, _ = await _door(aiohttp_client)
+    headers = {"Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A1}", "Origin": PORTAL_ORIGIN}
+
+    other = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=headers)
+    own = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers=headers)
+
+    assert (await other.json())["outcome"] == (await own.json())["outcome"] == "complete"
+    assert "Set-Cookie" not in other.headers
+    dropped = own.cookies[SESSION_COOKIE_NAME]
+    # Without Secure and the root path a browser refuses to touch a `__Host-` cookie.
+    assert dropped.value == "" and dropped["max-age"] == "0"
+    assert dropped["path"] == "/" and dropped["secure"] and not dropped["domain"]
 
 
 async def test_another_persons_session_and_an_invented_id_get_one_answer_and_end_nothing(
@@ -327,9 +354,10 @@ async def test_kratos_saying_ended_while_the_session_reads_back_live_is_uncertai
 ) -> None:
     client, bindings, sessions = await _door(aiohttp_client)
     sessions.end_claims_only = True
-    resp = await client.post(
-        OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    resp = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers={
+        "Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A1}", "Origin": PORTAL_ORIGIN})
     assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert "Set-Cookie" not in resp.headers  # it may still be the way back in
     assert [r.outcome for r in _journal(bindings)] == [""]
 
 

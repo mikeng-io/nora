@@ -57,8 +57,7 @@ from nora.people.app.managed_admission_probe import (
     AdmissionFacts,
     AdmissionProbe,
 )
-from nora.people.app.managed_authority import MEMBER_BY_HAND
-from nora.people.app.managed_ops import _finish, _pending, _step_done
+from nora.people.app.managed_ops import MEMBER_BY_HAND, _finish, _pending, _step_done
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons, PersonsError, load_persons

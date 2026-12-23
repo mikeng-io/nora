@@ -396,8 +396,10 @@ class SqlIntentionBatch:
         if aggregate is None:
             return Evaluation("unknown")
         table, row = aggregate
-        sources = await self._sources.aggregate_sources(table, row)
-        if not await self._sources_healthy(unit, sources):
+        # A pick is recorded here as it is made: no source could have missed one.
+        if row.get("source_kind") != "offer" and not await self._sources_healthy(
+            unit, await self._sources.aggregate_sources(table, row),
+        ):
             return Evaluation("unknown")
         if await self._has_expired_inputs(table, row):
             return Evaluation("unknown")

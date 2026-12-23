@@ -48,21 +48,23 @@ def test_identity_schema_has_the_kratos_shape():
     assert SCHEMA["additionalProperties"] is False
 
 
-def test_identity_schema_is_credentialless_and_carries_no_ownership():
-    """No `ory.sh/kratos` extension key anywhere — a platform-originated
-    person may have no credential at all — and no account/binding field can
-    creep into mutable traits (bindings live in Nora's store, grants in
-    Keto)."""
-    def keys(node):
+def test_identity_schema_names_a_proof_but_no_identifier_and_no_ownership():
+    """The only Ory extension is what a device shows beside a passkey or an app's code: no
+    trait is a sign-in identifier, a verifiable or a recovery address, and no account/binding
+    field can creep into mutable traits (bindings live in Nora's store, grants in Keto)."""
+    def extensions(node):
         if isinstance(node, dict):
             for k, v in node.items():
-                yield k
-                yield from keys(v)
+                if k.startswith("ory.sh/"):
+                    yield k, v
+                else:
+                    yield from extensions(v)
         elif isinstance(node, list):
             for v in node:
-                yield from keys(v)
+                yield from extensions(v)
 
-    assert not [k for k in keys(SCHEMA) if k.startswith("ory.sh/")]
+    assert list(extensions(SCHEMA)) == [("ory.sh/kratos", {"credentials": {
+        "passkey": {"display_name": True}, "totp": {"account_name": True}}})]
     trait_names = set(SCHEMA["properties"]["traits"]["properties"])
     forbidden = {
         "email", "password", "username", "phone", "credentials",

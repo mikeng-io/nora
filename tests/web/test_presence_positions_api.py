@@ -363,7 +363,8 @@ async def test_public_routes_partial_dependencies_and_location_unit_for() -> Non
     )
     assert {r.list_path for r in only_presence} == {
         "/v1/management/identities", "/v1/management/accounts",
-        "/v1/management/sessions", "/v1/management/resources", "/v1/presence/positions",
+        "/v1/management/sessions", "/v1/management/client-sign-ins",
+        "/v1/management/resources", "/v1/presence/positions",
     }
 
     policy = Policy(
@@ -455,7 +456,7 @@ async def test_states_staleness_driving_and_multi_circle_isolation(aiohttp_clien
     by_id = {item["person"]["id"]: item for item in body["payload"]["items"]}
     assert list(by_id) == sorted(by_id)
     for item in by_id.values():
-        assert set(item) == {"person", "sharing", "position"}
+        assert set(item) == {"person", "sharing", "position", "place", "since"}
         if item["position"] is not None:
             assert set(item["position"]) == {
                 "coordinate", "taken_at", "age_seconds", "stale", "driving",

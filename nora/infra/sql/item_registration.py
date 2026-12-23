@@ -20,7 +20,7 @@ from sqlalchemy.sql import FromClause
 from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
-from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.domain.graph_stimuli import EVENT_CUES, PICK_EVENT, EmissionPolicy, GraphStimulus
 from nora.domain.identity import listed_units
 from nora.domain.lineage import PORTAL, room_key, room_ref
 from nora.domain.managed import MembershipState, room_scope_id
@@ -31,7 +31,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, 
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.managed_registration import _canonical_person as canonical_person_in
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MESSAGES, PLATFORM_OBSERVATION
 from nora.infra.version import DEFAULT_MANIFEST_PATH
 
 if TYPE_CHECKING:
@@ -58,13 +58,16 @@ def stimulates_graph_item(
 def emission_names(table: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
     """The platform and event kind a stored row's arrival was judged by at intake."""
     c = table.c
+    kind: sa.ColumnElement[Any] = c.get("source_kind", c.get("event", sa.null()))
+    if table is PLATFORM_OBSERVATION:
+        kind = sa.case((sa.and_(kind == "offer", c.operation == "revise"), PICK_EVENT), else_=kind)
     return (
         (
             c.source
             if table.name == "activity_event"
             else c.get("network", c.get("platform", sa.null()))
         ).label("platform"),
-        c.get("source_kind", c.get("event", sa.null())).label("event_kind"),
+        kind.label("event_kind"),
     )
 
 
@@ -79,6 +82,7 @@ def item_stimulus(
     if not stimulates_graph_item(source, own=own, failed=failed, platform=platform,
                                  event_kind=event_kind, emission=emission):
         return None
+    cues = cues or EVENT_CUES.get((source, event_kind or ""), ())
     return GraphStimulus(
         unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
         graph_id, at, source, room, identity, cues, platform=platform, event_kind=event_kind,

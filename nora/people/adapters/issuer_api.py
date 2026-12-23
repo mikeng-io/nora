@@ -17,7 +17,8 @@ from aiohttp.typedefs import Middleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nora.domain.api import Caller
-from nora.domain.managed import OutcomeStatus
+from nora.domain.managed import OutcomeStatus, denied
+from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import (
     HandOff,
     answer_login,
@@ -66,6 +67,8 @@ class ConsentDecision(_Body):
 
     client_id: Annotated[str, Field(min_length=1, max_length=256)]
     approve: bool
+    # The `contract.kind` operations the client may submit; left out, every one of theirs.
+    kinds: list[str] | None = None
 
 
 def _answer(hand_off: HandOff) -> web.Response:
@@ -78,10 +81,8 @@ def _answer(hand_off: HandOff) -> web.Response:
         }, headers=_NO_STORE)
     if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
         return web.json_response({"redirect_to": hand_off.redirect_to}, headers=_NO_STORE)
-    if hand_off.step is not None:
-        return web.json_response(
-            {"error": "fresh_proof_required", "step": hand_off.step.value}, status=403,
-            headers=_NO_STORE)
+    if hand_off.missing is not None:
+        return web.json_response(hand_off.missing.refusal(), status=403, headers=_NO_STORE)
     if status is OutcomeStatus.DENIED:
         return web.json_response({"error": "refused"}, status=403, headers=_NO_STORE)
     return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
@@ -118,9 +119,10 @@ def _view(
 
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
-    audience: str,
+    audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
 ) -> None:
-    """Serve the issuer's hand-offs behind the door's own check of the browser's session."""
+    """Serve the issuer's hand-offs behind the door's own check of the browser's session.
+    `kinds` are the operations this door serves: an approval names no other."""
 
     async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
         return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
@@ -133,9 +135,13 @@ def register_issuer_hand_offs(
         return await describe_consent(caller, challenge=body.challenge, issuer=issuer)
 
     async def _decision(caller: Caller, body: ConsentDecision) -> HandOff:
+        named = None if body.kinds is None else frozenset(body.kinds)
+        if named is not None and not named <= kinds:
+            return HandOff(denied("unknown-kind"))
         return await decide_consent(
             caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
             issuer=issuer, audience=audience, missing_step=fresh_proof.missing_step,
+            bindings=bindings, kinds=named,
         )
 
     app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))

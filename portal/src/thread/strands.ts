@@ -14,6 +14,8 @@ export type Pose = {
   shown: number; gilt: number;
   /** How far it goes with the page when that is scrolled: 1 where it is tied to something on it. */
   tied: number;
+  /** What on the page it begins at. Of a ribbon on its way, what it came to last. */
+  on?: Element | undefined;
 };
 export type Inks = { thread: Rgb; deep: Rgb; copper: Rgb };
 
@@ -123,3 +125,9 @@ export function between(from: Pose, to: Pose, by: number): Pose {
   };
 }
 export const far = (a: Pose, b: Pose) => Math.max(...flat(a).map((v, i) => Math.abs(v - flat(b)[i]!)));
+
+/** One step on the way to a pose. To something new it eases as a whole; what it has come to it does not leave while that moves, as when the page makes room. */
+export function onward(now: Pose, to: Pose, by: number): Pose {
+  const next = between(now, to, by), on = far(next, to) < 1 ? to.on : now.on;
+  return { ...next, on, ...(on && on === to.on && { line: [to.line[0]!, ...next.line.slice(1)] }) };
+}

@@ -36,9 +36,9 @@ it runs, and none has a wider view to fall back on when that is missing. So a ne
 cannot forget the check. The [sign-in steps](../web/sign-in.md#what-people-can-reach-of-it) are the
 one closed set the door lets through before it knows a caller, since they are how a person
 or a client becomes one. They are declared apart from the contracts, and no collection or
-operation can be added among them. The [issuer's hand-offs](#client-sign-in) are the steps
-that need the browser's session: the door establishes that person first, and a hand-off acts
-on nothing but the waiting sign-in.
+operation can be added among them. Some steps [need the browser's session](../web/sign-in.md#what-people-can-reach-of-it),
+the [issuer's hand-offs](#client-sign-in) among them: the door establishes that person first, and
+the step acts on nothing but that person's own proof or the waiting sign-in.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.
@@ -58,7 +58,8 @@ Both doors serve the same routes from the same code. They differ in who is let t
   [sign-in code's request](../web/sign-in.md#a-sign-in-code), and
   [a person's message](../web/chat.md#one-conversation) with the turn it is owed. Nora
   takes both up, sends the code, answers the message and stores the answer, which the door
-  reads and tells the person's open connections of. While she is stopped a message waits
+  reads and tells the person's open connections of. It also records whose portal is open, which she
+  reads before she [notifies a device](../web/chat.md#notifications). While she is stopped a message waits
   for her, and a code's request lapses unless she is back within the code's lifetime.
 - **The private door** listens only inside Nora's own network, the private one her
   installation's processes share. It is a listener apart from the public door's,
@@ -69,8 +70,8 @@ Both doors serve the same routes from the same code. They differ in who is let t
 - An operation that changes a running process is served on the private door only.
 
 The browser is bound more tightly than other clients, because it sends its session by
-itself: an operation or an upload is accepted from a browser only when the request names the
-portal's own configured origin. One that names another, or none, changes nothing.
+itself: an operation, an upload or a page fault is accepted from a browser only when the
+request names the portal's own configured origin. One that names another, or none, changes nothing.
 
 ## Her services
 
@@ -130,7 +131,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
   they have. The client never sees the person's password, sign-in code or passkey.
   Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and names the client
-  asking. For the command line, the person types the code their own terminal shows, so a
+  asking. It may also name the operation kinds the client may submit, and every token of it
+  carries them; one that names none leaves the client every kind the person may submit. For the command line, the person types the code their own terminal shows, so a
   code from someone else's is not approved by mistake.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it. The door asks the issuer about it on every request, so a token
@@ -138,12 +140,19 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **A token grants nothing.** It says who is asking, through which client. What they may
   see or do is asked of [access](../identity/access.md) on every request, as for a session.
 - **It is listed under the person's devices and ended there.** A client sign-in is the
-  issuer's record of one person's approval of one client. Nora lists them with the person's
-  sessions, and ending one withdraws that approval, which ends its tokens. It records the
-  account that approved it and ends as a session does: when it is ended, when the person is
-  suspended, and when that account's binding ends or is
-  [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request. A
-  client ends its own by removing its registration.
+  issuer's record of one person's approval of one client. Nora lists a person's own, each
+  with the name the client claimed when it was approved, the kinds its approval names and
+  when it was approved, and ending one withdraws that approval, which ends its tokens. When
+  it was last used is unknown, because the issuer does not record it. A client ends its own
+  by removing its registration.
+- **Nora ends all of them herself.** Every client sign-in of a person ends when they are
+  suspended, when any of their accounts is [unlinked](../identity/linking.md#unlinking), and
+  when their identity is merged into another. Nora counts these endings in her own record of
+  the person, in the write that causes one. An approval carries the count that stood before
+  its fresh proof was checked, and the door accepts it only while that count stands. So an
+  ending takes effect on the next request with the issuer away, and holds for an approval
+  the issuer had not yet recorded. Clearing them at the issuer follows, is tried until it is
+  done, and nothing waits for it.
 
 ## The portal
 
@@ -212,6 +221,8 @@ from the contract document. It adds no route and no rule.
   every token she accepts.
 - **Tokens asked about, not read.** A token the door could check alone would outlive the
   grant it came from until it expired; asking the issuer ends it on the next request.
+- **A count, not a time.** Two events in one instant, or two processes whose clocks differ,
+  could let an older approval pass as a newer one. A count has neither.
 - **Generated, not written.** Three clients kept by hand would be three descriptions of
   one API.
 - **Two doors rather than one**: the internet needs none of what moves between Nora's

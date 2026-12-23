@@ -25,9 +25,8 @@ export type Draft = {
 };
 
 /** Which step a running pass is at, in plain words; never its content. */
-export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
 
-/* What lies on the map besides people's positions, each a read of its own (docs/design/web/map.md). */
+/* What lies on the map and has no route yet, each a read of its own (docs/design/web/map.md). */
 
 /** Longitude, then latitude. */
 export type LngLat = [number, number];
@@ -56,22 +55,6 @@ export type MapEvent = {
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
 };
-type Coordinate = { latitude: number; longitude: number };
-/** A place as a day names it: without an id where only its street is known. */
-export type PlaceName = { id: string | null; name: string };
-/** A time somebody stayed somewhere, cut to the day asked for. No place where its name is not known, or not the viewer's to know. */
-export type Stay = { id: string; person: Person; place: PlaceName | null; since: string; until: string; coordinate: Coordinate | null };
-/** A trip between two stays with the positions received on it. By train, the stations its line passes, in the order it reaches them. */
-export type Trip = {
-  id: string; person: Person; from_place: PlaceName | null; to_place: PlaceName | null; since: string; until: string;
-  kind: "driving" | "train" | "unknown"; line: Coordinate[]; stations: { name: string; at: LngLat }[];
-};
-/** A time the people named stayed at one place together. */
-export type Together = { id: string; people: Person[]; place: PlaceName | null; since: string; until: string };
-/** The rail line rides are drawn on, and its stations. */
-export type Rail = { line: LngLat[]; stations: { name: string; at: LngLat }[] };
-/** Where the viewer usually goes at a time still to come today. */
-export type Guess = { place: string; about: string; why: string };
 
 export type Offer = {
   id: string;
@@ -94,26 +77,13 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type Tool = { name: string; description: string };
-export type Skill = {
-  name: string;
-  when: string;
-  kind: "authored" | "learned";
-  learned_at: string | null;
-  rests_on: number;
-  standing: "holding" | "new" | "weakened" | null;
-};
-export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
-
 /** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
 export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 
-/* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
+/* What nobody can ask of Nora yet in Manage: changing any of it. */
 
-/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
-export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
 /** The same; `still` is what is allowed after a statement was taken back, or null where that could not be told. */
 export type Done = Act & { still?: Action[] | null };

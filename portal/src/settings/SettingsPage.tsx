@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bell, Hourglass, Languages, LogOut, Map as MapIcon, MapPinOff, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Bell, Hourglass, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -8,7 +8,7 @@ import { ANSWERS, demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, setLanguage, t, type Language } from "../i18n";
-import { ThemeSwitch } from "../shell/Frame";
+import { NightSwitch, ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
@@ -38,6 +38,7 @@ export function SettingsPage() {
       <div className="panes one">
         <Pane>
           <Row mark={<SunMoon className="i" aria-hidden="true" />} name={t("settings.theme")} line={t("settings.themeNote")}><ThemeSwitch /></Row>
+          <Row mark={<Moon className="i" aria-hidden="true" />} name={t("settings.night")} line={t("settings.nightNote")}><NightSwitch /></Row>
           <Row mark={<Languages className="i" aria-hidden="true" />} id="lang" name={t("settings.language")} line={t("settings.languageNote")}>
             <Select id="language" aria-labelledby="lang" value={language.get()} onChange={(e) => speak(e.target.value as Language)}>
               {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
@@ -56,7 +57,7 @@ export function SettingsPage() {
             line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
           />
           <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
-            <Link to="/you" className="b sm">{t("settings.toYou")}</Link>
+            <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>
           </Row>
         </Pane>
         {sampled && <SampleControls />}

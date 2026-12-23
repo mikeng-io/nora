@@ -17,6 +17,7 @@ from aiohttp import web
 
 from .. import config
 from ..config import ConfigError
+from ..obs.bootstrap import start_tracing
 from ..obs.health import serve
 from ..obs.logging import setup_logging
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
@@ -108,7 +109,6 @@ async def _run(config_path: Path, *, rebuild: bool = False) -> None:
     )
     # Observability failures must not prevent startup.
     from nora.obs.errors import setup_errors
-    from nora.obs.tracing import build_sampler
 
     _entry = None
     try:
@@ -124,21 +124,9 @@ async def _run(config_path: Path, *, rebuild: bool = False) -> None:
         credentials=cfg.credentials, environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            from nora.obs.tracing import setup_process_tracing
-
-            setup_process_tracing(
-                sampler=build_sampler(), service_name="analytics",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env,
-                credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="analytics", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
     async with open_rollup(cfg) as deps:
         await _run_built(deps, rebuild=rebuild)
 

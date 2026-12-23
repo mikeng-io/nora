@@ -30,15 +30,15 @@ from nora.testing import ScriptedTurn
 from tests.infra.test_recorded_health_door import HEALTH
 from tests.infra.test_recorded_health_door import door as door
 from tests.integration.test_bridge_queue import (
+    ACCOUNT,
     PLATFORM,
     _envelope,
     _produce,
-    _reader,
     _runner,
 )
 from tests.integration.test_bridge_queue import bridge as bridge
 
-pytestmark = [pytest.mark.integration, pytest.mark.fresh_database]
+pytestmark = [pytest.mark.integration]
 
 WAITING = "nora_bridge_queue_waiting_entries"
 
@@ -92,10 +92,12 @@ async def database(clean_pg_url: str) -> AsyncIterator[Database]:
 async def _running(
     bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None, **runner: Any,
 ) -> AsyncIterator[Any]:
-    store, redis, stream = bridge
+    store, redis, _stream = bridge
     metrics = Metrics()
     runtime = BridgeRuntime(
-        redis=redis, store=store, readers=[_reader(redis, store, stream), *(beside or ())],
+        redis=redis, store=store, readers=[StreamReader(
+            platform=PLATFORM, account_key=ACCOUNT, redis=redis, store=store,
+            metrics=metrics), *(beside or ())],
         runner=_runner(store, redis, harness, **runner),
         inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
     background = BackgroundTasks()
@@ -221,6 +223,37 @@ async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_loc
         assert harness.sink.texts == ["answer"]
 
 
+async def test_a_tag_whose_admission_was_not_stored_is_answered_and_its_repeat_is_not(
+    bridge, harness_factory, monkeypatch,
+):
+    """nora-work#103: the retry comes at once, so what the lost try left behind would refuse it."""
+    harness = await harness_factory(script=[
+        ScriptedTurn(tool_calls=[("message_send", {"text": "answer"})], final_text="answer")])
+    store, redis, stream = bridge
+    tag, repeat = _envelope("nora synthetic", 1000), _envelope("nora synthetic", 2000)
+    record, killed = store.record_admission, asyncio.Event()
+
+    async def killed_once(conn: Any, *args: Any, **kwargs: Any) -> bool:
+        if not killed.is_set():
+            killed.set()
+            await conn.execute(sa.text("SELECT pg_terminate_backend(pg_backend_pid())"))
+        return await record(conn, *args, **kwargs)
+
+    monkeypatch.setattr(store, "record_admission", killed_once)
+    async with _running(bridge, harness):
+        await _produce(redis, stream, tag)
+        await _until(lambda: _finished(store, tag.event_id), "the tag is worked")
+        assert killed.is_set() and harness.sink.texts == ["answer"]
+
+        await _produce(redis, stream, repeat)
+        await _until(lambda: _finished(store, repeat.event_id), "the repeat is worked")
+    assert harness.sink.texts == ["answer"]
+    async with store._engine.connect() as conn:
+        ended = (await conn.execute(sa.select(BRIDGE_WORK.c.state, BRIDGE_WORK.c.result).where(
+            BRIDGE_WORK.c.event_id == repeat.event_id, BRIDGE_WORK.c.kind == "turn"))).one()
+    assert (ended.state, ended.result["admission"]) == ("intentional_skip", "rejected")
+
+
 async def _stops(background: BackgroundTasks) -> None:
     """One cancel ends every worker; the limit only ends a test that hangs."""
     stopping = asyncio.ensure_future(background.cancel_all())
@@ -309,15 +342,19 @@ async def test_a_capped_scan_leaves_the_last_whole_reading(bridge):
 
 
 async def test_health_names_what_is_away(bridge, harness, monkeypatch, caplog):
-    _, redis, stream = bridge
+    _, redis, _stream = bridge
     async with _running(bridge, harness) as (runtime, _, _background):
         await _until(lambda: _well(runtime), "it runs")
-        await redis.xadd(stream, {"e": "not an envelope"})
+
+        async def refused(*_: Any, **__: Any) -> Any:
+            raise RedisConnectionError("synthetic-host:6379")
+
+        monkeypatch.setattr(redis, "xautoclaim", refused)
         await _until(lambda: _unwell(runtime), "the reader cannot go on")
         assert (await runtime.health())["detail"] == "reading unavailable"
         [line] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-        assert "JSONDecodeError in nora.app.bridge_reader._register" in line
-        assert "Expecting value" not in line  # a driver's message can name a host or an account
+        assert "ConnectionError in nora.app.bridge_reader._" in line
+        assert "synthetic-host" not in line  # a driver's message can name a host or an account
 
         async def away() -> bool:
             raise RedisConnectionError

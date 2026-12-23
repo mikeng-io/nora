@@ -261,7 +261,7 @@ class _Capture:
 
 
 async def pass_inputs(world: World, *, quote: bool = True,
-                      as_of: datetime | None = None) -> tuple[Any, Any]:
+                      as_of: datetime | None = None, asked_about: Any = None) -> tuple[Any, Any]:
     """The owed turn's message through the real assembler and anchor read; its context and the
     pass input. Without `quote`, the same message answering nothing; with `as_of`, a replay."""
     async with world.engine.connect() as conn:
@@ -275,7 +275,7 @@ async def pass_inputs(world: World, *, quote: bool = True,
         audit=world.record_store(), persons=world.persons, metrics=Metrics(),
         context_window=world.cfg.store.context_window,
         prompt_window=world.cfg.store.effective_prompt_window, policy=world.policy,
-        access=access, portal_lines=SqlTranscriptHistory(world.engine),
+        access=access, portal_lines=SqlTranscriptHistory(world.engine), asked_about=asked_about,
         as_of=None if as_of is None else lambda: as_of)
     ctx = await assembler.assemble(request=EngagementRequest(
         message=message, decision=EngageDecision(engage=True, reason="portal"), tag_id="t-1"))

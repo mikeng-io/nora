@@ -40,8 +40,6 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 MEDIA = "https://storage.example.test/generated.png?variant=sample"
 OTHER_MEDIA = "https://other.example.test/generated.png?variant=sample"
 UNRECORDED = "https://other.example.test/generated.png?variant=unrecorded"

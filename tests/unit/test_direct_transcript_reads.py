@@ -4,14 +4,19 @@ lines show, when the answer says it is incomplete, and every way it fails closed
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from nora.conversation.app.direct_transcript import DirectTranscriptReads
+from nora.conversation.app.asked_about import about_names, about_reader
+from nora.conversation.app.direct_transcript import DirectTranscriptReads, ShownAbout
 from nora.conversation.domain.direct_transcript import OwedTurn, ShownAnswer
+from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
+from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -19,8 +24,13 @@ from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.transcript_history import RecordHit
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+ROW_ABOUT = AboutReference("row", "claim:1")
 TS = int(NOW.timestamp() * 1000) - 60_000
 PNG = '[{"sha256": "' + "a" * 64 + '", "media_type": "image/png", "size": 3}]'
+
+
+def line_of(row_id: int) -> str:
+    return f"{row_id:064x}"
 
 
 def hit(row_id: int, body: str, *, nora: bool = False, media_json: str | None = None,
@@ -30,7 +40,7 @@ def hit(row_id: int, body: str, *, nora: bool = False, media_json: str | None = 
         id=row_id, sender_id="nora" if nora else "+85200000001", sender_name=None,
         ts=TS + row_id, body=body, is_nora=nora, delivery_status=status,
         raw_json=None, person_id=None if nora else "alice", media_json=media_json,
-    ))
+    ), graph_id=f"item:{line_of(row_id)}")
 
 
 class FakeTranscriptRows:
@@ -157,13 +167,47 @@ async def test_a_nora_line_shows_only_once_delivered(status: DeliveryStatus, sho
     assert [m.text for m in read.payload.items] == (["reply", "hello"] if shown else ["hello"])
 
 
-async def test_a_line_with_only_an_attachment_carries_its_key() -> None:
+async def test_a_line_with_only_a_file_carries_a_key_that_names_the_line() -> None:
     read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages(
         "alice", room="accounts")
 
     assert read.payload is not None
     [line] = read.payload.items
-    assert line.text is None and [a.key for a in line.attachments] == ["a" * 64]
+    [file] = line.attachments
+    assert line.text is None and decode_file_key(file.key) == (line_of(1), 1, "a" * 64)
+    assert decode_file_key("a" * 64) is None
+
+
+async def test_a_files_id_is_the_one_every_list_of_files_gives_it_and_never_a_number() -> None:
+    read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages(
+        "alice", room="accounts")
+
+    assert read.payload is not None
+    assert read.payload.items[0].attachments[0].id == encode_cursor(
+        {"v": 1, "a": line_of(1), "n": 1})
+    assert decode_file_key(encode_cursor({"v": 1, "l": 1, "n": 1, "h": "a" * 64})) is None
+
+
+async def test_a_file_whose_line_is_registered_nowhere_makes_the_page_incomplete() -> None:
+    held = dataclasses.replace(hit(1, "hello", media_json=PNG), graph_id=None)
+    read = await _reads(FakeTranscriptRows((held,))).list_messages("alice", room="accounts")
+
+    assert read.payload is not None and (read.complete, read.payload.complete) == (False, False)
+    assert [(m.text, m.attachments) for m in read.payload.items] == [("hello", ())]
+
+
+@pytest.mark.parametrize(("media_type", "body", "kind"), [
+    ("audio/aac", f"[voice note {'a' * 6}]", "voice"), ("audio/x-m4a", "", "audio"),
+    ("video/quicktime", "", "video"), ("text/html", "", "file"),
+])
+async def test_what_a_phone_records_is_listed_as_what_it_is(
+    media_type: str, body: str, kind: str,
+) -> None:
+    sent = hit(1, body, media_json=PNG.replace("image/png", media_type))
+    read = await _reads(FakeTranscriptRows((sent,))).list_messages("alice", room="accounts")
+
+    assert read.payload is not None
+    assert read.payload.items[0].attachments[0].kind == kind
 
 
 async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> None:
@@ -374,3 +418,69 @@ async def test_no_line_of_hers_is_asked_for_while_no_turn_has_ended() -> None:
 
     assert rows.turns_asked == []
 
+
+
+def about_hit(row_id: int, kind: str, key: str, *, nora: bool = False) -> RecordHit:
+    held = portal_hit(row_id, nora=nora)
+    return replace(held, row=replace(held.row, raw_json=json.dumps(
+        {"digest": "d", "about": {"kind": kind, "id": key}})))
+
+
+async def _abouts(names, *hits: RecordHit, **kw):
+    read = await _reads(FakeTranscriptRows(hits), turns=FakeOwedTurns(), about_names=names,
+                        **kw).list_messages("alice", room="portal")
+    assert read.payload is not None
+    return read, {int(m.id): m.about for m in read.payload.items}
+
+
+async def test_the_names_of_a_page_are_asked_once_for_the_viewer_and_a_missing_one_is_null():
+    asked = []
+
+    async def names(viewer, about):
+        asked.append((viewer, about))
+        return {ROW_ABOUT: "Fixture supper"}
+
+    read, about = await _abouts(
+        names, about_hit(1, "row", "claim:1"), about_hit(2, "thread", "t"), portal_hit(3),
+        about_hit(4, "row", "claim:1", nora=True))
+
+    assert asked == [("alice", frozenset({ROW_ABOUT, AboutReference("thread", "t")}))]
+    assert about == {1: ShownAbout("row", "claim:1", "Fixture supper"),
+                     2: ShownAbout("thread", "t", None), 3: None, 4: None}
+    assert read.complete and read.failed_sources == ()
+
+
+async def _fails(_viewer, _about):
+    raise ConnectionError("alice claim:1")
+
+
+async def _hangs(_viewer, _about):
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("names", [None, _fails, _hangs])
+async def test_names_that_cannot_be_read_leave_the_lines_and_make_the_page_partial(names, caplog):
+    read, about = await _abouts(names, about_hit(1, "row", "claim:1"), read_timeout=1.0)
+
+    assert read.outcome is ReadOutcome.OK and about == {1: ShownAbout("row", "claim:1", None)}
+    assert not read.complete and read.failed_sources == ("graph.messages.about",)
+    assert "claim:1" not in caplog.text and "alice" not in caplog.text
+
+
+async def test_a_page_about_nothing_asks_for_no_name():
+    read, about = await _abouts(_fails, portal_hit(1))
+
+    assert read.complete and about == {1: None}
+
+
+async def test_a_kind_with_no_owner_wired_fails_and_a_person_or_a_place_has_no_name_yet():
+    names = about_names({})
+
+    assert await names("alice", frozenset({
+        AboutReference("person", "bob"), AboutReference("place", "p")})) == {}
+    with pytest.raises(LookupError):
+        await names("alice", frozenset({ROW_ABOUT}))
+    with pytest.raises(LookupError):
+        await about_reader({})("alice", "alice", ROW_ABOUT)
+    assert await about_reader({})("alice", "alice", AboutReference("place", "p")) == AskedAbout(
+        missing="nothing_to_read")

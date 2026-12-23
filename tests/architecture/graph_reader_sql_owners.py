@@ -96,6 +96,8 @@ ENGINE_SQL_OWNERS = (
             "deed_candidates",
             "open_anchor_ids",
             "deed_ids_serving",
+            "stop_ids",
+            "change_askers",
             "newest_room_items",
             "preceding_verdict_ids",
             "preceding_gathering_ids",
@@ -114,6 +116,12 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
                     "message_facts")}
+    # Past days on the portal's map: only the people, circles and units its targets name, which
+    # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
+    # whose it is and when, and shows nothing by itself. No row goes to a model.
+    | {("nora.memory.adapters.query_engine_days", name)
+       for name in ("_computed", "_place", "_episodes", "_trip", "_recorded",
+                    "SqlPastDays.episodes", "SqlPastDays.readings", "SqlPastDays.trip")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {
@@ -139,6 +147,14 @@ ENGINE_SQL_OWNERS = (
     }
 )
 
+
+# The history of one operational table, named in the query itself: no graph row can be in the
+# answer. `test_operational_history_reads_name_their_table` proves it for each of them.
+OPERATIONAL_HISTORY_OWNERS = {
+    # What was given and taken back, for whoever may read the statements that stand there.
+    ("nora.infra.sql.statement_changes", "_held"): "access_statement",
+    ("nora.infra.sql.statement_changes", "changes_of"): "access_statement",
+}
 
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
@@ -186,11 +202,22 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.ended_parents", "held_children"),
     ("nora.memory.adapters.ended_parents", "held_intentions"),
     ("nora.memory.adapters.ended_parents", "request_reconsideration"),
+    # The statements those are built from, and whether a person's stop reaches one intention:
+    # one boolean, read by the runner, the store and the watch sweep.
+    *(("nora.memory.adapters.ended_parents", name)
+      for name in ("_reconsidered", "_served", "stop_of", "stopped_steps", "on_hold",
+                   "stopped_by_person")),
     # Admission checks whether the cited outcome is a document write or a finished delegated
     # job, or a claim is nora-only.
     ("nora.memory.adapters.admission_rows", "_document_write"),
     ("nora.memory.adapters.admission_rows", "_finished_job"),
     ("nora.memory.adapters.admission_rows", "_about_nora_only"),
+    # A stop's own transaction: the locked row it ends, and whether a delivery of it was first.
+    # A refusal reason or one boolean leaves SQL; no row reaches a model.
+    ("nora.memory.adapters.thread_stops", "SqlThreadStops._stop_in"),
+    ("nora.memory.adapters.thread_stops", "_went_out"),
+    # Whether a delivery about to be reserved was withdrawn; one boolean.
+    ("nora.memory.adapters.thread_stops", "withdrawn"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
     # A deleting forget reads the ids of the touches it removes, for the support recount.
     ("nora.memory.adapters.memory_intake", "_touches_of"),
@@ -268,7 +295,7 @@ WRITE_SQL_OWNERS = {
 } | {
     ("nora.subject.window_presence", name)
     for name in (
-        "_current_build", "_episode_floor_ms", "_observation_time", "_circle_collection_started",
+        "_current_build", "_episode_floors", "_observation_time", "_circle_collection_started",
         "_load_unit_episodes", "_record_or_restimulate", "mark_presence_events",
     )
 } | {
@@ -323,7 +350,7 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sightings", "SqlSightings.of"),
     ("nora.memory.adapters.sightings", "SqlSightings.people"),
     ("nora.memory.adapters.sightings", "SqlSightings.ended"),
-}
+} | OPERATIONAL_HISTORY_OWNERS.keys()
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.
 UNCHANGED_SIBLING_SITES = frozenset({

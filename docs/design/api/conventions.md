@@ -29,13 +29,16 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, whole or one part of it, under an opaque key and their hash; access is asked for every part |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
+| `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, renews the proof of the session in use, or opens a proof's ceremony, so it changes nothing of anybody's and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
 - An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query
   string, because those are logged.
+- The key of a `PUT` is made by its sender for one file and means something to them alone.
+  The same bytes under it again are the same file; other bytes are refused.
 - No verb appears in a path, and nothing is changed by a `GET`, `PATCH` or `DELETE`. A
   partial change and a removal are operations, so they carry an actor and an outcome
   like any other.
@@ -62,7 +65,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
 - **Filters.** `unit`, `room`, `person`, `resource` (this one), `within` (this one and what lies
   below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
   and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
-  has at most 128 characters. A direct room has no id, so its holder names it by the closed word
+  has at most 128 characters, and a thread's, which is its address and holds its unit and its anchor,
+  as many as a cursor. A direct room has no id, so its holder names it by the closed word
   for which of theirs it is.
 
 | what | is called | shape |
@@ -195,8 +199,9 @@ revoked caller learns nothing from a connection it already held.
   asking again, and a read after its notice shows only the new state.
 - A change to something the caller may not see sends no notice, so its timing reveals
   nothing. **One exception, by choice:** while a room is being opened or closed to
-  everyone, or the tree of rooms is changing, nobody's access can be answered, so a
-  connection may be refused or closed and the caller connects again. It can learn that
+  everyone, or the tree of rooms is changing, nobody's access can be answered, so every
+  part that asks about access is told of as lost and then as back, and a
+  connection without any other part may be refused or closed. The caller can learn that
   such a change happened, never which. These changes are the operator's and rare; answering
   through them would mean reading access from somewhere other than its live evaluator.
 - **Losing access is itself a change.** When something a caller could see stops being
@@ -206,6 +211,11 @@ revoked caller learns nothing from a connection it already held.
   the beliefs about a person are read again first and go after two seconds without an answer, or at
   once when the device is offline, because that person's own forgetting sends the same notice. What
   happens there afterwards is silent.
+- **Each part answers for itself.** The parts of a check are asked at once. What they ask about
+  access is one question, except for the caller's own lines, whose one small question waits for no other. A part that cannot be answered costs its own collections: they are
+  told of as *access changed*, once when it is lost and once when it is back, and the others go
+  on. A connection of which no part answers is refused or closed; one that carries what the
+  caller alone reads, which asks nothing about access, stays open while access is away.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 
 ## What a request may cost

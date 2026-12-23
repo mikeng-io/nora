@@ -16,7 +16,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from nora.app.api import build_public_door, public_blobs, public_routes
+from nora.app.api import build_public_door, public_routes
+from nora.app.blobs_api import public_blobs
 from nora.documents import encode_blob_key
 from nora.domain.access_contract import (
     ANYONE,
@@ -44,7 +45,6 @@ from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -256,7 +256,6 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -454,7 +453,6 @@ async def _assert_blob_reads_and_keto_outage(
 async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16

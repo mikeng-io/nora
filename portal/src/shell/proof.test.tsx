@@ -17,7 +17,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(api, "GET").mockImplementation((async () => {
     const id = await who();
-    return { data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id, name: "Ines" }] } }, response: new Response() };
+    return { data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id, name: "Ines", self: true }] } }, response: new Response() };
   }) as never);
   present(THEM);
   root = createRoot((box = document.createElement("div")));
@@ -79,6 +79,8 @@ test("the question can be left at every step", async () => {
   });
   await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  // Whoever is asked here is signed in already.
+  expect(box.textContent).not.toContain("You stay signed in");
   await press("Leave it as it is");
   await sees(() => expect(again.end).toEqual({ outcome: "denied", reason: "left" }));
 });

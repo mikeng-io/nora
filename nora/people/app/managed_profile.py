@@ -201,8 +201,7 @@ class ProfileService:
             return denied("superseded")
         outcome = await self._step(
             record, "kratos",
-            lambda: self._registry.set_display_name(
-                external_id=person_id, display_name=display_name),
+            lambda: self._named(person_id, display_name),
         )
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
@@ -224,6 +223,11 @@ class ProfileService:
                           "denied", outcome.detail)
             return outcome
         return await _fail(self._bindings, record, outcome)
+
+    async def _named(self, person_id: str, display_name: str) -> Outcome:
+        async with self._bindings.person_lock(person_id):  # Kratos writes an identity whole
+            return await self._registry.set_display_name(
+                external_id=person_id, display_name=display_name)
 
     async def _project(self, person_id: str, display_name: str) -> Outcome:
         """Write the projection only while Kratos still carries THIS op's name."""

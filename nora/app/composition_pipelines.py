@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import importlib
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
 
 from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
-from nora.app.assembler import build_assembler
+from nora.app.assembler import build_assembler, lineage_policy
+from nora.app.composition_asked_about import turn_reads
 from nora.app.composition_lesson_check import build_graph_lesson_check
 from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
@@ -35,7 +37,7 @@ def build_shared(
     observation_store: Any, persons: Any, presence_reader: Any,
     quote_window: Any, registry: Any,
     rosters: Any, subagents_context: Any, tag_trace_store: Any,
-    unit_rooms: Any,
+    unit_rooms: Any, managed: Any, documents_store: Any, screen: Any,
 ) -> SharedWiring:
     history = SqlTranscriptHistory(engine)
     action_state = shared_reader(
@@ -71,6 +73,10 @@ def build_shared(
         # writes (docs/design/platform/observations.md).
         observations=observation_store,
         portal_lines=history,
+        asked_about=turn_reads(
+            engine=engine, access=access, managed=managed, policy=allowlist,
+            documents=documents_store, screen=screen,
+            lineage=lineage_policy(cfg, policy=allowlist, persons=persons, access=access)),
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:
@@ -128,6 +134,8 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
+        event_places=(importlib.import_module("nora.location").wire.saved_place_names(engine)
+                      if cfg.cognition.intention_events else None),
     )
 
 

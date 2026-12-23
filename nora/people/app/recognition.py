@@ -167,12 +167,13 @@ class RecognitionOperations:
                 written = await self._bindings.record_operation(pending)
                 if written.status is not OutcomeStatus.COMPLETE:
                     return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+                recorded = await self._bindings.operation(pending.operation_id)
         except OperationConflictError:
             return answer(OperationOutcome.REJECTED, refused, observed_at)
         except Exception as exc:  # noqa: BLE001 — nothing was changed
             log.error("recognition choice not attempted: error=%s", type(exc).__name__)
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
-        return await self._apply(pending, ids, actor, observed_at)
+        return await self._apply(recorded or pending, ids, actor, observed_at)
 
     async def _apply(
         self, pending: OperationRecord, ids: tuple[str, ...], actor: str, observed_at: datetime,

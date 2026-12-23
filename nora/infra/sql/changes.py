@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import (
     CHANGES_CHANNEL,
@@ -32,6 +32,12 @@ _NOTIFY = sa.text("SELECT pg_notify(:channel, :payload)")
 async def publish(conn: AsyncConnection, change: Change) -> None:
     """Queue `change` on the writer's open transaction; Postgres sends it only at commit."""
     await conn.execute(_NOTIFY, {"channel": CHANGES_CHANNEL, "payload": encode_change(change)})
+
+
+async def publish_alone(engine: AsyncEngine, change: Change) -> None:
+    """Publish a change that was written somewhere else than in this database."""
+    async with engine.begin() as conn:
+        await publish(conn, change)
 
 
 Connect = Callable[[str], Awaitable[Any]]

@@ -130,7 +130,7 @@ class MobilityWrites:
     ) -> None:
         values = {
             "pos_recorded_ms": state.position.recorded_ms,
-            "pos_rank": state.position.rank, "pos_id": state.position.id,
+            "pos_rank": 0, "pos_id": state.position.id,
             "logical_now_ms": state.logical_now_ms, "frontier_ts": state.frontier_ts,
             "window_fix_ids": list(state.window_ids),
             "tags_sha256": state.tags_sha256,

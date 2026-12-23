@@ -13,7 +13,11 @@ import os
 from pathlib import Path
 from typing import Any
 
-from nora.app.api import public_blobs, public_operations, public_routes
+from nora.app.api import public_operations, public_routes
+from nora.app.blobs_api import public_blobs
+from nora.app.page_faults_api import page_faults_route
+from nora.people import proof_steps
+from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.web.v1 import ChangesRoute, build_contract_document
 
@@ -45,8 +49,9 @@ def _public_contract() -> str:
     blobs = _every_route(public_blobs)
     changes = ChangesRoute(hub=_StandIn(), start=_StandIn(), stop=_StandIn())
     document = build_contract_document(
-        routes, sign_in_steps=sign_in_steps(_StandIn()), operations=operations, blobs=blobs,
-        changes=changes,
+        routes, sign_in_steps=(*sign_in_steps(_StandIn()), *provider_sign_in_steps(_StandIn()),
+                               *proof_steps(_StandIn())),
+        operations=operations, blobs=blobs, changes=changes, reports=(page_faults_route(None),),
     )
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 

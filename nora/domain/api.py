@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from nora.domain.identity import room_handle
 from nora.domain.rollup import room_key
@@ -119,10 +119,17 @@ class NamedRoom:
 
 
 class SignInStepName(StrEnum):
-    """Closed set of unauthenticated sign-in steps on the public door."""
+    """Closed set of sign-in steps on the public door."""
 
     CODE = "code"
     SESSION = "session"
+    PROVIDER = "provider"
+    PROVIDER_SESSION = "provider-session"
+    WAYS = "ways"
+    PASSKEY = "passkey"
+    PASSKEY_SESSION = "passkey-session"
+    PROOF = "proof"
+    NEW_PROOF = "new-proof"
 
 
 class FreshProofStep(StrEnum):
@@ -131,6 +138,32 @@ class FreshProofStep(StrEnum):
 
     SECOND_FACTOR = "second_factor"
     SIGN_IN = "sign_in"
+
+
+class ProofWay(StrEnum):
+    """Closed set of ways to prove oneself again within a session, as the `proof` sign-in step
+    takes them."""
+
+    CODE = "code"
+    PASSKEY = "passkey"
+    SECOND_FACTOR = "second_factor"
+
+
+@dataclass(frozen=True)
+class MissingProof:
+    """The fresh proof an act still needs: every way that would do for this person is in
+    `steps`; `step` says only whether it must be one they set up. `set_up_at_host`: no way
+    would do until whoever runs Nora has set a strong proof up with them."""
+
+    step: FreshProofStep
+    steps: tuple[ProofWay, ...]
+    reason: Literal["set_up_at_host"] | None = None
+
+    def refusal(self) -> dict[str, Any]:
+        """The body every refusal for want of fresh proof has."""
+        return {"error": "fresh_proof_required", "step": self.step.value,
+                "steps": [way.value for way in self.steps],
+                **({} if self.reason is None else {"reason": self.reason})}
 
 
 class ReadOutcome(StrEnum):
@@ -240,17 +273,26 @@ def recognise_services(
 
 @dataclass(frozen=True)
 class Caller:
-    """Authenticated party established once per request. A service caller carries its
-    registration and nothing that recognises its credential."""
+    """Authenticated party established once per request; a service's carries its registration and
+    nothing that recognises its credential. A client sign-in's carries its id and the
+    `contract.kind` operations its approval names in `kinds`, `None` for all of the person's."""
 
     kind: CallerKind
     person_id: str | None = None
     session_id: str | None = None
     service: ServiceRegistration | None = None
+    client_sign_in_id: str | None = None
+    kinds: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CallerKind):
             raise ValueError(f"unknown caller kind: {self.kind!r}")
+        if self.client_sign_in_id is None:
+            if self.kinds is not None:
+                raise ValueError("only a client sign-in's Caller names operation kinds")
+        elif (self.kind is not CallerKind.PERSON or self.session_id is not None
+                or not self.client_sign_in_id.strip()):
+            raise ValueError("a client sign-in is a person's, and never also a session")
         if (self.kind is CallerKind.SERVICE) != isinstance(self.service, ServiceRegistration):
             raise ValueError("a service Caller, and only one, carries its ServiceRegistration")
         if self.kind is CallerKind.PERSON:
@@ -272,6 +314,12 @@ class Caller:
         if self.service is not None:
             return (self.kind.value, self.service.name)
         return (self.kind.value, self.person_id or "")
+
+    def may_submit(self, contract: ContractName, kind: str) -> bool:
+        """Whether the credential itself allows `kind`; what the person may do is asked apart."""
+        if self.service is not None:
+            return self.service.submits(contract, kind)
+        return self.kinds is None or f"{contract.value}.{kind}" in self.kinds
 
 
 class ScopeKind(StrEnum):
@@ -410,6 +458,8 @@ class OperationAnswer(Generic[T]):
     scope: Scope
     failed_sources: tuple[str, ...] = ()
     complete: bool = True
+    ended_own_session: bool = False
+    """The session the request came with is over, so the browser is told to drop its cookie."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, OperationOutcome):

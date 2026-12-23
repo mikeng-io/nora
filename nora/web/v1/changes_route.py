@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,15 +26,19 @@ _HEADERS = {
     "X-Accel-Buffering": "no",
 }
 Hook = Callable[[], Awaitable[None]]
+#: Entered with a person and whether their browser hung up, while it holds the stream.
+LookedAt = Callable[[str, Callable[[], bool]], AbstractAsyncContextManager[None]]
 
 
 @dataclass(frozen=True)
 class ChangesRoute:
-    """The live change stream, with the hooks that open and close its listener with the door."""
+    """The live change stream, with the hooks that open and close its listener with the door, and
+    `looked_at`, told of each stream a browser holds, since a portal holds one only while seen."""
 
     hub: ChangeHub
     start: Hook
     stop: Hook
+    looked_at: LookedAt | None = None
     callers: frozenset[CallerKind] = field(default=frozenset({CallerKind.PERSON}))
     stable_name: str = "changes"
     path: str = CHANGES_PATH
@@ -63,7 +68,10 @@ def register_changes_route(
         try:
             response = web.StreamResponse(status=200, headers=_HEADERS)
             await response.prepare(request)
-            await stream.run(response.write)
+            looked = nullcontext() if route.looked_at is None or not request[COOKIE_AUTH_KEY] \
+                else route.looked_at(stream.person_id, lambda: _hung_up(request))
+            async with looked:
+                await stream.run(response.write)
         finally:
             route.hub.release(stream)
         return response
@@ -78,6 +86,10 @@ def register_changes_route(
     app.router.add_get(route.path, _handle, allow_head=False)
     app.on_startup.append(_start)
     app.on_shutdown.append(_stop)
+
+
+def _hung_up(request: web.Request) -> bool:
+    return request.transport is None or request.transport.is_closing()
 
 
 def _notice_schemas() -> dict[str, dict[str, Any]]:

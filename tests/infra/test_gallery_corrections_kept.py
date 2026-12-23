@@ -366,7 +366,6 @@ async def test_a_saying_takes_one_connection_of_the_requests_and_one_beside(
             await pool.dispose()
 
 
-@pytest.mark.fresh_database
 @pytest.mark.parametrize("kind", ["name_own_face", "refuse_name", "remove_reference"])
 async def test_an_effect_whose_record_is_not_written_is_undone(
     world: GalleryWorld, kind: str,

@@ -21,6 +21,7 @@ from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequi
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
+from nora.infra.ory import OrySignInError
 from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -197,12 +198,8 @@ def build_rollup(
     # Labelling reads the shared geocode cache and uses the existing pool.
     geocode_cache = SqlGeocodeCacheStore(engine)
     rollup_config = RollupConfig(
-        tick_seconds=analytics.tick_seconds, safety_lag=analytics.safety_lag,
-        settled_seconds=analytics.settled_seconds,
-        max_age_seconds=analytics.max_age_seconds,
+        tick_seconds=analytics.tick_seconds,
         batch_limit=analytics.batch_limit,
-        backfill_batch_limit=analytics.backfill_batch_limit,
-        backfill_threshold=analytics.backfill_threshold,
         grace_seconds=analytics.grace_seconds,
         stay_radius_m=analytics.stay_radius_m,
         stay_min_dwell_seconds=analytics.stay_min_dwell_seconds,
@@ -219,7 +216,6 @@ def build_rollup(
         corridor_min_samples=analytics.corridor_min_samples,
         corridor_cluster_batch_limit=analytics.corridor_cluster_batch_limit,
         min_trip_fixes=analytics.min_trip_fixes,
-        max_trip_duration_seconds=analytics.max_trip_duration_seconds,
     )
     unit_config = UnitConfig(
         colocation_radius_m=analytics.colocation_radius_m,
@@ -273,7 +269,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
             if deps.engine is not None:
                 await deps.engine.dispose()
         return
-    from nora.people import managed_services
+    from nora.people import managed_services, ory_session
 
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -299,7 +295,8 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
     try:
         async with ClientSession() as session:
             try:
-                services = managed_services(managed=cfg.identity.managed, session=session,
+                services = managed_services(managed=cfg.identity.managed,
+                    session=await ory_session(cfg.identity.managed, session),
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
                 if (
@@ -310,6 +307,8 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)
                 if deps.refresh_identity is not None:
                     await deps.refresh_identity()
+            except OrySignInError as exc:
+                raise AnalyticsStartupError(str(exc)) from None
             except Exception as exc:  # noqa: BLE001 — bounded managed initialization failure
                 raise AnalyticsStartupError(
                     f"managed analytics authority failed ({type(exc).__name__})") from None

@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
 import { KeyRound, Search, Slash, X } from "lucide-react";
-import { useDeferredValue, useMemo, useState } from "react";
-import { sampled } from "../api/demo";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
@@ -11,10 +10,10 @@ import { useNames } from "../shell/people";
 import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { above, denied, given, inTree, looksAfter, type Who } from "./access";
+import { above, allows, changeable, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
 import { Opened } from "./Opened";
-import { ADD, REGISTER, ToSay } from "./parts";
+import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
 import { VIEWS, type View } from "./views";
@@ -28,11 +27,14 @@ const NONE: never[] = [];
 /** For those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: View }) {
   const managed = useQuery(q.places);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Place | null>(null);
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
   const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
-  const top = tops.find((u) => u.id === chosen) ?? tops[0];
+  const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
+  // What they looked after a moment ago and do not any more is said, and not only gone.
+  const lost = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
+  useEffect(() => { if (!chosen && top) setChosen(top); }, [chosen, top]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
   return (
@@ -42,7 +44,7 @@ export function ManagePage({ view }: { view: View }) {
           <h1>{top?.name ?? t("manage.title")}</h1>
           {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
         </div>
-        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={setChosen} />}
+        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => setChosen(tops.find((u) => u.id === id)!)} />}
       </div>
       {(top || managed.isPending) && <nav className="tabs" aria-label={t("manage.title")}>
         {VIEWS.map((v) => (
@@ -51,6 +53,7 @@ export function ManagePage({ view }: { view: View }) {
           </Link>
         ))}
       </nav>}
+      {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
       {!top && managed.isSuccess && <p><Link to="/you" className="b">{t("manage.toYou")}</Link></p>}
     </div>
@@ -78,13 +81,13 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
-  const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
+  const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted, blind, unproven, empty } = useReach(unit, places, named);
   const { rooms, closed, marks } = useMemo(() => {
-    const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), each = there.flatMap((p) => [...some].map((who) => ({ own: stands(who, p.id), wide: above(places, p).flatMap((by) => stands(who, by.id)) }))), all = each.map(({ own }) => own);
+    const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), each = there.flatMap((p) => [...some].map((who) => ({ room: p.kind === "room", own: stands(who, p.id), wide: above(places, p).flatMap((by) => stands(who, by.id)) }))), all = each.map(({ own }) => own), knots = each.filter(({ room }) => room).map(({ own }) => given(own));
     return {
       rooms: there.filter((p) => p.kind === "room" && readable(p)), closed: there.filter((p) => !readable(p)),
-      // What is seldom is explained only where it is to be seen.
-      marks: { speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)),
+      // A mark is explained only where it is to be seen.
+      marks: { talk: knots.includes("talk"), look: knots.includes("look"), all: each.some(({ room, own }) => !room && allows(given(own))), shut: all.some((own) => given(own) === "shut"), speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)),
         beneath: each.some(({ own, wide }) => held(own, wide)), keeps: [...some].some((who) => who !== "anyone" && looksAfter(stands, who, places, unit)) },
     };
   }, [places, statements, stands, unit]);
@@ -92,18 +95,23 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
     setMany(many + PAGE);
     if (!whole && people.length < many + PAGE) next();
   };
+  // That nobody is there is also what she answers to somebody who may not know it any more, so it is asked again what is theirs.
+  const client = useQueryClient();
+  useEffect(() => { if (empty) void client.invalidateQueries({ queryKey: q.places.queryKey }); }, [empty, client]);
+  // While nothing is changed here, the words for a room are the only way to do it.
+  const registers = unit.actions.includes("manage_members"), says = !changeable && places.some((p) => p.actions.includes("manage_grants"));
   const board = ready && !nobody && (people.length > 0 || (rooms.length > 0 && !named));
   return (
     <>
       <section className="blk">
         <div className="manage-legend">
           <h2>{t("manage.people")}</h2>
-          {board && rooms.length > 0 && <ul>
-            <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>
-            <li><i data-given="look" aria-hidden="true" />{t("manage.given.look")}</li>
+          {board && rooms.length > 0 && Object.values(marks).some(Boolean) && <ul>
+            {marks.talk && <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>}
+            {marks.look && <li><i data-given="look" aria-hidden="true" />{t("manage.given.look")}</li>}
             {marks.speak && <li><i data-given="speak" aria-hidden="true" />{t("manage.given.speak")}</li>}
-            <li><u aria-hidden="true" />{t("manage.legend.all")}</li>
-            <li><X className="i" aria-hidden="true" />{t("manage.legend.shut")}</li>
+            {marks.all && <li><u aria-hidden="true" />{t("manage.legend.all")}</li>}
+            {marks.shut && <li><X className="i" aria-hidden="true" />{t("manage.legend.shut")}</li>}
             {marks.part && <li><Slash className="i" aria-hidden="true" />{t("manage.legend.part")}</li>}
             {marks.waits && <li><i data-given="talk" data-pending aria-hidden="true" />{t("manage.notYet")}</li>}
             {marks.beneath && <li><i data-given="talk" data-beneath aria-hidden="true" />{t("manage.legend.beneath")}</li>}
@@ -121,17 +129,21 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
         {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(nameOf) : [nameOf(unit)]) })}</p>}
         {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
-        {!sampled && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
+        {blind && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
+        {unproven && <p className="small soft">{t("manage.unproven")}</p>}
         {board && <Board stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
-          {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
+          {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} />}
         </Board>}
+        {ready && !named && !people.length && whole && !lacks && !blind && <p className="soft" role="status">{t("manage.nobodyYet")}</p>}
         {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}
         {(nobody || searching) && <p className="soft" role="status">{t(nobody ? "manage.noneFound" : "manage.searching")}</p>}
         <ReadNotice error={stuck} what={t("read.managed")} />
         {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
       </section>
-      {unit.actions.includes("manage_members") && (
-        <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} lines={[{ words: REGISTER, does: t("manage.toRegister") }, ...(unit.actions.includes("manage_grants") ? [{ words: ADD, does: t("manage.toAdd") }] : [])]} />
+      {(registers || says) && (
+        <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} lines={[
+          ...(registers ? [{ words: REGISTER, does: t("manage.toRegister") }] : []), ...(says || unit.actions.includes("manage_grants") ? [{ words: ADD, does: t("manage.toAdd") }] : []), ...(says ? [{ words: REMOVE, does: t("manage.toRemove") }] : []),
+        ]} />
       )}
     </>
   );

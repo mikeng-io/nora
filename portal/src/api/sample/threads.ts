@@ -16,20 +16,20 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
   items_since: r.items_since ?? null,
 });
 
-/** A thread as Nora answers it, by an address that is not the id of the row it stands on. That row is named here before the contract does it. */
-export type SampleThread = ThreadDetail & { anchor: string };
-function whole(thread: Open): SampleThread {
+/** A thread as Nora answers it, by an address that is not the id of the row it stands on. */
+function whole(thread: Open): ThreadDetail {
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
-  return { ending: null, ended_at: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
 }
 
-export function sampleThreads(now = clockNow()): SampleThread[] {
+export function sampleThreads(now = clockNow()): ThreadDetail[] {
   const soonest = (th: ThreadDetail) => [th.next_delivery_at, ...th.next.map((n) => n.next_delivery_at)].filter((d) => d !== null).sort()[0] ?? "9";
   return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
-type Open = Omit<ThreadDetail, "ending" | "ended_at" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, "ending" | "ended_at">> & {
+type Unsaid = "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer";
+type Open = Omit<ThreadDetail, Unsaid | "anchor" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, Unsaid>> & {
   rests_on: Row[];
   next: Omit<Schemas["ThreadNext"], "id">[];
 };
@@ -48,6 +48,10 @@ function threads(now: Date): Open[] {
       state: "open",
       text: "Find a place for Wednesday's dinner",
       people: [you, theo, mei, ravi],
+      event: {
+        since: at(wednesday, 19, 0, now), until: null, date: null, part_of_day: null, created_by: theo,
+        places: [{ id: null, name: "Harbour Lane" }, { id: null, name: "Peak Kitchen" }],
+      },
       changed_at: ago(1, now),
       asserted_at: ago(30, now),
       next_delivery_at: null,
@@ -139,6 +143,8 @@ function threads(now: Date): Open[] {
         { text: "Ask whether it has arrived", people: [you], next_delivery_at: at(monday + 14, 9, 0, now) },
       ],
       happened: [],
+      stoppable: !passportStopped,
+      stopped: passportStopped,
       ...(passportStopped && { ending: "dropped", ended_at: now.toISOString() }),
     },
     {

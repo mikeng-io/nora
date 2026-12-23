@@ -254,7 +254,7 @@ function SocialReading() {
 /** A yes shows its first names only after Nora's next look, which may be a day away. */
 const DAY = 24 * 60 * 60_000;
 
-/** Whether Nora names you in pictures: not on here, not answered, yes or no. Turning it off deletes what she learned of your face, so it is asked once more. */
+/** Whether Nora names you in pictures: not on here, not answered, yes or no. Turning it off deletes the face she keeps under your name, so it is asked once more. */
 function Recognition() {
   const recognition = useQuery(q.recognition);
   const [asked, setAsked] = useState(false);

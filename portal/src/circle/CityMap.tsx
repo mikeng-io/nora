@@ -1,4 +1,4 @@
-import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
+import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sampled } from "../api/demo";
@@ -23,7 +23,7 @@ const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 /** The city with the group on it at one moment: its people, what is planned and the places it keeps. */
 export function CityMap() {
   const v = view.use();
-  const week = useWeek(v.day);
+  const week = useWeek([0, v.day]);
   const down = signal.use().down !== null;
   const { isPending } = usePeople();
   const root = useRef<HTMLDivElement>(null);
@@ -90,7 +90,7 @@ export function CityMap() {
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
       {isPending && <Waiting like="map" many={7} />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
-      {!failed && <Marks week={week} together={together} adding={adding} />}
+      {!failed && <Marks week={week} together={together} adding={adding} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />
@@ -113,7 +113,8 @@ function Grounds() {
   );
 }
 
-function Marks({ week, together, adding }: { week: Week; together: string[][]; adding: "event" | "place" | null }) {
+/** A press on any mark turns the camera to it, also on the one that was chosen before a hand moved the map away. */
+function Marks({ week, together, adding, onPick }: { week: Week; together: string[][]; adding: "event" | "place" | null; onPick: () => void }) {
   const v = view.use();
   const names = useNames();
   looks.use();
@@ -121,7 +122,7 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
   const shows = (kind: "people" | "events" | "places") => !v.hidden.includes(kind);
   const events = v.day < 0 || (v.day === 0 && !v.live) ? [] : week.events.filter((c) => v.day === 0 || c.day === v.day);
   return (
-    <div className="marks" data-bare={!shows("places") || undefined}>
+    <div className="marks" data-bare={!shows("places") || undefined} onClick={onPick}>
       {week.read.places.filter((p) => shows("places") || p.id === v.place).map((p) => (
         <button key={p.id} className={`at plc ${p.kind}`} data-place={p.id} aria-label={p.name} aria-pressed={v.place === p.id} onClick={() => pickPlace(p.id)}>
           <i><PlaceIcon place={p} /></i>
@@ -138,7 +139,6 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
         <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={person.name} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
           <span className="live" />
           <i className="hd" />
-          <i className="tb"><TrainFront aria-hidden="true" /></i>
           <Avatar person={person} />
           <b>{names([person])}</b>
         </button>

@@ -39,8 +39,7 @@ from nora.domain.management import (
 from nora.domain.models import MENTION_PLACEHOLDER, NormalizedMessage
 from nora.domain.ports import RosterSource
 from nora.people.app.managed import ManagedServices
-from nora.people.app.managed_authority import _REQUIRED_PERMIT
-from nora.people.app.managed_ops import _ident_from, _scope_authority
+from nora.people.app.managed_ops import _REQUIRED_PERMIT, _ident_from, _scope_authority
 from nora.people.app.management_invocation import (
     HumanManagement,
     ResolvedTarget,

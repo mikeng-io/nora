@@ -139,6 +139,9 @@ _NARROWED_PROJECTIONS = {
         _STRUCTURAL_READ_COLUMNS,
     Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"):
         _STRUCTURAL_READ_COLUMNS,
+    # Whether a line names a digest: only the digests asked about ever leave this read.
+    Site("nora.infra.sql.blob_refs", "held_elsewhere", "d5c6ca86f60765db76ba"):
+        {"k", "media_json", "platform", "raw_json"},
 }
 _REWRITTEN_SEAMS = {
     "claim-family-revocations": "e4f59b713c2fc38f95bda385cf656b16572cdd8f",
