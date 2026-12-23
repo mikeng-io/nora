@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 QUEUE = "arn:aws:sqs:ap-southeast-1:000000000000:made-up.fifo"
 
 
-def test_noras_own_settings_take_every_value_the_function_puts_in(tmp_path, monkeypatch):
+def test_noras_own_settings_take_every_value_the_function_puts_in(
+    example_config_path, monkeypatch
+):
     """The example with those values, read as Nora reads it. She refuses a name she does not know,
     so a setting that is renamed or moved fails here and not at an installer's first start."""
     for name, value in {
@@ -23,12 +25,12 @@ def test_noras_own_settings_take_every_value_the_function_puts_in(tmp_path, monk
     }.items():
         monkeypatch.setenv(name, value)
     start = runpy.run_path(str(ROOT / "deploy/aws/start.py"))
-    config = tomllib.loads((ROOT / "config.example.toml").read_text())
+    config = tomllib.loads(example_config_path.read_text())
     start["_put"](config, {"api": {"public": {"portal_origin": "https://portal.example"}}})
     start["_put"](config, start["settings"]())
-    (tmp_path / "config.toml").write_text(tomlkit.dumps(config))
+    example_config_path.write_text(tomlkit.dumps(config))
 
-    cfg = load(tmp_path / "config.toml")
+    cfg = load(example_config_path)
     assert cfg.obs.tracing.aws_log_group == "made-up-spans"
     assert cfg.work_queue.queue == QUEUE
     assert cfg.identity.backend == "managed" and cfg.media.rustfs.bucket == "made-up-bucket"
