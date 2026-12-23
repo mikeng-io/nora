@@ -1378,10 +1378,6 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* Somebody out of view, at the edge they are beyond. */
 .pin.aside .av { scale: .82; box-shadow: 0 0 0 3px var(--raised), var(--shadow); }
 .pin.aside .live { display: none; }
-.tb { position: absolute; z-index: 1; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 99px; display: grid; place-items: center; background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--p7); scale: 0; transition: scale .24s var(--in); }
-.tb svg { width: 13px; height: 13px; }
-.pin.est .tb { scale: 1; }
-.pin.est .live, .map[data-live=false] .pin.est .live { display: block; animation: none; opacity: 1; inset: -3px; border-style: dashed; }
 @keyframes live {
   from { opacity: .7; transform: scale(.8); }
   to { opacity: 0; transform: scale(1.35); }
@@ -1483,7 +1479,6 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .lane b { position: absolute; left: -15px; width: 10px; text-align: center; font: 600 11px/12px var(--body); color: oklch(var(--hue-fg) var(--h)); }
 .lane i { position: absolute; top: 3px; height: 6px; border-radius: 3px; background: oklch(var(--hue-dot) var(--h)); }
 .lane i.t { top: 5px; height: 2px; border-radius: 0; }
-.lane i.t.r { background: repeating-linear-gradient(90deg, oklch(var(--hue-dot) var(--h)) 0 2px, transparent 2px 4px); }
 .range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 32px; background: none; cursor: pointer; margin: 0; }
 .range::-webkit-slider-runnable-track { height: 2px; background: var(--p7); }
 .range::-moz-range-track { height: 2px; background: var(--p7); }

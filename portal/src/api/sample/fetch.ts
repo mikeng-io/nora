@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { sampleDay } from "./days";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
@@ -70,6 +71,10 @@ export const routes: [string, RegExp, Handler][] = [
     return json(found ? ok(found) : nothing());
   }],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
+  ["GET", /^\/v1\/presence\/(stays|trips|times-together)$/, (m, _r, url) => {
+    const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
+    return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
+  }],
   ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],

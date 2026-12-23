@@ -1,5 +1,5 @@
 // The city as one object the pages drive: a camera that eases to where it is asked to look,
-// the sun, the routes, and the way down to the railway.
+// the sun and the routes.
 import type { GeoJSONSource } from "maplibre-gl";
 import type { LngLat } from "../api/proposed";
 import type { Ground } from "../circle/ground";
@@ -28,7 +28,6 @@ export class City {
   private routes = new Routes();
   private ready = false;
   private queue: (() => void)[] = [];
-  private under = false;
   private hills = true;
   private sunAzimuth = NaN;
   private slow = 0;
@@ -219,16 +218,6 @@ export class City {
 
   setRoutes(routes: Route[]) { this.when(() => this.routes.set(routes)); }
 
-  setRail(line: LngLat[], stations: { name: string; at: LngLat }[]) {
-    this.when(() => {
-      this.map.getSource<GeoJSONSource>("rail")?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } });
-      this.map.getSource<GeoJSONSource>("stations")?.setData({
-        type: "FeatureCollection",
-        features: stations.map((s) => ({ type: "Feature", properties: { name: s.name }, geometry: { type: "Point", coordinates: s.at } })),
-      });
-    });
-  }
-
   /** The ground a saved place covers. */
   setRing(place: { at: LngLat; radius_m: number | null } | null) {
     this.when(() => {
@@ -245,39 +234,19 @@ export class City {
     });
   }
 
-  /** Under the city: the ground goes flat, the buildings thin to glass and the railway shows. */
-  setUnder(on: boolean) {
-    if (on === this.under) return;
-    this.under = on;
-    this.when(() => {
-      this.paint();
-      this.setHills();
-    });
-  }
-
   private setHills() {
-    this.map.setTerrain(this.hills && !this.under && this.ground !== "flat" ? { source: "hills", exaggeration: 1 } : null);
+    this.map.setTerrain(this.hills && this.ground !== "flat" ? { source: "hills", exaggeration: 1 } : null);
     this.routes.reground();
   }
 
-  /** What the ground chosen and being under it change in the style. */
+  /** What the ground chosen changes in the style. */
   private paint() {
-    const on = this.under ? 1 : 0;
     const flat = this.ground === "flat";
     const c = paperOf(this.dark);
-    this.map.setPaintProperty("blocks", "fill-extrusion-opacity", on ? 0.1 : 1);
     if (flat) for (const side of ["height", "base"] as const) this.map.setPaintProperty("blocks", `fill-extrusion-${side}`, 0);
     if (flat) this.map.setPaintProperty("blocks", "fill-extrusion-color", c.street);
-    this.map.setPaintProperty("relief", "hillshade-exaggeration", (this.dark ? 0.5 : 0.42) * (1 - 0.7 * on) * (flat ? 0.5 : 1));
-    for (const l of ["lanes", "streets", "rail"]) this.map.setPaintProperty(l, "line-opacity", 1 - 0.65 * on);
-    this.map.setPaintProperty("green", "fill-opacity", 1 - 0.65 * on);
-    this.shade.quiet(!!on || flat);
-    this.map.setPaintProperty("land", "fill-color", on ? c.under : c.land);
-    for (const l of ["tunnel", "tunnel-edge"]) this.map.setPaintProperty(l, "line-opacity", on);
-    this.map.setPaintProperty("stations", "circle-opacity", on);
-    this.map.setPaintProperty("stations", "circle-stroke-opacity", on);
-    this.map.setPaintProperty("station-names", "text-opacity", on);
-    for (const l of ["street-names", "places", "towns"]) this.map.setPaintProperty(l, "text-opacity", 1 - on);
+    this.map.setPaintProperty("relief", "hillshade-exaggeration", (this.dark ? 0.5 : 0.42) * (flat ? 0.5 : 1));
+    this.shade.quiet(flat);
   }
 
   /** Light the city as the sun stood at a moment. */
