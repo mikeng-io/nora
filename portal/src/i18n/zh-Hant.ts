@@ -46,7 +46,7 @@ export const hant: Catalogue = {
 
   "tag.guess": "猜測",
   "tag.settled": "已完結",
-  "tag.disputed": "你說過這不對",
+  "tag.disputed": "有人說這不對",
   "act.refused": "未能完成，一切維持原狀。",
   "act.unreached": "Nora 沒有回應，請再試一次。",
   "act.unfinished": "只完成了一部分。再試之前，請先看看現在的情況。",
@@ -629,6 +629,7 @@ export const hant: Catalogue = {
   "you.guessesNote": "她會看你之後怎樣做來驗證，不對的便放棄。",
   "you.privately": "私下告訴 Nora 的",
   "you.disputed": "你說過這不對，Nora 不會再用。",
+  "you.questioned": "有其他人說這不對，Nora 還未衡量清楚。",
   "you.why": "為甚麼？",
   "you.hideWhy": "收起原因",
   "you.askWhy": "問問 Nora",

@@ -53,7 +53,7 @@ test("nothing rests on what came after it", () => {
 test("a belief the person it is about calls wrong is gone at once, and what they had said, and every other row, stays", () => {
   const cited = of.get("claim-bills")!.lines.map((l) => l.to);
   expect(cited.length).toBeGreaterThan(0);
-  sampleState.disputed.add("claim-bills");
+  sampleState.hidden.add("claim-bills");
   announce("you");
   try {
     const left = read();
@@ -61,7 +61,7 @@ test("a belief the person it is about calls wrong is gone at once, and what they
     expect(cited.every((id) => left.includes(id))).toBe(true);
     expect(left.flatMap((id) => holding(id)!.lines).some((l) => l.to === "claim-bills")).toBe(false);
   } finally {
-    sampleState.disputed.clear();
+    sampleState.hidden.clear();
     announce("you");
   }
 });
