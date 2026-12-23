@@ -6,6 +6,7 @@ owns:
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/identity/administration.md, rel: uses}
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
@@ -101,9 +102,17 @@ statements.
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.
 
-A new person and a new room are registered by asking Nora in a room, and the page says how. She
-keeps an account nobody registered as a [count, never a list](../identity/identity.md), and
-nothing at all of a room she was not given.
+- After every answer the page reads again what stands, whatever the answer was. While something is
+  not in force yet it goes on asking, until it is.
+- Where Nora refuses, the page says why: somebody else was first, nobody else could choose who looks
+  after it, or a proof that is missing. What she has begun and finishes by herself is not sent again.
+- Nobody gives themselves a management action, not even one they gave up a moment ago.
+- While nothing can be changed in the portal, the page says so once and draws no control.
+
+How a new person and a new room join is [administration](../identity/administration.md)'s to say; the
+page shows the words that Nora acts on, and only those the viewer may use. She keeps an account
+nobody registered as a [count, never a list](../identity/identity.md), and nothing at all of a room
+she was not given.
 
 ## What it never shows
 
@@ -130,4 +139,5 @@ are not here: they belong to [the installation](../identity/access.md#scoped-aut
 - **No verdict, though it is what one would like to read.** A page that is sometimes wrong for
   reasons it may not name is worse than one that says exactly what stands.
 - **One person opened at a time.** Changing somebody's access is rare and has consequences, so
-  the controls come with one person and not with every cell.
+  the controls come with one person and not with every cell. What changed for them stands there
+  too, for it is looked up from the person it is about.

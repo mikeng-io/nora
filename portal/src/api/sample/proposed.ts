@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
-  Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
+  Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -9,7 +9,7 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, samplePlace, sampleWeek } from "./days";
+import { peakMoment, sampleEvents, sampleGuess, samplePlace, samplePlaces, sampleRail, sampleStays, sampleTogether, sampleTrips } from "./days";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -32,8 +32,8 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
-const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -81,7 +81,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
     const id = `draft-${seq}`;
-    drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
+    drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
@@ -106,7 +106,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step: null } } : l)); };
 
 async function answer(said: Said, own: string) {
   const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
@@ -143,15 +143,23 @@ export function sampleLines(cursor: string | null) {
 export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
-  if (had) return { line: own, at: had.said_at };
+  if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
   void answer({ text, about, reply_to }, own);
   return { line: own, at };
 }
 
 /* threads */
+
+const ofDay = <T>(list: Whole<T> | null): Read<Whole<T>> => (list ? read(list) : { outcome: "unavailable", when: clockNow().toISOString(), payload: null });
+/** Why a place is not changed: it is gone, not the viewer's, or changed since they saw it. */
+function notAsSeen(id: string, revision: number): Act | null {
+  const place = samplePlaces().find((p) => p.id === id);
+  const reason = !place ? "no_such_place" : place.revision === null ? "not_yours" : place.revision !== revision ? "stale_revision" : null;
+  return reason && { outcome: "rejected", reason };
+}
 
 const roomName = (id: string | null) => Object.values(rooms).find((r) => r.id === id)?.name ?? null;
 
@@ -178,13 +186,14 @@ export const sampleProposed = {
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },
-  /** Sends exactly the words that were read, once. */
+  /** Takes the yes to exactly the words that were read, once. They are sent a moment later. */
   async approveDraft(id: string): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
     const draft = drafts.get(id);
     if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
-    drafts.set(id, { ...draft, state: "sent" });
-    announce("conversation");
+    const stands = (state: Draft["state"]) => (drafts.set(id, { ...draft, state }), announce("conversation"));
+    stands("approved");
+    void pause(1500).then(() => stands("sent"));
     return complete;
   },
 
@@ -194,7 +203,6 @@ export const sampleProposed = {
       thread: id,
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
-      stopped: sampleState.stopped.has(id),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {
@@ -222,9 +230,27 @@ export const sampleProposed = {
     announce("conversation");
   },
 
-  /** The map read, for a week around today. */
-  async mapWeek(): Promise<Read<MapWeek>> {
-    return read(sampleWeek());
+  /* What lies on the map. A day the sample does not hold cannot be read. */
+  async mapPlaces(): Promise<Read<Whole<MapPlace>>> {
+    return read({ items: samplePlaces(), complete: true });
+  },
+  async mapEvents(): Promise<Read<Whole<MapEvent>>> {
+    return read({ items: sampleEvents(), complete: true });
+  },
+  async stays(date: string): Promise<Read<Whole<Stay>>> {
+    return ofDay(sampleStays(date));
+  },
+  async trips(date: string): Promise<Read<Whole<Trip>>> {
+    return ofDay(sampleTrips(date));
+  },
+  async together(date: string): Promise<Read<Whole<Together>>> {
+    return ofDay(sampleTogether(date));
+  },
+  async rail(): Promise<Read<Rail>> {
+    return read(sampleRail());
+  },
+  async guess(): Promise<Read<Guess>> {
+    return read(sampleGuess());
   },
   async answerEvent(thread: string, answer: Answer): Promise<Act> {
     await pause(150);
@@ -232,32 +258,50 @@ export const sampleProposed = {
     announce("map");
     return complete;
   },
-  /** Adding to the map is telling Nora: a place is saved, and an event is a thread she then follows. */
   async addPlace({ name, note, at, room }: { name: string; note: string; at: LngLat; room: string }): Promise<Act & { id: string }> {
     await pause(250);
     const id = `place-added-${seq++}`;
-    sampleState.places.push({ id, name, kind: "saved", use: null, by: [you], note: note || null, circle: roomName(room), at, radius_m: 60 });
+    sampleState.places.push({ id, name, kind: "saved", use: null, by: [you], note: note || null, circle: roomName(room), at, radius_m: 60, revision: 1 });
     announce("map");
     return { ...complete, id };
   },
-  /** Adding an event is a message to Nora. She takes it, sets it up a moment later and says so. */
-  async addEvent(e: { text: string; title: string; from: string; to: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act> {
+  /** Renames a place the viewer saved, or removes it; `revision` is the one they saw. */
+  async renamePlace(id: string, name: string, revision: number): Promise<Act> {
+    await pause(250);
+    const refused = notAsSeen(id, revision);
+    if (refused) return refused;
+    sampleState.renamed.set(id, { name, revision: revision + 1 });
+    announce("map");
+    return complete;
+  },
+  async removePlace(id: string, revision: number): Promise<Act> {
+    await pause(250);
+    const refused = notAsSeen(id, revision);
+    if (refused) return refused;
+    sampleState.removedPlaces.add(id);
+    announce("map");
+    return complete;
+  },
+  /** Adding an event is a message to Nora. She takes it, holds it as a thread a moment later and answers. */
+  async addEvent(e: { text: string; title: string; from: string; to: string; room: string; invited: string[] }): Promise<Act> {
     await pause(250);
     lines = [...lines, line(`l${seq++}`, "person", clockNow().toISOString(), e.text)];
     announce("conversation");
     void pause(2500).then(() => {
       const id = `thread-added-${seq++}`;
-      if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "public", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
-      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, place: e.place ?? `place-${id}`, invited: e.invited });
+      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, invited: e.invited });
       threadRoom[id] = e.room;
-      lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "It is on the map, and I have asked them." : "It is on the map.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
-      announce("map");
+      lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "I have it. I will ask them, and tell you who comes." : "I have it, and I will remind you.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
+      announce("threads");
       announce("conversation");
     });
     return complete;
   },
   async people(): Promise<Read<Person[]>> {
     return read([you, theo, mei, ravi]);
+  },
+  async person(id: string): Promise<Read<Person>> {
+    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
   },
   async looks(): Promise<Read<{ person: string; look: Look }[]>> {
     return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
@@ -274,11 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async nora(): Promise<Read<NoraState>> {
-    const evening = clockNow();
-    evening.setHours(18, 0, 0, 0);
-    return read({ state: "awake", doing: null, next_step: "Ask Theo about Wednesday's dinner", next_step_at: evening.toISOString() });
   },
   async doctrine(): Promise<Read<Doctrine>> {
     return read({
@@ -313,17 +352,10 @@ export const sampleProposed = {
     ]);
   },
 
-  async files(): Promise<Read<FileItem[]>> {
-    return read([
-      { id: "file-trail", name: "peak-trail.pdf", kind: "export", size: 182_000, room: rooms.hikers.name, at: ago(20), document: "doc-hill" },
-      { id: "file-boiler", name: "boiler-invoice.jpg", kind: "attachment", size: 640_000, room: rooms.flat.name, at: ago(26), document: "doc-boiler" },
-      { id: "file-kyoto", name: "kyoto-days.csv", kind: "export", size: 4_100, room: null, at: ago(24 * 2), document: "doc-kyoto" },
-    ]);
-  },
-
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([
-      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "files"], granted_at: ago(24 * 10), last_used: ago(5) },
+      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), current: true },
+      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), current: false },
     ].filter((g) => !sampleState.endedGrants.has(g.id)));
   },
   async endClient(id: string): Promise<Act> {
@@ -344,18 +376,6 @@ export const sampleProposed = {
   },
   async setSocialReading(on: boolean): Promise<Act> {
     sampleState.socialReading = on;
-    announce("you");
-    return complete;
-  },
-
-  /** Disputing marks the claim; forgetting hides it at once. */
-  async dispute(claim: string): Promise<Act> {
-    sampleState.disputed.add(claim);
-    announce("you");
-    return complete;
-  },
-  async forget(claim: string): Promise<Act> {
-    sampleState.forgotten.add(claim);
     announce("you");
     return complete;
   },

@@ -31,7 +31,6 @@ from nora.people.adapters.management_reach_api import (
     _DISCOVERY_SOURCE,
     _SELF_SCOPE,
     SourceItem,
-    SubjectItem,
     _ActionName,
     _EffectName,
     _Id,
@@ -82,7 +81,7 @@ class ChangeItem(BaseModel):
 
     kind: Literal["given", "taken_back"]
     resource: str
-    subject: SubjectItem | Literal["anyone"]
+    subject: PersonRef | Literal["anyone"]
     action: _ActionName
     effect: _EffectName
     source: SourceItem

@@ -6,8 +6,8 @@ import { demo } from "../demo";
 import type { Answer, Look, MapPlace } from "../proposed";
 
 export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
-/** An event someone added on the map while the page was open. */
-export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; place: string; invited: string[] };
+/** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
+export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; invited: string[] };
 
 export const sampleState = {
   stopped: new Set<string>(),
@@ -16,8 +16,12 @@ export const sampleState = {
   answers: new Map<string, Answer>(),
   events: [] as AddedEvent[],
   places: [] as MapPlace[],
-  forgotten: new Set<string>(),
-  disputed: new Set<string>(),
+  renamed: new Map<string, Pick<MapPlace, "name" | "revision">>(),
+  removedPlaces: new Set<string>(),
+  /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
+  hidden: new Set<string>(),
+  /** What became of each such operation, by its id, so that a second try is answered like the first. */
+  intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
@@ -25,6 +29,10 @@ export const sampleState = {
   recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
   signedInAgain: false,
   looks: new Map<string, Look>(),
+  /** What was put away, taken away or brought back while the page was open. */
+  documents: new Map<string, "active" | "archived" | "deleted">(),
+  /** For each document the versions that were made current again, in that order. */
+  restored: new Map<string, number[]>(),
 };
 
 const listeners = new Set<(topic: Topic) => void>();

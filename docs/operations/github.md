@@ -51,7 +51,7 @@ selects Python checks; scanning runs when source or analysis inputs change.
 Executable MDX follows its component. The `portal` job runs npm check/build and
 `portal-browser` its browser journey. The Ory, browser and graph-reader jobs run when
 [their paths](../engineering/test-selection.md#what-a-path-reaches) are hit; the Go bridge runs vet/test with its module
-toolchain. Manifest changes also require dependency review, blocking
+toolchain, and `aws` tests the template `deploy/aws/` writes, with no AWS account. Manifest changes also require dependency review, blocking
 high/critical vulnerable dependency introductions on PRs. A master push or
 manual dispatch selects every component, docs-only pushes included; graph-reader
 pins run on PRs only.

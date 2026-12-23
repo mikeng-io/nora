@@ -7,3 +7,5 @@ export function extent(): Promise<Extent> {
   area.catch(() => { area = undefined; });
   return area;
 }
+/** The middle of it, where the map opens until there is somebody to look at. */
+export const middleOf = ([w, s, e, n]: Extent): [number, number] => [(w + e) / 2, (s + n) / 2];

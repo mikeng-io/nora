@@ -8,7 +8,9 @@ import { useMe } from "./session";
 
 export { hue };
 
-type Person = { id: string; name: string };
+/** `name` is null when Nora cannot tell it. */
+type Person = { id: string; name: string | null };
+export const nameOf = ({ name }: Pick<Person, "name">) => name ?? t("manage.unnamed");
 
 /** Draws everyone as they chose to be drawn. */
 export function useLooks() {
@@ -23,19 +25,22 @@ export function Avatar({ person, large = false, alone = false, look }: { person:
   const shown = look ?? chosen;
   return (
     <span
-      className={large ? "av lg" : "av"} style={{ "--h": shown?.hue ?? hue(person.id) } as React.CSSProperties} title={person.name}
-      {...(alone ? { role: "img", "aria-label": person.name } : { "aria-hidden": true })}
+      className={large ? "av lg" : "av"} style={{ "--h": shown?.hue ?? hue(person.id) } as React.CSSProperties} title={nameOf(person)}
+      {...(alone ? { role: "img", "aria-label": nameOf(person) } : { "aria-hidden": true })}
       dangerouslySetInnerHTML={{ __html: face(person.id, shown, uid) }}
     />
   );
 }
 
+/** A row of faces, four at most with the number of the others, read as one list of names. */
 export function Avatars({ people }: { people: Person[] }) {
+  const rest = people.slice(4);
   return (
-    <span className="avs">
-      {people.map((p) => (
-        <Avatar key={p.id} person={p} alone />
+    <span className="avs" {...(people.length > 0 && { role: "img", "aria-label": list().format(people.map(nameOf)) })}>
+      {people.slice(0, 4).map((p) => (
+        <Avatar key={p.id} person={p} />
       ))}
+      {rest.length > 0 && <span className="av av-rest" aria-hidden="true" title={list().format(rest.map(nameOf))}>+{rest.length}</span>}
     </span>
   );
 }
@@ -45,7 +50,7 @@ export const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", ty
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
 export function namesOf(people: Pick<Person, "id" | "name">[], me: string | undefined, inside = false): string {
-  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
+  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : nameOf(p))));
   return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
 }
 export function useNames(): (people: Pick<Person, "id" | "name">[], inside?: boolean) => string {
