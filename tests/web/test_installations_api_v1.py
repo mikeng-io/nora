@@ -12,7 +12,7 @@ from nora.app.api import build_public_door, public_routes
 from nora.app.installation_api import installation_item
 from nora.config import CognitionConfig, PresenceConfig
 from nora.config_api import ApiConfig
-from nora.conversation import new_key_pair
+from nora.infra.push_keys import new_key_pair
 from tests.builders import override_config
 from tests.web.test_management_reach_api import _h, _seeded
 
