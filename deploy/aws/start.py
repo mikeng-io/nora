@@ -48,6 +48,10 @@ def settings() -> dict:
             "live_changes": False}},
         "work_queue": {"queue": os.environ["QUEUE"],
                        "schedule_role": os.environ["SCHEDULE_ROLE"]},
+        # X-Ray writes them into the stack's own log group. No words are in them.
+        "obs": {"tracing": {
+            "enabled": True, "exporter": "otlp_http", "aws_log_group": os.environ["SPANS"],
+            "endpoint": f"https://xray.{os.environ['AWS_REGION']}.amazonaws.com/v1/traces"}},
         # Their jobs live in the process that started them, and a function's ends with its call.
         "subagent": {"enabled": False}, "computer": {"enabled": False},
     }

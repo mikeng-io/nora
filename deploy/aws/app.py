@@ -9,10 +9,12 @@ import yaml
 from aws_cdk import (
     Acknowledgment,
     App,
+    ArnFormat,
     CfnCustomResource,
     CfnOutput,
     CfnParameter,
     Duration,
+    Fn,
     LegacyStackSynthesizer,
     RemovalPolicy,
     SecretValue,
@@ -22,6 +24,7 @@ from aws_cdk import (
 from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_iam as iam
@@ -102,8 +105,10 @@ def ory_settings(service: str) -> dict:
 
 
 def inline(path: str) -> str:
-    """A file of `deploy/ory/` as an address that holds it."""
-    return "base64://" + b64encode((ORY / path).read_bytes()).decode()
+    """A file of `deploy/ory/` as an address that holds it, without its indents: a template that
+    is given in the request itself may have 51,200 bytes."""
+    lines = (line.strip() for line in (ORY / path).read_text().splitlines())
+    return "base64://" + b64encode("\n".join(filter(None, lines)).encode()).decode()
 
 
 kratos_settings = ory_settings("kratos")
@@ -381,9 +386,16 @@ nora_files = CfnParameter(
 function_log = logs.LogGroup(
     stack, "FunctionLog", retention=logs.RetentionDays.ONE_MONTH,
     removal_policy=RemovalPolicy.RETAIN)
+spans = logs.LogGroup(
+    stack, "Spans", retention=logs.RetentionDays.ONE_MONTH, removal_policy=RemovalPolicy.DESTROY)
 run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
     may(["secretsmanager:GetSecretValue"], nora_files.value_as_string, database_address.secret_arn),
-    may(["logs:CreateLogStream", "logs:PutLogEvents"], function_log.log_group_arn)])
+    # X-Ray writes a function's spans into their log group with the function's own rights.
+    may(["xray:PutTraceSegments"], "*"),
+    may(["logs:CreateLogStream", "logs:PutLogEvents"], function_log.log_group_arn,
+        spans.log_group_arn, stack.format_arn(
+            service="logs", resource="log-group", resource_name=spans.log_group_name,
+            arn_format=ArnFormat.COLON_RESOURCE_NAME))])
 
 
 def function(
@@ -407,6 +419,7 @@ def function(
             "DATABASE_SECRET": database_address.secret_arn,
             "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint,
             "QUEUE": queue.queue_arn, "SCHEDULE_ROLE": schedules.role_arn,
+            "SPANS": spans.log_group_name,
             **(environment or {})}))
 
 
@@ -483,5 +496,29 @@ events.add_resource_dependency(schema)
 open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")
 CfnOutput(stack, "WorkQueue", value=queue.queue_url,
           description="Where a message starts recorded work.")
+
+# --- One page of numbers that AWS keeps anyway.
+
+
+def widget(title: str, stat: str, *metrics: list) -> dict:
+    return {"type": "metric", "width": 12, "properties": {
+        "title": title, "stat": stat, "region": "${AWS::Region}", "metrics": list(metrics)}}
+
+
+def of_each_function(title: str, stat: str, metric: str) -> dict:
+    return widget(title, stat, *(["AWS/Lambda", metric, "FunctionName", f"${{{name}}}"]
+                                 for name in ("PublicDoor", "Events", "Work")))
+
+
+cloudwatch.CfnDashboard(stack, "Numbers", dashboard_body=Fn.sub(json.dumps({"widgets": [
+    of_each_function("Calls", "Sum", "Invocations"),
+    of_each_function("Errors", "Sum", "Errors"),
+    of_each_function("Duration", "Average", "Duration"),
+    widget("Oldest message in the queue", "Maximum",
+           ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"]),
+    widget("Tokens: in, read back, kept, out", "Sum", *(
+        ["AWS/Bedrock", f"{tokens}TokenCount", "ModelId", f"global.{MODEL}"]
+        for tokens in ("Input", "CacheReadInput", "CacheWriteInput", "Output"))),
+]}, separators=(",", ":")), {"Name": queue.queue_name}))
 
 app.synth()

@@ -35,7 +35,7 @@ def test_the_template_stands_alone(written, template):
     assert set(template) == {"Parameters", "Resources", "Outputs"}  # no rule or condition
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
-        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "EC2::InternetGateway", "EC2::Route",
+        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
@@ -277,7 +277,8 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         key, name = {"kratos": ("url", "identity.schema.json"),
                      "keto": ("location", "namespaces.ts")}[service]
         held = file[service](made).pop(key)
-        assert b64decode(held.removeprefix("base64://")) == (ORY / service / name).read_bytes()
+        lines = (line.strip() for line in (ORY / service / name).read_text().splitlines())
+        assert b64decode(held.removeprefix("base64://")).decode().split("\n") == [*filter(None, lines)]
         del wanted["dsn"], file[service](wanted)[key]
         assert made == wanted
         assert "--dev" not in containers[service]["Command"][0]
@@ -363,12 +364,42 @@ def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
 
 
 def test_every_function_reads_her_files_and_writes_its_log(template):
-    secret, log = _statements(template, "RunNora")
+    secret, send_spans, log = _statements(template, "RunNora")
     assert secret["Action"] == "secretsmanager:GetSecretValue"
     assert [_named(template, each) for each in secret["Resource"]] == [
         "NoraFiles", "DatabaseAddressSecret"]
     assert log["Action"] == ["logs:CreateLogStream", "logs:PutLogEvents"]
-    assert _named(template, log["Resource"]) == "FunctionLog"
+    # The group of her spans as X-Ray's page asks for it: by its own name, and with `:*` after it.
+    assert [_named(template, each) for each in log["Resource"][:2]] == ["FunctionLog", "Spans"]
+    *before, name = log["Resource"][2]["Fn::Join"][1]
+    assert (before[-1], _named(template, name)) == (":log-group:", "Spans")
+    assert (send_spans["Action"], send_spans["Resource"]) == ("xray:PutTraceSegments", "*")
+
+
+def test_her_spans_have_a_log_group_of_their_own_and_nothing_else_traces(template):
+    kept = _only(template, "AWS::Logs::LogGroup", "Spans")
+    assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Delete")
+    for each in _functions(template).values():
+        assert _named(template, each["Environment"]["Variables"]["SPANS"]) == "Spans"
+        assert "TracingConfig" not in each  # or AWS keeps its part of a trace somewhere else
+
+
+def test_one_page_shows_her_functions_her_queue_and_her_model(template):
+    body, names = _only(template, "AWS::CloudWatch::Dashboard")["Properties"][
+        "DashboardBody"]["Fn::Sub"]
+    assert _named(template, names["Name"]) == "Queue"
+    shown = {tuple(metric) for each in json.loads(body)["widgets"]
+             for metric in each["properties"]["metrics"]}
+    model = "global.amazon.nova-2-lite-v1:0"
+    assert shown == {
+        *(("AWS/Lambda", metric, "FunctionName", f"${{{name}}}")
+          for name in ("PublicDoor", "Events", "Work")
+          for metric in ("Invocations", "Errors", "Duration")),
+        ("AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"),
+        *(("AWS/Bedrock", metric, "ModelId", model) for metric in (
+            "InputTokenCount", "CacheReadInputTokenCount", "CacheWriteInputTokenCount",
+            "OutputTokenCount"))}
+    assert {"PublicDoor", "Events", "Work"} <= set(template["Resources"])  # what `${…}` names
 
 
 def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):

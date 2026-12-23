@@ -52,7 +52,10 @@ about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/b
 for them. AWS asks the queue for messages about 650,000 times a month, and
 [the first million](https://aws.amazon.com/sqs/pricing/) are free.
 
-On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs, which
+A thousand answers leave about 0.5 GB of [traces](https://aws.amazon.com/cloudwatch/pricing/). An account
+has 5 GB of logs a month free, and its first three dashboards, of which the stack makes one.
+
+On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs and traces, which
 are kept for 30 days, and the files, at about $0.025 a month for each GB
 [in S3](https://aws.amazon.com/s3/pricing/). The database is paid where you have it, and the hourly
 look wakes one that sleeps.
@@ -97,8 +100,8 @@ still uses the first.
 **2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in
 one secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml`
 needs `portal_origin` in `[api.public]`, and `[media]` its key in `secret.toml`. Leave out `endpoint` in `[media.rustfs]` and the two keys
-`kratos_admin_key_env` and `keto_key_env`, and set `enabled = false` in `[obs.tracing]`. The
-database, the bucket, the queue and the sign-in service are filled in for you, and `[subagent]` and
+`kratos_admin_key_env` and `keto_key_env`. The database, the bucket, the queue, the sign-in service
+and `[obs.tracing]` are filled in for you, and `[subagent]` and
 `[computer]` are off. For her to answer on Telegram with Amazon's model, `config.toml` also needs these
 values, in the tables that are there:
 
@@ -250,6 +253,25 @@ At most two pieces of work run at once, each for at most 30 minutes, and one roo
 When a run ends without knowing what is left, the work stays recorded: the room's next message or the
 hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
 after 30 minutes, and work under the same key waits until then.
+
+## See how she runs
+
+In CloudWatch, the dashboard whose name starts with `Numbers` shows the calls, errors and duration of
+her functions, the age of the oldest message in the queue, and the tokens the model read, read back
+from what it kept, and wrote. An old message there means that her work is stuck.
+
+Each piece of her work is one trace, in the log group whose name starts with `Nora-Spans`: which calls it
+made, how long each took and how many tokens it used,
+[without what anybody wrote](../../docs/operations/configuration.md#her-traces-on-aws). In CloudWatch's
+Logs Insights, with that group chosen, this finds what took longest:
+
+```
+fields @timestamp, traceId, name, durationNano / 1000000 as milliseconds
+| sort durationNano desc
+| limit 20
+```
+
+`| filter traceId = "…"` in place of the last two lines shows all of one trace.
 
 ## For a Nora on a machine of yours
 

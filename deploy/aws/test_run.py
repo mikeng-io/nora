@@ -310,10 +310,15 @@ AWS = """
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class Aws(BaseHTTPRequestHandler):
-    told = asked = b""
+    told = asked = traced = b""
     queue = []
     def do_POST(self):
-        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        sent = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/traces":  # its two headers, then the spans
+            Aws.traced += b"%s %s " % tuple(
+                self.headers["x-aws-log-" + each].encode() for each in ("group", "stream")) + sent
+            return self.say(b"")
+        asked = json.loads(sent)
         if self.headers.get("X-Amz-Target") == "AmazonSQS.SendMessage":
             Aws.queue.append(asked)
             said = {"MessageId": "1"}
@@ -331,7 +336,7 @@ class Aws(BaseHTTPRequestHandler):
         Aws.told = self.rfile.read(int(self.headers["Content-Length"])); self.say(b"")
     def do_GET(self):
         self.say({"/queue": json.dumps(Aws.queue).encode(),
-                  "/asked": Aws.asked}.get(self.path, Aws.told))
+                  "/asked": Aws.asked, "/traced": repr(Aws.traced).encode()}.get(self.path, Aws.told))
     def telegram(self, method, asked):
         me = {"id": 7000000001, "is_bot": True, "first_name": "Nora", "username": "made_up_bot"}
         if method == "getMe":
@@ -364,7 +369,7 @@ proxy_pass http://ROUTER:8080$request_uri; } } resolver 127.0.0.11;
 server { listen 443 ssl; server_name *.ap-southeast-1.amazonaws.com TELEGRAM; ssl_certificate /aws.pem;
 ssl_certificate_key /aws.key; location / { proxy_pass http://NAME-aws:9000; }
 location /FILES { return 200; } } }"""  # the bucket, which is there
-SERVICES = [f"{name}.ap-southeast-1.amazonaws.com" for name in ("s3", "sqs", "scheduler")]
+SERVICES = [f"{name}.ap-southeast-1.amazonaws.com" for name in ("s3", "sqs", "scheduler", "xray")]
 MADE = {"SignInApi": f"https://{GATEWAY}",  # what the stack fills in, once made
         "Queue": f"arn:aws:sqs:ap-southeast-1:{'0' * 12}:made-up.fifo",
         "SchedulesRole": f"arn:aws:iam::{'0' * 12}:role/made-up"}
@@ -581,8 +586,6 @@ enabled = true
 webhook = true
 account_key = "made-up-bot"
 base_url = "http://127.0.0.1:18094"
-[obs.tracing]
-enabled = false
 [media]
 comprehension = false
 [providers.aws]
@@ -707,6 +710,10 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     assert json.loads(work.invoke(_nudge(**nudge))) == {"state": "done"}, work.log()
     answered = time.monotonic() - began
     assert work.told() == "made-up answer"
+    # Her spans left before the answer did, for the stack's own log group, and hold no words.
+    traced = work.told("traced")
+    assert traced.startswith("b'Spans nora ") and "message_send" in traced
+    assert "made-up answer" not in traced and "Nora, hello" not in traced
     assert "+05:45" in work.told("asked")  # the zone in config.toml, where AWS's own is UTC
     began = time.monotonic()
     assert json.loads(work.invoke(_nudge(kind="sweep")))["state"] in ("done", "later")
