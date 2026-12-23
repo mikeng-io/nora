@@ -20,7 +20,6 @@ from nora.domain.access_contract import (
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
-    AccountState,
     CheckResult,
     ManagedAccount,
     OperationJournalState,
@@ -59,14 +58,7 @@ StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
 
 async def bound_records(store: BindingStore, person_id: str) -> dict[str, ManagedAccount]:
     """The accounts bound to `person_id` now, by account id."""
-    records: dict[str, ManagedAccount] = {}
-    for bound in await store.accounts_for(person_id):
-        ident = min(bound.identifiers, key=lambda item: (item.platform, item.kind, item.value))
-        record = await store.record_for(account=ident)
-        if (record is not None and record.state is AccountState.BOUND
-                and record.person_id == person_id):
-            records[record.account_id] = record
-    return records
+    return {held.account_id: held for held in await store.bound_accounts((person_id,))}
 
 
 async def _publication_refusal(

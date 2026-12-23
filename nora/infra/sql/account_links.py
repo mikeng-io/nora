@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.account_linking import (
@@ -227,11 +228,11 @@ class SqlLinkRequests:
     async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
         return await self._requests(_moment("created_at") >= moment)
 
-    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
         snapshot = MANAGED_LINK_REQUEST.c.snapshot
         return await self._requests(
             snapshot["state"].astext == LinkState.COMMITTED.value,
-            snapshot["brought"].contains([account_id]))
+            snapshot["brought"].has_any(sa.cast(sorted(account_ids), ARRAY(sa.Text))))
 
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
@@ -256,6 +257,18 @@ class SqlLinkRequests:
                 .values(snapshot=_snapshot(changed)))
             await _tell_both(connection, changed)
             return changed
+
+    async def close(self, request_id: str) -> None:
+        r = MANAGED_LINK_REQUEST.c
+        async with self._engine.begin() as connection:
+            value = await connection.scalar(
+                sa.select(r.snapshot).where(r.request_id == request_id).with_for_update())
+            link = None if value is None else _decode(value)
+            if link is None or link.close() is link:
+                return
+            await connection.execute(sa.update(MANAGED_LINK_REQUEST)
+                .where(r.request_id == request_id).values(snapshot=_snapshot(link.close())))
+            await _tell_both(connection, link)
 
     async def mark_committed(self, request_id: str) -> PendingLink:
         async with self._engine.begin() as connection:

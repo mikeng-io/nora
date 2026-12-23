@@ -71,7 +71,9 @@ class _Kratos(FakeIdentityRegistry):
 class LinkWorld:
     """People, their accounts and sessions, and the door they call."""
 
-    def __init__(self, bindings: Any = None, links: Any = None) -> None:
+    def __init__(
+        self, bindings: Any = None, links: Any = None, *, code_key: bytes = b"synthetic",
+    ) -> None:
         self.bindings = bindings if bindings is not None else FakeBindingStore()
         self.links = links if links is not None else FakeLinkRequests()
         self.statements = FakeStatementRecord()
@@ -86,7 +88,7 @@ class LinkWorld:
             self.registry, self.links)
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,
-            self.services.registration, clock=self.now)
+            self.services.registration, clock=self.now, code_key=code_key)
         self.portal = PortalLinks(
             bindings=self.bindings, sessions=self.sessions, links=self.links,
             publication=self.services.publication, service=self.holder, clock=self.now)

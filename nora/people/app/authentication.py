@@ -3,8 +3,10 @@
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import asdict
 from types import MappingProxyType
+from typing import cast
 
 from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, Caller, CallerKind
 from nora.domain.authentication import (
@@ -34,6 +36,8 @@ from nora.people.domain.sessions import SessionAuthority
 log = logging.getLogger("nora.people.authentication")
 
 _SESSION_RECORD = "authentication-session"
+#: Who issues the sessions a person signs in to.
+SESSION_ISSUER = "kratos"
 
 
 class PersonAuthenticationError(RuntimeError):
@@ -94,8 +98,22 @@ async def identify_person_token(
         raise PersonAuthenticationError("session check unavailable")
     if not session.active:
         return None
-    return await person_caller(session.external_id, session_id=session.session_id,
-                               bindings=bindings)
+    caller = await person_caller(session.external_id, session_id=session.session_id,
+                                 bindings=bindings)
+    if caller is None or await _account_unlinked(bindings, session):
+        return None
+    return caller
+
+
+async def _account_unlinked(bindings: BindingStore, session: PersonSession) -> bool:
+    """Whether the account this session was opened with is no longer the person's: it has ended,
+    even where the sign-in service could not be told so. One opened another way has none."""
+    recorded = await _opened_with(bindings, SESSION_ISSUER, session.session_id)
+    if recorded is None:
+        return False
+    account = await bindings.account_record(recorded["account_id"])
+    return (account is None or account.state is not AccountState.BOUND
+            or account.person_id != session.external_id)
 
 
 async def person_caller(
@@ -156,18 +174,24 @@ def _session_record_id(issuer: str, session_id: str) -> str:
     return "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
 
 
-async def session_account(
-    bindings: BindingStore, *, issuer: str, session_id: str, person_id: str,
-) -> ManagedAccount | None:
-    """The account a session was opened with, while it is still bound as it was then; None for
-    a session opened another way or an account that changed since. A failed read raises."""
+async def _opened_with(
+    bindings: BindingStore, issuer: str, session_id: str,
+) -> Mapping[str, str] | None:
+    """The binding recorded when an account opened the session; None for one opened another way."""
     recorded = await bindings.operation(_session_record_id(issuer, session_id))
     if recorded is None or recorded.kind != _SESSION_RECORD:
         return None
-    opened_with = recorded.snapshot["binding"]
-    account = await bindings.account_record(opened_with["account_id"])
-    if (account is None or account.state is not AccountState.BOUND
-            or account.person_id != person_id or opened_with["person_id"] != person_id
+    return cast("Mapping[str, str]", recorded.snapshot["binding"])
+
+
+async def session_account(
+    bindings: BindingStore, *, session_id: str, own: Mapping[str, ManagedAccount],
+) -> ManagedAccount | None:
+    """The one of the person's `own` bound accounts that opened the session, while it is bound as
+    it was then; None for a session opened another way or an account that changed since."""
+    opened_with = await _opened_with(bindings, SESSION_ISSUER, session_id)
+    account = None if opened_with is None else own.get(opened_with["account_id"])
+    if (opened_with is None or account is None or opened_with["person_id"] != account.person_id
             or str(account.revision) != opened_with["account_revision"]):
         return None
     return account

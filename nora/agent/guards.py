@@ -197,9 +197,10 @@ class Deliverer(PollActs):
         return self._attempts >= self._message_cap
 
     def _log_failure(self, event: str, error: Exception) -> None:
-        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge
+        notice = self._audience in NOTICE_AUDIENCES  # an error may quote the row with its text
         log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
-                  type(error).__name__, exc_info=None if otp else error)
+                  type(error).__name__, exc_info=None if notice else error)
 
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""

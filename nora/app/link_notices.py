@@ -17,6 +17,32 @@ from nora.persons import direct_account_target
 log = logging.getLogger("nora.app.link_notices")
 
 
+class _Heard:
+    """A platform for one notice, which remembers whether it said that it took nothing."""
+
+    def __init__(self, adapter: Any) -> None:
+        self._adapter = adapter
+        self.took_nothing = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._adapter, name)
+
+    @property
+    def bind_owner(self) -> Any:
+        """The adapter's own binding, still heard here; None for one that has none."""
+        bind = getattr(self._adapter, "bind_owner", None)
+        return None if bind is None else self._bound
+
+    def _bound(self, owner: Any) -> _Heard:
+        self._adapter = self._adapter.bind_owner(owner)
+        return self
+
+    async def send(self, **message: Any) -> Any:
+        result = await self._adapter.send(**message)
+        self.took_nothing = not result.ok and result.retryable and not result.uncertain
+        return result
+
+
 class DirectNotices:
     """`LinkNoticeDelivery` over the platforms this process holds and can write to privately."""
 
@@ -30,15 +56,21 @@ class DirectNotices:
         self._canary = canary
         self._metrics = metrics
 
-    def holds(self, account: ManagedAccount) -> bool:
-        return (account.platform in self._adapters
-                and direct_account_target(account.bound_account()) is not None)
+    async def reaches(self, account: ManagedAccount) -> bool:
+        adapter = self._adapters.get(account.platform)
+        if adapter is None or direct_account_target(account.bound_account()) is None:
+            return False
+        try:
+            return bool((await adapter.health()).connected)
+        except Exception as error:  # noqa: BLE001 — a platform that cannot say is not there
+            log.warning("a platform could not say whether it is there: %s", type(error).__name__)
+            return False
 
     async def deliver(self, account: ManagedAccount, text: str) -> bool:
         target = direct_account_target(account.bound_account())
         if target is None:
             return False
-        adapter = self._adapters[account.platform]
+        adapter = _Heard(self._adapters[account.platform])
         try:
             identity = await adapter.resolve_identity()
             handle = deliver.build(
@@ -50,7 +82,11 @@ class DirectNotices:
                 budgets={"message_send": 1}, terminal=frozenset(),
                 metrics=self._metrics, audience=LINK_NOTICE, composer=None,
             )
-            return bool(await handle.deliverer.deliver(text, source=LINK_NOTICE))
+            if await handle.deliverer.deliver(text, source=LINK_NOTICE):
+                return True
+            # A send that timed out is a plain failure here, and may still have arrived.
+            return (handle.deliverer.last_outcome in ("send_failed", "send_uncertain")
+                    and not adapter.took_nothing)
         except Exception as error:  # noqa: BLE001 — an error may quote the account
             log.error("link notice send failed: %s", type(error).__name__)
             return False

@@ -725,7 +725,7 @@ async def test_a_competing_link_request_is_refused_by_commit_revalidation():
     assert set(await statements.all_statements()) == {
         Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored())
     }
-    assert (await links.get("competing-request")).state is LinkState.PENDING
+    assert (await links.get("competing-request")).state is LinkState.CANCELLED  # for good
 
 
 async def test_concurrent_competing_link_commits_resolve_to_one_winner():

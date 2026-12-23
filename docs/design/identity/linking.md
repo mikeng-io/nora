@@ -63,9 +63,9 @@ chat of an account they hold:
 - An account that is not registered is first registered as an identity of its own, then
   linked.
 - **The identity registered first survives**, and only the portal lets the holders name the
-  other. An identity that holds a management action always survives one that does not;
-  between two that do, the survivor keeps the passkeys and second factors of both. When only
-  one does, the other's are removed, because nobody confirmed them for an administrator.
+  other. An identity that holds a management action always survives one that does not. The
+  survivor keeps its own passkeys and second factors and the other's end, because the
+  sign-in service cannot move them; the holder who loses them is told before approving.
 - An unregistered account is answered only when it brings a live code, so a stranger
   learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
@@ -82,12 +82,14 @@ same link service that a private chat uses.
 - **A side is given for what was shown.** Choosing another survivor voids both approvals and
   every private message sent for the old choice.
 - An account is shown by its platform and its label, or by the last four digits of a phone
-  without one: enough to recognise one's own, and nothing to reach somebody else by.
+  without one: enough to recognise one's own, and nothing to reach somebody else by. A label
+  that spells an identifier, or has enough digits to be a number, is not shown.
 - A code is shown to whoever asked for it, and shown again when the same operation is sent
   again, until it lapses or is used. Nora keeps only what recognises it: the code is worked
   out from the operation and a key that is not in the database.
 - An account says what may be done with it and, where it cannot be linked, why: this kind
-  never is, sign in with it, or give a second factor.
+  never is, sign in with it, or give a second factor. An installation without that key makes
+  no codes, and says so there.
 - A request says which sides its viewer may let survive. Where exactly one of them manages
   access that is the only one, and it is not said why.
 - **Whoever waits is told.** Both holders, and nobody who merely sees one of them, get a
@@ -98,7 +100,13 @@ same link service that a private chat uses.
   whose account changed hands. Only its own identity is told that it is their own.
 - **What is owed in a private chat is recorded**: that a code was brought, to both accounts,
   and that the link is done. The portal's [door](../api/callers.md#two-doors-one-api) records it,
-  and the Nora that holds the account sends it. It says nothing that approves.
+  and the Nora that holds the account sends it. It says whose identity would remain and
+  nothing that approves, and another choice sends a new one to both. It waits while the
+  platform is away. One the platform did not take is sent again; one that may have arrived is
+  not.
+- **What can never be carried out is closed**, so nobody is shown two approvals that wait
+  for nothing. Approvals Nora could not carry out while something was away are carried out
+  once it is back, unless the request lapsed first.
 
 ## Proof differs by platform, the contract does not
 
@@ -136,11 +144,16 @@ approved survivor. The retired id stays resolvable to the survivor as a
 
 ## Unlinking
 
-The authenticated holder of an exact account can unlink it. An account that a link brought
-in can also be unlinked from an account the surviving identity held before that link, so a
-borrowed phone cannot join a stranger to it for good. An account brought in has no such power
-over the accounts that were there before it. Installation
-authority can suspend an identity but never asserts or removes ownership. Unlinking
-detaches the binding and revokes the sessions and access that binding carried. The
-alias and historical authors remain, no earlier permission state is restored, and
+The authenticated holder of an exact account can always unlink it. One side of a link can also
+unlink the other's accounts later: the side that managed access where only one did, else the
+side registered first. Which identity survives changes nothing about it, so a borrowed phone
+cannot join somebody newer to it for good. Joined to somebody registered earlier, or who
+manages access, its owner takes their own account out again and never the other's: nothing Nora
+knows tells the borrower from the owner, and an identity that was there first must not be taken
+apart by one that came later.
+
+A session ends with the account that opened it, even while the sign-in service is away.
+Installation authority can suspend an identity but never asserts or removes ownership.
+Unlinking detaches the binding and revokes the sessions and access that binding carried.
+The alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.

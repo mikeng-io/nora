@@ -160,12 +160,15 @@ class PendingLink:
     expires_at: datetime
     approvals: Mapping[LinkSide, ConsentReceipt] = field(default_factory=dict)
     state: LinkState = LinkState.PENDING
-    #: Set when the link is carried out: the account ids the survivor held before it, and those
-    #: it brought in. An account kept may later unlink one brought.
+    #: Set when the link is carried out: the account ids of the side that may later unlink the
+    #: other's, and the other's. It follows who managed access or was registered first, never
+    #: who survives.
     kept: frozenset[str] = frozenset()
     brought: frozenset[str] = frozenset()
     #: How often the survivor was chosen anew; each choice has challenges of its own.
     choices: int = 0
+    #: Whether a link code opened it, so its holders are told of it in private.
+    by_code: bool = False
 
     def __post_init__(self) -> None:
         _aware(self.created_at)
@@ -226,7 +229,7 @@ class PendingLink:
     def request(
         cls, operation: Operation, *, receiving_person: str,
         initiating_nonce: str, receiving_nonce: str,
-        created_at: datetime, expires_at: datetime,
+        created_at: datetime, expires_at: datetime, by_code: bool = False,
     ) -> PendingLink:
         if operation.kind != "request_link" or not isinstance(operation.payload, LinkRequest):
             raise LinkStateError("expected a holder's link request")
@@ -241,7 +244,7 @@ class PendingLink:
             revisions=operation.observed_revisions,
             nonce_hashes={LinkSide.INITIATING: _digest(initiating_nonce),
                           LinkSide.RECEIVING: _digest(receiving_nonce)},
-            created_at=created_at, expires_at=expires_at,
+            created_at=created_at, expires_at=expires_at, by_code=by_code,
         )
 
     def expire(self, now: datetime) -> PendingLink:
@@ -302,6 +305,10 @@ class PendingLink:
         return replace(
             self, surviving_person=person_id, approvals={}, choices=choices,
             nonce_hashes={side: _digest(challenge_now(sent[side], choices)) for side in LinkSide})
+
+    def close(self) -> PendingLink:
+        """The request ended because it can never be carried out; one already decided stays."""
+        return replace(self, state=LinkState.CANCELLED) if self.state is LinkState.PENDING else self
 
     def begin_commit(
         self, *, now: datetime, owners: Mapping[Identifier, str],

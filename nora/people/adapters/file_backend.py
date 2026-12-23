@@ -4,7 +4,7 @@ success would misrepresent that boundary."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
@@ -92,6 +92,10 @@ class FileBindingStore(BindingStore):
 
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         return self._persons.accounts_for(person_id)
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        # A file's account has no id or revision to answer with, as in `record_for`.
+        return ()
 
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
@@ -446,8 +450,11 @@ class FileLinkRequests(LinkRequestStore):
     async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
         return ()
 
-    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
         return ()
+
+    async def close(self, request_id: str) -> None:
+        raise LinkStateError(_OPERATOR_MAINTAINED)
 
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],

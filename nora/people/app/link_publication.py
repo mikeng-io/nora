@@ -117,8 +117,9 @@ class LinkPublicationService:
             and s.effect is Effect.ALLOW and s.action in MANAGEMENT_ACTIONS)
 
     async def first_survivor(self, persons: frozenset[str]) -> str:
-        """Who survives unless the holders choose: the one who holds a management action where
-        only one does, else the identity registered first."""
+        """Who survives unless the holders choose, and whose accounts may unlink the other's
+        whoever survives: the one who manages access where only one does, else who was
+        registered first."""
         managers = await self.managers(persons)
         since: dict[str, datetime] = {}
         for person_id in managers or persons:
@@ -271,6 +272,19 @@ class LinkPublicationService:
             return denied(f"request-{link.state.value}")
         if not link.ready:
             return denied("awaiting-approvals")
+        return await self._refused_for_good(link, now, await self._carry_out(link, record, now))
+
+    async def _refused_for_good(
+        self, link: PendingLink, now: datetime, outcome: Outcome,
+    ) -> Outcome:
+        """Close a request whose approvals can never be carried out; one that lapsed says so."""
+        if outcome.status is OutcomeStatus.DENIED and link.expire(now).ready:
+            await self._links.close(link.request_id)
+        return outcome
+
+    async def _carry_out(
+        self, link: PendingLink, record: OperationRecord | None, now: datetime,
+    ) -> Outcome:
         if record is not None and record.state is not OperationJournalState.COMPLETE:
             released = await self._release_holds(record)
             if released.status is not OutcomeStatus.COMPLETE:
@@ -377,6 +391,9 @@ class LinkPublicationService:
             for m in await self._bindings.memberships_for(loser)
             if m.sources
         }
+        elder = await self.first_survivor(person_ids)
+        held = {person: frozenset(await bound_records(self._bindings, person))
+                for person in person_ids}
         return _CommitPlan(
             owners=MappingProxyType(owners),
             active_people=person_ids,
@@ -385,8 +402,8 @@ class LinkPublicationService:
             loser=loser,
             loser_kratos=people[loser].kratos_identity_id,
             loser_supports=MappingProxyType(supports),
-            kept=frozenset(await bound_records(self._bindings, link.surviving_person)),
-            brought=frozenset(await bound_records(self._bindings, loser)),
+            kept=held[elder],
+            brought=frozenset().union(*(held[p] for p in person_ids if p != elder)),
         )
 
     def _snapshot(self, link: PendingLink, plan: _CommitPlan) -> dict[str, Any]:
@@ -575,6 +592,12 @@ class LinkPublicationService:
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                           "denied", f"request-{link.state.value}")
             return denied(f"request-{link.state.value}")
+        now = _utcnow()
+        return await self._refused_for_good(link, now, await self._begin_again(record, link, now))
+
+    async def _begin_again(
+        self, record: OperationRecord, link: PendingLink, now: datetime,
+    ) -> Outcome:
         # PENDING with a journal: the commit attempt died before the
         # transition — rebuild the plan; drift in the recorded effect
         # refuses instead of silently publishing a different one.
@@ -588,7 +611,7 @@ class LinkPublicationService:
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                           "denied", "effect-conflict")
             return denied("effect-conflict")
-        return await self._publish(record, link, plan, _utcnow())
+        return await self._publish(record, link, plan, now)
 
     async def _resume_unlink(self, record: OperationRecord) -> Outcome:
         """A journaled unlink replays: binding -> sessions -> binding-absent read-back."""

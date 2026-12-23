@@ -9,7 +9,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
+from nora.domain.account_linking import LinkState
 from nora.domain.changes import Change
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkSide
@@ -73,13 +75,41 @@ async def test_the_whole_way_from_a_code_to_an_unlink_over_the_stored_request(wo
     assert (await world.approve(world.ben))["state"] == "linked"
     assert await world.holder_of(BEN) == "ada"
     assert (await world.read(world.ada, LINKS))["payload"]["items"] == []
-    [done] = await world.links.that_brought(world.ben_account)
+    [done] = await world.links.that_brought((world.ben_account,))
     assert (done.kept, done.brought) == (
         frozenset({world.ada_account}), frozenset({world.ben_account}))
-    assert await world.links.that_brought(world.ada_account) == ()
+    assert await world.links.that_brought((world.ada_account,)) == ()
+    assert await world.links.that_brought((world.ada_account, world.ben_account)) == (done,)
 
     assert (await world.do(world.ada, "unlink", world.ben_account))["outcome"] == "complete"
     assert await world.holder_of(BEN) is None
+
+
+async def test_a_request_refused_for_good_is_closed_for_both_and_a_decided_one_is_left(world):
+    await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
+    link = await world.open_link(world.ada)
+    await world.links.close(link["id"])
+    for token in (world.ada, world.ben):
+        assert (await world.read(token, LINKS))["payload"]["items"] == []
+    closed = await world.links.get(link["id"])
+    await world.links.close(link["id"])
+    assert await world.links.get(link["id"]) == closed and closed.state is LinkState.CANCELLED
+
+
+async def test_the_accounts_of_several_people_are_one_read(world):
+    phone = Identifier("signal", "phone", "+85290000102")
+    await world.bindings.bind_identifiers(
+        account_id=world.ben_account, identifiers=frozenset({phone}))
+    asked: list[str] = []
+    event.listen(world.bindings._engine.sync_engine, "before_cursor_execute",
+                 lambda _c, _cur, statement, *_: asked.append(statement))
+    held = await world.bindings.bound_accounts({"ada", "ben", "nobody"})
+    assert len(asked) == 1
+    assert {a.account_id: a for a in held} == {
+        account_id: await world.bindings.account_record(account_id)
+        for account_id in (world.ada_account, world.ben_account)}
+    await world.bindings.revoke_binding(account=ADA)
+    assert await world.bindings.bound_accounts({"ada"}) == ()
 
 
 async def test_a_lapsed_request_is_no_longer_open_and_an_old_one_is_not_looked_at(world):
@@ -94,12 +124,15 @@ async def test_a_lapsed_request_is_no_longer_open_and_an_old_one_is_not_looked_a
 async def test_two_senders_send_each_notice_once(processes, world):
     sent: list[str] = []
 
+    async def _reaches(_account: Any) -> bool:
+        return True
+
     async def _deliver(account: Any, _text: str) -> bool:
         sent.append(account.account_id)
         return True
 
     await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
-    delivery = SimpleNamespace(holds=lambda _account: True, deliver=_deliver)
+    delivery = SimpleNamespace(reaches=_reaches, deliver=_deliver)
     senders = [LinkNotices(bindings, links, delivery) for bindings, links in processes]
     await asyncio.gather(*(sender.send_owed() for sender in senders * 2))
     assert sorted(sent) == sorted([world.ada_account, world.ben_account])
@@ -136,7 +169,7 @@ async def test_each_step_of_a_link_tells_both_holders_and_nobody_else(world, cle
         await world.approve(world.ben)
         done = ("ben", ("accounts", "links"))  # Ben stays, and may read again only now
         assert await _told(5) == [*both, *both, done]
-        await world.do(world.ben, "unlink", world.ada_account)
+        await world.do(world.ben, "unlink", world.ben_account)
         assert await _told(1) == [done]
         assert heard.empty()
     finally:

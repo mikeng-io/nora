@@ -258,6 +258,8 @@ def management_operations_route(
         if request.item_id is None:
             raise ValueError("a management operation read needs its id")
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
+        if links is not None:
+            read = await links.settled_read(request.caller, read)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

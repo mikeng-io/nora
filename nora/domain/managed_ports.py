@@ -4,7 +4,7 @@ operator-maintained configuration cannot accept writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,6 +55,10 @@ class PersonDirectory(Protocol):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         """Every active binding on the canonical person — empty for an
         unknown person, and aliases resolve before the read."""
+        ...
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        """Every account bound to one of these people now, by one read; an alias finds none."""
         ...
 
     async def canonical_person(self, person_id: str) -> str | None:
@@ -440,8 +444,8 @@ class LinkRequestStore(Protocol):
         """Every request opened at or after `moment`, whatever became of it, oldest first."""
         ...
 
-    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
-        """The completed links that brought `account_id` to its identity."""
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        """The completed links whose `brought` holds one of `account_ids`, oldest first."""
         ...
 
     async def begin_commit(
@@ -452,6 +456,10 @@ class LinkRequestStore(Protocol):
         """Atomically move a fully-approved request to `COMMITTING`,
         revalidating the recorded owners/lifecycle/revisions against these
         live reads. `LinkStateError` on any drift."""
+        ...
+
+    async def close(self, request_id: str) -> None:
+        """End a request nobody carried out and nobody ever can; one that moved on stays."""
         ...
 
     async def mark_committed(self, request_id: str) -> PendingLink:

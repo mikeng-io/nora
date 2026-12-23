@@ -7,7 +7,7 @@ Ownership, lifecycle, aliases and recovery contracts are declared in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -263,6 +263,28 @@ class SqlBindingStore:
             for row in rows:
                 out.append((await self._account_from_row(conn, row)).bound_account())
             return tuple(out)
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        account, ident = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+        query = (
+            sa.select(MANAGED_ACCOUNT, ident.platform.label("on"), ident.kind, ident.value)
+            .outerjoin_from(MANAGED_ACCOUNT, MANAGED_IDENTIFIER,
+                            ident.account_id == account.account_id)
+            .where(account.person_id.in_(sorted(person_ids)),
+                   account.state == AccountState.BOUND.value))
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        named: dict[str, set[Identifier]] = {}
+        for row in rows:
+            held = named.setdefault(str(row.account_id), set())
+            if row.on is not None:
+                held.add(Identifier(row.on, row.kind, row.value))
+        found = {str(row.account_id): row for row in rows}
+        return tuple(
+            ManagedAccount(
+                account_id, row.person_id, row.platform, frozenset(named[account_id]),
+                AccountState(row.state), label=row.label, revision=row.revision)
+            for account_id, row in found.items())
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -81,6 +81,12 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def may_survive(link: PendingLink, managers: frozenset[str]) -> tuple[LinkSide, ...]:
+    """The sides whose identity may stay: whoever manages access where only one does."""
+    return tuple(side for side in LinkSide
+                 if link.owners[side] in managers or not managers & set(link.owners.values()))
+
+
 @dataclass(frozen=True)
 class HolderProof:
     """That a holder controls `account`: who checked it, on which surface and when it was
@@ -144,9 +150,9 @@ class HolderLinkService:
         self._signal_delivery = signal_delivery
         self._lifetime = lifetime
         self._clock = clock
+        # Two processes must read one code alike, so without a shared key there are none.
         self._codes = LinkCodes(
-            # A key of this process alone serves too: a code is then shown again only by it.
-            bindings, key=code_key or secrets.token_bytes(32), lifetime=lifetime, clock=clock)
+            bindings, key=code_key, lifetime=lifetime, clock=clock) if code_key else None
 
     async def request_link(
         self,
@@ -178,26 +184,18 @@ class HolderLinkService:
         view = await self.view_link(authentication, request_id=link.request_id)
         return view
 
-    async def issue_code(
-        self, account: ManagedAccount, *, asked_by: str,
-    ) -> tuple[str, datetime]:
-        """A link code for an account whose holder proved it, and when the code lapses."""
-        return await self._codes.make(account, asked_by=asked_by)
-
-    async def issued_code(self, *, asked_by: str) -> tuple[str, datetime] | None:
-        """The code that operation was given, while it can still be brought."""
-        return await self._codes.made(asked_by=asked_by)
-
-    async def survivors(self, link: PendingLink) -> tuple[LinkSide, ...]:
-        """The sides whose identity may stay: whoever manages access where only one does."""
-        managers = await self._publication.managers(frozenset(link.owners.values()))
-        return tuple(side for side in LinkSide if not managers or link.owners[side] in managers)
+    @property
+    def codes(self) -> LinkCodes | None:
+        """The link codes, or None where the installation has no key to make them with."""
+        return self._codes
 
     async def link_with_code(
         self, holder: HolderProof, *, code: str, request_id: str,
     ) -> PendingLink | Outcome:
         """Open a request between the holder's account and the one `code` was made for. The
         code is used up; nothing is approved. Only the code's own identity hears that it is."""
+        if self._codes is None:
+            return denied("codes-not-set-up")
         try:
             live = await self._codes.find(code)
             if live is None:
@@ -220,7 +218,7 @@ class HolderLinkService:
             return unavailable("link-unavailable")
         return await self._open(
             holder.account, person_id=holder.person_id, issuer=holder.issuer,
-            receiving=receiving, surviving_person=survivor, request_id=request_id)
+            receiving=receiving, surviving_person=survivor, request_id=request_id, by_code=True)
 
     async def choose_survivor(
         self, holder: HolderProof, *, request_id: str, effect_id: str, side: LinkSide,
@@ -238,7 +236,8 @@ class HolderLinkService:
         if survivor == link.surviving_person:
             return complete()
         try:
-            if side not in await self.survivors(link):
+            managers = await self._publication.managers(frozenset(link.owners.values()))
+            if side not in may_survive(link, managers):
                 return denied("administrator-survives")
             await self._links.choose_survivor(
                 request_id, effect_id=effect_id, person_id=survivor, now=self._clock())
@@ -285,7 +284,7 @@ class HolderLinkService:
 
     async def _open(
         self, initiating: Identifier, *, person_id: str, issuer: str, receiving: Identifier,
-        surviving_person: str, request_id: str,
+        surviving_person: str, request_id: str, by_code: bool = False,
     ) -> PendingLink | Outcome:
         observation = await self._publication.observe(
             initiating=initiating, receiving=receiving,
@@ -310,7 +309,7 @@ class HolderLinkService:
                 initiating_nonce=nonces[LinkSide.INITIATING],
                 receiving_nonce=nonces[LinkSide.RECEIVING],
                 created_at=(now := self._clock()),
-                expires_at=now + self._lifetime)
+                expires_at=now + self._lifetime, by_code=by_code)
             return await self._links.create(link, nonces=nonces)
         except (OperationError, LinkStateError) as error:
             return denied(str(error) or "link-request-refused")
@@ -445,12 +444,12 @@ class HolderLinkService:
             issuer=authentication.proof_issuer, account=authentication.account,
             account_revision=binding.account_revision)
 
-    async def unlinks(self, proved_account_id: str, account_id: str) -> str | None:
-        """Why the holder of `proved_account_id` may unlink another account of the identity:
-        the link that brought it in while theirs was already there, else None."""
-        return next(
-            (link.request_id for link in await self._links.that_brought(account_id)
-             if proved_account_id in link.kept), None)
+    async def unlinks(self, proved_account_id: str, others: Collection[str]) -> dict[str, str]:
+        """Which other accounts of the identity the holder of `proved_account_id` may unlink:
+        each by the link that joined them with theirs keeping that power."""
+        return {
+            account_id: link.request_id for link in await self._links.that_brought(others)
+            if proved_account_id in link.kept for account_id in link.brought & set(others)}
 
     async def unlink_account(
         self, holder: HolderProof, *, operation_id: str, account: ManagedAccount,

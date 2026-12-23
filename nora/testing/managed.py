@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from nora.domain.access_contract import (
@@ -118,6 +120,11 @@ class FakeBindingStore(BindingStore):
             if a.person_id == pid and a.state is AccountState.BOUND
         )
 
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        self._up()
+        return tuple(a for a in self.accounts.values()
+                     if a.person_id in person_ids and a.state is AccountState.BOUND)
+
     async def canonical_person(self, person_id: str) -> str | None:
         self._up()
         pid = self._canonical(person_id)
@@ -213,7 +220,9 @@ class FakeBindingStore(BindingStore):
                 raise IdentifierConflictError(
                     f"{ident} is owned by a different bound account"
                 )
-        self.people.setdefault(person.person_id, person)
+        # As a database stamps each row when it is written.
+        self.people.setdefault(person.person_id, replace(
+            person, registered_at=person.registered_at or datetime.now(UTC)))
         for ident in account.identifiers:
             owner = self.owners.get(ident)
             held = self.accounts.get(owner or "")

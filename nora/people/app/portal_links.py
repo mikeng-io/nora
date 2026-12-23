@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -16,7 +16,15 @@ from nora.domain.account_linking import (
     LinkState,
     PendingLink,
 )
-from nora.domain.api import Caller, CallerKind, OperationAnswer, OperationOutcome
+from nora.domain.api import (
+    Caller,
+    CallerKind,
+    OperationAnswer,
+    OperationOutcome,
+    Read,
+    ReadOutcome,
+)
+from nora.domain.identity import Identifier
 from nora.domain.managed import (
     ManagedAccount,
     OperationJournalState,
@@ -28,13 +36,13 @@ from nora.domain.managed import (
 from nora.domain.managed_ports import BindingStore, LinkRequestStore
 from nora.domain.management import LinkSide
 from nora.people.app.authentication import (
+    SESSION_ISSUER,
     active_canonical_person,
     list_own_sessions,
     session_account,
 )
-from nora.people.app.holder_link import HolderLinkService, HolderProof
+from nora.people.app.holder_link import HolderLinkService, HolderProof, may_survive
 from nora.people.app.link_publication import LinkPublicationService
-from nora.people.app.managed_ops import bound_records
 from nora.people.app.session_operations import (
     LINK,
     ManagementOperation,
@@ -45,7 +53,6 @@ from nora.people.app.session_operations import (
     journal_id,
     link_id,
 )
-from nora.people.app.sign_in import SESSION_ISSUER
 from nora.people.domain.links import (
     ROLE_OF,
     SIDE_OF,
@@ -72,7 +79,8 @@ _STEP = "link"
 _OPEN = frozenset({LinkState.PENDING, LinkState.COMMITTING, LinkState.COMMITTED})
 
 #: Why the asking session cannot give an account's side of a link.
-UnlinkableReason = Literal["account_not_linkable", "account_not_proved", "second_factor_needed"]
+UnlinkableReason = Literal[
+    "account_not_linkable", "linking_not_set_up", "account_not_proved", "second_factor_needed"]
 #: What the asking session may do with one of the person's accounts, given fresh proof.
 AccountAct = Literal["link", "unlink"]
 
@@ -110,7 +118,10 @@ class _Standing:
     made. Whether they are recent enough is the door's fresh proof to say."""
 
     person_id: str
-    manages: bool
+    #: Who manages access anywhere, among this person and whoever else was asked about.
+    managers: frozenset[str]
+    #: The person's bound accounts, by id.
+    own: Mapping[str, ManagedAccount]
     account: ManagedAccount | None
     proved_at: datetime
     second_factor_at: datetime | None
@@ -126,6 +137,12 @@ class _Ended:
     until: datetime | None = None
 
 
+def _holding(
+    accounts: Collection[ManagedAccount], identifier: Identifier,
+) -> ManagedAccount | None:
+    return next((held for held in accounts if identifier in held.identifiers), None)
+
+
 def _rejected(reason: ManagementRejection) -> _Ended:
     return _Ended(OperationOutcome.REJECTED, reason)
 
@@ -134,7 +151,7 @@ def _rejected(reason: ManagementRejection) -> _Ended:
 _REFUSALS: dict[str, ManagementRejection] = {
     "no-such-code": "no_such_code", "own-code": "own_code", "not-a-party": "no_such_link",
     "unknown-request": "no_such_link", "second-factor-needed": "second_factor_needed",
-    "administrator-survives": "survivor_not_allowed",
+    "administrator-survives": "survivor_not_allowed", "codes-not-set-up": "linking_not_set_up",
 }
 
 
@@ -175,10 +192,12 @@ class PortalLinks:
             return None
         try:
             requests = await self._links.open_for(caller.person_id, now=self._clock())
-            standing = await self._standing(caller, caller.person_id) if requests else None
-            if requests and standing is None:
+            people = {owner for link in requests for owner in link.owners.values()}
+            held = await self._bindings.bound_accounts(people) if requests else ()
+            standing = await self._standing(caller, caller.person_id, held, people)
+            if standing is None:
                 return None
-            found = [await self._own_link(link, standing) for link in requests if standing]
+            found = [self._own_link(link, standing, held) for link in requests]
             verdict, _ = await active_canonical_person(self._bindings, caller.person_id)
         except Exception as exc:  # noqa: BLE001 — unknown, never empty
             log.error("links unavailable: error=%s", type(exc).__name__)
@@ -187,12 +206,14 @@ class PortalLinks:
             return None
         return tuple(link for link in found if link is not None)
 
-    async def _own_link(self, link: PendingLink, standing: _Standing) -> OwnLink | None:
+    def _own_link(
+        self, link: PendingLink, standing: _Standing, held: Collection[ManagedAccount],
+    ) -> OwnLink | None:
         finishing = link.state is LinkState.COMMITTING
         survivors: tuple[LinkSide, ...] = ()
         sides: dict[LinkRole, OwnLinkSide] = {}
         for role, side in SIDE_OF.items():
-            account = await self._bindings.record_for(account=link.pair.account(side))
+            account = _holding(held, link.pair.account(side))
             owner = link.owners[side]
             if account is None or (account.person_id != owner and not finishing):
                 return None
@@ -201,7 +222,7 @@ class PortalLinks:
                 yours=owner == standing.person_id, approved=side in link.approved)
             if (owner == standing.person_id and not finishing
                     and isinstance(self._side_proof(standing, account), HolderProof)):
-                survivors = await self._service.survivors(link)
+                survivors = may_survive(link, standing.managers)
         survivor = next(side for side in LinkSide if link.owners[side] == link.surviving_person)
         return OwnLink(
             id=link.request_id, revision=link.effect_id, asked=sides["asked"],
@@ -210,23 +231,26 @@ class PortalLinks:
             finishing=finishing,
             opened_at=link.created_at, until=link.expires_at)
 
-    async def account_acts(self, caller: Caller) -> dict[str, AccountActs] | None:
-        """What the asking session may do with each of the caller's accounts; None when that
-        cannot be read."""
+    async def account_acts(
+        self, caller: Caller, accounts: Collection[ManagedAccount],
+    ) -> dict[str, AccountActs] | None:
+        """What the asking session may do with each of `accounts`, the caller's own; None when
+        that cannot be read."""
         if caller.kind is not CallerKind.PERSON or caller.person_id is None:
             return None
         try:
-            standing = await self._standing(caller, caller.person_id)
+            standing = await self._standing(caller, caller.person_id, accounts)
             if standing is None:
                 return None
+            unlinked_by = await self._unlinks(standing, standing.own.keys())
             acts: dict[str, AccountActs] = {}
-            for account in (await bound_records(self._bindings, caller.person_id)).values():
+            for account in accounts:
                 may: list[AccountAct] = []
-                proof = self._side_proof(standing, account)
+                proof = self._link_proof(standing, account)
                 reason = proof if isinstance(proof, str) else None
                 if reason is None:
                     may.append("link")
-                if (await self._unlink_right(standing, account))[0]:
+                if account.account_id in unlinked_by:
                     may.append("unlink")
                 acts[account.account_id] = AccountActs(tuple(may), reason)
             return acts
@@ -234,11 +258,17 @@ class PortalLinks:
             log.error("account acts unavailable: error=%s", type(exc).__name__)
             return None
 
-    async def _standing(self, caller: Caller, person_id: str) -> _Standing | None:
-        """None when the session cannot be read. A client sign-in proves nothing."""
+    async def _standing(
+        self, caller: Caller, person_id: str, held: Collection[ManagedAccount],
+        people: Collection[str] = (),
+    ) -> _Standing | None:
+        """None when the session cannot be read; `held` are the accounts bound to the person and
+        to the other `people` asked about. A client sign-in proves nothing."""
         session_id = caller.session_id
+        own = {a.account_id: a for a in held if a.person_id == person_id}
+        managers = await self._publication.managers(frozenset({person_id, *people}))
         if session_id is None:
-            return _Standing(person_id, manages=False, account=None, proved_at=self._clock(),
+            return _Standing(person_id, managers, own, account=None, proved_at=self._clock(),
                              second_factor_at=None)
         listed, live = await list_own_sessions(
             caller, bindings=self._bindings, sessions=self._sessions)
@@ -247,14 +277,20 @@ class PortalLinks:
         session = next(item for item in live if item.session_id == session_id)
         proofs = session.proofs
         return _Standing(
-            person_id,
-            manages=bool(await self._publication.managers(frozenset({person_id}))),
-            account=await session_account(
-                self._bindings, issuer=SESSION_ISSUER, session_id=session_id,
-                person_id=person_id),
+            person_id, managers, own,
+            account=await session_account(self._bindings, session_id=session_id, own=own),
             proved_at=max((p.completed_at for p in proofs), default=session.authenticated_at),
             second_factor_at=max((p.completed_at for p in proofs if p.second_factor),
                                  default=None))
+
+    def _link_proof(
+        self, standing: _Standing, account: ManagedAccount,
+    ) -> HolderProof | UnlinkableReason:
+        """The proof to ask for a code for `account` or bring one from it, or why not."""
+        proof = self._side_proof(standing, account)
+        if self._service.codes is None and proof != "account_not_linkable":
+            return "linking_not_set_up"
+        return proof
 
     def _side_proof(
         self, standing: _Standing, account: ManagedAccount,
@@ -262,7 +298,7 @@ class PortalLinks:
         """The proof that the asking session gives a link's side for `account`, or why not."""
         if account.platform not in LINKABLE_PLATFORMS:
             return "account_not_linkable"
-        if standing.manages:
+        if standing.person_id in standing.managers:
             if standing.second_factor_at is None:
                 return "second_factor_needed"
             surface, proved_at = ConsentSurface.PORTAL_SECOND_FACTOR, standing.second_factor_at
@@ -274,17 +310,17 @@ class PortalLinks:
         return HolderProof(exact_identifier(account), standing.person_id, SESSION_ISSUER, surface,
                            min(proved_at, self._clock()))
 
-    async def _unlink_right(
-        self, standing: _Standing, account: ManagedAccount,
-    ) -> tuple[bool, str | None]:
-        """Whether the session's own account may unlink `account`, and by which link if another."""
+    async def _unlinks(
+        self, standing: _Standing, asked: Collection[str],
+    ) -> dict[str, str | None]:
+        """Which of the `asked` accounts the session's own account may unlink: itself, and those
+        a link joined to it, each by that link."""
         if standing.account is None:  # a passkey proves no account
-            return False, None
-        if standing.account.account_id == account.account_id:
-            return True, None
-        brought_by = await self._service.unlinks(
-            standing.account.account_id, account.account_id)
-        return brought_by is not None, brought_by
+            return {}
+        proved = standing.account.account_id
+        others = [account_id for account_id in asked if account_id != proved]
+        joined = await self._service.unlinks(proved, others) if others else {}
+        return {**({proved: None} if proved in asked else {}), **joined}
 
     async def submit(
         self, caller: Caller, *, operation_id: UUID, command: LinkCommand,
@@ -301,7 +337,8 @@ class PortalLinks:
             MappingProxyType({_STEP: "pending"}),
             snapshot=MappingProxyType(_snapshot(actor, operation_id, command)))
         try:
-            standing = await self._standing(caller, actor)
+            standing = await self._standing(
+                caller, actor, await self._bindings.bound_accounts((actor,)))
             if standing is None:
                 return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
             async with self._bindings.mutation():  # one submission of an identity is ever new
@@ -330,16 +367,51 @@ class PortalLinks:
             return answer(OperationOutcome.REJECTED, ManagementOperation(
                 operation_id, command.kind, command.subject, OperationOutcome.REJECTED,
                 "operation_conflict"), observed_at)
-        found = from_record(recorded)
-        if found.kind == LINK_CODE and found.outcome is OperationOutcome.COMPLETE:
-            try:
-                made = await self._service.issued_code(asked_by=recorded.operation_id)
-            except Exception as exc:  # noqa: BLE001 — asked again, it may be readable
-                log.error("link code not read again: error=%s", type(exc).__name__)
-                return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
-            if made is not None:
-                found = replace(found, code=made[0], until=made[1])
+        try:
+            found = await self.settled(recorded.snapshot["actor"], from_record(recorded))
+            if (found.kind == LINK_CODE and found.outcome is OperationOutcome.COMPLETE
+                    and self._service.codes is not None):
+                made = await self._service.codes.made(asked_by=recorded.operation_id)
+                if made is not None:
+                    found = replace(found, code=made[0], until=made[1])
+        except Exception as exc:  # noqa: BLE001 — asked again, it may be readable
+            log.error("link operation not read again: error=%s", type(exc).__name__)
+            return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         return answer(found.outcome, found, observed_at)
+
+    async def settled_read(
+        self, caller: Caller, read: Read[ManagementOperation],
+    ) -> Read[ManagementOperation]:
+        """One of the caller's operations as read back, with what became of it since."""
+        if read.payload is None or caller.person_id is None:
+            return read
+        try:
+            return replace(read, payload=await self.settled(caller.person_id, read.payload))
+        except Exception as exc:  # noqa: BLE001 — what is recorded may be out of date
+            log.error("link operation not settled: error=%s", type(exc).__name__)
+            return replace(read, outcome=ReadOutcome.UNAVAILABLE, payload=None,
+                           failed_sources=(read.source,), complete=False)
+
+    async def settled(self, actor: str, found: ManagementOperation) -> ManagementOperation:
+        """What became of an operation recorded as incomplete: Nora may have finished it since,
+        or the request lapsed and nobody will. Raises when that cannot be read."""
+        if found.outcome is not OperationOutcome.INCOMPLETE:
+            return found
+        if found.kind == APPROVE_LINK:
+            link = await self._links.get(found.subject or "")
+            state = LinkState.CANCELLED if link is None else link.expire(self._clock()).state
+            if state is LinkState.COMMITTED:
+                return replace(found, outcome=OperationOutcome.COMPLETE, state="linked")
+            if state is LinkState.COMMITTING or (link is not None and link.expire(
+                    self._clock()).ready):
+                return found
+            return replace(found, outcome=OperationOutcome.REJECTED, reason=(
+                "link_lapsed" if state is LinkState.EXPIRED else "no_such_link"))
+        if found.kind == UNLINK:
+            done = await self._bindings.operation(f"{journal_id(actor, found.id)}:unlink")
+            if done is not None and done.state is OperationJournalState.COMPLETE:
+                return replace(found, outcome=OperationOutcome(done.outcome))
+        return found
 
     async def _recorded(
         self, pending: OperationRecord, ended: _Ended, observed_at: datetime,
@@ -359,17 +431,18 @@ class PortalLinks:
         self, standing: _Standing, record_id: str, command: LinkCommand,
     ) -> _Ended:
         if command.kind in (LINK_CODE, LINK, UNLINK):
-            own = await bound_records(self._bindings, standing.person_id)
-            account = own.get(command.subject)
+            account = standing.own.get(command.subject)
             if account is None:
                 return _rejected("no_such_account")
             if command.kind == UNLINK:
                 return await self._unlink(standing, record_id, account)
-            proof = self._side_proof(standing, account)
+            proof = self._link_proof(standing, account)
             if isinstance(proof, str):
                 return _rejected(proof)
             if command.kind == LINK_CODE:
-                code, until = await self._service.issue_code(account, asked_by=record_id)
+                if self._service.codes is None:
+                    return _rejected("linking_not_set_up")
+                code, until = await self._service.codes.make(account, asked_by=record_id)
                 return _Ended(OperationOutcome.COMPLETE, code=code, until=until)
             opened = await self._service.link_with_code(
                 proof, code=command.code, request_id=link_id(record_id))
@@ -380,13 +453,14 @@ class PortalLinks:
     async def _unlink(
         self, standing: _Standing, record_id: str, account: ManagedAccount,
     ) -> _Ended:
-        may, brought_by = await self._unlink_right(standing, account)
-        if not may or standing.account is None:
+        may = await self._unlinks(standing, (account.account_id,))
+        if account.account_id not in may or standing.account is None:
             return _rejected("account_not_proved")
         proof = HolderProof(exact_identifier(standing.account), standing.person_id, SESSION_ISSUER,
                             ConsentSurface.PORTAL_SIGN_IN, standing.proved_at)
         return _ended(await self._service.unlink_account(
-            proof, operation_id=f"{record_id}:unlink", account=account, brought_by=brought_by))
+            proof, operation_id=f"{record_id}:unlink", account=account,
+            brought_by=may[account.account_id]))
 
     async def _on_request(
         self, standing: _Standing, record_id: str, command: LinkCommand,
@@ -397,8 +471,8 @@ class PortalLinks:
             (s for s in LinkSide if link.owners[s] == standing.person_id), None)
         if link is None or side is None or link.expire(self._clock()).state not in _OPEN:
             return _rejected("no_such_link")
-        account = await self._bindings.record_for(account=link.pair.account(side))
-        if account is None or account.person_id != standing.person_id:
+        account = _holding(standing.own.values(), link.pair.account(side))
+        if account is None:
             return _rejected("no_such_link")
         proof = self._side_proof(standing, account)
         if isinstance(proof, str):
@@ -422,6 +496,6 @@ class PortalLinks:
         if ended.outcome is OperationOutcome.UNAVAILABLE:
             now = await self._links.get(link.request_id)
             if now is not None and side in now.approved:
-                # Recorded, and the rest is taken up again without the holder.
+                # Recorded, and Nora carries it out without the holder while it stands.
                 return _Ended(OperationOutcome.INCOMPLETE)
         return ended

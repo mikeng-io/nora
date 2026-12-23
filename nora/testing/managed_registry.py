@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -217,9 +217,14 @@ class FakeLinkRequests(LinkRequestStore):
     async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
         return tuple(link for link in self._oldest_first() if link.created_at >= moment)
 
-    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
         return tuple(link for link in self._oldest_first()
-                     if link.state is LinkState.COMMITTED and account_id in link.brought)
+                     if link.state is LinkState.COMMITTED and link.brought & set(account_ids))
+
+    async def close(self, request_id: str) -> None:
+        link = self.requests.get(request_id)
+        if link is not None:
+            self.requests[request_id] = link.close()
 
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],

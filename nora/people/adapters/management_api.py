@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar
 
@@ -79,7 +79,8 @@ class AccountItem(BaseModel):
         "management action, only the account the session was opened with proves itself."))] = None
     reason: Annotated[UnlinkableReason | None, Field(description=(
         "Why `link` is not in `can`: `account_not_proved` asks for a sign-in with this "
-        "account, `second_factor_needed` for a passkey or second factor."))] = None
+        "account, `second_factor_needed` for a passkey or second factor. With "
+        "`linking_not_set_up` this installation makes no link codes."))] = None
 
     @model_serializer(mode="wrap")
     def _omit_unserved(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -231,17 +232,17 @@ def accounts_route(
     What the session may do with each that cannot be read leaves the read partial."""
 
     async def _acts(
-        caller: Caller,
+        caller: Caller, found: Collection[ManagedAccount],
     ) -> tuple[dict[str, AccountActs] | None, tuple[str, ...]]:
-        acts = None if links is None else await links.account_acts(caller)
+        acts = None if links is None else await links.account_acts(caller, found)
         return acts, (_LINKS_SOURCE,) if links is not None and acts is None else ()
 
     async def _list_accounts(request: ReadRequest) -> Read[Page[AccountItem]]:
         observed_at = clock()
-        acts, failed = await _acts(request.caller)
         outcome, found = await list_own_accounts(request.caller, bindings=bindings)
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
+        acts, failed = await _acts(request.caller, found)
         items = tuple(_project_account(entry, links is not None, acts) for entry in found)
         return Read(
             outcome=ReadOutcome.OK,
@@ -255,13 +256,13 @@ def accounts_route(
 
     async def _get_account(request: ReadRequest) -> Read[AccountItem]:
         observed_at = clock()
-        acts, failed = await _acts(request.caller)
         outcome, found = await list_own_accounts(request.caller, bindings=bindings)
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
         matched = next((entry for entry in found if entry.account_id == request.item_id), None)
         if matched is None:
             return _nothing_found_read(_ACCOUNTS_SOURCE, observed_at)
+        acts, failed = await _acts(request.caller, found)
         return Read(
             outcome=ReadOutcome.OK,
             payload=_project_account(matched, links is not None, acts),

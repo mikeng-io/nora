@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +28,8 @@ _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _MISREAD = str.maketrans({"O": "0", "I": "1", "L": "1", "-": None, " ": None})
 #: 60 bits in a code that lives for minutes: it cannot be guessed, so nothing counts tries.
 _CODE_LENGTH = 12
+#: The fewest digits of a phone number without its country and area.
+_NUMBER_DIGITS = 7
 
 
 def code_for(key: bytes, asked_by: str) -> str:
@@ -57,12 +60,27 @@ class ShownAccount:
     label: str | None
 
 
+def _digits(text: str) -> str:
+    """Its digits in any script and any spacing, as `0` to `9`."""
+    found = (unicodedata.digit(char, None) for char in text)
+    return "".join(str(digit) for digit in found if digit is not None)
+
+
+def _names_an_account(label: str, held: Iterable[Identifier]) -> bool:
+    """Whether somebody could reach the account by its label: it holds an identifier, however a
+    number is spelled, or enough digits to be a number of any kind."""
+    spelled = _digits(label)
+    return len(spelled) >= _NUMBER_DIGITS or any(
+        i.value.casefold() in label.casefold()
+        or (i.value.lstrip("+").isdigit() and _digits(i.value) in spelled) for i in held)
+
+
 def shown_account(
     platform: str, label: str | None, identifiers: Iterable[Identifier],
 ) -> ShownAccount:
-    """A label that holds an identifier is not shown."""
+    """A label that names an identifier is not shown."""
     held = tuple(identifiers)
-    if label and not any(i.value in label for i in held):
+    if label and not _names_an_account(label, held):
         return ShownAccount(platform, label)
     phone = next((i.value for i in held if i.kind == "phone" and len(i.value) > 6), None)
     return ShownAccount(platform, None if phone is None else f"…{phone[-4:]}")
