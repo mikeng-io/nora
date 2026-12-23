@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps", "Your choices"];
-const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
+const HERS = ["What she can do", "What she learned here", "What she came with"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
 type Say = { late: string[][]; nothing: string[]; unread: string[] };
@@ -123,7 +123,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     whole: { late: [["Nora's health"], PAST], nothing: ["Nora has recorded nothing about her parts yet."], unread: ["Nora's health"] },
     parts: { late: [PAST], nothing: [], unread: PAST },
   },
-  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: HERS.map(() => "There is nothing here yet."), unread: HERS } },
+  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: ["There is nothing here yet.", "There is no skill of her own to show you here yet. She learns one by doing the same thing more than once."], unread: HERS } },
   // The frame says only what helps on every page.
   { page: "who is where, beside a page", draw: () => <NowMap map />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
@@ -303,7 +303,7 @@ test("without the sample, a read that no route serves says so", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.doctrine.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  await expect((q.tools.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

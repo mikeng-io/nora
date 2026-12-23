@@ -41,7 +41,7 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **You** | your page in two views. The first is what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay). The second is yours to control: where she knows you, which is your accounts; how you get in, which is your signed-in devices, your passkeys and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
@@ -59,6 +59,15 @@ download, a PDF among it, because one may hold a script. One that expired, was t
 
 The privacy and terms pages are fixed text that anyone
 can read without signing in.
+
+**Nora's own page is about somebody, and is no catalogue.** It shows, in this order, how she is and
+what she does next for the one who looks; what she can do, in the few groups that people think in;
+what she learned with the people here, under the rooms of the group she learned it in; what was written for her;
+and the ways on to You and Status. One thread runs through all of it, from her rosette to those ways.
+What she learned is told large, by when she does it, with a knot on the thread for each time it rests on.
+A group and a skill that comes with Nora have the portal's own words. What a group is made of, and a
+plugin's skill, are told in the words Nora serves, never by the name the code has for them. Nobody
+reads her [doctrine](../agent/doctrine.md) here.
 
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are

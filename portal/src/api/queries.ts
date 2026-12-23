@@ -94,10 +94,9 @@ export const q = {
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
-  doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
-  skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
-  lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
+  /** What was written for her, and with a unit also what she learned there. */
+  skills: (unit?: string) => queryOptions({ queryKey: ["skills", unit ?? null], queryFn: () => proposal(proposed.skills(unit)) }),
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
