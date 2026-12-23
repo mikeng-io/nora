@@ -113,8 +113,10 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   const page = (asked: HoldingsAsked) => ask(asked, () => holdings(asked));
   /** Every row of some stretches, oldest first in each, and whether that is all. A few pages are read side by side, whichever unit they are of. */
   async function rows(stretches: Stretch[]): Promise<{ found: Found[]; whole: boolean }> {
-    const parts = units.flatMap((unit) => stretches.map((stretch) => ({ unit, stretch, found: [] as Found[] }))), left = [...parts];
-    let whole = true, answered = false, lost = 0, why: unknown;
+    // The units in turn, so the first pages out are of each of them.
+    const parts = stretches.flatMap((stretch) => units.map((unit) => ({ unit, stretch, found: [] as Found[] }))), left = [...parts];
+    let whole = true, answered = false, why: unknown;
+    const lost: string[] = [];
     async function some() {
       for (let one; (one = left.shift());) {
         try {
@@ -128,7 +130,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
           }
         } catch (error) {
           // The first picture is drawn of what did come, and says that something is missing. Where nothing comes at all there is none.
-          if (held || !passing(error) || (!answered && ++lost >= SIDE)) throw error;
+          if (held || !passing(error) || (!answered && lost.push(one.unit) >= SIDE && new Set(lost).size === units.length)) throw error;
           whole = false;
           why = error;
         }

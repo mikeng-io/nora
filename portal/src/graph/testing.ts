@@ -50,6 +50,8 @@ const fresh = {
   refuses: false, shut: Infinity,
   /** Which questions for the shape are not answered. */
   broken: null as ((asked: HoldingsAsked) => boolean) | null,
+  /** How much longer an answer for the shape takes, in ms. */
+  lag: null as ((asked: HoldingsAsked) => number) | null,
   /** Whether what is not answered says nothing at all, not even when it was tried. */
   silence: false,
   /** How often it was asked at once, now and at most. */
@@ -82,6 +84,7 @@ export const answers = {
     nora.shapes.push(asked);
     const { rows } = nora;
     await taking();
+    if (nora.lag) await new Promise((go) => setTimeout(go, nora.lag!(asked)));
     if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
     if (nora.silent === "shapes" || nora.broken?.(asked)) return away();
     const all = rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))

@@ -1426,7 +1426,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .gflag b { font-size: 14px; }
   .legend { pointer-events: auto; }
   .gnote { left: 16px; top: 68px; }
-  .graph[data-state=whole]:not([data-bare]) .gnote { top: auto; bottom: calc(210px + env(safe-area-inset-bottom)); }
+  .graph[data-state=whole]:not([data-bare]) .gnote { top: auto; bottom: calc(222px + env(safe-area-inset-bottom)); }
   .graph[data-bare] .gnote { top: calc(124px + var(--off)); }
   .graph:is([data-state=read], [data-state=whole]:is([data-listed], [data-gone])):not([data-bare]) .gnote { z-index: 6; left: 16px; right: 88px; bottom: calc(20px + env(safe-area-inset-bottom)); }
   /* What is read ends above the note, which would lie over its words. */
@@ -1445,7 +1445,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gtell { position: absolute; z-index: 5; inset: 0; outline: 0; background: linear-gradient(transparent 48%, color-mix(in oklab, var(--canvas) 86%, transparent) 72%, var(--canvas)); }
 .gsay { position: absolute; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); bottom: clamp(104px, 15vh, 150px); }
 /* The words of each step are their own box, so the next one starts at its top. */
-.gsay > div { max-height: calc(100dvh - 180px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
+/* The room below is for the large letters and the way they come in, or a bar shows beside one short line. */
+.gsay > div { max-height: calc(100dvh - 158px); margin-bottom: -22px; padding-bottom: 22px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
 .gwho { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; animation: told2 .5s var(--in) .55s both; }
 .gwords { margin-top: 10px; max-width: 24ch; font: 650 clamp(30px, 4.6vw, 72px)/1.04 var(--display); letter-spacing: calc(-.035em * var(--tight)); text-wrap: balance; animation: told2 .7s var(--in) .7s both; }
 .gwords[data-long] { max-width: 40ch; font-size: clamp(22px, 2.4vw, 28px); line-height: 1.25; letter-spacing: calc(-.015em * var(--tight)); text-wrap: pretty; overflow-wrap: break-word; }
