@@ -43,6 +43,10 @@ _INVOKE_RECEIVER_ENDINGS = ("runner", "factory")
 
 #: The SDK or transport layer. It runs whatever prompt it is handed.
 MECHANISM = {
+    "nora/agent/tool_begun.py": (
+        "the client a turn's model calls through; forwards the request Strands formatted "
+        "unchanged and only hears in the answer which tool call has begun"
+    ),
     "nora/agent/replay_capture.py": (
         "private transport recorder; forwards the already formatted request unchanged "
         "and never decides the prompt, settings or tool definitions"

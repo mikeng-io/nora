@@ -104,9 +104,28 @@ cannot be read, the message is still shown and its state is *unknown*. Her takin
 it up, putting it back and ending it are each announced like a line, without the
 state, so an open portal does not wait for its next read to learn of it.
 
-The portal shows **progress**: that she is reading, looking something up or
-writing, each step in plain words. It carries no query, result or draft. A message
-appears whole.
+While she is *working*, the same answer says her **progress**: the step she is at, in
+one of four plain words, or in none.
+
+| step | she is |
+|---|---|
+| **reading** | taking in the message, what belongs to it, or what she found |
+| **looking** | looking something up |
+| **writing** | putting a message into words, whichever room it is for |
+| **drafting** | saying it in another room, which is known only once it is written |
+
+- It carries no query, result or draft, and no name of a tool or a room. What none of
+  the words fits, she does without one. What only readies her for the work, such as
+  loading a skill, leaves the step what it was.
+- A step shows from its beginning. Something she began that a guard then refuses may
+  have shown its word for a moment.
+- It belongs to the run that holds the turn and is recorded with it. A step of an
+  earlier run is never shown.
+- A change of step is announced as a change of the answer is. A step that cannot be
+  recorded is left out and the last word stands until the next change: it never holds
+  up her turn or ends it.
+
+A message appears whole.
 
 Her words are not streamed as she writes them. A reply is
 [guarded](../cognition/boundaries.md#egress) as a whole before anyone sees it, and
