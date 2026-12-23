@@ -61,6 +61,30 @@ graph nor a unit's scope.
   relies on a learned skill declares it in its rests-on, so the skill is graded
   by what followed.
 
+## What people read of her
+
+Everyone signed in may read which tools she has here and which skills, through
+[Nora's API](../api/contracts.md#reading).
+
+- **In words written for people.** A tool and an authored skill each carry a title and one plain
+  sentence for them, and a tool the group it belongs to. Their instructions, schemas, limits and
+  settings are never shown, and neither is anything that tells whether a credential is there.
+- **Her own plumbing is not told**: a tool that carries no such words, such as the one that opens a
+  skill, helps her work and says nothing of what she can do for somebody.
+- **What is switched on, from the settings alone.** A tool that is off or whose plugin is not
+  enabled is not listed, and a skill that needs one is not either. A key is never looked at, so a
+  listed tool may still lack its own. A tool with no setting, only a key, and the tools of a tool
+  server are left out.
+- **A learned skill is read where it could be used.** Its reader must be allowed to see it and
+  everything it was learned from, as [the member authority](../cognition/query-engine.md#authority)
+  decides. They read its title, when it is used, when she learned it, on how much it rests and how
+  it stands, never its steps.
+- **How it stands is counted from what its reader may see.** A use in a room they may not see
+  changes nothing they read, and neither does a reply there to what she answered.
+- **A line of her doctrine is never told**, whoever wrote the words that hold it, and there is no
+  read of the doctrine itself. The check refuses 40 characters or more as they stand there, in any
+  case; a shorter piece or a paraphrase it cannot tell. A skill whose title it refuses is left out.
+
 ## Why
 
 - **One catalogue** so the model chooses among skills by what they are for,
