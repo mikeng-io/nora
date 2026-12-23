@@ -340,7 +340,9 @@ class SqlFaceReferences:
             _R.person_id.in_(ids), _R.picture_sha256 == picture_sha256))
         said = await conn.scalars(sa.select(_R.picture_sha256).where(
             _R.person_id.in_(ids), _R.confirmed))
-        await self._sightings.erase_reference(conn, ids, picture_sha256, said=frozenset(said))
+        # One they confirmed and took back since keeps no name on its posts.
+        await self._sightings.erase_reference(
+            conn, ids, picture_sha256, said=frozenset(said) - await self._refused_on(conn, ids))
         return bool(gone.rowcount)
 
     async def delete_person(self, person_id: str, *, unit: str | None = None) -> None:

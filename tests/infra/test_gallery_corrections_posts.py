@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 
 from nora.domain.changes import media_changed, media_lost
+from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.schema import FACE_REFERENCE
 from nora.media.adapters.face_references import SqlFaceReferences
+from nora.memory import wire
 from nora.memory.adapters.sightings import SightingErasure
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world, names
 from tests.infra.test_gallery_corrections import (
@@ -146,6 +148,24 @@ async def test_a_dispute_stands_for_each_picture_they_have_not_confirmed_since(
     await done(thats_me(world, first))
     assert await shown_on(world) == [first]
     assert await marks(world, second) == [("unnamed", None)]
+
+
+async def test_a_confirmation_taken_back_keeps_no_name_on_another_post_of_that_picture(
+    world: GalleryWorld,
+) -> None:
+    shared, other = (world.pictured((LEFT, CY)) for _ in range(2))
+    await world.post("alone", "ada", shared)
+    [alone] = await world.items()
+    await world.post("dinner", "ada", shared, other)
+    await done(thats_me(world, alone["id"]))
+    await name_again(world)  # From the face they confirmed, which this post shows too.
+    [told] = await rows(world, CLAIM, CLAIM.c.reasoning == "told")
+    await wire.memory_intake(world.engine).dispute(
+        unit=FRIENDS, author="cy", claim_id=told["id"], at=await world.world.clock())
+    # The post keeps its name, on the picture beside the one they took back.
+    [refused] = [held["id"] for held in await world.items() if names(held)]
+    await done(world.say("cy", "refuse_name", refused))
+    assert await sightings(world) == [], "Nora no longer holds that the post shows them"
 
 
 async def test_a_refused_video_is_not_named_from_its_frames(world: GalleryWorld) -> None:

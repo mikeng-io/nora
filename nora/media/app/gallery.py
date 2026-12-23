@@ -184,8 +184,8 @@ class GalleryReads:
         until: datetime | None = None, words: str = "",
     ) -> Read[Page[ShownMedium]]:
         """The unit's media, newest first. `person` keeps those that name them now, and `words`
-        those whose released texts hold every one: such a page looks through a bounded number and
-        may be short, or empty, with a cursor."""
+        those whose released texts hold every one. A page looks through a bounded number: with
+        either it may be short, or empty, with a cursor."""
         # Somebody who is off takes the same path as somebody in no picture, so that neither an
         # outage nor the time it takes tells them apart.
         after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
