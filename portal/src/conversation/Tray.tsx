@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { size } from "../documents/files";
 import { t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
-import { bringAgain, bringFiles, leftOut, pictured, soundOf, standing, thumbOf, trying, useLimits, type Limits } from "./files";
+import { bringAgain, bringFiles, leftOut, pictured, soundOf, standing, thumbOf, trying, tryNow, useLimits, type Limits } from "./files";
 import { calledAs, Face } from "./LineFiles";
 import { Sound } from "./Sound";
 import { takeOff, unsent } from "./unsent";
@@ -41,7 +41,7 @@ export function Tray() {
                   {sound && !bad ? <Sound url={sound} name={name} />
                     : <small role={bad ? "alert" : undefined}>{how === "held" ? size(file.size) : t(SAYS[how], { most: limits ? size(limits.size) : "" })}</small>}
                 </span>
-                {how === "broken" && <button type="button" className="ib" onClick={() => bringAgain(file.key)} aria-label={t("talk.file.again", { name })}><RotateCw className="i" aria-hidden="true" /></button>}
+                {(how === "broken" || how === "trying") && <button type="button" className="ib" onClick={() => (how === "broken" ? bringAgain(file.key) : tryNow())} aria-label={t("talk.file.again", { name })}><RotateCw className="i" aria-hidden="true" /></button>}
                 <button type="button" className="ib" onClick={() => takeOff(file.key)} aria-label={t("talk.file.off", { name })}><X className="i" aria-hidden="true" /></button>
               </li>
             );

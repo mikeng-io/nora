@@ -17,6 +17,8 @@ const DOOR = "/v1/management/operations", KEPT = "rings";
 export async function addHere(person: string, endpoint: string): Promise<Act> {
   const done = await withProof(() => submit(DOOR, person, { kind: "add_notified_device", endpoint, label: calledHere() }));
   if (done.outcome === "complete") ownStorage.setItem(KEPT, endpoint);
+  // They would rather not show that it is them, so Nora has no address and the browser needs none.
+  else if (done.reason === "left") await hush();
   return done as Act;
 }
 

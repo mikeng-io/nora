@@ -1,9 +1,10 @@
 // The files beside the words being typed. Each goes to Nora as soon as it is chosen, so that one
 // she cannot take is known before the message goes. Its bytes stay in this page's memory.
 import { useQuery } from "@tanstack/react-query";
+import { live } from "../api/changes";
 import { SignedOut, type Schemas } from "../api/client";
 import { upload } from "../api/uploads";
-import { askAgain, certain } from "../shell/session";
+import { askAgain, certain, session } from "../shell/session";
 import { store } from "../shell/store";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -63,7 +64,19 @@ unsent.subscribe(() => {
   }
 });
 
-const pause = (ms: number, left: AbortSignal) => new Promise<void>((go) => { const timer = setTimeout(go, ms); left.addEventListener("abort", () => { clearTimeout(timer); go(); }, { once: true }); });
+/** Another number whenever the way to Nora may be open again, or somebody does not want to wait. Those that wait try at once then. */
+const anew = store(0);
+export const tryNow = () => anew.set(anew.get() + 1);
+// It is sure again who is here once the connection or the page is back, and notices come again once Nora is.
+let sure = session.get().sure;
+session.subscribe(() => { const was = sure; ({ sure } = session.get()); if (sure && !was) tryNow(); });
+live.subscribe(() => { if (live.get()) tryNow(); });
+
+const pause = (ms: number, left: AbortSignal) => new Promise<void>((go) => {
+  const end = () => { clearTimeout(timer); off(); left.removeEventListener("abort", end); go(); };
+  const timer = setTimeout(end, ms), off = anew.subscribe(end);
+  left.addEventListener("abort", end);
+});
 const setTrying = (key: string, on: boolean) => { const all = new Set(trying.get()); if (on) all.add(key); else all.delete(key); trying.set(all); };
 
 /** One after the other: each is held whole in memory while it is read and sent. */
@@ -74,7 +87,7 @@ const SOON = 5_000, SELDOM = 2 * 60_000;
 /** Sends one file until Nora has it or says that she will not. */
 async function bring(key: string) {
   const { file, left } = bytes.get(key)!;
-  let wait = SOON;
+  let wait = SOON, seen = anew.get();
   while (!left.signal.aborted) {
     const done = await inTurn(async () => {
       if (left.signal.aborted) return null;
@@ -89,7 +102,9 @@ async function bring(key: string) {
       break;
     }
     setTrying(key, true);
-    // Each try sends the whole file, so a Nora who is away is asked less and less often.
+    // Each try sends the whole file, so a Nora who is away is asked less and less often, until something changed.
+    if (seen !== anew.get()) wait = SOON;
+    seen = anew.get();
     await pause(done ? wait : SOON, left.signal);
     if (done) wait = Math.min(wait * 2, SELDOM);
   }

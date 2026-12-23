@@ -15,6 +15,30 @@ let more: Record<string, object[] | object | "ill" | "never"> = {}, asked: strin
 /** The files that were sent to her, and what she answers to the nth. */
 let puts: { key: string; digest: string; bytes: string }[] = [], holds: (nth: number) => [status: number, body: object] = () => [200, {}];
 /** A file of a line, as Nora reads it back. */
+
+test("a file that waits is tried at once when they or Nora are back, and on a press, and then soon again", async () => {
+  more = TAKES;
+  holds = (nth) => (nth < 6 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
+  const c = await page([]), { session } = await import("../shell/session"), { live } = await import("../api/changes");
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const seen: number[] = [];
+  const pass = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); for (let n = 0; n < 5; n++) await new Promise((go) => setImmediate(go)); }); seen.push(puts.length); };
+  await choose(c, file("a.txt"));
+  await pass();
+  await pass(5_100);
+  await act(async () => { session.set({ ...session.get(), sure: false }); session.set({ ...session.get(), sure: true }); });
+  await pass();
+  await pass(5_100);
+  await act(async () => live.set(true));
+  await pass();
+  expect(sends(c).disabled).toBe(true);
+  await c.press(c.el, "Send a.txt once more");
+  await pass();
+  vi.useRealTimers();
+  expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
+  await c.settled(() => expect([sends(c).disabled, c.buttons(c.el).includes("Send a.txt once more")]).toEqual([false, false]));
+});
 const attached = (kind: string, media_type = "image/png", name: string | null = "a.png", key = `k-${name}`) => ({ id: `f-${key}`, kind, name, sent_at: "2026-12-20T09:00:00Z", blob: { key, hash: key.padEnd(64, "0"), media_type, size: 1_000, width: null, height: null } });
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
@@ -344,6 +368,22 @@ test("in the open conversation her line is marked while its person has gone back
   await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([true, "2"]));
   await act(async () => focusManager.setFocused(undefined));
   await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([false, "3"]));
+});
+
+test("whoever sends from further back is taken to the end, and nobody is for a line of hers", async () => {
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room), log = c.el.querySelector<HTMLElement>(".log")!, went = vi.fn();
+  let top = 900;
+  await act(async () => c.talk.open.set(true));
+  Object.defineProperties(log, { scrollHeight: { get: () => 1000 }, clientHeight: { get: () => 100 }, scrollTop: { get: () => top }, scrollTo: { value: went } });
+  for (top of [900, 100]) await act(async () => void log.dispatchEvent(new Event("scroll")));
+  went.mockClear();
+  room.push({ id: "2", author: "nora", text: "At nine." });
+  await c.reread();
+  await c.settled(() => expect(c.line("At nine.")).toBeDefined());
+  expect(went).not.toHaveBeenCalled();
+  await c.say("thanks");
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(went).toHaveBeenCalled());
 });
 
 test("a device that keeps nothing still marks what she wrote while the page was open", async () => {

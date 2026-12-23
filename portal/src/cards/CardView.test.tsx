@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, Unavailable, Unserved, type Schemas } from "../api/client";
 import { ok, page, people } from "../api/sample/common";
+import { samplePlaces } from "../api/sample/days";
 import { offerItem } from "../api/sample/offers";
 import { announce, sampleState } from "../api/sample/state";
 import * as merged from "../api/sample/merged";
@@ -232,6 +233,15 @@ test("a card leads to a record by its own read, also to one that the lists have 
   await act(async () => root.unmount());
   await open(way("document", "doc-rota"));
   await shows(() => expect(box.querySelector("a")?.textContent).toBe("Who cleans whatArchived"));
+});
+
+test("a person and a place are led to as well, and none of the four kinds is told as one that can't be shown yet", async () => {
+  const [some] = threads.sampleThreads(), [place] = samplePlaces();
+  const to = async (kind: string, id: string) => { await open(way(kind, id)); await shows(() => expect(box.querySelector("a")).not.toBeNull()); const at = box.querySelector("a")!; const said = [at.getAttribute("href"), at.textContent, box.querySelector(".unserved, .note")]; await act(async () => root.unmount()); return said; };
+  expect(await to("person", people.theo.id)).toEqual([`/people/${people.theo.id}`, "Theo", null]);
+  expect(await to("place", place!.id)).toEqual(["/circle", place!.name, null]);
+  expect((await to("thread", some!.id))[2]).toBeNull();
+  expect((await to("document", "doc-hill"))[2]).toBeNull();
 });
 
 test("a record that is not there for the reader is said to be so, without its id, and one that cannot be read is no such record; the rest of the card stands", async () => {

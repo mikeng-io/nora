@@ -807,7 +807,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .chosen li > span:not(.tile) { flex: 1; } .chosen li .ib { width: 40px; height: 40px; flex: none; color: var(--soft); } .chosen li > .ib + .ib { margin-left: -8px; }
 /* A picture is known by its looks. */
 .chosen li[data-seen] { flex: none; width: 72px; height: 72px; padding: 0; } .chosen li[data-seen] img { width: 100%; height: 100%; border-radius: 0; } .chosen li[data-seen] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.chosen li[data-seen] .ib { position: absolute; right: 0; top: 0; color: #FEFDFA; } .chosen li[data-seen] .ib::before { content: ""; position: absolute; z-index: -1; inset: 8px; border-radius: 99px; background: rgb(13 14 16 / .66); } .chosen li[data-seen] .ib { isolation: isolate; background: none; } .chosen li[data-seen] .ib .i { width: 14px; height: 14px; }
+.chosen li[data-seen] .ib { position: absolute; right: 0; top: 0; color: #FEFDFA; } .chosen li[data-seen] .ib:not(:last-child) { inset: auto auto 0 0; } .chosen li[data-seen] .ib::before { content: ""; position: absolute; z-index: -1; inset: 8px; border-radius: 99px; background: rgb(13 14 16 / .66); } .chosen li[data-seen] .ib { isolation: isolate; background: none; } .chosen li[data-seen] .ib .i { width: 14px; height: 14px; }
 .chosen li[data-how=bad] { border-color: color-mix(in oklab, var(--bad) 45%, transparent); background: var(--bad-w); } .chosen li[data-how=bad] small { color: var(--bad); }
 /* A thread runs under a file until Nora has it. */
 .chosen li:is([data-how=coming], [data-how=trying])::after { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; border-radius: 2px; background: var(--copper); animation: runs 1.3s ease-in-out infinite alternate; }
@@ -1080,7 +1080,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-compare { display: grid; grid-template-columns: repeat(var(--many), minmax(0, 1fr)); grid-template-rows: auto 1fr auto; gap: 0 12px; }
 .bk-compare > li { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--p6); border-radius: 16px; background: var(--surface); overflow: clip; }
 .bk-compare > li[data-best] { border-color: var(--copper); box-shadow: 0 0 0 1px var(--copper); }
-.bk-compare > li > :is(img, .bk-gone) { display: block; width: 100%; height: 104px; min-height: 0; object-fit: cover; border: 0; border-radius: 0; }
+.bk-compare > li > :is(img, .bk-gone) { width: 100%; height: 104px; min-height: 0; object-fit: cover; border: 0; border-radius: 0; } .bk-compare > li > img { display: block; }
 .bk-compare > li > div { display: grid; align-content: start; gap: 6px; padding: 12px 14px 12px; min-width: 0; }
 .bk-compare .bk-top { padding: 0; gap: 6px; } .bk-compare .bk-top b { font: 600 18px/1.25 var(--display); }
 .bk-compare > li > .b { margin: 0 14px 14px; min-height: 44px; }

@@ -96,7 +96,8 @@ test("with only what Nora serves today, the page shows people, Nora, the rooms, 
   await says("Lucky Noodles");
   await says("Football at the park pitches tonight");
   expect(words()).not.toContain("can't be shown here yet");
-  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 1, 1, 5, 9]);
+  // The map draws its pins a moment after the words stand beside it.
+  await vi.waitFor(() => act(async () => expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 1, 1, 5, 9])), 5_000);
   expect([!!button("Add"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([true, true, 7]);
   await act(async () => page.moment.showDay(-1));
   await says("At Flat 12");

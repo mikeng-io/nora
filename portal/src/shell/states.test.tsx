@@ -1,4 +1,4 @@
-import { onlineManager, QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -28,7 +28,7 @@ import { ThreadsPage } from "../threads/ThreadsPage";
 import { YouPage } from "../you/YouPage";
 import { NoraStatus } from "./Frame";
 import { Jump, jump } from "./Jump";
-import { askAgain, present, useManages } from "./session";
+import { askAgain, doubt, present, useManages } from "./session";
 import { Waiting } from "./states";
 
 let box: HTMLElement, root: Root, client: QueryClient;
@@ -54,7 +54,6 @@ beforeEach(() => {
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
-  onlineManager.setOnline(true);
   await act(async () => { root.unmount(); demo.answers.set("now"); jump.set(false); });
   vi.useRealTimers();
   document.body.replaceChildren();
@@ -179,17 +178,20 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
 });
 
 test("where the rooms themselves are not read yet, what hangs on them is still to come", async () => {
+  const asked = () => present({ person: people.you, operator: true });
+  // Nothing is read while it is in doubt who is here. Set on TanStack itself, it would be undone by the next page that opens.
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
-    onlineManager.setOnline(false);
+    doubt();
     await show(draw);
-    await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] })));
-    await act(async () => { onlineManager.setOnline(true); root.unmount(); });
+    await act(async () => void (await new Promise((go) => setTimeout(go, 50))));
+    expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
+    await act(async () => { asked(); root.unmount(); });
   };
   await reads(() => <ThreadsPage />, ["Threads"]);
   await reads(() => <MusicPage />, ["The music"]);
   await show(() => <Panel />);
   await vi.waitFor(() => act(async () => expect(box.textContent).toContain("Sunday hikers")));
-  onlineManager.setOnline(false);
+  doubt();
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
   await vi.waitFor(() => act(async () => expect(seen().late).toEqual(["Your rooms"])));
 });

@@ -52,5 +52,11 @@ export function Seen({ lines }: { lines: PortalLine[] | undefined }) {
     if (ended.current) viewport.getState().scrollToBottom({ behavior: "instant" });
     return () => { ended.current = viewport.getState().isAtBottom; };
   }, [open, viewport]);
+  // Whoever writes from further back sees their message go. The library follows only an answer that streams, and none does here.
+  const { length: waiting } = unsent.use().waiting, before = useRef(waiting);
+  useEffect(() => {
+    if (waiting > before.current) viewport.getState().scrollToBottom({ behavior: "instant" });
+    before.current = waiting;
+  }, [waiting, viewport]);
   return null;
 }

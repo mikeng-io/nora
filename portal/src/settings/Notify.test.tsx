@@ -1,15 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("glisse", () => ({
-  Modal: () => null, SegmentedControl: () => null,
+  Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null), SegmentedControl: () => null,
   Switch: ({ checked, disabled, onCheckedChange }: { checked: boolean; disabled?: boolean; onCheckedChange: (on: boolean) => void }) => <button role="switch" aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
 }));
 
 type Device = { id: string; label: string; session: string; added_at: string; current: boolean };
-let root: Root | undefined, el: HTMLElement, devices: Device[], posts: Record<string, unknown>[], subscribed: string | null, asked: ReturnType<typeof vi.fn>, unread: boolean;
+let root: Root | undefined, el: HTMLElement, devices: Device[], posts: Record<string, unknown>[], subscribed: string | null, asked: ReturnType<typeof vi.fn>, unread: boolean, unproven: boolean;
 const KEY = "BAAB-_8";
 
 /** A browser that answers its own question so, and that a push service gives an address. */
@@ -26,9 +26,12 @@ async function open(notification_key: string | null = KEY) {
   const answer = (body: object, status = 200) => new Response(JSON.stringify({ when: "2026-12-24T00:00:00Z", from: {}, ...body }), { status, headers: { "Content-Type": "application/json" } });
   const list = (items: object[]) => answer({ outcome: "ok", payload: { items, order: "id", complete: true, next_cursor: null } });
   vi.stubGlobal("fetch", async (r: Request) => {
+    if (r.url.endsWith("/sign-in/passkey")) return Response.json({ ceremony: "c1", options: {} });
+    if (r.url.endsWith("/sign-in/proof")) { posts.push((await r.json()) as Record<string, unknown>); unproven = false; return Response.json({ person: { id: "a", name: "Ines" }, operator: false }); }
     if (r.method === "POST") {
       const op = (await r.json()) as { kind: string; label: string; subject: string; endpoint: string };
       posts.push(op);
+      if (unproven && op.kind === "add_notified_device") return Response.json({ error: "fresh_proof_required", step: "second_factor", steps: ["passkey"] }, { status: 403 });
       if (op.kind === "add_notified_device") devices.push({ id: "d1", label: op.label, session: "s1", added_at: "2026-12-24T00:00:00Z", current: true });
       if (op.kind === "remove_notified_device") devices = devices.filter((d) => d.id !== op.subject);
       return answer({ outcome: "complete", payload: { id: "op", kind: op.kind, subject: "d1", outcome: "complete", reason: null, recorded_at: "2026-12-24T00:00:00Z" } });
@@ -36,8 +39,8 @@ async function open(notification_key: string | null = KEY) {
     if (r.url.endsWith("/notified-devices")) return unread ? answer({ outcome: "unavailable", payload: null }, 503) : list(devices);
     return list([{ id: "installation", timezone: "Asia/Hong_Kong", map_seconds: null, uploads: null, notification_key }]);
   });
-  const [{ Notify }, session, { useRings }] = await Promise.all([import("./Notify"), import("../shell/session"), import("../shell/rings")]);
-  const Page = () => { useRings("a"); return <Notify />; };
+  const [{ Notify }, session, { useRings }, { ProofAsked }] = await Promise.all([import("./Notify"), import("../shell/session"), import("../shell/rings"), import("../shell/proof")]);
+  const Page = () => { useRings("a"); return <><Notify /><ProofAsked /></>; };
   session.present({ person: { id: "a", name: "Ines" }, operator: false });
   el = document.body.appendChild(document.createElement("div"));
   await act(async () => (root = createRoot(el)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>));
@@ -51,7 +54,7 @@ beforeEach(() => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
-  [devices, posts, subscribed, unread] = [[], [], null, false];
+  [devices, posts, subscribed, unread, unproven] = [[], [], null, false, false];
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -68,6 +71,29 @@ test("the browser is asked on the press alone, Nora gets its address and nothing
   await act(async () => turn().click());
   await sees(() => expect(turn().getAttribute("aria-checked")).toBe("true"));
   expect(posts).toEqual([{ id: expect.any(String), kind: "add_notified_device", endpoint: "https://push.example/1", label: expect.any(String) }]);
+  await act(async () => signedOut());
+  await sees(() => expect(subscribed).toBeNull());
+});
+
+test("where Nora wants to know that it is them, a passkey is shown and the same asking goes on; whoever leaves it gives the address back", async () => {
+  browser("granted");
+  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o });
+  const bytes = new Uint8Array([1]).buffer, get = vi.fn(async () => ({ rawId: bytes, response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: bytes } }));
+  Object.defineProperty(navigator, "credentials", { configurable: true, value: { get } });
+  unproven = true;
+  const { signedOut } = await open(), press = (name: string) => act(async () => [...el.querySelectorAll("button")].find((b) => b.textContent === name)!.click());
+  await sees(() => expect(turn()).not.toBeNull());
+  await act(async () => turn().click());
+  await sees(() => expect([el.querySelector("[role=dialog]")?.textContent?.includes("Use your passkey"), subscribed]).toEqual([true, "https://push.example/1"]));
+  await press("Leave it as it is");
+  await sees(() => expect([el.querySelector("[role=dialog]"), turn().getAttribute("aria-checked"), subscribed, el.querySelector("[role=alert]")]).toEqual([null, "false", null, null]));
+  posts = [];
+  await act(async () => turn().click());
+  await sees(() => expect(el.querySelector("[role=dialog]")).not.toBeNull());
+  await press("Use your passkey");
+  await sees(() => expect([el.querySelector("[role=dialog]"), turn().getAttribute("aria-checked"), devices.length]).toEqual([null, "true", 1]));
+  expect(posts.map((p) => p.kind)).toEqual(["add_notified_device", "passkey", "add_notified_device"]);
+  expect([posts[2]!.id, get.mock.calls.length]).toEqual([posts[0]!.id, 1]);
   await act(async () => signedOut());
   await sees(() => expect(subscribed).toBeNull());
 });
