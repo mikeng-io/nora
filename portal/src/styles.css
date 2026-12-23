@@ -1705,6 +1705,7 @@ section > .kept:first-child { margin-top: 0; }
 
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
+.proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
   .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }

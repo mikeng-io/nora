@@ -757,6 +757,10 @@ neither writes to the daemon, and both work with the Nora container **stopped**
 — the 3am path is docker, an editor and these. Neither needs
 `OMNIROUTE_API_KEY`; listing group ids has nothing to do with the LLM.
 
+`nora persons recognise <person id>` writes: it turns face recognition on again for one person who
+turned it off in chat and has asked for it back. It is refused where people sign in, because there
+only they may do it, under You. What was learned of them before stays erased.
+
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose
 restart command without executing it. Do not run that command; apply the change

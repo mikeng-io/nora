@@ -22,6 +22,8 @@ export const sampleState = {
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
   socialReading: true,
+  recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
+  signedInAgain: false,
   looks: new Map<string, Look>(),
 };
 
