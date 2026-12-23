@@ -37,7 +37,10 @@ its own origin.
 What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
 proposal for the API, answered from the sample. When a route merges, the screen moves
 to the generated types and its entry there goes. With `VITE_NORA_DATA=api` none of these is
-answered, so a screen says it could not be read and never shows an invented answer.
+answered, so a screen says quietly that it can't be shown yet and never shows an invented answer.
+
+What somebody does goes out through `submit` in `src/api/submit.ts`, which keeps the id of a try that got no answer,
+inside `useAct`, which says why something was not done. Afterwards the page reads again what it changed.
 
 Settings has switches for the sample: another person answering an offer, a phone losing
 signal, location stopping, and going offline, so each state a screen must show can be
@@ -52,8 +55,8 @@ device and in the page's colours. A person's id decides it until they choose ano
 
 `src/thread/` is everything that moves by itself or answers a hand, by the rules in
 [motion](../docs/design/appearance/motion.md). `Weave.tsx` draws the one ribbon behind every page and
-`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp and `mood.ts`
-says what she is doing; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
+`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp, `her.ts` tells how
+she is from Status and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
 two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
 is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.

@@ -10,7 +10,8 @@ export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
 /** How somebody proves again that it is them: by signing in, or with the passkey or second factor that they set up. */
 export type ProofStep = "sign_in" | "second_factor";
-export type Act = { outcome: "complete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep };
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. */
+export type Act = { outcome: "complete" | "incomplete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep };
 
 export type Person = { id: string; name: string };
 
@@ -90,13 +91,6 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type NoraState = {
-  state: "awake" | "resting" | "unavailable";
-  doing: string | null;
-  next_step: string | null;
-  next_step_at: string | null;
-};
-
 export type Doctrine = { sections: { title: string; text: string }[] };
 export type Tool = { name: string; description: string };
 export type Skill = {
@@ -121,8 +115,8 @@ export type Installation = { crash_reports: string | null };
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
 export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what is allowed after a statement was taken back. */
-export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; step?: ProofStep; still?: Action[] };
+/** The same; `still` is what is allowed after a statement was taken back. */
+export type Done = Act & { still?: Action[] };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

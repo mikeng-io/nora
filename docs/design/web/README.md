@@ -74,9 +74,11 @@ among others: it has no route of its own, and a screen puts together what it rea
   under the member or subject authority, inside one unit.
 - **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
   answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
-  What cannot be read can be asked for again.
+  What cannot be read can be asked for again. A part that Nora has no route for is no fault: the
+  page says in one quiet line that it cannot be shown yet, and offers nothing.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
-  it once, and it ends in one of the closed outcomes.
+  it once, and it ends in one of the closed outcomes. Tried again after no answer it is the same
+  operation, and once it has ended the page reads again what it changed.
 - **Live, without a second read path.** An open portal is sent
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.

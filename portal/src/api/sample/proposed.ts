@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
-  Installation, Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Installation, Lesson, Look, MapWeek,
+  Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -280,11 +280,6 @@ export const sampleProposed = {
   },
   async installation(): Promise<Read<Installation>> {
     return read<Installation>({ crash_reports: null });
-  },
-  async nora(): Promise<Read<NoraState>> {
-    const evening = clockNow();
-    evening.setHours(18, 0, 0, 0);
-    return read({ state: "awake", doing: null, next_step: "Ask Theo about Wednesday's dinner", next_step_at: evening.toISOString() });
   },
   async doctrine(): Promise<Read<Doctrine>> {
     return read({
