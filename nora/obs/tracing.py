@@ -14,8 +14,7 @@ from typing import Any, Literal, TypeVar, get_args
 from opentelemetry import baggage, trace
 from opentelemetry import context as otel_context
 from opentelemetry.context import Context
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor
 from opentelemetry.sdk.trace.sampling import (
     Decision,
     ParentBased,
@@ -28,6 +27,8 @@ from opentelemetry.util.re import parse_env_headers
 from opentelemetry.util.types import Attributes
 
 from nora.secret import resolve
+
+from .span_content import request_as_told
 
 log = logging.getLogger("nora.tracing")
 
@@ -128,7 +129,8 @@ TraceCarrier = Context
 
 class _EveryRootIsRecorded(Sampler):
     """Export all roots because the collector decides retention. Children inherit the sampling
-    decision so queued turns can rejoin a trace after the root ends."""
+    decision so queued turns can rejoin a trace after the root ends. A call out that no work
+    made is no root: it is a poll, and polls would drown the store."""
 
     def should_sample(
         self,
@@ -140,6 +142,8 @@ class _EveryRootIsRecorded(Sampler):
         links: Sequence[Link] | None = None,
         trace_state: TraceState | None = None,
     ) -> SamplingResult:
+        if kind is SpanKind.CLIENT:
+            return SamplingResult(Decision.DROP, trace_state=trace_state)
         declared = (attributes or {}).get(TRACE_KIND)
         if declared is not None and declared not in _TRACE_KINDS:
             log.warning(
@@ -219,23 +223,11 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-def _keep_only_the_route(request: Any) -> None:
-    """Name the server span's path by its route template and drop the query."""
-    resource = getattr(request.match_info.route, "resource", None)
-    route = resource.canonical if resource is not None else "/{unmatched}"
-    server_span = trace.get_current_span()
-    recorded = getattr(server_span, "attributes", None) or {}
-    url = f"{request.scheme}://{request.host}{route}"
-    for key, value in (("http.target", route), ("http.url", url),
-                       ("url.path", route), ("url.query", "")):
-        if key in recorded:
-            server_span.set_attribute(key, value)
-
-
 def instrument_aiohttp_app(app: object) -> None:
-    """Initialize contrib before attaching middleware because bare middleware lacks required state.
-    Filter health and metrics per app because contrib exclusions are global. Missing tracing must
-    not prevent startup."""
+    """Give each request of `app` one server span, around its other middlewares, so a refused
+    request has one as well. A stream's ends when the stream does. Missing tracing must not
+    prevent startup."""
+    # Filtered per app because contrib exclusions are global.
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
 
@@ -245,6 +237,7 @@ def instrument_aiohttp_app(app: object) -> None:
             create_aiohttp_middleware,
         )
 
+        # Initialize contrib first because bare middleware lacks required state.
         instrumentor = AioHttpServerInstrumentor()
         if not instrumentor.is_instrumented_by_opentelemetry:
             instrumentor.instrument(
@@ -262,15 +255,18 @@ def instrument_aiohttp_app(app: object) -> None:
         ):
             if request.path in excluded_paths:
                 return await handler(request)
+            try:
+                told = request_as_told(request)
+            except Exception:
+                log.debug("request not traced", exc_info=True)
+                return await handler(request)
 
-            async def _traced(traced: web.Request) -> web.StreamResponse:
-                # A caller may put anything in a path or a query, and spans leave the process.
-                _keep_only_the_route(traced)
-                return await handler(traced)
+            async def _traced(_told: web.Request) -> web.StreamResponse:
+                return await handler(request)
 
-            return await otel_middleware(request, _traced)
+            return await otel_middleware(told, _traced)
 
-        app.middlewares.append(_nora_middleware)  # type: ignore[attr-defined]
+        app.middlewares.insert(0, _nora_middleware)  # type: ignore[attr-defined]
     except Exception:
         log.debug("aiohttp server tracing not installed", exc_info=True)
 
@@ -421,51 +417,3 @@ def trace_attributes(ctx, doctrine) -> dict:
         "doctrine_sha256": doctrine.sha256,
         "note_index_entries": len(ctx.notes),
     }
-
-
-def setup_process_tracing(
-    *, sampler: Sampler, service_name: str, exporter: str, endpoint: str,
-    headers_env: str, credentials: dict[str, str] | None = None,
-    service_version: str = "", environment: str = "",
-) -> None:
-    """Configure processes outside the agent layer without Strands spans. Register the provider
-    globally last because construction alone leaves proxy tracers inert."""
-    if exporter not in ("console", "file", "otlp_http"):
-        raise ValueError(f"unknown tracing exporter: {exporter!r}")
-    from opentelemetry.sdk.trace.export import (
-        BatchSpanProcessor,
-        ConsoleSpanExporter,
-    )
-    resource_attrs: dict[str, str] = {"service.name": service_name}
-    if service_version:
-        resource_attrs["service.version"] = service_version
-    if environment:
-        resource_attrs["deployment.environment"] = environment
-    provider = TracerProvider(
-        resource=Resource.create(resource_attrs), sampler=sampler)
-    provider.add_span_processor(TraceIdentityProcessor())
-    # Same bridge as setup_agent_tracing: Sentry events carry THIS provider's
-    # trace/span ids. nora.obs sibling, optional dependency, never load-bearing.
-    from .errors import otel_span_processor
-
-    _sentry_bridge = otel_span_processor()
-    if _sentry_bridge is not None:
-        provider.add_span_processor(_sentry_bridge)
-    if exporter in ("console", "file"):
-        import sys as _sys
-        from typing import IO
-        from typing import Any as _Any
-
-        out: IO[_Any] = _sys.stdout
-        if exporter == "file":
-            out = open(endpoint, "a", encoding="utf-8")  # noqa: SIM115
-        provider.add_span_processor(
-            BatchSpanProcessor(ConsoleSpanExporter(out=out)))
-    else:
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-            OTLPSpanExporter,
-        )
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
-            endpoint=endpoint,
-            headers=resolve_otlp_headers(headers_env, credentials))))
-    trace.set_tracer_provider(provider)

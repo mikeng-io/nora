@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime
+from functools import partial
 from types import SimpleNamespace
 from typing import Annotated, Any
 
@@ -17,6 +18,7 @@ from nora.memory.adapters.tools.intentions import (
     _entry,
     resolve_operation_handles,
     submit_operations,
+    takes_events,
 )
 from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
 from nora.memory.app.act_scope import (
@@ -39,6 +41,7 @@ from nora.memory.domain.graph_operations import (
     parse_graph_operation,
 )
 from nora.memory.domain.intention_operations import (
+    WakeEventIntentionOperation,
     WakeIntentionOperation,
     parse_answer_deed,
     parse_intention_operation,
@@ -73,9 +76,15 @@ _CommitInput = Annotated[
 ]
 
 
+_EventCommitInput = Annotated[
+    WakeEventIntentionOperation | EntityInput, WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
 _INSTANT = "ISO time with offset, such as 2026-10-02T17:45+08:00."
 _INSTANT_FIELDS = frozenset(
-    {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
+    {"at", "since", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
 )
 
 
@@ -154,6 +163,9 @@ class WakeToolSurface:
         if not set(offered).issubset(WAKE_TOOLS):
             raise ValueError("Unknown tool on reflection surface")
         self._admission = admission
+        events = takes_events(admission)
+        self._commits: Any = list[_EventCommitInput if events else _CommitInput]
+        self._parse_commit = partial(_parse_wake_commit, events=events)
         self._graph = graph
         self._room_for = room_for
         self._metrics = metrics
@@ -209,7 +221,7 @@ class WakeToolSurface:
                 rediscover=rediscover, room_busy=room_busy,
             )
 
-        async def graph_commit(operations: list[_CommitInput]) -> dict:
+        async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an
             intention needs to be opened, revised, dropped or closed.
 
@@ -244,7 +256,7 @@ class WakeToolSurface:
                     in this pass, or a dismissal_reason.
             """
             return await submit_operations(
-                operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
+                operations, self._admission, self._metrics, "graph_commit", self._parse_commit,
                 rediscover=rediscover, room_busy=room_busy,
             )
 
@@ -299,7 +311,9 @@ class WakeToolSurface:
         return parsed
 
 
-def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+def _parse_wake_commit(
+    operations: list, context: PassContext, *, events: bool = False,
+) -> list[Proposal | Refusal]:
     topics = operation_refs(operations, _TOPIC_OPERATION)
     parsed: list[Proposal | Refusal] = []
     for raw in operations:
@@ -313,5 +327,5 @@ def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal 
                 default_rev = pass_deed_revision(deed) if isinstance(deed, str) else None
                 parsed.append(parse_answer_deed(raw, context, default_revision=default_rev))
                 continue
-        parsed.append(parse_intention_operation(raw, context, topics=topics))
+        parsed.append(parse_intention_operation(raw, context, topics=topics, events=events))
     return parsed

@@ -1,59 +1,26 @@
 """`SqlTagTraceStore` — write-once archival retention for `TagTrace`.
-Single-store file, not a contract suite (there is only one
-implementation), but the database setup follows
-`tests/contract/test_note_store_contract.py::_notes_db`'s MODULE-scoped
-pattern rather than the function-scoped `pg_url` fixture directly — CLAUDE.md's
-rule that a suite doing real-Postgres work at this grain scopes the database
-to the MODULE (one `CREATE DATABASE` + migration chain for the whole file,
-TRUNCATE between tests) rather than rebuilding the world per test.
+Single-store file, not a contract suite: there is only one implementation.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 
 NOW = 1_723_000_000_000
 
 
 @pytest.fixture(scope="module")
-def _tag_trace_db(pg_admin: Any) -> Iterator[str]:
-    """ONE database and ONE migration run for this whole file — see
-    `_notes_db`'s own docstring for why: rebuilding a fresh database (and
-    replaying the full migration chain) per test measurably degrades the
-    shared testcontainer and the cost lands on an unrelated wall-clock test
-    elsewhere in the suite."""
-    dbname = "t_tag_traces_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _tag_trace_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture

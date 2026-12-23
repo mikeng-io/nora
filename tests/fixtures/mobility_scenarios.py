@@ -79,11 +79,7 @@ _HKT = ZoneInfo("Asia/Hong_Kong")
 
 Row = tuple[str, int, float, float, float, str, int]
 
-# A single shared "away" point, ~50km from every synthetic site used below
-# -- far enough that a fix there always breaks `segment_stays`' 120m
-# radius test against whichever site's group it follows. Used only to
-# force each day's dwell session to close as its OWN `Stay` (see
-# `_dwell_track`'s docstring for why this is needed at all).
+# A point about 50 km from every site below, so fixes there end the stay before them.
 _AWAY_LAT, _AWAY_LNG = 22.010, 113.550
 
 
@@ -97,11 +93,8 @@ def _local_ms(day: date, hour: float) -> int:
 
 
 def _jitter(rng: random.Random, meters: float = 15.0) -> tuple[float, float]:
-    """A small seeded lat/lng offset so fixes are not suspiciously perfect
-    grid points -- well inside `segment_stays`' 120m radius test. The flat
-    degrees-per-meter conversion below is a local approximation valid at
-    this fixture's small jitter scale and Hong Kong's ~22.3 deg latitude;
-    it is not meant to generalize."""
+    """A small seeded offset, well inside a stay's 120 m circle."""
+    # Degrees per metre are taken as flat, which holds only at this scale and latitude.
     d_lat = (rng.random() * 2 - 1) * meters / 111_320.0
     d_lng = (rng.random() * 2 - 1) * meters / 102_000.0
     return d_lat, d_lng
@@ -121,31 +114,7 @@ def _dwell_track(
     accuracy_m: float = 50.0,
     day_step: int = 1,
 ) -> list[Row]:
-    """One dwell session per day at (`lat`, `lng`), spanning local-HKT
-    [`hour_start`, `hour_end`], `n_days` sessions `day_step` calendar days
-    apart, fixes `fix_interval_minutes` apart within each session.
-
-    A single fix at `_AWAY_LAT`/`_AWAY_LNG` is appended right after every
-    session, including the last. Without it, two same-location sessions
-    with NOTHING recorded between them (e.g. the 15h overnight gap between
-    one day's 18:00 knock-off and the next day's 09:00 start) still
-    satisfy `segment_stays`' radius test across that whole gap --
-    `segment_stays` only ever breaks a group on DISTANCE, never on
-    elapsed time -- and would silently bridge what should be two separate
-    daily `Stay`s into one long multi-day `Stay`. That matters here
-    specifically: a bridged `Stay`'s `ended_ts - started_ts` span covers
-    the quiet overnight hours too, inflating `total_dwell` with time
-    nobody was actually observed there and skewing `night_share`/
-    `work_share` away from the exact values this fixture is built to hit.
-    The away fix's own one-fix group always has zero span
-    (`group[-1].ts - group[0].ts == 0`, per `Stay`'s own invariant), so it
-    never itself reaches `min_dwell_ms` and `_close` drops it; if it
-    survives as a trailing `open_stay` instead, `cluster_places`'
-    `min_samples` gate drops it there as noise (it never shares a location
-    with two or more other stays). Either way it contributes nothing to
-    any real cluster -- it exists purely to break stay segmentation at the
-    right point.
-    """
+    """`n_days` sessions at one place, local-HKT [`hour_start`, `hour_end`], `day_step` apart."""
     rng = random.Random(seed)
     rows: list[Row] = []
     n_fixes = round((hour_end - hour_start) * 60 / fix_interval_minutes) + 1
@@ -159,11 +128,14 @@ def _dwell_track(
                 person_id, ts, round(lat + d_lat, 6), round(lng + d_lng, 6),
                 accuracy_m, "live", ts + 3_000,
             ))
-        away_ts = _local_ms(day, hour_end + 1.0)
-        rows.append((
-            person_id, away_ts, _AWAY_LAT, _AWAY_LNG, accuracy_m, "live",
-            away_ts + 3_000,
-        ))
+        # Two fixes away end each session's stay. Without them two sessions are one stay whose
+        # span counts the hours away, which skews `night_share` and `work_share`.
+        for minute in (0, 1):
+            away_ts = _local_ms(day, hour_end + 1.0) + minute * 60_000
+            rows.append((
+                person_id, away_ts, _AWAY_LAT, _AWAY_LNG, accuracy_m, "live",
+                away_ts + 3_000,
+            ))
     return rows
 
 

@@ -17,6 +17,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -72,6 +73,22 @@ test("on another's page a row says what they answered, leaves out what they will
   expect(box.querySelector("[role=group]")).toBeNull();
 });
 
+test("where somebody is comes with its age, on their page and in the list of a room", async () => {
+  for (const [page, id, row] of [["person", "person-theo", ".top p"], ["room", "room-hikers", ".side a[href$=person-theo] .small"]] as const) {
+    await open(page, id);
+    type Positions = { payload: { items: { person: { id: string }; position: { taken_at: string; driving: boolean } | null }[] } };
+    await act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => {
+      const read = structuredClone(was!);
+      const theirs = read.payload.items.find((p) => p.person.id === "person-theo")!.position!;
+      Object.assign(theirs, { driving: true, taken_at: new Date(Date.parse(theirs.taken_at) - 40 * 60_000).toISOString() });
+      return read;
+    }));
+    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · 4[01] min ago$/)]]));
+    await act(async () => root.unmount());
+  }
+  root = createRoot(box);
+});
+
 test("on one's own page the answer is still asked for, the page has one's name and offers to ask nothing about them", async () => {
   await open("person", "person-you");
   await sees(() => expect(box.querySelector("[role=group]")).not.toBeNull());
@@ -92,15 +109,45 @@ test("a person Nora does not have for the viewer is not there, and one she canno
   expect(all(".nothing")).toEqual([]);
 });
 
-test("where no route gives a person, their page is their name, the threads that name them and one quiet line", async () => {
-  for (const [id, name] of [["person-you", "Ines"], ["person-theo", "Theo"]] as const) {
-    await open("person", id, { real: true });
-    await sees(() => expect(rows("Threads")).toContain("Find a place for Wednesday's dinner"));
-    expect([all("h1"), all(".blk h2"), all(".in > p"), all(".note"), all(".cols, .top button, .scene, .top p")]).toEqual([[name], ["Threads"], ["Nothing more can be shown here yet."], [], []]);
-    await act(async () => root.unmount());
-    vi.resetModules();
-  }
-  root = createRoot(box);
+type Asked = Record<string, (payload: { items: any[] }) => object>;
+/** Nora's answers on master, some of them changed. */
+const instead = (change: Asked) => (m: Awaited<ReturnType<typeof modules>>) => vi.stubGlobal("fetch", async (asked: Request) => {
+  const answer = await m.sampleFetch(asked), to = change[new URL(asked.url).pathname];
+  if (!to) return answer;
+  const body = await answer.json();
+  return new Response(JSON.stringify({ ...body, payload: { ...body.payload, ...to(body.payload) } }));
+});
+const POSITIONS = "/v1/presence/positions", STAYS = "/v1/presence/stays", quiet = "Nothing more can be shown here yet.";
+/** What stands on the page of somebody: under their name, the headings, whether there is a map, and the quiet line. */
+const page = () => [all("h1"), all(".top p"), all(".blk h2"), !!box.querySelector(".scene"), all(".not-yet")];
+
+test("where no route gives a person, their page says where they are and how their day went, as the map does", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 14, 20) });
+  const since = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
+  const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
+  await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Today"], true, []]));
+  expect([all(".top button"), all(".note")]).toEqual([[], []]);
+  await act(async () => root.unmount());
+  vi.resetModules();
+  // Where they are now was said under the name already.
+  await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads"], true, []]));
+});
+
+test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
+  await open("person", "person-ravi", { real: true });
+  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Threads"], false, []]));
+  await act(async () => root.unmount());
+  vi.resetModules();
+  await open("person", "person-ravi", { real: true, before: instead({ [POSITIONS]: (p) => ({ items: p.items.filter((i) => i.person.id !== "person-ravi") }) }) });
+  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Threads"], false, [quiet]]));
+});
+
+test("somebody who is known from the map alone has their name", async () => {
+  await open("person", "person-ravi", { real: true, before: instead({ "/v1/graph/threads": () => ({ items: [] }) }) });
+  await sees(() => expect([page(), all(".blk p")]).toEqual([[["Ravi"], ["Not sharing where they are"], ["Threads"], false, []], ["What is still open and has to do with them shows here."]]));
 });
 
 /** The threads' own answer, changed or held back before the page has it. */
@@ -119,14 +166,14 @@ test("threads that were not all read are not called none", async () => {
   expect(all("p", section("Threads")!)).toEqual(["There is more than could be shown here."]);
 });
 
-test("that nothing more can be shown is said only once the threads have answered", async () => {
+test("that nothing more can be shown is said only once the threads and the map have answered", async () => {
   let answer!: () => void;
   const held = new Promise<void>((now) => { answer = now; });
-  await open("person", "person-you", { real: true, waits: false, before: threadsAnswer((payload) => payload, held) });
+  await open("person", "person-you", { real: true, waits: false, before: (m) => { instead({ [POSITIONS]: () => ({ items: [] }) })(m); threadsAnswer((payload) => payload, held)(m); } });
   await sees(() => expect([all("h1"), section("Threads")?.querySelector(".tacked") != null]).toEqual([["Ines"], true]));
-  expect(all(".in > p")).toEqual([]);
+  expect(all(".not-yet")).toEqual([]);
   await act(async () => answer());
-  await sees(() => expect(all(".in > p")).toEqual(["Nothing more can be shown here yet."]));
+  await sees(() => expect(all(".not-yet")).toEqual([quiet]));
 });
 
 test("a large room shows its first eight people, and the rest on request with the keyboard on the first of them", async () => {
@@ -147,13 +194,18 @@ test("a map picture that cannot be drawn says so", async () => {
   await act(async () => m.demo.offline.set(false));
 });
 
+/** What Nora made for the hikers. */
+const FILES = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"];
+
 test("in a room of today what is served is shown, and the rest is named once", async () => {
   await open("room", "room-hikers", { real: true });
-  await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday"]));
-  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, Coming up, and Files."], [], ["Documents"], []]);
+  await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
+  // The threads are those that name the room.
+  expect([all(".in > :last-child"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People and Coming up."], [], ["Threads", "Documents"], []]);
+  expect([rows("Threads").length, rows("Threads").includes("The boiler is repaired on Tuesday")]).toEqual([4, false]);
 });
 
-test("a room's documents are its own by its id, and its files by its name only where that tells which room", async () => {
+test("a room's documents and files are its own by its id, whatever it is called", async () => {
   type Rooms = { payload: { items: { id: string; name: string | null }[] } };
   for (const rename of [(n: string) => (n === "room-hikers" ? null : "Flat 12"), () => "Sunday hikers"]) {
     await open("room", "room-hikers", { before: (m) => {
@@ -161,18 +213,17 @@ test("a room's documents are its own by its id, and its files by its name only w
       vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
         const answer = await get(path, ...rest);
         const renamed = (r: { id: string }) => ({ ...r, name: rename(r.id) });
-        // One document more, which says no room: it is no room's, whatever this one is called.
-        if (path === "/v1/files/documents") {
+        // One document and one file more, which say no room: they are no room's, whatever this one is called.
+        if (path === "/v1/files/documents" || path === "/v1/files/exports") {
           const held = answer.data as { payload: { items: { id: string; title: string; room: object | null }[] } };
-          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "doc-roomless", title: "Of no room", room: null }] } } };
+          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "roomless", title: "Of no room", room: null }] } } };
         }
         if (path === "/v1/management/rooms") return { ...answer, data: { ...(answer.data as Rooms), payload: { ...(answer.data as Rooms).payload, items: (answer.data as Rooms).payload.items.map(renamed) } } };
         if (path === "/v1/management/rooms/{id}") return { ...answer, data: { ...(answer.data as object), payload: renamed((answer.data as { payload: { id: string } }).payload) } };
         return answer;
       }) as never);
     } });
-    await sees(() => expect(all("p", section("Documents")!)).toEqual(["It can't be told yet which files belong to this room."]));
-    expect(rows("Documents")).toEqual(["The Peak on Sunday"]);
+    await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
     await act(async () => root.unmount());
     vi.restoreAllMocks();
     vi.resetModules();
@@ -180,21 +231,16 @@ test("a room's documents are its own by its id, and its files by its name only w
   root = createRoot(box);
 });
 
-test("a file leads to the document it came from, and one with none is not drawn as a link", async () => {
-  await open("room", "room-hikers", { before: (m) => vi.spyOn(m.proposed, "files").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: [
-    { id: "a", name: "of-a-document.pdf", kind: "export", size: 1, room: "Sunday hikers", at: await now(), document: "doc-hill" },
-    { id: "b", name: "on-its-own.jpg", kind: "attachment", size: 1, room: "Sunday hikers", at: await now(), document: null },
-  ] })) });
-  await sees(() => expect(rows("Documents")).toContain("on-its-own.jpg"));
-  const row = (name: string) => [...section("Documents")!.querySelectorAll(".li")].find((l) => l.querySelector("b")!.textContent === name)!;
-  expect([row("of-a-document.pdf").getAttribute("href"), row("on-its-own.jpg").tagName]).toEqual(["/documents/doc-hill", "DIV"]);
+test("a file of a room opens at its own page", async () => {
+  await open("room", "room-hikers");
+  await sees(() => expect([...section("Documents")!.querySelectorAll(".li")].map((l) => l.getAttribute("href"))).toEqual(["/documents/doc-hill", "/artifacts/file-trail", "/artifacts/file-view", "/artifacts/file-tune"]));
 });
 
-test("a week that cannot be read says so where what is coming would stand, on a room's page and a person's", async () => {
-  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapWeek").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
+test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
+  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapEvents").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
   for (const [page, id] of [["room", "room-hikers"], ["person", "person-theo"]] as const) {
     await open(page, id, { before: unread });
-    await sees(() => expect(all(".note.bad span")).toEqual(["The map can't be read right now."]));
+    await sees(() => expect(all(".note.bad span")).toEqual(["Events can't be read right now."]));
     await act(async () => root.unmount());
     vi.restoreAllMocks();
     vi.resetModules();

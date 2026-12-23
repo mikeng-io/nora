@@ -129,7 +129,7 @@ async def test_every_reference_in_the_contract_document_resolves(aiohttp_client:
     assert [r for r in refs if r.removeprefix("#/components/schemas/") not in schemas] == []
     notice = schemas["changes.files_notice"]["properties"]
     assert notice["collection"]["enum"] == [
-        "attachments", "documents", "exports", "media", "revisions"]
+        "attachments", "documents", "exports", "media", "references", "revisions"]
     assert notice["kind"]["enum"] == ["content_changed", "access_changed"]
     get = doc["paths"]["/v1/changes"]["get"]
     assert get["description"].startswith("Open the stream first, then read")

@@ -8,10 +8,9 @@ owns:
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
+  - who sees whom: "whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves"
   - scoped authority
   - management operation
-  - roster synchronisation
-  - live policy change
 area: identity
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -129,6 +128,22 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
 
+### Who sees whom
+
+A person sees themselves, and the active people on the member list of a room they may view
+now. Two people who share no such room do not exist for each other, in a list, by id or among
+a room's members.
+
+- **Only the room's own member list counts.** A server's or a unit's says nothing of one room.
+- **A room open to *anyone*** shows its people only to somebody on its own list: that anyone may
+  look opens what is shared there, not who is there.
+- **Losing the room is losing its people**, at the next read, and open pages are told that
+  access changed.
+- **A new name or look** is told to whoever sees the person, and a room's new name to whoever may
+  view the room.
+- **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
+  became. One whose change is unfinished is missing, and the list says that it is not complete.
+
 ### Reading access
 
 A holder of a management action reads access within their **reach**: the resources
@@ -141,11 +156,29 @@ allow.
 - **Who reads which.** Statements of speak and view are read by holders of manage
   grants or delegate there; of the management actions, by holders of delegate there;
   of `direct`, by holders of manage grants on the primary unit or its workspace.
+- **People.** Whoever is allowed a management action on a resource reads who is within it:
+  its members, and those with a statement there that the reader may read. Somebody known only
+  by a statement the reader may not read is not among them. A suspended person is, and is
+  said to be suspended, never why.
+- **An account is shown where it is seen.** Of a person's accounts those are shown whose
+  platform a member list or a room within the resource sees them on, by the label and never
+  by an identifier; without a label, by the last four digits of its phone. When they hold
+  several on one platform, nothing says which was seen, so only the platform is told. So a
+  missing label can hint at a second account there; no answer says that there is one.
+- **Whether somebody could be given a management action** is one yes or no about their
+  [proof](../web/sign-in.md#fresh-proof). A holder of delegate anywhere within the resource is
+  told it of the people there, and everyone of themselves.
+- **What changed is read as what stands.** Whoever reads the statements of an action on a
+  resource reads when one was given and taken back there, through which source, and by whom
+  where that is recorded. That two identities became one is never such a change: what
+  each was given reads as given to the one they are. Where a room belongs is configuration
+  and keeps no history, so whoever manages a room today also reads what changed on it
+  while it belonged to another unit.
 - **A source, not its roster.** A derived statement says that it came from a member
   list; it names the list's resource only when that is within reach.
 - **Nothing outside the reach shows**, nor that there is any: it reads as nothing
   found, exactly as what does not exist. A merged identity appears as the one it
-  became, and suspension belongs to the read of people, not of access.
+  became, and suspension belongs to the read of people, not of statements.
 - A retired resource under a live parent within reach is read with its statements,
   inert.
 
@@ -153,11 +186,18 @@ allow.
 
 Nora's record holds every statement with its sources. The **grant store**, Ory Keto,
 holds the declared permission model and evaluates it; Nora publishes to it the
-statements in force and the registry's containment.
+statements in force and the registry's containment. Each publish also marks whose
+answers it changes, so an answer read across it is asked again.
 
 - **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
   checked against the conformance set below. So it is never repaired by hand, and a
   restored copy of it never brings back a withdrawn grant.
+- **Only a process that knows every room publishes.** A rebuild from half the rooms would
+  withdraw everybody's access to the other half. The running Nora goes by what she last saw of
+  a space's channels, also while its platform is away. Any other process publishes only while
+  it can list every declared space; else it records the change, answers that it is incomplete,
+  and the running Nora finishes it on her next pass. The same holds for what follows from
+  leaving a room.
 - **The grant store holds no provenance.** Nora publishes one grant per statement in
   force, and withdraws a grant only when its last source lets go.
 - **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the
@@ -209,11 +249,30 @@ store on its own.
   instruction from its author.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
-  earlier interpretation, and a revocation invalidates cached decisions.
+  earlier interpretation, and a revocation invalidates cached decisions. One that a person
+  asks for keeps who asked.
+- **A signed-in person's change names what they saw**: the revision of everything they may read
+  that stands for that subject on that resource. Another one there now refuses it. It tells
+  them nothing of a statement they may not read. Every earlier change is in the record first.
+- **Whoever is out of the caller's sight is nobody.** They can name somebody who is a member of a
+  resource within their reach or holds a statement there that they may read. Anyone else
+  gets the answer that an unknown id gets, and a resource beyond their reach the one
+  that an unknown resource gets.
 - A signed-in person's actor is who their [session](../web/sign-in.md) or
   [client sign-in](../api/callers.md#client-sign-in) proves, resolved
   by Nora for that request. Authentication supplies neither consent nor installation
   authority, and each data path still checks its own unit audience.
+
+### Nobody is locked out
+
+- **A unit keeps somebody who may delegate there.** A signed-in person's grant or retraction that
+  would leave a unit without an active identity allowed `delegate` is refused, whether or not that
+  identity has a passkey or a second factor. Nothing else is held to it: a change in the old
+  dashboard, a suspension, a link or its undoing, the host or an edited policy may still leave a
+  unit with nobody.
+- **One's own last management action on a resource is given up only by saying so again.**
+- **Nobody writes a management action for themselves**, neither an allow nor a deny, nor lifts a
+  deny of one. They may take back their own.
 
 ### Outcomes
 
@@ -228,45 +287,3 @@ Because the identity store, the binding store and the grant store do not share a
 transaction, the management service journals each change and resumes it at startup
 and periodically. Dependent access stays blocked until the stores agree, and
 success is claimed only on read-back.
-
-## Roster synchronisation
-
-An operator approves which platform collections may be onboarded. Registering a group
-room from a chat approves that room for registering its people and, where its member list
-is used, derives view on that room from it. A bridge reports
-accounts and membership with the provenance to interpret them; it cannot grant
-beyond that scope. Join, leave and role events keep membership current and
-reconciliation repairs missed events.
-
-- A roster states its own completeness. Only a complete, fresh observation of a
-  collection establishes absence from it; a partial, stale or failed one is
-  unavailable and removes no one.
-- The newest accepted observation per source and collection wins. An older one
-  never supersedes it, and a replay returns its recorded result.
-- A server roster is not a channel audience: a room's membership and disclosure use
-  the channel's own visibility. Leaving a collection retracts only the grants
-  derived from that collection.
-- Registering an observed account grants no access and claims no other identity's
-  account.
-
-Which people are registered, and when, is in [registration](registration.md).
-
-## Live policy change
-
-Room registrations, admission, account bindings, tools and trust flags change
-without recreating any process. Each resident process keeps its last validated
-snapshot. Platform names refresh through the
-[display name cache](identity.md#display-name-cache).
-
-- A candidate runs the same loaders and cross-file checks as startup and replaces
-  the snapshot whole, so no reader sees a half-applied file. A broken edit leaves a
-  working process unchanged and reports why.
-- Content, not a timestamp, defines a change. A refused file is reconsidered only
-  when its content changes again.
-- A turn in flight keeps the context it captured; later admissions read the new
-  snapshot.
-- Workspace structure, a unit's workspace and which unit is primary change only at
-  a restart. A candidate that touches them is refused in full, because applying it
-  partly could send one person's speech or understanding to the wrong tenant.
-- Missing, malformed or allow-nothing policy refuses startup. Health reads stale
-  while the visible file differs from the applied snapshot.

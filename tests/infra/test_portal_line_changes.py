@@ -29,7 +29,14 @@ from nora.conversation import DirectChangeAudience
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.documents import DocumentChangeAudience
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_change, line_change
+from nora.domain.changes import (
+    CHANGES_CHANNEL,
+    Change,
+    ChangeFeed,
+    ChangeKind,
+    decode_change,
+    line_change,
+)
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
@@ -331,6 +338,11 @@ async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool 
             conn, work.id, generation=work.generation - stale, state=state)
 
 
+async def _step(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> bool:
+    return await SqlBridgeStore(scenario.engine).record_step(
+        work.id, work.generation - stale, "looking")
+
+
 async def _put_back(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> None:
     await SqlBridgeStore(scenario.engine).repark_work(
         work.id, generation=work.generation - stale, seconds=0)
@@ -367,8 +379,12 @@ async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -
     await told()
     work = await _claim(scenario, OTHER)
     await told()
-    assert work is not None and await _end(scenario, work, "done")
+    assert work is not None and await _step(scenario, work)
     await told()
+    assert await _end(scenario, work, "done")
+    await told()
+    assert not await _step(scenario, work)  # too late: nothing is written and nobody told
+    assert await live.quiet(ada, ben) == []
     assert not ada_task.done()
 
 
@@ -383,9 +399,11 @@ async def test_other_work_a_refused_fence_and_an_empty_claim_tell_nobody(live: L
         again = await _claim(scenario, OTHER, platform)
         assert again is not None and await _lease_passes(scenario, again) == 1
         last = await _claim(scenario, OTHER, platform)
+        assert last is not None and await _step(scenario, last)
         assert last is not None and await _end(scenario, last, "done")
     assert not await _end(scenario, portal, "done", stale=True)
     await _put_back(scenario, portal, stale=True)
+    assert not await _step(scenario, portal, stale=True)
     assert await _claim(scenario, OTHER) is None
 
     assert await live.quiet(ada) == []
@@ -426,7 +444,8 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     assert isinstance(audiences[ContractName.GRAPH], DirectChangeAudience)
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
-    assert set(alone.hub.audiences) == {ContractName.FILES}
+    # Every door tells a person of their own references: that asks nobody, and tells nobody else.
+    assert set(alone.hub.audiences) == {ContractName.FILES, ChangeFeed.REFERENCES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]

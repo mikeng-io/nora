@@ -8,6 +8,7 @@ area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/query-engine.md, rel: uses}
+  - {to: docs/design/agenda/README.md, rel: uses}
   - {to: docs/design/web/cards.md, rel: uses}
 ---
 
@@ -31,17 +32,22 @@ of its own: a person can stop only what they can find.
 |---|---|
 | **what it is** | the anchor's own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
+| **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
 | **what comes next** | the child intentions that serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
+| **who changed it** | the person who called the pass that wrote the anchor's current revision, where the revision cites that message; when is the revision's own time. Nobody is named otherwise, nor once the anchor has closed: a close records what closed it, not who asked. Where they asked is not told: a request made in a direct room is not among the rows it rests on |
 | **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
   listed under the id of its anchor's current revision; the id of an earlier
-  revision still reaches it, so the address holds when the anchor is revised. An
+  revision still reaches it, so the address holds when the anchor is revised. The thread also
+  gives its anchor's own id, which the graph opens to show how it came about. An
   address that reaches no thread the viewer may see is
   [nothing found](../api/conventions.md#answers).
+- **Of one room.** The list may be asked for the threads whose anchor came from one shared room
+  the viewer may view. For any other room, their own direct one included, it is nothing found.
 - A thread whose anchor's current revision the viewer may not see does not exist for
   them: an earlier revision is never shown as the current one
   ([boundaries](../cognition/boundaries.md#scope)).
@@ -61,6 +67,9 @@ of its own: a person can stop only what they can find.
      theirs](../cognition/graph.md#intentions) not yet answered by them;
   3. the latest change: the newest time a row of the thread was asserted, newest first;
   4. the thread's address, so the order is total.
+- **What is coming.** The list may be asked for the open threads whose event lies in a span
+  of time, in the order the events begin. From now on, that is what is coming; a thread
+  without an event, or whose event has no time, is not in it.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
   The order is computed again for each page and nothing is held for the caller
   between pages, because [nothing stores a thread](#threads). So a thread whose
@@ -69,14 +78,22 @@ of its own: a person can stop only what they can find.
 - A belief reads as a belief. A guess is marked as one, and each row shows its age
   and how many items have arrived since.
 
+## The list
+
+The page opens with what Nora does next, across every thread, on one line: the first step large, with
+its time, its words and whom it concerns, and the others after it. Below it each thread is a row: its
+sentence, its people, its room and when its next step is due. The step's words stand on the line alone;
+a step without a time is not on the line, so its row tells it.
+
 ## Who sees a thread
 
-**Disclosure comes first.** Everything about a thread is computed from the rows and
-edges its viewer may see, and from nothing else: which row is the anchor, what
+**Disclosure comes first.** Who changed it aside, everything about a thread is computed
+from the rows and edges its viewer may see: which row is the anchor, what
 hangs from it, counts, whose answer is awaited, the order, and whether something
 changed. Two people may therefore see one matter under different anchors, and a
-private plan never removes or moves a shared one, except that an anchor revised
-from evidence a viewer may not see ends its thread for them.
+private plan never removes or moves a shared one, except that an anchor revised from
+evidence a viewer may not see ends its thread for them, a request in a portal room
+[aside](../cognition/boundaries.md#scope).
 
 A row is shown to a person only when the
 [member authority](../cognition/query-engine.md#authority) admits it; the query
@@ -89,17 +106,21 @@ engine owns that rule. A thread adds these:
 - The words of a message are shown only in a thread seen by someone who may view
   the room it was said in, now. A direct room's words stay in it: a thread shows
   none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
+- **An event is shown with its thread**, to the same people. A place in it is told by the
+  name it was given; which saved place it is, only to a viewer who may see that place
+  now ([map](map.md#who-sees-whom)), and never of a place shown to them as a home. The answer does not say that there was more.
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
 - **An ended intention shows its account.** Its close keeps the stricter exposure
   and every room of the intention and of what closed it, so the ended row carries
   its own limits; the link to what closed it stays internal. Its account, its own
-  sentence, who it concerned, how it ended and when, and never anything a model
-  wrote, is shown by those limits like any row: to people who may view its room, a
+  sentence and event, who it concerned, how it ended and when, and never anything else a
+  model wrote, is shown by those limits like any row: to people who may view its room, a
   direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
   One internal while open, closed by something internal, or ended by words said in
   another room stays hidden. Nora's own delivery into its room closes it at its own
-  exposure: that room heard nothing new.
+  exposure: that room heard nothing new. A person's stop is recorded at the intention's own
+  limits, because it says no more than that this was stopped, so the thread can say it was.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the
@@ -110,13 +131,34 @@ engine owns that rule. A thread adds these:
 | act | who may | effect |
 |---|---|---|
 | **pick** | whoever the offer is put to | answers it ([cards](cards.md#offers)) |
-| **stop** | the one person the intention is owed to | ends it: its deliveries are withdrawn and its watches end when the act is recorded, and the intention ends dropped with that act as its witness |
-| **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it |
+| **stop** | the one person the intention is owed to, or the person an [alert](../agenda/README.md#delivery-triggers) is about, whoever asked for it | ends it: its deliveries are withdrawn and its watches end when the act is recorded, and the intention ends dropped with that act as its witness |
+| **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it, and it [stays in its room](../cognition/boundaries.md#scope) |
 | **dispute**, **forget** | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules | the claim is hidden or marked at once |
 
 Stopping needs no judgement, so code does it: a person need not wait for a model
-to be left alone. What is owed to several people is not one person's to end; they
-ask to change it. Anything that needs meaning, such as *a bit later* or *only if
+to be left alone. What is owed to several people is not one person's to end, nor is
+what Nora owes nobody in particular or a situation; they ask to change it. A thread says
+whether its viewer may stop it, and a stop that applies nothing says why.
+
+**A stop holds every step below the matter.** An ended parent
+[takes its children with it](../cognition/loop.md#following-up-across-passes) to
+reconsideration, and after a stop that reaches the steps of its steps too. Nothing is sent
+for a held step and nothing it watches is polled, unless Nora, reconsidering it, keeps it for
+a reason of its own; a kept step keeps what serves it. She is shown that a person stopped the parent.
+
+**Over one and the same intention, a stop and a delivery never both win.** Both take one lock
+of the unit's deliveries, and a revision of the intention does not escape it. A stop that is
+first withholds what was about to be sent, even when Nora's runner had already taken it up;
+she is told that it was stopped, and it counts as no failed send. A delivery that is first
+goes out: the stop answers that it is being delivered, changes nothing, and may be asked
+again. What that delivery fulfilled then ends as achieved, never as stopped. A step already on
+its way in another room went first for that step alone: the stop still ends the matter, and
+its answer does not tell of the other room.
+
+**A stop from the portal sends no message.** Whoever else waited for the matter sees on its
+thread that it was stopped. Stopping an alert ends that alert, not what else was asked for.
+
+Anything that needs meaning, such as *a bit later* or *only if
 Theo comes*, is said to Nora. The portal shows it as asked, never as done, until
 she has revised the intention.
 

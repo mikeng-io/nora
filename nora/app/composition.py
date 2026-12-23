@@ -35,6 +35,7 @@ from nora.app.composition_fire import (
     compute_poller,
     path,
 )
+from nora.app.composition_loops import area_loops
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
 from nora.app.composition_pipelines import (
@@ -71,6 +72,7 @@ from nora.app.composition_stores import (
 from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService, room_label, rooms_named
+from nora.app.draft_send import DraftSender, draft_sender
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
 from nora.app.memory_routing import (
@@ -275,13 +277,14 @@ class Dependencies:
     recognition_loop: Any = None
     # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
     owed_readings: MediaComprehension | None = None
-    # None without media custody, the first also when expiry is off; the poller may be off.
+    # None unless story expiry and media custody are enabled. App.run
+    # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
-    small_copies: Any = None
-    # A group's music's fetching; App.run starts it.
-    music_fetching: Any = None
+    area_loops: tuple[Any, ...] = ()
+    lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
+    drafts: DraftSender | None = None
 
 
 def wall_clock() -> datetime:
@@ -495,7 +498,7 @@ async def _compose_dependencies(
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
-        access=access,
+        access=access, managed=_stores_managed.services,
         allowlist=allowlist,
         audit=audit,
         background=background,
@@ -503,8 +506,8 @@ async def _compose_dependencies(
         clock=clock,
         as_of=history_as_of,
         computer_context=computer_context,
-        documents_context=documents_context,
-        engine=engine,
+        documents_context=documents_context, documents_store=documents_store,
+        engine=engine, screen=cognition_context_screen,
         media_join=media_join,
         metrics=metrics,
         observation_store=observation_store,
@@ -628,15 +631,10 @@ async def _compose_dependencies(
     )
     giphy_client = _conversation_reactions.giphy_client
     reaction_picker = _conversation_reactions.reaction_picker
-    _conversation_relay = await _conversation_wire.relay(
-        access=access,
-        allowlist=allowlist,
-        content_checks=content_checks,
-        fire_path=lambda: fire_path, metrics=metrics,
-        presence_reader=presence_reader,
-        slots=slots,
-    )
-    relay = _conversation_relay.relay
+    relay = (await _conversation_wire.relay(
+        access=access, allowlist=allowlist, cfg=cfg, content_checks=content_checks, engine=engine,
+        fire_path=lambda: fire_path, metrics=metrics, presence_reader=presence_reader, slots=slots,
+    )).relay
     _voice_platforms = _voice_wire.platforms(
         _discord_bridge=_discord_bridge,
         cfg=cfg,
@@ -885,7 +883,8 @@ async def _compose_dependencies(
     )
     social_perception = _social_poller.social_perception
     social_poller = _social_poller.social_poller
-    _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics, access=access)
+    _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
+    story_expiry = _social_expiry.story_expiry
     _pipelines_dispatcher = build_dispatcher(
         background=background,
         engagement=engagement,
@@ -897,16 +896,14 @@ async def _compose_dependencies(
         access=access,
         allowlist=allowlist,
         cfg=cfg,
-        engagement=engagement,
-        engine=engine,
-        ingest=ingest,
-        metrics=metrics,
+        engagement=engagement, engine=engine,
+        ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
         persons=persons,
         registry=registry,
         slots=slots,
-        owner=owner, audit=audit,
+        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
@@ -1026,12 +1023,15 @@ async def _compose_dependencies(
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp, otp_api_token=otp_api_token,
+        drafts=draft_sender(
+            cfg, relay=relay, access=access, registry=registry, records=audit,
+            doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=_social_expiry.story_expiry, small_copies=_social_expiry.small_copies,
-        owed_readings=comprehension,
-        music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
+        story_expiry=story_expiry, owed_readings=comprehension,
+        area_loops=area_loops(cfg, engine, access, allowlist, _stores_managed, metrics, blobs),
+        lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

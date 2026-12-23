@@ -19,6 +19,7 @@ from tests.infra.gallery_world import (
     FRIENDS,
     GalleryWorld,
     gallery_world,
+    logged,
     scopes,
     still,
     told,
@@ -412,6 +413,7 @@ async def test_nothing_logs_a_hash_a_name_or_a_caption(
     assert (await world.bytes(keys["small"]))[0] == 503
     world.registry.down = True
     await world.list()
-    assert "files.media read failed" in caplog.text and "files.media_blobs" in caplog.text
+    said = logged(caplog)
+    assert "files.media read failed" in said and "files.media_blobs" in said
     for secret in (sha, row.small_sha256, CAPTION, "Name of ada", keys["small"], keys["full"]):
-        assert secret not in caplog.text
+        assert secret not in said

@@ -6,7 +6,7 @@ type Source = Statement["sources"][number];
 const AUTHORED: Source = { kind: "authored", resource: null }, LIST: Source = { kind: "member_list", resource: "room" };
 const THEO = { id: "theo", name: "Theo" }, BOTH: Action[] = ["view", "speak"];
 const stands = (actions: Action[], more: Partial<Statement> = {}): Statement[] =>
-  actions.map((action) => ({ subject: THEO, resource: "room", action, effect: "allow", sources: [AUTHORED], since: "2026-12-01T00:00:00Z", in_force: true, ...more }));
+  actions.map((action) => ({ subject: THEO, resource: "room", action, effect: "allow", sources: [AUTHORED], since: "2026-12-01T00:00:00Z", in_force: true, revision: "one", ...more }));
 const deny: Partial<Statement> = { effect: "deny" }, list: Partial<Statement> = { sources: [LIST] };
 const room = { id: "room", primary: false }, unit = { id: "room", primary: true };
 const op = (kind: string, ...actions: Action[]) => ({ kind, subject: "theo", actions, place: "room" });

@@ -1,5 +1,5 @@
 """The composed agent records the managed circles it reads; a process on a past clock, or
-one booted without a config, records none.
+one booted without a config, records none, and the latter does not go by rooms it never saw.
 
 Built by the real `identity_backend` over Postgres. One local HTTP server stands in for
 the Ory listeners' boot probes and the collector's `/memberships`."""
@@ -28,7 +28,9 @@ pytestmark = pytest.mark.asyncio
 CIRCLE = "generated-wiring-circle"
 POLICY = (
     '[[conversations]]\nplatform = "signal"\nid = "generated-wiring-room"\n'
-    'label = "Generated Wiring Room"\npersons = "*"\n'
+    'label = "Generated Wiring Room"\npersons = "*"\n\n'
+    '[[conversations]]\nplatform = "discord"\nguild = "100000000000000123"\n'
+    'label = "Generated Wiring Server"\npersons = "*"\n'
 )
 
 
@@ -40,6 +42,9 @@ def _boundary() -> web.Application:
         asked = (await request.json())["tuples"]
         return web.json_response({"results": [{"allowed": False} for _ in asked]})
 
+    async def no_entries(request: web.Request) -> web.Response:
+        return web.json_response({"relation_tuples": []})
+
     async def memberships(request: web.Request) -> web.Response:
         return web.json_response({"circles": [{
             "circle_id": CIRCLE, "observed_ms": int(time.time() * 1000),
@@ -48,6 +53,7 @@ def _boundary() -> web.Application:
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/{id}", absent)
     app.router.add_post("/relation-tuples/batch/check", denied)
+    app.router.add_get("/relation-tuples", no_entries)
     app.router.add_get("/memberships", memberships)
     return app
 
@@ -84,6 +90,8 @@ async def test_the_composed_agent_records_the_circles_it_reads(
         engine = wired.database.engine
         try:
             assert await wired.access.life360_memberships() == ()  # read, nobody bound
+            # Nobody listed the server's channels here: only Nora's own record would do.
+            assert await wired.managed.services.topology.rooms_known() is record
             async with engine.connect() as conn:
                 rows = await conn.execute(sa.text(
                     "SELECT b.content FROM config_revision r JOIN revision_blob b "

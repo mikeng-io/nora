@@ -17,10 +17,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
+    INTENTION_STOP,
     INTENTION_VERDICT,
     LESSON_TALLY,
     NORA_ACT,
     NORA_ACT_OUTCOME,
+    NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
@@ -203,20 +205,26 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
 
 
 async def open_anchor_ids(
-    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...],
+    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
+    roomless: bool = True, with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """A unit's open intentions and its situations not closed at `at` that a member could be
-    shown: roomless or from `rooms`, never internal. By id, each kind capped on its own."""
+    shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
+    `with_event` leaves only the intentions that hold one, before the cap."""
     i, c = INTENTION.c, CLAIM.c
+    no_room = sa.true() if roomless else sa.false()
     shown = ("external", "location")
     intentions = sa.select(i.id).where(
         i.unit == unit, i.state == "open", i.exposure.in_(shown),
-        i.origin_room.is_(None) | i.origin_room.in_(rooms),
+        (no_room & i.origin_room.is_(None)) | i.origin_room.in_(rooms),
     ).order_by(i.id)
+    if with_event:
+        holding = intentions.where(i.event.is_not(None)).limit(cap)
+        return tuple(await conn.scalars(holding)), ()
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
         c.valid_to.is_(None) | (c.valid_to > at),
-        c.origin_room.is_(None) | c.origin_room.in_(rooms),
+        (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
@@ -286,6 +294,40 @@ async def deed_ids_serving(
         ).order_by(at.desc(), d.graph_id).limit(cap),
     )
     return tuple((str(key), str(intention)) for key, intention in rows)
+
+
+async def stop_ids(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
+) -> dict[str, str]:
+    """The stop that ended each of `intentions`, by the stop's graph id: an intention ends once,
+    so it has one at the most."""
+    s = INTENTION_STOP.c
+    rows = await conn.execute(sa.select(s.graph_id, s.intention_id).where(
+        s.unit == unit, s.intention_id.in_(intentions), s.state == "live",
+    ))
+    return {str(key): str(intention) for key, intention in rows}
+async def change_askers(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
+) -> dict[str, str]:
+    """Who called the pass that wrote each of these revisions, where the revision cites that
+    message; no message leaves. A matter that ended after its revision names nobody: what closed
+    it does not say who asked."""
+    e, i, m, o = EDGE.c, INTENTION.c, MESSAGES.c, NORA_PASS_OUTPUT.c
+    rows = await conn.execute(
+        sa.select(i.id, m.person_id).select_from(
+            INTENTION
+            .join(NORA_PASS_OUTPUT, (o.unit == i.unit) & (o["pass"] == i["pass"])
+                  & (o.output_kind == "started"))
+            .join(MESSAGES, (m.unit == i.unit) & (m.graph_id == o.content["by"].astext))
+            .join(EDGE, (e.unit == i.unit) & (e.src_id == i.id) & (e.dst_id == m.graph_id)
+                  & (e.type == "cites") & (e.state == "live")),
+        ).where(
+            i.unit == unit, i.id.in_(intentions), i.replaces.is_not(None),
+            i.occasion == "called", i.ended_at.is_(None) | (i.ended_at <= i.asserted_at),
+            m.is_nora == 0, m.person_id.is_not(None), graph_visible(MESSAGES),
+        ),
+    )
+    return {str(intention): str(person) for intention, person in rows}
 
 
 async def settled_candidates(

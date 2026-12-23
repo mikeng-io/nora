@@ -191,16 +191,18 @@ async def test_whoever_manages_only_a_room_that_was_never_listed_gets_the_lesser
     """The door never lists a server's channels, so «nobody can tell» would hold for everyone."""
     world = World(tmp_path)
     world.directory.failing.add(GUILD)
+    # Nora, who has listed them, over the same stores: only she can put the grant in force.
+    nora = World(tmp_path, bindings=world.bindings, sessions=world.sessions,
+                 statements=world.statements, grants=world.grants)
     for person in ("roomadmin", "viewer"):
-        await world.person(person, person.title())
-    await world.add(_allow("roomadmin", Action.MANAGE_GRANTS, HALL))
+        await nora.person(person, person.title())
+    await nora.add(_allow("roomadmin", Action.MANAGE_GRANTS, HALL))
     async with _opened(world, clean_pg_url, aiohttp_client, example_config) as door:
         await _recorded(door)
         status, body = await door.get(HEALTH, "roomadmin")
         assert (status, json.loads(body)["outcome"]) == (200, "ok")
         assert (status, body) == await door.get(HEALTH, "viewer")
         world.directory.failing.clear()
-        await world.authority.publish()
         assert await door.get(HEALTH, "roomadmin") != (status, body), "it is listed now"
 
 

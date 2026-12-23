@@ -21,6 +21,8 @@ from nora.memory.domain.query_engine import (
 
 T = TypeVar("T")
 
+NORA = "nora"
+
 _REASONING = frozenset({"told", "deduced", "induced", "abduced"})
 _ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
 
@@ -38,9 +40,10 @@ async def read_twice(
     graph: MemberGraph, guard: ReleaseGuard, viewer_access: MemberAccess, seconds: float,
     budget: GraphReadBudget, viewer: str, unit: str,
     work: Callable[[MemberRead], Awaitable[T]], names: Callable[[T], Iterable[str]],
+    also: Callable[[T], Awaitable[None]] | None = None,
 ) -> tuple[T, Mapping[str, ActivePerson]]:
-    """Run `work` in one snapshot, then look up names and ask access again, after it; access
-    that changed in between makes the read unavailable."""
+    """Run `work` in one snapshot, then look up names, and what `also` looks up, and ask access
+    again, after it; access that changed in between makes the read unavailable."""
     time = GraphReadTime(guard.read_clock())
     async with asyncio.timeout(seconds):
         async with graph.open_member(unit, viewer, time, budget) as read:
@@ -48,6 +51,8 @@ async def read_twice(
                 raise NotVisible
             result = await work(read)
         people = await guard.active_people(names(result))
+        if also is not None:
+            await also(result)
         after = await viewer_access(viewer)
     if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
         raise Unsettled
@@ -88,6 +93,24 @@ def row_identities(row: GraphRow) -> Iterable[str]:
 def row_people(row: GraphRow, people: Mapping[str, ActivePerson]) -> tuple[ActivePerson, ...]:
     found = (people[p] for p in row_identities(row) if p in people)
     return tuple({person.id: person for person in found}.values())
+
+
+def owed_to(row: GraphRow, people: Mapping[str, ActivePerson]) -> str | None:
+    """Whom an intention is owed to: a person's id or `nora`; None when they cannot be named."""
+    raw = _owed(row)
+    return raw if raw == NORA else people[raw].id if raw in people else None
+
+
+def _owed(row: GraphRow) -> str:
+    raw = (row.image or {}).get("owed_to") if row.kind == "intention" else None
+    return raw if isinstance(raw, str) else ""
+
+
+def named_people(row: GraphRow) -> Iterable[str]:
+    """Everyone a row's shape names: `row_identities`, and whom an intention is owed to."""
+    yield from row_identities(row)
+    if (raw := _owed(row)) and raw != NORA:
+        yield raw
 
 
 def reasoning(row: GraphRow) -> str | None:

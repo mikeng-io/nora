@@ -14,7 +14,7 @@ from nora.config import PresenceConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.infra.life360 import Life360Client, ReadStatus
-from nora.infra.sql import create_sql_engine, run_migrations
+from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_FIXES
@@ -40,7 +40,6 @@ def _row(member=MEMBER, ts=NOW):
 
 @pytest.fixture
 async def case(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     bindings, registry = SqlBindingStore(engine), FakeIdentityRegistry()
     ident = Identifier("life360", "member_id", MEMBER)
@@ -339,7 +338,6 @@ async def test_managed_health_does_not_report_unknown_or_failed_collection_as_em
         assert (await response.json())["circles"][0]["observed_members"] is None
 
 
-@pytest.mark.fresh_database
 async def test_managed_sql_write_failure_invalidates_health_without_logging_private_sql(
     case, caplog,
 ):

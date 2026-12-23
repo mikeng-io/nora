@@ -557,6 +557,32 @@ These use the existing queue gauges and inspection counter, not stream length
 or metrics-endpoint health as a proxy for completed work. Read the retained
 work/action before retrying; an uncertain action may already have taken effect.
 
+**A queue entry Nora can never record is set aside.** Its platform goes on; the entry is
+retained work without an event, so the rule above pages. `system` health counts it as
+`set_aside` on its platform, and the log line `set_aside` has its reason. Its bytes are a
+message: never print them into a log or a ticket.
+
+```bash
+docker compose exec -T db psql -U nora -d nora -c "SELECT id, platform, created_at, result,
+  payload->>'stream' AS stream FROM bridge_work WHERE state = 'failed_retained' AND result ? 'set_aside'"
+```
+
+`unknown_version` or `unknown_kind` on many entries means a bridge newer than Nora: deploy
+Nora, then hand them in again, the oldest first. Handing in puts the same bytes at the end of
+the stream, so she answers them as a message that arrives now; then close the row, which ends
+the page and keeps the evidence. A hand-in that fails leaves the row open: `-e` makes
+`redis-cli` fail when Redis answers with an error.
+
+```bash
+set -o pipefail
+docker compose exec -T db psql -U nora -d nora -Atc \
+  "SELECT payload->'fields'->0->>1 FROM bridge_work WHERE id = $ID" | base64 -d |
+  docker compose exec -T redis sh -c 'REDISCLI_AUTH="$NORA_REDIS_PRODUCER_PASSWORD" \
+    redis-cli -e --user nq-producer -x XADD "$1" "*" e' sh "$STREAM" &&
+docker compose exec -T db psql -U nora -d nora -c \
+  "UPDATE bridge_work SET state = 'cancelled' WHERE id = $ID AND state = 'failed_retained'"
+```
+
 SigNoz deployment identity comes from each bridge image's baked
 `OTEL_SERVICE_VERSION`; reused images retain their own build version. The
 backend's private `NORA_DEPLOYMENT_ENVIRONMENT` names the deployment environment
@@ -757,9 +783,10 @@ neither writes to the daemon, and both work with the Nora container **stopped**
 — the 3am path is docker, an editor and these. Neither needs
 `OMNIROUTE_API_KEY`; listing group ids has nothing to do with the LLM.
 
-`nora persons recognise <person id>` writes: it turns face recognition on again for one person who
-turned it off in chat and has asked for it back. It is refused where people sign in, because there
-only they may do it, under You. What was learned of them before stays erased.
+`nora persons recognise <person id>` writes: it says yes to face recognition for one person who has
+asked for it, also after they had turned it off. Run it only when they asked: without a yes nobody is
+learned or named. It is refused where people sign in, because there only they may say yes, under You.
+What was learned of somebody before they turned it off stays erased.
 
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose

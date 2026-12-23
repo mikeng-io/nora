@@ -1,13 +1,17 @@
-// Where people are comes from the read of positions and nothing else. The week says how a day went, and
-// it is only followed up to what this read supports: past it, someone was last seen and is nowhere.
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import type { LngLat } from "../api/proposed";
-import { q } from "../api/queries";
+// Where people are comes from the read of positions and nothing else. The record of a day says how it went,
+// and it is only followed up to what this read supports: past it, someone was last seen and is nowhere.
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Schemas } from "../api/client";
+import type { LngLat, Person } from "../api/proposed";
+import { DAYS, q } from "../api/queries";
 import { nowMs, pace } from "../now";
+import { nameOf } from "../shell/people";
 import { store } from "../shell/store";
-import { startOf } from "./moment";
-import { FIX, liveAt, placeAt, type Heard, type Live, type Track } from "./movement";
+import { still } from "../thread/pace";
+import { dateOf, startOf } from "./moment";
+import { placeAt, point, type Heard, type Live, type Track } from "./movement";
+import { amid, playing, start, step, take, usually, type Play } from "./play";
 
 type Signal = {
   /** Since when nobody's position could be read. */
@@ -15,44 +19,94 @@ type Signal = {
   /** The newest position of each person who shares; one marked stale is the last there is. */
   heard: ReadonlyMap<string, Heard>;
   /** What each person's sharing is. Null until the first answer. */
-  sharing: ReadonlyMap<string, "sharing" | "not_sharing" | "unavailable"> | null;
+  sharing: ReadonlyMap<string, Sharing> | null;
+  /** Whether that answer names everyone there is. */
+  complete: boolean;
 };
-const QUIET: Signal = { down: null, heard: new Map(), sharing: null };
+type Sharing = "sharing" | "not_sharing" | "unavailable";
+const QUIET: Signal = { down: null, heard: new Map(), sharing: null, complete: true };
 export const signal = store(QUIET);
 
-/** Three positions missed in a row: what was last heard no longer says where anyone is. */
-const LATE = 3 * FIX;
+/** How often positions are asked for, whether or not Nora has told of a new one. */
+const ASK = 30_000;
+/** Three answers missed in a row: what was last heard no longer says where anyone is. */
+const LATE = 3 * ASK;
 /** The sample's clock runs fast; a busy page is still given this long to hear. */
 const LEAST = 10_000;
-/** How long after a position nothing new is remarkable. */
+/** How long after an answer nothing new is remarkable. */
 export const patience = () => Math.max(LATE, LEAST * pace());
 
-/** Asks as often as a position can arrive. Mounted once, beside every page. */
+/** The newest position of somebody who shares, with the stay it is in. That read says once for everyone that a stay could not be told. */
+function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
+  if (sharing !== "sharing" || !position) return null;
+  const stay = since ? { since: Date.parse(since), place: place?.id ?? null, name: place?.name ?? null } : from.failed?.includes("presence.stays") ? undefined : null;
+  return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, stay };
+}
+
+export type Sharer = { person: Person; newest: Heard | null };
+/** Everyone in the read of positions, with what their sharing is and a word for a name that Nora cannot tell. Null until the first answer. */
+export function usePeople() {
+  const { data, error, isPending } = useQuery(q.positions);
+  const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): Sharer & { sharing: Sharing } => ({ person: { id: p.person.id, name: nameOf(p.person) }, sharing: p.sharing, newest: newestOf(p, data) })) : null, [data]);
+  return { people, error, isPending, complete: data?.payload?.complete !== false };
+}
+
+/** Asks for positions. Mounted once, beside every page. */
 export function useSignalRead() {
-  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => FIX / pace() });
+  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => ASK / pace() });
   const late = useLate(dataUpdatedAt);
   // While a first answer is asked for again, the last failure still stands.
   const failed = isError || (!data && errorUpdateCount > 0);
-  const before = useRef<ReadonlyMap<string, Heard>>(new Map());
   useEffect(() => {
     const items = data?.payload?.items ?? [];
-    const heard = new Map(items.flatMap((p) => {
-      if (p.sharing !== "sharing" || !p.position) return [];
-      const { latitude, longitude } = p.position.coordinate;
-      const newest = { at: Date.parse(p.position.taken_at), place: [longitude, latitude] as LngLat };
-      const last = before.current.get(p.person.id);
-      // The picture sets out from the position before, unless a stretch between them went unseen.
-      const way = last?.at === newest.at ? { from: last.from, since: last.since } : { from: last && newest.at - last.at <= 2 * FIX ? { at: last.at, place: last.place } : newest, since: nowMs() };
-      return [[p.person.id, { ...newest, stale: p.position.stale, ...way }] as const];
-    }));
-    before.current = heard;
     signal.set({
       down: failed || late ? (data ? Date.parse(data.when) : nowMs()) : null,
-      heard,
+      heard: new Map(items.flatMap((p) => { const newest = newestOf(p, data!); return newest ? [[p.person.id, newest] as const] : []; })),
       sharing: data ? new Map(items.map((p) => [p.person.id, p.sharing])) : null,
+      complete: data?.payload?.complete !== false,
     });
   }, [data, failed, late]);
   useEffect(() => () => signal.set(QUIET), []);
+  useDaysAgain(data);
+}
+
+/**
+ * No notice is sent for the record of a day, so today's is read again once somebody has been heard anew. A day
+ * gone by stays as it is, unless somebody began or ended sharing: then they are on all of them, or on none.
+ */
+function useDaysAgain(data: Schemas["positions.list"] | undefined) {
+  const client = useQueryClient(), was = useRef<[string, string] | null>(null);
+  const again = useMemo(() => daysAgain(client), [client]);
+  useEffect(() => again.end, [again]);
+  useEffect(() => {
+    if (!data) return;
+    const items = (data.payload?.items ?? []).filter((p) => p.sharing === "sharing");
+    const now: [string, string] = [items.map((p) => p.person.id).sort().join(), items.map((p) => p.position?.taken_at).join()];
+    const [who, when] = was.current ?? now;
+    was.current = now;
+    if (who !== now[0]) again.read(DAYS);
+    else if (when !== now[1]) again.read([...DAYS, dateOf(0)]);
+  }, [data, again]);
+}
+
+/** Every line of the day comes with each read, and the record runs an hour behind anyway. */
+const GAP = 60_000;
+/** Reads days again: at once, and then no more than once in a while. What changes meanwhile waits for the next time and is never let go of. */
+export function daysAgain(client: QueryClient) {
+  let last = -Infinity, owed: string[] | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => { timer ??= setTimeout(go, Math.max(0, last + GAP / pace() - Date.now())); };
+  const go = () => {
+    const queryKey = owed!;
+    [timer, last] = [undefined, Date.now()];
+    // A read that is going on would be cancelled by another, and may have been answered before the change: it is left to end, and made once more later.
+    if (client.isFetching({ queryKey, type: "active" })) return soon();
+    owed = null;
+    void client.invalidateQueries({ queryKey });
+  };
+  return {
+    read(queryKey: string[]) { owed = owed === DAYS ? DAYS : queryKey; soon(); },
+    end() { clearTimeout(timer); timer = undefined; },
+  };
 }
 
 /** Whether too long has passed since a read answered, for whatever reason: with no network it fails without an error. */
@@ -90,15 +144,29 @@ export function lostSince(person: string): number | null {
 
 /** Whether everyone who shares can be put somewhere at a moment, so that nobody else being there can be said. */
 export function allPlaced(ms: number): boolean {
-  const { sharing } = signal.get();
-  return !!sharing && [...sharing].every(([person, how]) => how === "not_sharing" || (how === "sharing" && placed(person, ms)));
+  const { sharing, complete } = signal.get();
+  return !!sharing && complete && [...sharing].every(([person, how]) => how === "not_sharing" || (how === "sharing" && placed(person, ms)));
 }
 
-/** Where to draw someone now: resting at their last position once their signal has gone, and nowhere without one. */
+/** What is played of each person, for every page alike, and how old a position had become when the next was there, the last times that somebody moved. */
+const plays = new Map<string, Play>();
+let waits: number[] = [];
+const LEARNED = 12;
+// Of whoever shares no more nothing is kept.
+signal.subscribe(() => { for (const id of plays.keys()) if (!signal.get().heard.has(id)) plays.delete(id); });
+/** So many metres are more than a position wavers. */
+const MOVED = 40;
+
+/** Where to draw someone now: on their way to their newest position, or at it where nothing is to move or their signal has gone. Nowhere without one. */
 export function whereNow(track: Track, now: number): Live | null {
-  const { down, heard } = signal.get();
-  const last = heard.get(track.person.id);
-  return down === null && last ? liveAt(track, now, last) : null;
+  const { down, heard } = signal.get(), id = track.person.id, last = heard.get(id);
+  if (down !== null || !last) return null;
+  if (last.stale || still()) return (plays.delete(id), { at: last.place, moment: last.at, ahead: null });
+  const was = plays.get(id) ?? start(last, now), next = take(was, last, now), { run } = next.way;
+  if (next !== was && run.length > 1 && run.at(-1)! - run.at(-2)! > MOVED) waits = [...waits, now - was.way.at.at(-1)!].slice(-LEARNED);
+  const play = step(next, now, amid(next, plays.values(), usually(waits)));
+  plays.set(id, play);
+  return playing(play);
 }
 
 /** Where someone was at a moment, as far as it is known. */

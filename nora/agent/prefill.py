@@ -11,6 +11,7 @@ from typing import Any
 from nora.domain.composed import Composed, compose_body, legacy_composed
 from nora.domain.identity import room_handle, sender_handle
 
+from ..domain.asked_about import AskedAbout
 from ..domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -24,6 +25,7 @@ from ..domain.computer_context import ComputerView
 from ..domain.context_data import RoomLine
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
+    ABOUT_MISSING,
     CLOSING_LINE,
     SPOKEN_TURN,
     TAG_HEADER,
@@ -32,7 +34,7 @@ from ..domain.framing import (
 )
 from ..domain.lineage import room_key
 from ..domain.models import TagContext, TranscriptRow
-from ..domain.prompt import contains_source_span, escape, event_time
+from ..domain.prompt import contains_source_span, escape, event_time, evidence_time
 from ..domain.quote_window import first_by_ts
 from ..domain.self_presence import KnownRoom, Presence
 from ..language.catalogue_render import render_tool_catalogue
@@ -41,6 +43,7 @@ from ..language.context_render import render_reads, render_rooms, transcript_leg
 from ..language.documents_render import render_documents
 from ..language.presence_render import render_presence
 from ..language.subagents_render import render_subagents
+from ..memory import graph_handles
 from .clock import local_now, state_time
 from .egress import mask_coordinates
 
@@ -271,6 +274,29 @@ def _replying_to_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
     )
 
 
+def _asked_about_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
+    """What the person had open, as code resolved it; one that did not resolve says only why."""
+    about, found = ctx.message.about, ctx.asked_about or AskedAbout(missing="unread")
+    if about is None:
+        return None
+    if found.missing is not None:
+        return ContextBlock(
+            name="asked_about", attrs=(("kind", about.kind), ("status", "unavailable"),
+                                       ("why", ABOUT_MISSING[found.missing])),
+            body=compose_body(""), when_empty="self_close")
+    record = (graph_handles({found.graph_id})[found.graph_id] if found.graph_id is not None
+              else about.id)
+    attrs = (
+        ("kind", about.kind), ("record", record), ("form", found.form), ("state", found.state),
+        ("by", found.by), ("owed_to", found.owed_to), ("subject", " ".join(found.subjects) or None),
+        ("at", evidence_time(found.at, now) if found.at else None),
+        ("due", evidence_time(found.due_at, now) if found.due_at else None),
+    )
+    return ContextBlock(
+        name="asked_about", attrs=tuple((k, v) for k, v in attrs if v is not None),
+        body=compose_body(escape(render_file_links(found.text or ""))), when_empty="self_close")
+
+
 def _tag_block(ctx: TagContext, now: datetime, quote: str = "") -> ContextBlock:
     tagger = ctx.tagger
     # Tags and proactive events share this block. Its contents do not establish a
@@ -316,6 +342,7 @@ def engagement_floor(
         _presence_block(ctx),
         _transcript_block(ctx, display_name, now, context_window, due=due),
         _replying_to_block(ctx, now) if not proactive_event else None,
+        _asked_about_block(ctx, now) if not proactive_event else None,
         _spoken_turn_block(ctx) if not proactive_event else None,
         ContextBlock("clock", compose_body(clock)),
         None if due else _tag_block(ctx, now),

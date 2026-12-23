@@ -2,9 +2,14 @@ import type { AskedAbout } from "../api/proposed";
 import { store } from "../shell/store";
 import { ownStorage, point, unsent } from "./unsent";
 
-/** Where the conversation has a place beside the page. On anything narrower it lies over it. */
+/** Where the menu stands beside the page with its words, and the conversation with it. On anything narrower that lies over the page. */
 export const WIDE = "(min-width: 1100px)";
-const beside = matchMedia(WIDE), roomy = matchMedia("(min-width: 1440px)");
+const wide = matchMedia(WIDE), roomy = matchMedia("(min-width: 1440px)");
+/** What the map takes: its list, its days and its controls share what the menu and the conversation leave. */
+const mapped = matchMedia("(min-width: 1280px)");
+let onMap = false;
+/** Whether the conversation has a place beside the page that is open. */
+export const beside = store(wide.matches);
 const KEPT = "talk", shown = store(false);
 
 /** Whether the conversation is open, what it was opened about, and whether she wrote something in it that was not looked at. */
@@ -13,7 +18,7 @@ export const talk = {
     ...shown,
     /** Beside a page it is a choice, which this device keeps for its person. */
     set(open: boolean) {
-      if (beside.matches) ownStorage.setItem(KEPT, open ? "open" : "shut");
+      if (beside.get()) ownStorage.setItem(KEPT, open ? "open" : "shut");
       shown.set(open);
     },
   },
@@ -23,12 +28,26 @@ export const talk = {
 };
 
 // A window that changes its shape closes what no longer fits beside the page, before it is drawn over it, and opens nothing.
-beside.addEventListener("change", () => { if (!beside.matches) shown.set(false); });
+const fit = () => {
+  const fits = (onMap ? mapped : wide).matches;
+  if (fits === beside.get()) return;
+  beside.set(fits);
+  if (!fits) shown.set(false);
+};
+for (const width of [wide, mapped]) width.addEventListener("change", fit);
+
+/** Whether the page that opens is the map. Where only the page before had room for it, it closes, and is as it was left once another has. */
+export function besideMap(map: boolean) {
+  const fitted = beside.get();
+  onMap = map;
+  fit();
+  if (beside.get() && !fitted) asLeft();
+}
 
 /** As its person left it on this device, and until they choose, open only where there is plenty of room. It never begins over a page. */
 export function asLeft() {
   const kept = ownStorage.getItem(KEPT);
-  shown.set(beside.matches && (kept ? kept === "open" : roomy.matches));
+  shown.set(beside.get() && (kept ? kept === "open" : roomy.matches));
 }
 
 /** Opens it with the cursor where one writes. */
@@ -37,8 +56,8 @@ export function toTalk() {
   requestAnimationFrame(() => document.getElementById("say")?.focus({ preventScroll: true }));
 }
 
-/** Only a page that `refers` may offer to ask about something: its name is Nora's, and never becomes the person's own words. */
+/** The name of what is asked about is Nora's, and never becomes the person's own words. About nothing, it leaves what is being typed as it is. */
 export function askAbout(about: AskedAbout | null) {
-  talk.about.set(about);
+  if (about || !unsent.get().draft.trim()) talk.about.set(about);
   toTalk();
 }

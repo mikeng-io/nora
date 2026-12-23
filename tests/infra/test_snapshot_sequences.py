@@ -7,7 +7,6 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.snapshot_at import _reset_sequences
 
 
-@pytest.mark.fresh_database
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("table_name", "column_name", "rows"), [
     ("sequence_reset", "id", [41, 64]),

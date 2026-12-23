@@ -1,30 +1,27 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
-import { Switch } from "glisse";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SegmentedControl } from "glisse";
+import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
-import { refers } from "../api/messages";
-import { acted, api, type Schemas } from "../api/client";
-import { sampled } from "../api/demo";
-import { proposed } from "../api/proposed";
+import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { askAbout, talk } from "../conversation/state";
-import { discard, holdsText, unsent } from "../conversation/unsent";
-import { Brand } from "../gate/Brand";
-import { listed, parts, t, type MessageKey } from "../i18n";
-import { useAct } from "../shell/act";
+import { parts, t, type MessageKey } from "../i18n";
 import { Spool } from "../shell/icons";
-import { Pane, Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
-import { Avatar, nameOf, platformName } from "../shell/people";
-import { signedOut } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { Avatar, nameOf } from "../shell/people";
+import { useUnits } from "../threads/data";
+import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
+import { Control } from "./Control";
+import { settle, useActHere } from "./keyboard";
 import { Portrait } from "./Portrait";
+import { VIEWS, type View } from "./views";
 
 type Claim = Schemas["ClaimItem"];
 
@@ -39,28 +36,55 @@ const GROUPS: { how: "told" | "worked" | "guess"; mark: ReactNode; title: Messag
 const BELIEFS = 9;
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
-export function YouPage() {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+export function YouPage({ view, show }: { view: View; show: (view: View) => void }) {
   return (
     <div className="in wide">
       <Portrait />
-      <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
-      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
-      <div className="panes">
-        <Choices />
-        <Accounts />
-        <Devices />
-        <Passkeys />
-        <Clients />
+      <div className="sides">
+        <SegmentedControl aria-label={t("you.views")} value={view} onValueChange={(v) => show(v as View)} items={VIEWS.map((v) => ({ value: v, label: t(`you.view.${v}`) }))} />
       </div>
+      {/* The one that is not shown goes on watching what it holds: what nobody watches is let go of at the first notice of a loss, with what was said about it. */}
+      <div className="believed" hidden={view !== "beliefs"}><Believed /></div>
+      <div hidden={view !== "control"}><Control /></div>
       <div className="more">
         <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
       </div>
     </div>
   );
 }
+
+function Believed() {
+  const { units, again, answered, complete, error } = useUnits();
+  /** The groups in which she believes nothing. Only where that is all of them the page is empty. */
+  const [bare, setBare] = useState<ReadonlySet<string>>(new Set());
+  const tell = useCallback((unit: string, none: boolean) => setBare((was) => (was.has(unit) === none ? was : new Set(none ? [...was, unit] : [...was].filter((u) => u !== unit)))), []);
+  const empty = (answered || again) && complete && units.every((u) => bare.has(u.id));
+  return (
+    <>
+      <ReadNotice error={error} what={t("read.beliefs")} />
+      {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      {empty && <Unknown />}
+      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? u.rooms.join(" · ") : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
+      {answered && !complete && <p className="small soft">{t("read.partly")}</p>}
+    </>
+  );
+}
+
+/** How a belief of each kind is tied, as in the graph: whole, with a hole, and an open loop. */
+const TIED = [<circle key="told" cx="20" cy="20" r="11" />, <circle key="worked" className="holed" cx="20" cy="20" r="8.5" />, <path key="guess" className="loop" d="M0 20C10 20 12 24 18 27 27 31 32 22 27 15 21 8 11 12 12 20 13 28 26 28 40 20" />];
+
+/** Nora believes nothing about them yet: how she comes to, and the three kinds of it that will stand here. */
+const Unknown = () => (
+  <First of="you" title="you.noBeliefs">
+    <p className="soft">{t("you.noBeliefsBrings")}</p>
+    <ol className="kinds-to-come">{GROUPS.map((g, i) => (
+      <li key={g.how}>
+        <svg viewBox="0 0 40 40" aria-hidden="true">{TIED[i]}</svg>
+        <h3>{t(g.title)}</h3><p className="small soft">{t(g.note)}</p>
+      </li>
+    ))}<li className="tie" aria-hidden="true" /></ol>
+  </First>
+);
 
 type Claims = Schemas["claims.list"];
 /** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
@@ -75,23 +99,21 @@ function withKept(said: Claims, kept: Kept): Claims {
   return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
 }
 
-/** Gives the keyboard a place where what it was on is gone. The window that asked for proof takes it along, so that one closes first. */
-function settle(next: HTMLElement | null | undefined) {
-  const give = () => { if (document.activeElement === document.body) next?.focus({ preventScroll: true }); };
-  const window = document.querySelector("dialog[open]");
-  if (window) window.addEventListener("close", () => setTimeout(give), { once: true });
-  else give();
-}
-
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
-function Beliefs({ unit, named }: { unit: string; named: string | null }) {
+function Beliefs({ unit, named, none, tell }: { unit: string; named: string | null; none: ReactNode; /** Says whether there is nothing here, what the page kept included. */ tell: (unit: string, none: boolean) => void }) {
   const [kept, setKept] = useState<Kept>(new Map());
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
-  const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
+  // Once Nora's list was let go of, what the page kept of it goes too.
+  const gone = claims.data === undefined;
+  useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
+  const list = claims.data?.payload, bare = !gone && !list?.items.length && list?.complete !== false;
+  useLayoutEffect(() => tell(unit, bare), [tell, unit, bare]);
+  /** Only a try that begins puts one there, so an answer brings back nothing that was let go of meanwhile. */
+  const keep = (claim: Claim, wrong: boolean | null, begins: boolean) => setKept((was) => !begins && !was.has(claim.id) ? was : new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={none}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>
@@ -100,7 +122,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
             <ul className="slips">{held.map((c) => (
-              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong) => keep(c, wrong)} />
+              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong, begins = false) => keep(c, wrong, begins)} />
             ))}</ul>
           </section>
         );
@@ -110,25 +132,24 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
 }
 
 /** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
-function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null) => void }) {
+function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
-  const { act, busy, failure } = useAct();
+  const { act, busy, failure } = useActHere(), said = useId();
   const client = useQueryClient(), slip = useRef<HTMLLIElement>(null), last = useRef<HTMLButtonElement>(null);
-  /** A try that got no answer may have been carried out, so the next one is the same operation. */
-  const unheard = useRef<{ dispute?: string; forget?: string }>({});
+  /** What got no answer may have been carried out. */
+  const unheard = useRef(new Set<string>());
   const tell = async (kind: "dispute" | "forget") => {
-    const id = unheard.current[kind] ?? crypto.randomUUID();
     let answer = "unavailable";
     // Nora may hide it before her answer is here.
-    keep(wrong);
+    keep(wrong, true);
     const done = await act(async (person) => {
-      const told = await withProof(() => acted(api.POST("/v1/intake/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind, unit: claim.unit, subject: claim.id } })));
+      const told = await withProof(() => submit("/v1/intake/operations", person, { kind, unit: claim.unit, subject: claim.id }));
       answer = told.outcome;
       return told;
     });
-    if (answer === "unavailable") unheard.current[kind] = id;
-    else if (answer === "complete" || answer === "rejected") delete unheard.current[kind];
+    if (answer === "unavailable") unheard.current.add(kind);
+    else if (answer === "complete" || answer === "rejected") unheard.current.delete(kind);
     if (done) {
       const slips = [...document.querySelectorAll(".slip")], at = slips.indexOf(slip.current!);
       const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
@@ -139,12 +160,12 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
       if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
-    } else keep(wrong || Object.keys(unheard.current).length ? wrong : null);
+    } else keep(wrong || unheard.current.size ? wrong : null);
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
     <li className="slip" ref={slip}>
-      <p className={wrong ? "belief gone" : "belief"}>{claim.text}</p>
+      <p className={wrong ? "belief gone" : "belief"} id={said}>{claim.text}</p>
       <div role="status">
         <div className="whence small soft swap" key={String(wrong)}>
           {wrong ? t("you.disputed") : (
@@ -170,7 +191,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
               </li>
             ))}
           </ul>
-          {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+          {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text! })}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("you.askWhy")}
           </button>}
@@ -179,183 +200,18 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
       {forgetting && <p className="small soft">{t("you.forgetNote")}</p>}
       {failure}
       <div className="r">
-        <button className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
+        <button aria-describedby={said} className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
         <span className="sp" />
-        {!wrong && !forgetting && <button className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
+        {!wrong && !forgetting && <button aria-describedby={said} className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
         {forgetting ? (
           <>
-            <button className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
-            <button className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
+            <button aria-describedby={said} className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
+            <button aria-describedby={said} className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
           </>
         ) : (
-          <button ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+          <button aria-describedby={said} ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
         )}
       </div>
     </li>
-  );
-}
-
-function Choices() {
-  const choices = useQuery(q.choices);
-  const { act, busy, failure } = useAct();
-  return (
-    <Pane title={t("you.choices")}>
-      <Held read={choices} what={t("read.choices")}>
-        {({ social_reading: on }) => (
-          <>
-            <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t("you.socialNote")}>
-              <Switch aria-labelledby="c-social" checked={on} disabled={busy} onCheckedChange={(to) => void act(() => proposed.setSocialReading(to))} />
-            </Row>
-            {failure}
-          </>
-        )}
-      </Held>
-      <Recognition />
-    </Pane>
-  );
-}
-
-/** Whether Nora names you in pictures. Turning it off deletes what she learned of your face, so it is asked once more; turning it on needs proof that it is you. */
-function Recognition() {
-  const recognition = useQuery(q.recognition), client = useQueryClient();
-  const [asked, setAsked] = useState(false);
-  const { act, busy, failure } = useAct();
-  // The switch cannot hold the focus while the question stands, so the question takes it and gives it back.
-  const lever = useRef<HTMLButtonElement>(null), leave = useRef<HTMLButtonElement>(null), owed = useRef(false);
-  useEffect(() => {
-    if (asked) { owed.current = true; leave.current?.focus(); }
-    else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
-  }, [asked, busy]);
-  const turn = async (to: "on" | "off") => {
-    const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
-    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
-    setAsked(false);
-    // Nora said it is done, so that stands even when she cannot be read right after.
-    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
-    await client.invalidateQueries({ queryKey: q.recognition.queryKey });
-  };
-  return (
-    <Held read={recognition} what={t("read.recognition")}>
-      {({ state }) => (
-        <>
-          <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")} line={t(`you.recognition.${state}`)}>
-            {state !== "not_started" && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
-          </Row>
-          {asked && (
-            <div className="leave swap" role="alert">
-              <p className="small">{t("you.recognition.offNote")}</p>
-              <div>
-                <button className="b bad sm" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</button>
-                <button ref={leave} className="b q sm" disabled={busy} onClick={() => setAsked(false)}>{t("you.recognition.leave")}</button>
-              </div>
-            </div>
-          )}
-          {failure}
-        </>
-      )}
-    </Held>
-  );
-}
-
-function Accounts() {
-  const accounts = useQuery(q.accounts);
-  return (
-    <Pane title={t("you.accounts")} note={t("you.accountsNote")}>
-      <Held read={accounts} what={t("read.accounts")}>{({ items }) => items.map((a) => <Row key={a.id} mark={<Brand of={a.platform} />} name={platformName(a.platform)} line={a.label ?? ""} />)}</Held>
-    </Pane>
-  );
-}
-
-function Devices() {
-  const sessions = useQuery(q.sessions);
-  const [ending, setEnding] = useState<string | null>(null);
-  const [warned, setWarned] = useState(false);
-  const { act, busy, failure } = useAct();
-  const own = unsent.use();
-  const written = holdsText(own);
-  const end = async (id: string, here: boolean) => {
-    if (here && written && !warned) return setWarned(true);
-    setEnding(id);
-    const done = await act((person) => acted(api.POST("/v1/management/operations", {
-      params: { header: { "Nora-Person": person } }, body: { id: crypto.randomUUID(), kind: "end_session", subject: id },
-    })));
-    if (!done || !here) return;
-    if (own.who !== null) discard(own.who);
-    signedOut();
-  };
-  return (
-    <Pane title={t("you.devices")}>
-      {failure}
-      <Held read={sessions} what={t("read.devices")}>{({ items }) => items.map((s) => (
-        <div key={s.id}>
-          <Row
-            mark={s.current ? <Smartphone className="i" aria-hidden="true" /> : <Laptop className="i" aria-hidden="true" />} here={s.current}
-            name={s.current ? t("you.thisDevice") : t("you.otherDevice")} line={t(s.method === "code" ? "you.signedInCode" : "you.signedIn", { time: clock(s.opened_at) })}
-          >
-            {!(s.current && warned) && (
-              <button className="b sm" disabled={busy && ending === s.id} onClick={() => void end(s.id, s.current)}>
-                {s.current ? t("you.signOut") : t("you.endSession")}
-              </button>
-            )}
-          </Row>
-          {s.current && warned && (
-            <div className="leave swap" role="alert">
-              <p className="small">{t("you.unsent")}</p>
-              <div>
-                <button className="b bad sm" disabled={busy && ending === s.id} onClick={() => void end(s.id, true)}>{t("you.signOutDiscard")}</button>
-                <button className="b q sm" onClick={() => setWarned(false)}>{t("you.stay")}</button>
-              </div>
-            </div>
-          )}
-        </div>
-      ))}</Held>
-    </Pane>
-  );
-}
-
-/** What a client may read, in words; a kind this list does not know is shown as it came. */
-const KINDS: Record<string, MessageKey> = { graph: "you.kind.graph", files: "you.kind.documents" };
-
-function Clients() {
-  const clients = useQuery(q.clients);
-  const { act, busy, failure } = useAct();
-  return (
-    <Pane title={t("you.clients")} note={t("you.clientsNote")}>
-      {failure}
-      <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{(all) => all.map((c) => (
-        <Row
-          key={c.id} mark={<SquareTerminal className="i" aria-hidden="true" />} name={c.client}
-          line={[t("you.clientKinds", { kinds: listed(c.kinds.map((k) => (KINDS[k] ? t(KINDS[k]) : k))) }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
-        >
-          <button className="b sm" disabled={busy} onClick={() => void act(() => proposed.endClient(c.id))}>{t("you.endClient")}</button>
-        </Row>
-      ))}</Held>
-    </Pane>
-  );
-}
-
-function Passkeys() {
-  const passkeys = useQuery(q.passkeys);
-  const [confirm, setConfirm] = useState<string | null>(null);
-  const { act, busy, failure } = useAct();
-  return (
-    <Pane title={t("you.passkeys")} note={t("you.passkeysNote")}>
-      {failure}
-      <Held read={passkeys} what={t("read.passkeys")} none={t("you.noPasskeys")}>{(all) => all.map((p) => (
-        <Row key={p.id} mark={<KeyRound className="i" aria-hidden="true" />} name={p.label} line={t("you.added", { time: clock(p.added_at) })}>
-          {confirm === p.id ? (
-            <button className="b bad sm" disabled={busy} onClick={() => void act(() => proposed.removePasskey(p.id))}>{t("you.proveAndRemove")}</button>
-          ) : (
-            <button className="b sm" onClick={() => setConfirm(p.id)}>{t("you.remove")}</button>
-          )}
-        </Row>
-      ))}</Held>
-      {sampled && (
-        <button className="b" disabled title={t("you.addPasskeyLater")}>
-          <KeyRound className="i" aria-hidden="true" />
-          {t("you.addPasskey")}
-        </button>
-      )}
-    </Pane>
   );
 }

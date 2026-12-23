@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { ok, page } from "../api/sample/common";
-import { Refused, SignedOut } from "../api/client";
+import { Refused, SignedOut, Unavailable, Unserved } from "../api/client";
 import { healthList, interruptionList } from "../api/sample/health";
 import { nowMs } from "../now";
 import { session } from "../shell/session";
@@ -13,7 +13,7 @@ import { dayLabel, hourMinute } from "../time";
 import { Lamp } from "./Lamp";
 import { Status } from "./Status";
 import StatusPage from "./StatusPage";
-import type { HealthPart, Interruption, Past } from "./vitals";
+import { herState, type HealthPart, type Interruption, type Past } from "./vitals";
 
 const past = vi.hoisted(() => ({ of: (_: string): unknown => null }));
 vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: vi.fn(its.healthList), interruptionList: vi.fn((id: string) => past.of(id)) }; });
@@ -56,16 +56,32 @@ test("it says first what is wrong, all of it, and that all is well only of what 
   const unasked = "Whether her AI model answers is not checked.";
   await show([part("platform.signal"), part("messages")]);
   expect(head()).toEqual(["Every part here works.", unasked]);
+  const cut = "What is written on Signal doesn't reach her, and she can't answer there.";
   await show([part("platform.signal", { state: "unavailable" }), part("messages")]);
-  expect(head()).toEqual(["Signal is down.", `The other part works. ${unasked}`]);
+  expect(head()).toEqual(["Signal is down.", cut, `The other part works. ${unasked}`]);
   await show([part("platform.signal", { state: "unavailable" }), part("social", { state: "degraded" }), part("computer", { state: "unknown" }), part("model"), part("files")]);
-  expect(head()).toEqual(["Signal is down.", "Social reading is slow. Her computer can't be checked. The other 2 parts work."]);
+  expect(head()).toEqual(["Signal is down.", cut, "Social reading is slow. Her computer can't be checked. The other 2 parts work."]);
   await show([part("model", { state: "unknown" })]);
-  expect(head()).toEqual(["Her AI model can't be checked.", ""]);
+  expect(head()).toEqual(["Her AI model can't be checked.", "Nobody can say whether it works.", ""]);
+  // What several faults mean stands beside each of them.
   await show([part("platform.signal", { state: "unavailable" }), part("platform.whatsapp", { state: "unavailable" }), part("model", { state: "unavailable" }), part("files")]);
-  expect(head()[0]).toBe("Signal, WhatsApp, and her AI model are down.");
+  expect(head()).toEqual(["Signal, WhatsApp, and her AI model are down.", "The other part works."]);
   await show([part("platform.signal", { state: "unknown" }), part("model", { state: "unknown" })]);
   expect(head()).toEqual(["Nothing can be checked.", ""]);
+});
+
+test("how she is comes from her model and her work on messages, whichever are there, and is not guessed", () => {
+  const her = (parts: HealthPart[], more: Partial<Parameters<typeof herState>[0]> = {}, when = ago(0)) => herState({ data: ok(page(parts, "id"), when), error: null, ...more }, nowMs());
+  const down = { state: "unavailable" } as const, unasked = { state: "unknown" } as const;
+  expect([her([part("model"), part("messages")]), her([part("messages")]), her([part("model", { state: "degraded" }), part("files", down)])]).toEqual(["awake", "awake", "awake"]);
+  expect([her([part("model", down), part("messages")]), her([part("model", unasked), part("messages", down)])]).toEqual(["unavailable", "unavailable"]);
+  // Neither part, one that nobody can tell of, and an answer that grew old.
+  expect([her([part("files")]), her([part("model", unasked), part("messages")]), her([part("model")], {}, ago(12))]).toEqual(["unknown", "unknown", "unknown"]);
+  const none = { data: undefined };
+  expect([her([part("model")], { error: new Unavailable() }), her([], { ...none, error: new Unavailable() })]).toEqual(["silent", "silent"]);
+  // That she cannot tell is an answer.
+  expect([her([part("model")], { error: new Unavailable("w") }), her([], { ...none, error: new Unavailable("w") })]).toEqual(["unknown", "unknown"]);
+  expect([her([], { ...none, error: new Unserved() }), her([], none)]).toEqual(["unknown", null]);
 });
 
 test("beside other pages a mark says what is wrong, and there is none while all is well or nothing is known", async () => {
@@ -86,6 +102,25 @@ test("beside other pages a mark says what is wrong, and there is none while all 
   expect(await lamp([part("model"), part("files", { state: "degraded" })])).toEqual(["degraded", "File storage is slow."]);
   expect(await lamp([part("model"), part("files", { state: "unknown" })])).toEqual(["unknown", "File storage can't be checked."]);
   expect(await lamp([part("model"), part("files", { state: "degraded" }), part("messages", { state: "unavailable" })])).toEqual(["unavailable", "Message handling is down."]);
+});
+
+test("the days before have their scale and a key, for whoever sees them and nobody else", async () => {
+  const told = () => [...box.querySelectorAll(".scale span, .sewn span")].map((e) => e.textContent);
+  await show([part("messages")]);
+  expect(told()).toEqual(["Worked that day", "Slow, or away for a while", "Down", "Not measured", "90 days ago", "Today"]);
+  past.of = () => nothing;
+  await show([part("messages")]);
+  expect(told()).toEqual([]);
+});
+
+test("each part ends in a thread of its state where the page is too narrow for the whole of it, whoever looks", async () => {
+  for (const manages of [true, false]) {
+    demo.manages.set(manages);
+    await show((["ok", "degraded", "unavailable", "unknown"] as const).map((state, i) => part(`part-${i}`, { state })));
+    const ends = [...box.querySelectorAll<SVGPathElement>("[data-part] > .stub path")];
+    expect(ends.map((e) => e.dataset.state)).toEqual(["ok", "degraded", "unavailable", "unknown"]);
+    expect(new Set(ends.slice(0, 3).map((e) => e.getAttribute("d"))).size).toBe(3);
+  }
 });
 
 test("a fault is said by what it means for people, and why only where that is known", async () => {
@@ -161,7 +196,7 @@ test("that nothing was interrupted is said only of a part that works, and by an 
   past.of = () => read([{ state: "unavailable", reason: null, since: ago(60 * 50), until: null }], ago(60 * 48));
   await show([part("sign_in")]);
   expect(said("sign_in")).toMatch(/Since [^,]+, [\d:]+Down/);
-  expect(said("sign_in")).not.toContain("days");
+  expect(box.querySelector(".gaps")!.textContent).not.toContain("days");
 });
 
 test("the days end with the answer they are drawn from", async () => {
@@ -256,7 +291,7 @@ test("the sample tells whoever looks after nothing no more than Nora does, and n
 
 test("where Nora does not answer the page says that, and not that there is nothing", async () => {
   const open = async () => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => root.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>)); return client; };
-  vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
+  vi.mocked(healthList).mockImplementationOnce(() => { throw new TypeError("no way to Nora"); });
   const client = await open();
   await vi.waitFor(() => act(async () => expect(head()[0]).toBe("Nora doesn't answer.")));
   expect(box.querySelectorAll("[data-part], .nothing").length).toBe(0);
@@ -270,7 +305,7 @@ test("where Nora does not answer the page says that, and not that there is nothi
 });
 
 test("that Nora does not answer is said only when she was asked properly", async () => {
-  for (const [error, first] of [[new Refused(), undefined], [new SignedOut(), undefined]] as const) {
+  for (const [error, first] of [[new Refused(), undefined], [new SignedOut(), undefined], [new Unavailable("w"), undefined]] as const) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(healthList).mockImplementationOnce(() => { throw error; });
     await client.prefetchQuery({ ...q.health, queryFn: () => Promise.reject(error) });
@@ -280,4 +315,20 @@ test("that Nora does not answer is said only when she was asked properly", async
     await act(async () => root.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>));
     expect([head()[0], box.querySelectorAll(".note.bad").length]).toEqual([first, 1]);
   }
+});
+
+test("what it says first leads to the row it speaks of and opens it, and where all is well it leads nowhere", async () => {
+  const reached: Element[] = [];
+  Object.assign(HTMLElement.prototype, { scrollIntoView(this: HTMLElement) { reached.push(this); } });
+  const go = () => act(async () => box.querySelector<HTMLElement>("h2 button")!.click()), row = (id: string) => box.querySelector(`[data-part="${id}"]`)!;
+  past.of = (id) => (id === "files" ? read([]) : nothing);
+  await show([part("platform.signal"), part("files", { state: "unavailable" }), part("social", { state: "degraded" }), part("model")]);
+  await go();
+  expect([reached, row("files").querySelector("details")!.open, document.activeElement]).toEqual([[row("files")], true, row("files").querySelector("summary")]);
+  // One without days before has nothing to open.
+  await show([part("platform.signal"), part("social", { state: "degraded" }), part("model")]);
+  await go();
+  expect([reached.at(-1), document.activeElement]).toEqual([row("social"), row("social").querySelector(".now-is")]);
+  await show([part("platform.signal"), part("model")]);
+  expect(box.querySelector("h2 button")).toBeNull();
 });

@@ -6,12 +6,12 @@ import type { Extent } from "./library";
 const DAY = {
   sea: "#DEDACF", land: "#FAF9F4", green: "#ECEEE0", street: "#E3DED2", main: "#D8D1C3", rail: "#BFB6A5",
   block: "#FDF9F1", low: "#F3EEE4", word: "#6B6253", sea2: "#908572", halo: "#FAF9F4",
-  slope: "#A79C88", crest: "#FFFFFF", shade: "#DFDAD0", haze: "#F4F1EA", under: "#EDE9E1", tunnel: "#FEFDFA", tunnelEdge: "#BFB6A5",
+  slope: "#A79C88", crest: "#FFFFFF", shade: "#DFDAD0", haze: "#F4F1EA",
 };
 const NIGHT: typeof DAY = {
   sea: "#0D0E12", land: "#171A23", green: "#17201F", street: "#262C3E", main: "#2D344B", rail: "#4C597F",
   block: "#2A3146", low: "#202533", word: "#9AA5BE", sea2: "#525B6C", halo: "#11131B",
-  slope: "#05060A", crest: "#2D344B", shade: "#0B0D12", haze: "#121417", under: "#0F1117", tunnel: "#262C3E", tunnelEdge: "#4C597F",
+  slope: "#05060A", crest: "#2D344B", shade: "#0B0D12", haze: "#121417",
 };
 const NOTHING = { type: "FeatureCollection" as const, features: [] };
 export const paperOf = (dark: boolean) => (dark ? NIGHT : DAY);
@@ -58,8 +58,6 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
       city: { type: "vector", url: `pmtiles://${here}/basemap/city.pmtiles`, attribution: CREDIT },
       hills: dem(reach),
       slopes: dem(reach),
-      rail: { type: "geojson", data: NOTHING },
-      stations: { type: "geojson", data: NOTHING },
       ring: { type: "geojson", data: NOTHING },
     },
     layers: [
@@ -89,8 +87,6 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         paint: { "line-color": c.main, "line-width": width(0.8, 2.6, 13) },
       },
       { id: "rail", type: "line", source: "city", "source-layer": "roads", minzoom: 13, filter: SURFACE_RAIL, paint: { "line-color": c.rail, "line-width": 1, "line-dasharray": [3, 3] } },
-      { id: "tunnel-edge", type: "line", source: "rail", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.tunnelEdge, "line-width": 12, "line-opacity": 0 } },
-      { id: "tunnel", type: "line", source: "rail", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.tunnel, "line-width": 9, "line-opacity": 0 } },
       { id: "ring", type: "fill", source: "ring", paint: { "fill-color": c.word, "fill-opacity": 0.12 } },
       { id: "ring-edge", type: "line", source: "ring", paint: { "line-color": c.word, "line-width": 1.5 } },
       {
@@ -109,8 +105,6 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         { id: "water-names", type: "symbol" as const, source: "city", "source-layer": "water", minzoom: 11, filter: ["in", ["get", "kind"], ["literal", ["ocean", "sea", "bay", "strait", "fjord", "reservoir"]]] as never, layout: { "text-field": names().both, ...label(12), "text-font": ["Noto Sans Italic"] }, paint: { ...ink, "text-color": c.sea2, "text-halo-width": 0 } },
         { id: "places", type: "symbol" as const, source: "city", "source-layer": "places", minzoom: 12, filter: ["in", ["get", "kind"], ["literal", ["neighbourhood", "macrohood"]]] as never, layout: { "text-field": names().both, ...label(12) }, paint: ink },
         { id: "towns", type: "symbol" as const, source: "city", "source-layer": "places", maxzoom: 12.5, filter: ["any", ["in", ["get", "kind"], ["literal", ["country", "region"]]], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]] as never, layout: { "text-field": names().one, ...label(12), "symbol-sort-key": ["-", 0, ["coalesce", ["get", "population_rank"], 0]] as never }, paint: ink },
-        { id: "stations", type: "circle" as const, source: "stations", paint: { "circle-radius": 6, "circle-color": c.tunnel, "circle-stroke-color": c.word, "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0 } },
-        { id: "station-names", type: "symbol" as const, source: "stations", layout: { "text-field": ["get", "name"] as never, ...label(13), "text-offset": [0, 1.2] as [number, number], "text-anchor": "top" as const }, paint: { ...ink, "text-opacity": 0 } },
       ] : []),
     ],
   } as StyleSpecification;

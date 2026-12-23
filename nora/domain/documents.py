@@ -452,6 +452,12 @@ class DocumentStore(Protocol):
         `None`. An archived document is returned: it still opens by its link."""
         ...
 
+    async def visible_among(
+        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+    ) -> tuple[DocumentSummary, ...]:
+        """Those of `document_ids` that `get_visible` would give `person_id`, in one read."""
+        ...
+
     async def find_by_handle(self, *, handle: str, limit: int = 10) -> tuple[StoredDocument, ...]:
         """Search all states without visibility filtering for publisher collision checks and
         room resolution only. Invalid handles yield no matches.

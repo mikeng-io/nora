@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { ok, page } from "../api/sample/common";
 import { atPresent, days, DAYS, faults, grouped, type HealthPart, type Interruption } from "./vitals";
+import { zone } from "../zone";
 
 const NOW = new Date(2026, 5, 20, 18).getTime(), HOUR = 3_600_000;
 const iso = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
@@ -21,6 +22,14 @@ test("a day is what a part was for more than a few minutes, and today counts onl
     gap("degraded", 192, 191.95), gap("unavailable", 191.95, 191.9), // eight days ago, three minutes slow and three down
   ];
   expect(drawn(items).slice(-10)).toBe("ososoxxoox");
+});
+
+test("the days are the group's own, wherever they are looked at", () => {
+  const home = zone.get(), now = Date.parse("2026-10-25T17:00:00Z");
+  onTestFinished(() => { vi.unstubAllEnvs(); zone.set(home); });
+  vi.stubEnv("TZ", "Europe/London"); zone.set("Asia/Hong_Kong");
+  const last = days(part(), { items: [], covers: { since: "2026-10-01T00:00:00Z", until: new Date(now).toISOString() } }, now).slice(-2);
+  expect(last.map((d) => new Date(d.at).toISOString())).toEqual(["2026-10-24T16:00:00.000Z", "2026-10-25T16:00:00.000Z"]);
 });
 
 test("what nobody measured is never drawn as working", () => {

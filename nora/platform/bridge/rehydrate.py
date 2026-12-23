@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from nora.domain.asked_about import AboutReference
 from nora.domain.media import MediaRef
 from nora.domain.models import EditTarget, NormalizedMessage, Quote, Touch
 from nora.domain.observations import (
@@ -60,12 +61,14 @@ def message_to_dict(m: NormalizedMessage) -> dict[str, Any]:
         "touch": ({"kind": m.touch.kind, "target": _target_to_dict(m.touch.target),
                    "target_author": m.touch.target_author, "emoji": m.touch.emoji,
                    "removed": m.touch.removed} if m.touch else None),
+        **({"about": {"kind": m.about.kind, "id": m.about.id}} if m.about else {}),
     }
 
 
 def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
     q = d.get("quote")
     t = d.get("touch")
+    about = d.get("about")
     return NormalizedMessage(
         platform=d["platform"], conversation_id=d["conversation_id"],
         conversation_type=d["conversation_type"], sender_id=d["sender_id"],
@@ -92,6 +95,7 @@ def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
                      target_author=t.get("target_author", ""),
                      emoji=t.get("emoji", ""),
                      removed=bool(t.get("removed"))) if t else None),
+        about=AboutReference(about["kind"], about["id"]) if about else None,
     )
 
 
@@ -133,6 +137,8 @@ def observation_from_dict(
     contract = d.get("contract")
     if contract != OBSERVATION_CONTRACT:
         raise ValueError(f"unsupported observation contract {contract!r}")
+    if d.get("kind") == "offer":
+        raise ValueError("no platform reports an offer: only a person's own pick answers one")
     scope = d.get("scope") or {}
     if expect_scope is not None and (
         str(scope.get("platform") or "") != expect_scope.platform

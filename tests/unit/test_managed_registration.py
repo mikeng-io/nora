@@ -48,6 +48,7 @@ from nora.domain.management import (
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
 from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
@@ -55,6 +56,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
 ROOM = Scope(ScopeKind.ROOM, "signal/conv-1")
@@ -68,7 +70,11 @@ PHONE = Identifier(platform="signal", kind="phone", value="85290000101")
 def _service() -> tuple[FakeBindingStore, FakeIdentityRegistry, RegistrationService]:
     store = FakeBindingStore()
     registry = FakeIdentityRegistry()
-    return store, registry, RegistrationService(store, registry)
+    return store, registry, RegistrationService(store, registry, _no_proofs(store))
+
+
+def _no_proofs(store: FakeBindingStore) -> UnlinkedProofs:
+    return UnlinkedProofs(store, FakeStatementRecord(), FakeProofAuthority())
 
 
 def _register_op(
@@ -391,7 +397,8 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
     authority = AuthorityService(
         store, statements, FakeGrantStore(), FakeTopologySource()
     )
-    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests())
+    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests(),
+                                      _no_proofs(store))
     finished = await recovery.reconcile()
     assert [row.operation_id for row in finished] == [operation.operation_id]
     assert finished[0].state is OperationJournalState.COMPLETE
@@ -746,3 +753,18 @@ async def test_the_journaled_snapshot_lists_identifiers_in_canonical_order():
             identifiers, key=lambda i: (i.platform, i.kind, i.value)
         )
     ]
+
+
+async def test_unlinking_outdates_an_approval_given_from_a_session_not_yet_ended():
+    store, registry, svc = _service()
+    await _register(svc, "op-1")
+    drop, given = registry.drop_sessions, []
+
+    async def approved_first(*, external_id):
+        given.append(await store.client_sign_ins_ended(PERSON))
+        return await drop(external_id=external_id)
+
+    registry.drop_sessions = approved_first
+    outcome = await svc.apply(await _unlink_operation(store))
+    assert outcome.status is OutcomeStatus.COMPLETE
+    assert await store.client_sign_ins_ended(PERSON) > given[0]

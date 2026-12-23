@@ -12,7 +12,7 @@ from typing import Any, Literal
 from opentelemetry import baggage
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.groups import COMPUTER_TOOLS
+from nora.agent.catalog.groups import CARD_TOOLS, COMPUTER_TOOLS
 from nora.agent.catalog.model import ToolClass
 from nora.obs.tracing import record_eval_event
 
@@ -80,7 +80,7 @@ class ToolScope:
                 return False
             if kind == "proactive" and not self.proactive_social_engage:
                 return False
-        if name in ("social_relation", "poll_vote") and kind != "called":
+        if name in ("social_relation", "poll_vote", *CARD_TOOLS) and kind != "called":
             return False
         if name in MUSIC_TOOLS and kind == "proactive":
             return False

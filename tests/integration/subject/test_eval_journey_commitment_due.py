@@ -24,8 +24,6 @@ from tests.integration.subject.test_eval_journey_runner import (
     _reminder_case,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):

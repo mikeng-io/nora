@@ -30,14 +30,21 @@ from nora.media import FaceReferenceErasure, SqlFaceReferences
 from nora.media.domain.face_references import LearnedFace
 from nora.memory.wire import SightingErasure
 from nora.people import (
+    AuthorityService,
     IdentityItem,
+    PeopleInReach,
     RecognitionOperations,
+    SocialChoiceOperations,
+    SqlPeopleInReach,
     SqlRecognitionChoice,
     identities_route,
     management_operations_route,
 )
-from nora.testing.managed import FakeBindingStore
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
+from tests.infra.recognition_world import matched
 
 PERSON = "person-recog-a"
 OTHER = "person-recog-b"
@@ -80,6 +87,8 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
             ])
             await conn.execute(sa.insert(MANAGED_ALIAS).values(
                 former_person_id=FORMER, person_id=PERSON))
+        for person in (PERSON, OTHER):  # Both said yes, or nothing could be held of them.
+            await SqlRecognitionChoice(engine).turn_on((person,), set_by=person)
         yield engine
     finally:
         await engine.dispose()
@@ -125,8 +134,11 @@ async def _count(engine: AsyncEngine, table: sa.Table) -> int:
 
 
 async def _choice_rows(engine: AsyncEngine) -> set[tuple[str, str]]:
+    """What is stored under the ids of the one who acts here."""
     async with engine.connect() as conn:
-        rows = await conn.execute(sa.select(PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state))
+        rows = await conn.execute(sa.select(
+            PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state,
+        ).where(PERSON_CONSENT.c.person_id != OTHER))
         return {(r.person_id, r.state) for r in rows}
 
 
@@ -141,7 +153,7 @@ async def test_off_erases_every_reference_and_completes(engine: AsyncEngine) -> 
     assert answer.outcome is OperationOutcome.COMPLETE
     assert answer.payload is not None and answer.payload.subject is None
     assert await _choice_rows(engine) == {(PERSON, "off")}
-    assert [r.person_id for r in await refs.for_matching(UNIT)] == [OTHER]
+    assert [r.person_id for r in await matched(refs, UNIT)] == [OTHER]
     assert await _count(engine, FACE_REFERENCE) == 1
 
 
@@ -155,7 +167,7 @@ async def test_an_erase_that_fails_leaves_the_choice_and_the_references(
     answer = await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
 
     assert answer.outcome is OperationOutcome.UNAVAILABLE
-    assert await _choice_rows(engine) == set()
+    assert await _choice_rows(engine) == {(PERSON, "on")}
     assert await _count(engine, FACE_REFERENCE) == 1
 
 
@@ -164,12 +176,13 @@ async def test_off_without_an_eraser_wired_is_unavailable(engine: AsyncEngine) -
         _caller(), kind="turn_off_recognition", operation_id=uuid4())
 
     assert answer.outcome is OperationOutcome.UNAVAILABLE
-    assert await _choice_rows(engine) == set()
+    assert await _choice_rows(engine) == {(PERSON, "on")}
 
 
 async def test_the_route_without_recognition_answers_unavailable() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
     body = route.kinds[1].request_type.model_validate(
         {"id": uuid4(), "kind": "turn_off_recognition"})
 
@@ -242,12 +255,12 @@ async def test_an_on_left_open_is_never_applied_again(engine: AsyncEngine) -> No
 
 async def test_on_needs_fresh_proof_and_off_does_not() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
 
     proof = {spec.kind: spec.fresh_proof for spec in route.kinds}
 
-    assert proof == {"end_session": False, "turn_off_recognition": False,
-                     "turn_on_recognition": True}
+    assert (proof["turn_off_recognition"], proof["turn_on_recognition"]) == (False, True)
 
 
 async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
@@ -271,7 +284,8 @@ async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
 async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -> None:
     bindings = SqlBindingStore(engine)
     route = management_operations_route(
-        bindings=bindings, sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW,
+        bindings=bindings, sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW,
         recognition=_ops(engine, bindings))
     operation_id = uuid4()
     body = route.kinds[1].request_type.model_validate(
@@ -287,15 +301,50 @@ async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -
     assert await _choice_rows(engine) == {(PERSON, "off")}
 
 
+def _nobody_else(engine: AsyncEngine) -> PeopleInReach:
+    """Access that answers, over an installation with no room."""
+    bindings, topology = SqlBindingStore(engine), FakeTopologySource()
+    return PeopleInReach(
+        topology=topology, reads=SqlPeopleInReach(engine), room_label=lambda _p, _c: "",
+        authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology))
+
+
+async def _forget_the_answers(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(PERSON_CONSENT))
+
+
+async def test_a_yes_that_somebody_else_set_is_none_until_they_say_it_themselves(
+    engine: AsyncEngine,
+) -> None:
+    ops = _ops(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(PERSON_CONSENT).values(set_by=OTHER))
+    assert (await ops.own(PERSON)).state == "unanswered"  # type: ignore[union-attr]
+
+    said = await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
+
+    assert said.outcome is OperationOutcome.COMPLETE
+    assert (await ops.own(PERSON)).state == "on"  # type: ignore[union-attr]
+
+
 async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
                     item: str | None = PERSON) -> Any:
-    route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition)
+    async def _on(_person: str) -> bool:
+        return False
+
+    bindings = SqlBindingStore(engine)
+    social = SocialChoiceOperations(
+        bindings=bindings, registry=FakeIdentityRegistry(), social_off=_on)
+    route = identities_route(bindings=bindings, recognition=recognition, social=social,
+                             people=_nobody_else(engine))
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 
-async def test_the_holder_reads_on_until_they_choose_and_since_when_they_turned_it_back_on(
+async def test_the_holder_reads_that_they_have_not_answered_and_then_what_they_said(
     engine: AsyncEngine,
 ) -> None:
+    await _forget_the_answers(engine)
     ops = _ops(engine)
 
     async def shown() -> dict[str, Any]:
@@ -303,7 +352,7 @@ async def test_the_holder_reads_on_until_they_choose_and_since_when_they_turned_
         assert read.outcome is ReadOutcome.OK and read.complete
         return read.payload.model_dump(mode="json")["recognition"]
 
-    assert await shown() == {"state": "on", "since": None}
+    assert await shown() == {"state": "unanswered", "since": None}
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
     assert (await shown())["state"] == "off"
     await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
@@ -329,7 +378,7 @@ async def test_a_learner_stores_only_in_a_unit_the_person_belongs_to(engine: Asy
 
     assert await refs.replace(UNIT, PERSON, [_face(1)]) == 1
     assert await refs.replace(ELSEWHERE, PERSON, [_face(2)]) == 0
-    assert [r.unit for r in await refs.for_matching(UNIT)] == [UNIT]
+    assert [r.unit for r in await matched(refs, UNIT)] == [UNIT]
 
 
 @pytest.mark.parametrize("broken", ["choice", "unwired"])
@@ -351,7 +400,8 @@ async def test_a_state_that_cannot_be_read_is_null_and_the_read_partial(
 
 async def test_nobody_else_reads_the_field_or_that_it_is_missing(engine: AsyncEngine) -> None:
     other = await _identity(engine, _ops(engine), person=OTHER, item=PERSON)
-    elsewhere = IdentityItem(id=PERSON, name="Generated A")
+    elsewhere = IdentityItem.model_validate(
+        {"id": PERSON, "name": "Generated A", "self": False, "look": None})
 
     assert other.outcome is ReadOutcome.NOTHING_FOUND and other.payload is None
     assert "recognition" not in elsewhere.model_dump(mode="json")

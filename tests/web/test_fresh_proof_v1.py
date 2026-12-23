@@ -18,9 +18,11 @@ from nora.domain.api import (
     CallerKind,
     ContractName,
     FreshProofStep,
+    MissingProof,
     OperationAnswer,
     OperationOutcome,
     OperationRequest,
+    ProofWay,
     Read,
     ReadOutcome,
     ReadRequest,
@@ -29,11 +31,13 @@ from nora.domain.api import (
 )
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute, build_contract_document, build_door
 
 OPERATIONS = "/v1/management/operations"
 _SELF = Scope(kind=ScopeKind.SELF)
 _ADA = Caller(CallerKind.PERSON, person_id="ada", session_id="sess-ada")
+BY_CODE = MissingProof(FreshProofStep.SIGN_IN, (ProofWay.CODE,))
 
 
 class ProbeOperation(BaseModel):
@@ -57,7 +61,7 @@ class ProbeItem(BaseModel):
 
 
 def probe_route(
-    fresh_proof: Callable[[Caller], Awaitable[FreshProofStep | None]] | None,
+    fresh_proof: Callable[[Caller], Awaitable[MissingProof | None]] | None,
     applied: list[str],
 ) -> OperationRoute:
     """A `management` route with one kind needing fresh proof and one that does not."""
@@ -88,13 +92,13 @@ def probe_route(
 
 
 async def _door(
-    aiohttp_client: Any, answer: FreshProofStep | Exception | None,
+    aiohttp_client: Any, answer: MissingProof | Exception | None,
 ) -> tuple[Any, list[str], list[tuple[str, str, str]], list[Caller]]:
     applied: list[str] = []
     recorded: list[tuple[str, str, str]] = []
     asked: list[Caller] = []
 
-    async def _check(caller: Caller) -> FreshProofStep | None:
+    async def _check(caller: Caller) -> MissingProof | None:
         asked.append(caller)
         if isinstance(answer, Exception):
             raise answer
@@ -108,14 +112,17 @@ async def _door(
     return await aiohttp_client(app), applied, recorded, asked
 
 
-@pytest.mark.parametrize("step", list(FreshProofStep))
-async def test_an_act_needing_fresh_proof_without_it_is_refused_naming_the_step(
-    aiohttp_client: Any, step: FreshProofStep,
+@pytest.mark.parametrize("missing", [BY_CODE, MissingProof(
+    FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR))])
+async def test_an_act_needing_fresh_proof_without_it_is_refused_naming_every_step_that_would_do(
+    aiohttp_client: Any, missing: MissingProof,
 ) -> None:
-    client, applied, recorded, asked = await _door(aiohttp_client, step)
+    client, applied, recorded, asked = await _door(aiohttp_client, missing)
     resp = await client.post(OPERATIONS, json={"id": str(uuid4()), "kind": "probe"})
     assert resp.status == 403
-    assert await resp.json() == {"error": "fresh_proof_required", "step": step.value}
+    assert await resp.json() == {
+        "error": "fresh_proof_required", "step": missing.step.value,
+        "steps": [way.value for way in missing.steps]}
     assert applied == [] and asked == [_ADA]
     assert recorded == [("management", "probe", "denied")]
 
@@ -137,7 +144,7 @@ async def test_a_check_that_cannot_be_made_is_unavailable_and_applies_nothing(
 
 
 async def test_a_kind_that_needs_no_fresh_proof_never_asks(aiohttp_client: Any) -> None:
-    client, applied, _, asked = await _door(aiohttp_client, FreshProofStep.SIGN_IN)
+    client, applied, _, asked = await _door(aiohttp_client, BY_CODE)
     resp = await client.post(OPERATIONS, json={"id": "op-1", "kind": "plain"})
     assert resp.status == 200 and applied == ["plain"] and asked == []
 
@@ -147,18 +154,24 @@ def test_a_kind_needing_fresh_proof_cannot_be_declared_without_the_check() -> No
         probe_route(None, [])
 
 
-def test_every_management_kind_but_ending_a_session_or_recognition_off_needs_fresh_proof(
+def test_every_management_kind_needs_fresh_proof_but_those_that_give_nothing(
 ) -> None:
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     doc = build_contract_document(
         (), operations=public_operations(
-            bindings=bindings, sessions=sessions, fresh_proof_seconds=300))
+            bindings=bindings, sessions=sessions, statements=FakeStatementRecord(),
+            fresh_proof_seconds=300))
     submit = doc["paths"][OPERATIONS]["post"]
     exempt = set(submit["x-nora-operation-kinds"]) - set(submit["x-nora-fresh-proof"])
-    assert exempt == {"end_session", "turn_off_recognition"}
-    assert "turn_on_recognition" in submit["x-nora-fresh-proof"]
+    assert exempt == {"end_session", "turn_off_recognition", "turn_off_social_reading",
+                      "profile"}
+    assert {"turn_on_recognition", "turn_on_social_reading", "add_proof", "remove_proof"} <= set(
+        submit["x-nora-fresh-proof"])
     refused = submit["responses"]["403"]["content"]["application/json"]["schema"]
     assert refused["properties"]["step"]["enum"] == ["second_factor", "sign_in"]
+    named = refused["properties"]["steps"]
+    assert named["items"]["enum"] == ["code", "passkey", "second_factor"]
+    assert "Nothing was recorded" in named["description"]
 
 
 def test_the_window_comes_from_configuration_with_a_safe_default() -> None:

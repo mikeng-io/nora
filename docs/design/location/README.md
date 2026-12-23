@@ -8,14 +8,15 @@ links:
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/presence/README.md, rel: uses}
   - {to: docs/design/agent/plugins.md, rel: uses}
+  - {to: docs/design/api/contracts.md, rel: uses}
 ---
 
 # Location
 
 Location answers questions about places and movement: where someone is or has been,
-how to get somewhere, what a place is, and what the conditions are now. It reads; it
-holds no store of its own. People's positions come from [presence](../presence/README.md),
-and what she may say about a place or a person is set by
+how to get somewhere, what a place is, and what the conditions are now. It reads, and
+writes one thing: a place a person [saves](#place-resolution). People's positions come from
+[presence](../presence/README.md), and what she may say about a place or a person is set by
 [boundaries](../cognition/boundaries.md).
 
 ## Parts
@@ -51,16 +52,71 @@ The read behind the portal's [map](../web/map.md) is the one exception to names-
 episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made for one
 signed-in viewer rather than a room. No pass, tool or
 [MCP client](../api/callers.md#mcp) can call it. For each person [that viewer may see](../web/map.md#who-sees-whom)
-it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records)
-and the line of one chosen trip. The fixes stay with the collector; nothing this read
-returns is stored, enters a model's context or goes into an outside query.
+it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records),
+with the place it is at and since when, and the [saved places](#place-resolution) of the viewer's
+units and of the circles they share, each with its own point. The fixes stay with the collector;
+nothing this read returns is stored, enters a model's context or goes into an outside query.
+
+It reads [past days](../web/map.md#who-sees-whom) too: stays, trips and times together, with
+places by name. They are the computed episodes, a stay still in progress included. A stay
+carries its point, and the trips of one chosen day carry their lines, as one trip does.
+
+- **Nobody is said to have been anywhere outside three times**: when the recorded audience
+  granted it, when the person shared with that circle, and when the circle was read. A stay is
+  parted wherever one of them breaks off, a pause of sharing in its middle included. A trip is
+  shown whole or not at all, since half of it would say where the rest led.
+- **A circle shows what it saw.** A person may share with two circles, and their episodes are
+  computed from both. A viewer gets only the parts of a stay that a circle they share received
+  positions for, and a trip only if that circle saw its beginning and its end.
+- **A place is named by the viewer's own circles.** One that only another circle saved has no
+  name for them, which is not told apart from a place without one.
+- **A point and a line follow their stay and their trip.** Whoever may see the stay or the
+  trip could have seen the position then, so nothing else is asked. The place of a current
+  position and since when it is there follow the rule of a stay too: without an audience
+  for that time the position stands alone, and the answer says that it is not known.
+- **Time together is worked out from what the viewer sees**, never read from what was computed
+  for the unit, so that somebody hidden neither appears nor joins two others. It names only
+  people who were all there for the whole of it and all near one another: whoever leaves ends
+  it for themselves, not for the rest.
+- **Unread is said.** A time whose audience or sharing is not known, that is not computed yet,
+  whose inputs changed, in which the circle was not read for longer than a healthy source is
+  quiet, or from which positions are no longer kept is unread. That somebody paused is known. A window with nothing in it but such time is unavailable, and one with something is
+  incomplete.
 
 ## Place resolution
 
-A household place is a named landmark, not a person's position. A name resolves
-against operator and saved places first, within the room's permitted circle, and only
-then against a public lookup. A name that is unknown or outside the circle falls
-through to the public lookup without revealing that a guarded place exists.
+A saved place is a named landmark, not a person's position. There are two kinds, and they
+never stand in for each other.
+
+- **The provider's place** belongs to one location circle. The
+  [collector](../presence/README.md#the-spatial-collector) refreshes it, and it is changed at
+  the provider. A name resolves against the operator's and the provider's places first, within
+  the room's permitted circle.
+- **A person's place** belongs to a unit. Whoever belongs to the unit saves one there through
+  [Nora's API](../api/contracts.md), and everybody in it sees its name, note, point and who
+  saved it, whether or not they share where they are. Nobody outside the unit learns that it
+  exists. Nora finds it in the unit's conversations: in a room or a direct chat whose
+  conversation belongs to that unit, and in no other.
+
+A name neither holds goes to a public lookup, and so does one that is outside the circle or the
+unit, without revealing that a guarded place exists.
+
+- **The operator's and the provider's name always wins.** A person's place is found only under a
+  name that none of the places permitted in the room holds, and under none while those cannot be
+  read. A name found that way never goes to a public lookup; where Nora cannot tell who is
+  listening she finds none, and the name goes there as any other does. Two people's places of one
+  unit never have one name, written in any case: the second is refused.
+- **Only who saved a place may rename or remove it.** Once they no longer belong to the unit,
+  anybody in the unit may remove it and nobody may rename it. A removed place is gone from
+  Nora's own resolution in the same moment.
+- **A person's place names a place and nothing more.** No stay is matched with it, so it is
+  nobody's home and moves none. What Nora works out from positions stays behind the circles:
+  that somebody lives there is not told with it, and nothing about it hints that more is known.
+- **A home** is a provider's place where the computed stays say a person lives. It is said to be
+  somebody's only to a viewer they share with, and only while they share. An open map learns
+  within seconds that somebody left the circle. That they only paused sharing it learns when it
+  reads the places again, at the latest when its change stream is renewed, within the hour. A
+  home learned where no place is saved is not shown as one.
 
 A saved place's coordinate may stand in for a route the person asked for, inside code.
 The model sees only the place's name.

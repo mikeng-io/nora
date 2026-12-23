@@ -127,6 +127,7 @@ async def test_the_recorded_answer_is_read_exactly(adapter):
     result = await adapter.finder.find_faces(WITH_FACES)
     assert result.fingerprint == OK["version"]["fingerprint"] and not result.truncated
     assert [list(f.box) for f in result.faces] == [f["box"] for f in OK["faces"]]
+    assert (result.width, result.height) == (OK["width"], OK["height"])
     assert list(result.faces[0].vector) == OK["faces"][0]["vector"]
 
 
@@ -144,6 +145,8 @@ async def test_the_recorded_answer_is_read_exactly(adapter):
     (200, {**OK, "faces": [{**OK["faces"][0], "vector": [0.5] * 64}]}, "bad_response"),
     (200, {**OK, "faces": [{**OK["faces"][0], "box": [1, 2, 3]}]}, "bad_response"),
     (200, {**OK, "version": {}}, "bad_response"),
+    (200, {**OK, "width": 0}, "bad_response"),
+    (200, {k: v for k, v in OK.items() if k != "height"}, "bad_response"),
     (200, {**OK, "faces": []}, "bad_response"),
     (200, {**NOTHING, "faces": OK["faces"]}, "bad_response"),
     (200, {**OK, "faces": OK["faces"][:1] * 65}, "bad_response"),
@@ -201,9 +204,11 @@ async def test_logs_carry_the_reason_and_never_a_vector_or_box(adapter, caplog):
 def test_a_result_states_one_answer() -> None:
     face = _found(OK["faces"][0])
     with pytest.raises(ValueError):
-        FaceResult("ok", faces=(), fingerprint="sha256:x")
+        FaceResult("ok", faces=(), fingerprint="sha256:x", width=9, height=9)
     with pytest.raises(ValueError):
-        FaceResult("nothing_found", faces=(face,), fingerprint="sha256:x")
+        FaceResult("nothing_found", faces=(face,), fingerprint="sha256:x", width=9, height=9)
+    with pytest.raises(ValueError):
+        FaceResult("nothing_found", fingerprint="sha256:x")
     with pytest.raises(ValueError):
         FaceResult("nothing_found")
     with pytest.raises(ValueError):

@@ -35,7 +35,6 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.otp import CAPS_LOCK, SqlOtpStore
 from nora.infra.sql.schema import MESSAGES, OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
 from nora.obs.metrics import Metrics
@@ -151,7 +150,6 @@ class _World:
 
 @pytest.fixture
 async def world(clean_pg_url, tmp_path):
-    run_migrations(clean_pg_url)
     made = _World(clean_pg_url, tmp_path)
     await made.admit(PERSON, ACCOUNT, PHONE, ACI)
     try:

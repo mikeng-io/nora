@@ -7,6 +7,7 @@ links:
   - {to: docs/design/cognition/claims.md, rel: derives}
   - {to: docs/design/identity/direct-messages.md, rel: derives}
   - {to: docs/design/media/recognition.md, rel: derives}
+  - {to: docs/design/media/custody.md, rel: derives}
 ---
 
 # Trust and privacy
@@ -23,6 +24,13 @@ code can enforce.
 - **One operator.** Each installation has one operator, who writes her
   personality, sets the rules and decides who she knows. There is no central
   service and no shared account.
+- **Crash reports of the web app are off.** The operator can have them sent to Sentry, an
+  outside service. When a page breaks, Sentry then gets the kind of error, how it was
+  noticed, the places in the web app's own code, which kind of page it was, the app's
+  version and language, the browser with its version, and whether the device was online.
+  It is not told who you are, whose page or document was open, your network address or
+  anything you wrote: the report comes from Nora, not from your browser. In a small
+  group, the browser and the language together may still point to somebody.
 
 ## Rooms and circles
 
@@ -49,6 +57,17 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   something code can guarantee**: code limits what the model is shown, never how
   it might paraphrase.
 - Other circles never see any of it.
+- **A photo you send her in the portal is kept as you took it, for you alone.** She works
+  with a copy without what your camera wrote into it, such as the place. A video keeps
+  what the camera wrote, so whoever she passes it on to could read where it was taken.
+
+## Notices on your devices
+
+You can let a browser tell you that Nora wrote in the portal, where the operator turned that on.
+The notice says only that she wrote. It passes through the push service of the browser's maker,
+which learns that your device got a notice from your portal's address and when, and never what she
+said. You see your own devices and can remove each. Signing out ends the notices of that sign-in; if you signed in twice in
+one browser, the older sign-in's notices can go on until you remove its device or it ends too.
 
 ## What she believes about you
 
@@ -59,10 +78,17 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   once.
 - **She is held to evidence.** Being in a photo, at a gathering or part of a group
   decision is never taken as proof of what you personally like.
-- **She can recognise people in pictures** where the operator turns that on. She
-  does not announce it. Where she is sure who is in a picture, she can name them to
-  people who may see it. Tell her to stop recognising you, and what she learned of
-  your face is erased.
+- **She recognises you in pictures only if you say yes.** Where the operator turns
+  this on, the web app asks you once, and not answering means no. Where nobody can
+  sign in yet, you ask the operator. After your yes she learns your face from your
+  own posts, and where she is sure it is you, she can name you to people who may see
+  the picture. To find those who said yes she has to measure every face in the
+  pictures she holds, yours too, and compare it with theirs, and while learning she
+  compares all the faces in their posts with each other, in memory. Of any other face
+  she keeps nothing, with two exceptions: somebody who said yes marks it as their own,
+  or she takes it for theirs by mistake. It is then kept under their name, and a no
+  from the person whose face it is does not remove it. Tell her to stop recognising
+  you, and the face she keeps under your name is erased.
 
 ## Who can change what
 

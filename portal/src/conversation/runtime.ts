@@ -6,8 +6,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { live } from "../api/changes";
 import { SignedOut } from "../api/client";
 import { sampled } from "../api/demo";
-import { LONGEST, pickedAgain, send, type Answering, type PortalLine } from "../api/messages";
-import type { Act, AskedAbout } from "../api/proposed";
+import { LONGEST, pickedAgain, send, type Answering, type PortalLine, type Sent } from "../api/messages";
+import { readNewest } from "../api/newest";
+import type { AskedAbout } from "../api/proposed";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
 import { askAgain } from "../shell/session";
@@ -173,19 +174,19 @@ function useSending(waits: boolean) {
       const first = oldest(who);
       if (left.signal.aborted || !first) return;
       const atHand = client.getQueryData(q.portalLines.queryKey)?.pages.flatMap((page) => page.payload?.lines ?? []) ?? [];
-      const { outcome, line }: Act & { line?: string } = await (async (): Promise<Act & { line?: string }> => {
+      const { outcome, line } = await (async (): Promise<Sent> => {
         const answers = first.answers && (await pickedAgain(first.answers, atHand));
         if (left.signal.aborted) return { outcome: "unavailable" };
         mark(first.id, { tried: true });
         return send(who, { ...first, answers });
-      })().catch((e): Act => {
+      })().catch((e): Sent => {
         // Somebody else is signed in by now, or nobody: it stays with its writer.
         if (e instanceof SignedOut) { left.abort(); askAgain(); }
         return { outcome: "unavailable" };
       });
       // Its writer may have left meanwhile. Then nothing here bears its id, and the answer changes nothing.
       if (outcome === "unavailable") { if (!left.signal.aborted) { mark(first.id, { unanswered: true }); again = setTimeout(goOn, 5000); } return; }
-      if (outcome === "complete") { took(first.id, line); void client.invalidateQueries({ queryKey: q.portalLines.queryKey }); }
+      if (outcome === "complete") { took(first.id, line); void readNewest(client); }
       else refuse(first.id, outcome);
       goOn();
     }).catch(() => {});

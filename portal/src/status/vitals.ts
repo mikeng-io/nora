@@ -1,4 +1,5 @@
-import type { Schemas } from "../api/client";
+import { Refused, Unavailable, Unserved, type Schemas } from "../api/client";
+import { calendarDay, onDay } from "../time";
 
 /** One part of Nora that is switched on: `platform.signal`, `messages`, `positions`. Of a person's place in it nothing is said, so what is null is only that. */
 export type HealthPart = Schemas["RecordedHealthPart"];
@@ -35,6 +36,23 @@ export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 export const atPresent = ({ when, payload }: Schemas["health.list"], now: number): HealthPart[] =>
   (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
 
+/** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
+export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
+
+/** What decides whether she can answer people: her model and her work on messages, as far as each is there. */
+export const hers = (parts: HealthPart[]) => parts.filter((p) => p.id === "model" || p.id === "messages");
+
+/** How she is as a whole: whether she can answer people, that nobody can say, or that she gives no answer at all. */
+export type HerState = "awake" | "unavailable" | "unknown" | "silent";
+/** Told from what decides that; null while it is being read. */
+export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {
+  if (error) return silent(error) ? "silent" : "unknown";
+  if (!data) return null;
+  const parts = hers(atPresent(data, now));
+  if (parts.some((p) => p.state === "unavailable")) return "unavailable";
+  return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";
+}
+
 /** What is wrong, by how much it weighs: every state that some part is in, but the good one. */
 export const faults = (parts: HealthPart[]) =>
   (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state) })).filter((f) => f.parts.length);
@@ -59,8 +77,8 @@ export function begun(part: HealthPart, past: Past | null | undefined): number |
 
 /** The last days, oldest first, each by what it was for more than a few minutes. Of what came after the time an answer speaks for nothing is known. A day works only if most of it was measured, today as far as it has come. */
 export function days(part: HealthPart, past: Past, now: number): Day[] {
-  const from = knownFrom(part, past) ?? Infinity, told = Date.parse(past.covers.until), today = new Date(now);
-  const day = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
+  const from = knownFrom(part, past) ?? Infinity, told = Date.parse(past.covers.until), today = calendarDay(now);
+  const day = (n: number) => onDay(today - n);
   return Array.from({ length: DAYS }, (_, i) => {
     const at = day(DAYS - 1 - i), over = Math.min(day(DAYS - 2 - i), now), begins = Math.max(at, from), ends = Math.min(over, told);
     const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : ends) - Math.max(begins, Date.parse(s.since))), 0);

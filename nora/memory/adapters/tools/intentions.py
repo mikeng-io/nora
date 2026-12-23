@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import Awaitable, Callable, Collection
+from dataclasses import replace
+from functools import partial
 from typing import Annotated, Any
 
 from pydantic import PlainSerializer, WrapValidator
@@ -10,8 +12,11 @@ from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, read_time
 from nora.memory.app.act_scope import (
     active_act_authority,
+    graph_handles,
+    pass_answered,
     pass_created_intentions,
     pass_shown,
+    pass_started_by,
     pass_wake_writes,
     record_commit_status,
     record_pass_handoff_note,
@@ -31,6 +36,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
+    EventIntentionOperation,
     IntentionOperation,
     IntentionProposal,
     limit_to_delivery,
@@ -47,6 +53,13 @@ _ENTRY_NOTES = {
 
 _REFUSALS = {
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
+    "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
+        "have it changed. Nothing changed. Tell them so.",
+    "private_words": "This repeats words you read here that are not the matter's own. "
+        "The matter stays as it was. State only how it now stands, or tell them you could not "
+        "change it.",
+    "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
+        "for when it comes up.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
@@ -171,13 +184,26 @@ _OperationInput = Annotated[
     WrapValidator(lambda raw, _validate: raw),
     PlainSerializer(lambda operation: operation, return_type=Any),
 ]
+_EventOperationInput = Annotated[
+    EventIntentionOperation,
+    WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
+def takes_events(admission: AdmissionService | None) -> bool:
+    """Whether a tool over this admission offers an intention's event."""
+    return isinstance(admission, AdmissionService) and admission.takes_events
 
 
 def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
+    events = takes_events(admission)
+    commits: Any = list[_EventOperationInput if events else _OperationInput]
+    parse = partial(_parse_commit, events=events)
 
     async def graph_commit(
-        operations: list[_OperationInput],
+        operations: commits,
         handoff_note: str | None = None,
     ) -> dict:
         """Commit intentions, with a result per operation. Call this when one needs
@@ -204,7 +230,9 @@ def _make_graph_commit(deps):
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. For owner and owed_to use nora,
+            operations: Intention operations in order. Asked on portal to change a
+                group's matter, cite that message and state the matter as it now stands,
+                without why or what else was said. For owner and owed_to use nora,
                 an identity ID or a shown person's entity handle or full ID.
                 Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
@@ -245,7 +273,7 @@ def _make_graph_commit(deps):
                     }
                 note_text = cleaned
         result = await submit_operations(
-            operations, admission, metrics, "graph_commit", _parse_commit,
+            operations, admission, metrics, "graph_commit", parse,
         )
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
@@ -259,10 +287,12 @@ def _make_graph_commit(deps):
     return graph_commit
 
 
-def _parse_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+def _parse_commit(
+    operations: list, context: PassContext, *, events: bool = False,
+) -> list[Proposal | Refusal]:
     authority = active_act_authority()
     delivery = authority.intention if authority is not None else None
-    parsed = [parse_intention_operation(raw, context) for raw in operations]
+    parsed = [parse_intention_operation(raw, context, events=events) for raw in operations]
     if delivery is not None:
         return [
             entry if isinstance(entry, Refusal) else limit_to_delivery(entry, delivery) or entry
@@ -329,7 +359,7 @@ def resolve_operation_handles(raw: object) -> object:
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
               else resolve_operation_handles(item) for item in value]
         if key in lists and isinstance(value, list)
-        else resolve_operation_handles(value) if isinstance(value, dict)
+        else resolve_operation_handles(value) if isinstance(value, dict) and key != "event"
         else value
         for key, value in raw.items()
     }
@@ -344,6 +374,10 @@ async def submit_operations(
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
+    if context is not None and context.portal_room is not None and (asked := pass_started_by()):
+        context = replace(context, asked=asked, answered=pass_answered())
+        if shown is not None:  # she answers it, though its exchange may be shown shortened
+            shown.add(asked)
     writes = pass_wake_writes()
     if admission is None or authority is None or context is None or shown is None:
         if writes is not None:
@@ -400,7 +434,8 @@ async def submit_operations(
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
-        result = _entry(outcome, raw, claim=claim)
+        result = _entry(
+            outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -474,7 +509,44 @@ def _invalid_field(field: str, raw: dict) -> str:
     return _REFUSALS["invalid_field"]
 
 
-def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
+def _event_note(field: str) -> str:
+    return {
+        "event": "Give since, date or places, each only as somebody said it.",
+        "event.since": "Write since as a time with its hour. When no hour was said, give date.",
+        "event.until": "Give until with since, as a time after it.",
+        "event.date": "Write date as one day, such as 2026-10-02, and leave out since.",
+        "event.part_of_day": "Give part_of_day only with date.",
+        "event.places": "Name each place in a few words on one line, at most eight of them.",
+        "event.created_by": "Name the person whose own message you cite, or leave created_by out.",
+    }.get(field, "Use only since, until, date, part_of_day, places and created_by.")
+
+
+_EVENT_REFUSALS = {
+    ("missing_evidence", "event"): "Cite the message that says when or where it takes place.",
+    ("illegal_endpoints", "event"): "Put the event on the intention this one serves, the one that "
+        "stays open until it is over. This one, a step such as a reminder, carries none: leave "
+        "event out, or give null to remove one it holds.",
+    ("unresolved_identity", "event.created_by"): "For created_by use the identity ID or a shown "
+        "person's entity handle or full ID, or leave created_by out.",
+    ("illegal_transition", "event.created_by"): "Who asked for the event stays who it was. Leave "
+        "created_by out when you change the event.",
+}
+
+
+def _event_repair(outcome: Refusal, raw: object) -> str | None:
+    """The note for a refused event, where this pass was offered one."""
+    if not isinstance(raw, dict) or raw.get("op") not in ("open", "revise"):
+        return None
+    if outcome.reason == "invalid_field" and outcome.field.partition(".")[0] == "event":
+        return _event_note(outcome.field)
+    return _EVENT_REFUSALS.get((outcome.reason, outcome.field))
+
+
+def _repair(
+    outcome: Refusal, raw: dict, claim: bool, *, events: bool = False, asked: str | None = None,
+) -> str:
+    if events and (note := _event_repair(outcome, raw)):
+        return note
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
     ):
@@ -483,6 +555,15 @@ def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":
         return "Cite a shown observation or computation that supports the claim."
+    if outcome.reason == "scope_widening" and outcome.field == "base":
+        return ("This cannot be changed from here. If somebody asked, tell them to ask in the "
+                "chat where it began, or in a group if it belongs to no room.")
+    if asked and outcome.reason == "missing_evidence":
+        return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
+    if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)
+            and raw.get("base") and outcome.field in ("citations", "origin_room")):
+        return (f"Cite only {graph_handles({asked})[asked]}, what else they asked of this here, "
+                "and records of the room it belongs to.")
     if outcome.reason == "scope_widening" and outcome.field == "trigger.value.family":
         return "Deliver a presence trigger only to a room with location on."
     if outcome.reason == "unrooted_citation" and isinstance(raw, dict):
@@ -496,9 +577,12 @@ def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
     return _REFUSALS.get(outcome.reason, "This operation was refused.")
 
 
-def _entry(outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False) -> dict:
+def _entry(
+    outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
+    events: bool = False, asked: str | None = None,
+) -> dict:
     if isinstance(outcome, Refusal):
-        repair = _repair(outcome, raw, claim)
+        repair = _repair(outcome, raw, claim, events=events, asked=asked)
         return {
             "status": "refused", "reason": outcome.reason,
             "field": outcome.field,

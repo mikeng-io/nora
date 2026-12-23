@@ -24,7 +24,10 @@ from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
+from nora.media.adapters.clean_copy import clean_copy
+from nora.media.adapters.file_uploads import SqlFileUploads, take_files
 from nora.media.adapters.tools import build as _build
+from nora.media.app.file_uploads import FileUploads, LapsedFiles, hold_sent
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -295,9 +298,15 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
     return VideoWiring(video_desk=video_desk)
 
 
+def face_finder(cfg):
+    """The face recogniser service, as `[media.recognition]` names it."""
+    from nora.media.adapters.face_finder import HttpFaceFinder
+
+    return HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds)
+
+
 def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
     """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
-    from nora.media.adapters.face_finder import HttpFaceFinder
     from nora.media.adapters.held_items import SqlHeldItems
     from nora.media.adapters.learning_lock import LearningLock
     from nora.media.adapters.learning_process import LearnApart
@@ -309,8 +318,7 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
 
     items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
     look = FaceLook(
-        finder=HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds), blobs=blobs,
-        frames=FfmpegFrames(),
+        finder=face_finder(cfg), blobs=blobs, frames=FfmpegFrames(),
     )
     naming = FaceNaming(
         look=look, items=items, references=references, sightings=sightings, metrics=metrics,
@@ -326,28 +334,80 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
     )
 
 
-def gallery(engine, *, posts, screen, blobs, social_off, names_person) -> Any:
-    """The gallery's reads for the public door, which makes no copy: `posts` is memory's answer
-    to who may see and be named, `names_person` its rule for narrowing a list to one person."""
+@dataclass(frozen=True)
+class DoorUploads:
+    """What the public door takes files in by, up to `max_bytes` each, what a message finds its
+    files in, and what takes them for a line in its transaction."""
+
+    files: FileUploads
+    max_bytes: int
+    sent: SqlFileUploads
+    take: Any
+
+
+def uploads(engine, *, blobs, may_send, max_bytes) -> DoorUploads:
+    """The files people send in, for the door over `engine`; without `blobs` none is taken."""
+    record = SqlFileUploads(engine)
+    return DoorUploads(
+        files=FileUploads(record=record, blobs=blobs, may_send=may_send, clean_copy=clean_copy),
+        max_bytes=max_bytes,
+        sent=record, take=take_files)
+
+
+def portal_custody(engine, *, blobs):
+    """How a file she sends in the portal is kept, for its surface; None without a store."""
+    if blobs is None:
+        return None
+    return functools.partial(hold_sent, SqlFileUploads(engine), blobs)
+
+
+def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
+    """The cleaning of files no message took, for the app's prune loop; None without a store."""
+    if blobs is None:
+        return None
+    return LapsedFiles(record=SqlFileUploads(engine), blobs=blobs,
+                       drop_unfinished=getattr(blobs, "drop_unfinished", None))
+
+
+def gallery(
+    engine, *, posts, screen, blobs, social_off, names_person, references, finder,
+    told, writes=None,
+) -> Any:
+    """The gallery for the public door. Memory gives `posts` (who may see and be named),
+    `names_person` (the rule that narrows a list) and `told` (the writer of what a person says).
+    `references` is None while recognition is off. A small `engine` needs `writes` beside it."""
+    from nora.media.adapters.face_operations import SqlFaceOperations
     from nora.media.adapters.gallery_store import SqlGallery
     from nora.media.app.gallery import GalleryReads
+    from nora.media.app.marks import MarkReads
+    from nora.media.app.one_look import OneLook
+    from nora.media.app.own_face import Gallery, OwnFaces
 
-    return GalleryReads(
-        store=SqlGallery(engine, social_off=social_off, names_person=names_person),
-        posts=posts, screen=screen, blobs=blobs)
+    store = SqlGallery(engine, social_off=social_off, names_person=names_person)
+    look = None if references is None or blobs is None else OneLook(finder=finder, blobs=blobs)
+    return Gallery(
+        GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs),
+        MarkReads(store=store, posts=posts, look=look, references=references),
+        OwnFaces(store=store, posts=posts, look=look, references=references, told=told,
+                 operations=None if references is None or told is None else SqlFaceOperations(
+                     writes or engine, reads=engine, references=references, told=told,
+                     identity_ids=references.identity_ids)))
 
 
-def attachments(engine, *, rooms, ids, people, primary_room, room_label, screen, blobs) -> Any:
+def attachments(
+    engine, *, rooms, ids, people, line_keys, primary_room, room_label, screen, blobs,
+) -> Any:
     """The reads of the files people sent, for the public door: `rooms` is one person's access
-    and `ids` every id of theirs, `people` who may be named."""
+    and `ids` every id of theirs, `people` who may be named, `line_keys` what a person is shown of
+    their own direct lines."""
     from nora.media.adapters.attachment_store import SqlAttachments
     from nora.media.app.attachments import AttachmentReads, Authority
 
     return AttachmentReads(
         store=SqlAttachments(engine), screen=screen, blobs=blobs,
         authority=Authority(
-            rooms=rooms, ids=ids, people=people, primary_room=primary_room,
-            room_label=room_label))
+            rooms=rooms, ids=ids, people=people, line_keys=line_keys,
+            primary_room=primary_room, room_label=room_label))
 
 
 def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:

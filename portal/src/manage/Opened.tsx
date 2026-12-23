@@ -1,16 +1,17 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
-import { readable, type Action, type Place, type Statement } from "../api/managed";
-import type { Managed, ManageOp } from "../api/proposed";
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
+import type { ManageOp } from "../api/proposed";
 import { Brand } from "../gate/Brand";
-import { parts, t, type MessageKey } from "../i18n";
-import { platformName } from "../shell/people";
+import { listed, parts, t, type MessageKey } from "../i18n";
+import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, given, inTree, LOOKS_AFTER, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, nameOf, partly } from "./Board";
-import { Sure, useManage } from "./parts";
+import { above, ALLOWS, changeable, denied, given, inTree, LOOKS_AFTER, looksAfter, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { around, called, GIVEN, nameOf, partly, told } from "./Board";
+import { Changes } from "./Changes";
+import { Sure, toNew, useManage } from "./parts";
 
 const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
   manage_members: { name: "manage.keeps.members", note: "manage.keeps.membersNote" },
@@ -19,11 +20,13 @@ const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: Mess
 };
 /** What is asked where a member list holds what is to end, by the one action that would be denied for it. */
 const BLOCKS: Partial<Record<Action, MessageKey>> = { speak: "manage.sure.listed.speak", view: "manage.sure.listed.view", direct: "manage.sure.listed.direct" };
+const OWN_BLOCKS: typeof BLOCKS = { speak: "manage.sure.own.listed.speak", view: "manage.sure.own.listed.view", direct: "manage.sure.own.listed.direct" };
 const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
   { value: "none", Icon: Minus, name: "manage.choice.none" }, { value: "look", Icon: Eye, name: "manage.choice.look" }, { value: "talk", Icon: MessageCircle, name: "manage.choice.talk" }, { value: "shut", Icon: Ban, name: "manage.given.shut" },
 ];
 type Act = { ops: ManageOp[]; wanted: readonly Action[] };
-type Asked = Act & { at: string; text: string; go: string | null; from: Element | null };
+/** `ends`: what it was asked from goes away once it is done. */
+type Asked = Act & { ends: boolean; at: string; text: string; go: string | null; from: Element | null };
 
 /** Moves along the choices and chooses none of them, for each changes what somebody may do. */
 function along(e: KeyboardEvent<HTMLElement>) {
@@ -36,23 +39,25 @@ function along(e: KeyboardEvent<HTMLElement>) {
 }
 
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. */
-export function Opened({ who, member, unit, places, stands }: { who: Who; member: Managed | undefined; unit: Place; places: Place[]; stands: Stands }) {
+export function Opened({ who, member, unit, places, stands }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
-  const name = anyone ? t("manage.anyone") : member?.person.name ?? "";
+  const name = anyone ? t("manage.anyone") : member ? personOf(member) : "";
+  const shut: MessageKey = me ? "manage.shutOwn" : "manage.shutHere";
   const does = (at: string, { ops, wanted }: Act) => { setAsked(null); setLast(at); void manage(ops, wanted); };
-  const ask = (at: string, act: Act, text: string, go: string | null) => setAsked({ ...act, at, text, go, from: document.activeElement });
+  const ask = (at: string, act: Act, text: string, go: string | null, ends = false) => setAsked({ ...act, ends, at, text, go, from: document.activeElement });
   /** Goes back to where it was asked from, for the question goes away with what was pressed in it. */
   const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); };
   /** Ends what a member list holds only after that was said, for it takes a deny. */
-  const blocked = (at: string, act: Act, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && BLOCKS[blocks[0]!]) || "manage.sure.listed", { name }), t(blocks.length === 1 ? "manage.blockHere" : "manage.shutHere"));
+  const blocked = (at: string, act: Act, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
+      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); if (asked.ends) box.current!.closest("tr")!.previousElementSibling!.querySelector("button")!.focus(); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
       {last === at && failure}
-      {last === at && still && <p className="small" role="status">{t("manage.still")}</p>}
+      {last === at && still && <p className="small" role="status">{t(still)}</p>}
     </>
   );
   const choose = (place: Place, choice: Choice) => {
@@ -61,8 +66,8 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
     const { ops, blocks } = toChoose(stands(who, place.id), who, place, choice), act = { ops, wanted: ALLOWS[choice] };
     if (blocks.length) return blocked(place.id, act, blocks);
     // The list holds it and it is denied already, so there is nothing left to take back.
-    if (!ops.length) return ask(place.id, act, t("manage.sure.listed.stays", { name }), null);
-    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t("manage.sure.out", { name, place: nameOf(place) }), t("manage.shutHere"));
+    if (!ops.length) return ask(place.id, act, t(me ? "manage.sure.own.stays" : "manage.sure.listed.stays", { name }), null);
+    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t(me ? "manage.sure.own.out" : "manage.sure.out", { name, place: nameOf(place) }), t(shut));
     does(place.id, act);
   };
   const kept = (action: Action, place: Place, title: string, note: string) => {
@@ -70,14 +75,16 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
     const all = [...own, ...wide.flatMap((w) => w.own)], on = !!states(all, action) && !states(all, action, "deny"), at = `${action}-${place.id}`;
     const keeps = LOOKS_AFTER.find((a) => a === action);
     // What stands on a place around this one is not changed here, and what is denied there cannot be given here.
-    const fixed = suspended || wide.some((w) => states(w.own, action, "deny")) || (wide.length > 0 && !own.length) || !may(place, keeps ? "delegate" : "manage_grants");
+    // Nobody gives themselves a management action, not even one that they gave up a moment ago.
+    const others = !!keeps && me && !on;
+    const fixed = suspended || others || wide.some((w) => states(w.own, action, "deny")) || (wide.length > 0 && !own.length) || !may(place, keeps ? "delegate" : "manage_grants");
     const turn = (to: boolean) => {
       if (busy) return;
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act = { ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
       if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: nameOf(place) }), t("manage.keeps.give"));
       if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: nameOf(place) }), t("manage.showIt"));
-      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"));
+      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"), true);
       does(at, act);
     };
     return (
@@ -85,6 +92,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
         <div className="kept">
           <div>
             <b id={`k-${at}`}>{title}</b>{note && <span className="small soft">{note}</span>}
+            {others && changeable && <span className="small">{t("manage.keeps.byOthers")}</span>}
             <Since own={own} places={places} />
             {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>)}
           </div>
@@ -100,13 +108,14 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
   // Anyone at all can be let in and never shut out, and to let them look is a choice of its own.
   const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk"), items = choices.map(({ value, Icon, name }) => ({ value, label: <span title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></span> }));
-  const changes = !suspended && all.some(({ place }) => may(place, "manage_grants"));
+  const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
-    <div className="person1 swap">
+    <div className="person1 swap" ref={box} style={anyone ? undefined : ({ "--h": hue(who) } as CSSProperties)}>
+      {!suspended && <Sum who={who} unit={unit} places={places} stands={stands} />}
       <div>
         <div className="key">
           <h3>{t("manage.where")}</h3>
-          {changes && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
+          {choosing && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
         </div>
         <ul className="where">
           {all.map(({ place, depth }) => {
@@ -137,7 +146,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
                         value={value} onValueChange={(v) => { if (!busy && v !== value) choose(place, v as Choice); }} items={items}
                       />
                     </div>
-                  ) : <span className={is === "shut" ? "st refused" : "st"}>{t(GIVEN[is])}</span>}
+                  ) : <span className={is === "shut" ? "st refused" : is === "none" ? "st soft" : "st"}>{t(is === "none" && (around(stands, who, places, place).length || too.length) ? "manage.given.here" : GIVEN[is])}</span>}
                 </div>
                 {sure(place.id)}
               </li>
@@ -150,28 +159,56 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           <h3>{t("manage.shown")}</h3>
           <p className="small soft">{t("manage.shownNote")}</p>
           {all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), ""))}
+          <Changes who={who} unit={unit} places={places} />
         </div>
       ) : (
         <div>
           {member && member.accounts.length > 0 && (
             <section>
               <h3>{t("manage.accounts")}</h3>
-              <ul className="accounts">{member.accounts.map((a) => <li key={a.platform + a.label} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? platformName(a.platform)}</li>)}</ul>
+              <ul className="accounts">{member.accounts.map((a) => <li key={a.platform} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? (a.phone_ends ? t("manage.phoneEnds", { digits: a.phone_ends }) : platformName(a.platform))}</li>)}</ul>
             </section>
           )}
-          {unit.primary && unit.actions.includes("manage_grants") && <section>{kept("direct", unit, t("manage.privately"), t("manage.privatelyNote", { name }))}</section>}
+          {unit.primary && unit.actions.includes("manage_grants") && <section className="alone">{kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name }))}</section>}
           {(own || within.length > 0) && (
             <section>
               <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
-              {member?.ready === false && <p className="small">{t("manage.keeps.notReady", { name })}</p>}
+              {member?.ready === false && <p className="small">{t(me ? "manage.keeps.notReadyOwn" : "manage.keeps.notReady", { name })}</p>}
               {own && LOOKS_AFTER.map((action) => kept(action, unit, t(KEEPS[action].name), t(KEEPS[action].note)))}
               {within}
             </section>
           )}
+          <Changes who={who} unit={unit} places={places} />
         </div>
       )}
+      {!changeable && <p className="unserved small soft">{t("manage.notHere")}{!anyone && places.some((p) => p.actions.includes("manage_grants")) && <> <button type="button" onClick={toNew}>{t("manage.notHereHow")}</button></>}</p>}
     </div>
   );
+}
+
+const SAID = ["talk", "speak", "look", "beneath", "shut", "mute", "blind"] as const;
+/** With more places than this only the first is named. */
+const NAMED = 6;
+/** Where the names go in, for they are set apart: a room may be called "general". */
+const GAP = "\u0000";
+/** What was given to somebody and what they are shut out of, in a sentence each. It says what stands and not what follows from it. */
+function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Place[]; stands: Stands }) {
+  // The rooms come first, or "all of" would be read as said of each that follows.
+  const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => {
+    // What was given has no effect once it is denied for all around it, so nobody is said to be let in by it.
+    const all = stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view"), cut = denied(above(places, place).flatMap((by) => stands(who, by.id)).filter((s) => s.in_force));
+    const own = all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action));
+    return { place, own, beneath: all.length > 0 && !own.length };
+  });
+  const lines = SAID.flatMap((is) => [false, true].flatMap((waits) => {
+    const at = each.filter(({ own, beneath }) => own.some((s) => !s.in_force) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
+    const names = at.map(({ place }) => (place.kind === "room" ? told(places, place) : t("manage.sum.all", { place: nameOf(place) })));
+    return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names) }] : [];
+  }));
+  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: false, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  // Where some of it is not theirs to read, it is not said that there is nothing.
+  if (!lines.length && places.every((p) => readable(p) && !stands(who, p.id).length)) lines.push({ key: "none", waits: false, says: t("manage.sum.none"), at: "" });
+  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at }) => <p key={key}>{says.split(GAP)[0]}{at && <b>{at}</b>}{says.split(GAP)[1]}{waits && <span className="soft"> {t("manage.sum.waits")}</span>}</p>)}</div>;
 }
 
 /** Where what stands comes from and since when, a deny before all else, and whether it is in force. */

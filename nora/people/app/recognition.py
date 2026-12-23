@@ -33,6 +33,7 @@ from nora.people.domain.recognition import (
     LearnedErasure,
     RecognitionChoices,
     ShownState,
+    answered,
     shown_state,
 )
 
@@ -96,7 +97,7 @@ class RecognitionOff:
             raise RuntimeError("nothing is wired to erase what was learned")
         ids = await _turn_off(person_id, identity_ids=self._identity_ids, choices=self._choices,
                               erasers=self._erasers)
-        if all(choice.state != "off" for choice in await self._choices.choices(ids)):
+        if answered(await self._choices.choices(ids), ids) != "off":
             raise RuntimeError("the choice did not read back as off")
 
 
@@ -128,7 +129,7 @@ class RecognitionOperations:
         except Exception as exc:  # noqa: BLE001 — unknown, never a guess
             log.error("recognition state unavailable: error=%s", type(exc).__name__)
             return None
-        state, since = shown_state(choices, running=self._running)
+        state, since = shown_state(choices, ids, running=self._running)
         return OwnRecognition(state, since)
 
     async def submit(
@@ -166,12 +167,13 @@ class RecognitionOperations:
                 written = await self._bindings.record_operation(pending)
                 if written.status is not OutcomeStatus.COMPLETE:
                     return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+                recorded = await self._bindings.operation(pending.operation_id)
         except OperationConflictError:
             return answer(OperationOutcome.REJECTED, refused, observed_at)
         except Exception as exc:  # noqa: BLE001 — nothing was changed
             log.error("recognition choice not attempted: error=%s", type(exc).__name__)
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
-        return await self._apply(pending, ids, actor, observed_at)
+        return await self._apply(recorded or pending, ids, actor, observed_at)
 
     async def _apply(
         self, pending: OperationRecord, ids: tuple[str, ...], actor: str, observed_at: datetime,
@@ -188,7 +190,7 @@ class RecognitionOperations:
             log.error("recognition choice not applied: error=%s", type(exc).__name__)
             outcome = OperationOutcome.UNAVAILABLE if off else OperationOutcome.UNCERTAIN
             return answer(outcome, None, observed_at)
-        if any(c.state == "off" for c in stored) is not off:
+        if answered(stored, ids) != ("off" if off else "on"):
             return answer(OperationOutcome.UNCERTAIN, None, observed_at)
         final = final_record(pending, OperationOutcome.COMPLETE, "", step=_STEP)
         try:

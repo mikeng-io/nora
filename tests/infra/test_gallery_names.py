@@ -34,7 +34,7 @@ from tests.infra.gallery_world import (
     scopes,
     told,
 )
-from tests.infra.recognition_world import MEMBERS, policy_of
+from tests.infra.recognition_world import MEMBERS, policy_of, refuse
 
 
 @pytest.fixture
@@ -408,7 +408,7 @@ async def _name_forgotten(world: GalleryWorld, sha: str) -> None:
 
 
 async def _reference_removed(world: GalleryWorld, sha: str) -> None:
-    await world.world.references.refuse("bea", sha)
+    await refuse(world.world.references, "bea", sha)
 
 
 @pytest.mark.parametrize("end", [

@@ -38,8 +38,6 @@ from tests.infra.test_aggregate_registration import (
 from tests.infra.test_cognitive_graph_schema import PLANES as KIND_PLANES
 from tests.infra.test_item_registration import _SECOND, _UNIT, _registration, _Writer
 
-pytestmark = pytest.mark.fresh_database
-
 TABLES = (*BACKFILL_ITEM_SOURCES, *BACKFILL_AGGREGATE_FAMILIES)
 PLANES = (KIND_PLANES - {"id"}) | {"graph_id"}
 COMPARED = PLANES - {"asserted_at", *(name for name in PLANES if name.startswith("rev_"))}
@@ -416,7 +414,7 @@ async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine)
 
 async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engine):
     from nora.domain.presence import PresenceFix, WireState
-    from nora.domain.rollup import EventPosition, FixEvent
+    from nora.domain.rollup import EventPosition
     from nora.infra.sql.mobility import SqlMobilityStore
     from nora.infra.sql.presence import PresenceStore
     from nora.infra.sql.schema import PRESENCE_FIXES
@@ -444,11 +442,10 @@ async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engi
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(PRESENCE_FIXES.c.unit))).scalars().all()
     assert len(rows) == 3 and rows.count(None) == 1
-    events = await SqlMobilityStore(engine).events_since(
-        person_ids=[_PERSON], circle_ids=[_CIRCLE], after=EventPosition(0, -1, 0),
-        through_ms=_UPDATED, limit=10,
+    events = await SqlMobilityStore(engine).fixes_since(
+        person_ids=[_PERSON], after=EventPosition(0, 0), through_ms=_UPDATED, limit=10,
     )
-    assert len([event for event in events if isinstance(event, FixEvent)]) == 1
+    assert len(events) == 1
 
 
 async def test_discord_backfill_uses_the_offline_directory_and_refuses_missing_guilds(

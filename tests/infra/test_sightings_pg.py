@@ -24,7 +24,7 @@ from nora.memory.domain.admission_proposals import CreateClaim, ResolvedReferenc
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder
-from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here
+from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, refuse, remove
 from tests.infra.test_act_envelope import PASS
 
 
@@ -32,7 +32,7 @@ from tests.infra.test_act_envelope import PASS
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 
@@ -225,7 +225,7 @@ async def test_removing_a_reference_hides_only_what_rested_on_it(world: World) -
                for name in ("dinner", "other")}
     [reference] = [ref for ref in await world.references.held(FRIENDS)
                    if ref.person_id == "bea" and ref.face.picture_sha256 == nearest["dinner"]]
-    assert await world.references.remove(reference.id, "bea")
+    assert await remove(world.references, "bea", reference.id)
     assert await world.sighted("dinner") == []
     expected = [] if nearest["other"] == nearest["dinner"] else ["bea"]
     assert await world.sighted("other") == expected
@@ -235,7 +235,7 @@ async def test_not_me_takes_the_name_off_that_picture_for_good(world: World) -> 
     await _dinner(world)
     item = await world.items.item("instagram", "dinner")
     assert item is not None
-    await world.references.refuse("bea", item.media[0].sha256)
+    await refuse(world.references, "bea", item.media[0].sha256)
     assert await world.sighted("dinner") == []
     await world.learning().run(FRIENDS)
     assert await world.sighted("dinner") == []
@@ -261,7 +261,9 @@ async def _blocked(world: World) -> None:
     async with world.engine.connect() as conn:
         for _ in range(200):
             if await conn.scalar(sa.text(
-                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")):
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                    "AND database = (SELECT oid FROM pg_database "
+                    "WHERE datname = current_database())")):
                 return
             await asyncio.sleep(0.05)
     raise AssertionError("no connection ever waited")

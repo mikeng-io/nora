@@ -75,7 +75,10 @@ def _answer(status: int, body: Any) -> FaceResult:
         fingerprint = body["version"]["fingerprint"]
         if not isinstance(fingerprint, str):
             raise TypeError("fingerprint")
-        return FaceResult(kind, faces=faces, fingerprint=fingerprint,
+        width, height = body["width"], body["height"]
+        if type(width) is not int or type(height) is not int:
+            raise TypeError("size")
+        return FaceResult(kind, faces=faces, fingerprint=fingerprint, width=width, height=height,
                           truncated=body["truncated"] is True)
     except (KeyError, TypeError, ValueError, OverflowError):
         return _unavailable("bad_response")

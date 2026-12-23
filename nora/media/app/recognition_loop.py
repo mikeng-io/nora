@@ -46,6 +46,8 @@ class RecognitionLoop:
         self._tried: dict[str, datetime] = {}
         self._completed: dict[str, datetime] = {}
         self._failed: Counter[str] = Counter()
+        #: Looks that a passing failure ended: such an item goes behind the others.
+        self._held_up: Counter[str] = Counter()
 
     async def run(self) -> None:
         while True:
@@ -70,22 +72,28 @@ class RecognitionLoop:
 
     async def _look_again(self) -> None:
         """Look again at items nobody could look at, while their bytes are held."""
-        in_a_row = 0
-        waiting = await self._items.unlooked(limit=SECOND_LOOKS, without={
+        in_a_row, answered = 0, False
+        held_up: list[str] = []
+        units = [unit for unit in await self._items.units() if await self._naming.known(unit)]
+        waiting = await self._items.unlooked(units, limit=SECOND_LOOKS, without={
             occasion for occasion, times in self._failed.items() if times >= GIVE_UP_AFTER})
-        for item in waiting:
+        for item in sorted(waiting, key=lambda item: self._held_up[item.occasion]):
             await self._turns.free()
             named = await self._naming.name(item)
-            if named.outage:
-                return
             if named.result == "unavailable":
                 in_a_row += 1
-                self._failed[item.occasion] += 1
+                if named.outage:
+                    held_up.append(item.occasion)
+                else:
+                    self._failed[item.occasion] += 1
                 if in_a_row >= IN_A_ROW:
-                    return
-            else:
-                in_a_row = 0
+                    break
+            elif named.result is not None:  # Else nobody looked, which says nothing of either.
+                in_a_row, answered = 0, True
                 await self._items.record_look(item, named.result)
+        self._held_up.update(held_up)
+        if answered:  # Others could be looked at, so it was these items and not the service.
+            self._failed.update(held_up)
 
     async def _due(self, unit: str) -> bool:
         now, tried = self._clock(), self._tried.get(unit)

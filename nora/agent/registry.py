@@ -13,6 +13,7 @@ from strands.tools.decorator import FunctionToolMetadata
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import (
+    CARD_TOOLS,
     COMPUTER_TOOLS,
     DOCUMENT_TOOLS,
     GRAPH_PASS_TOOLS,
@@ -40,6 +41,7 @@ from ..domain.computer_events import ComputerEventStore
 from ..domain.computer_exports import ComputerExportStore
 from ..domain.computer_leases import ComputerLeases
 from ..domain.computer_sessions import ComputerSessionStore
+from ..domain.lineage import PORTAL
 from ..domain.media_join import MediaJoin
 from ..domain.models import TranscriptRow
 from ..domain.ports import (
@@ -133,7 +135,7 @@ class ToolRegistry:
         refresher: Any = None,
         geocoder: Any = None,
         # Share the mobility store so derived presence uses the same lifecycle as other reads.
-        mobility: Any = None,
+        mobility: Any = None, unit_places: Any = None,
         ai_peer: str = "nora",
         unit_for: Callable[[str, str], str | None] | None = None,
         # Disabled computer tools remain discoverable and return unavailable.
@@ -193,9 +195,8 @@ class ToolRegistry:
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
         intention_admission: Any = None,
-        # `graph_dispute` writes through the first, `recognition_cancel` through the second, which
-        # is None while nobody is recognised; None withholds its tool from every turn.
-        memory_intake: Any = None, recognition_off: Any = None,
+        # None withholds `graph_dispute`, or `recognition_cancel` while nobody is recognised.
+        memory_intake: Any = None, recognition_off: Any = None, cards: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
         observations: Any = None,
         # Shared management invocation; specs supplies the verified per-turn message.
@@ -212,7 +213,7 @@ class ToolRegistry:
         self._engagement_graph_retrieval = engagement_graph_retrieval
         self._intention_admission = intention_admission
         self._memory_intake, self._recognition_off = memory_intake, recognition_off
-        self._documents = documents
+        self._documents, self._cards = documents, cards
         self._lineage = lineage
         self._profile_reader = profile_reader
         self._social_items, self._social_actions = social_items, social_actions
@@ -232,6 +233,7 @@ class ToolRegistry:
             | (frozenset() if video is not None else VIDEO_TOOLS)
             | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
             | ({"recognition_cancel"} if recognition_off is None else set())
+            | (CARD_TOOLS if relay is None or relay.drafts is None else frozenset())
             | GRAPH_PASS_TOOLS | ({"graph_dispute"} if memory_intake is None else set())
         )
         self._subagent = subagent
@@ -285,7 +287,7 @@ class ToolRegistry:
         # answers without an address.
         self._geocoder = geocoder
         # Missing mobility data makes derived location unavailable.
-        self._mobility = mobility
+        self._mobility, self._unit_places = mobility, unit_places
         # Nora's configured author id for tool calls that act as her.
         self._ai_peer = ai_peer
         self._unit_for = unit_for
@@ -331,6 +333,8 @@ class ToolRegistry:
         budgets = dict(NATIVE_TOOL_BUDGETS)
         # Overlay explicit overrides so unspecified tools retain their catalog budgets.
         budgets.update(self._budget_overrides)
+        for name in CARD_TOOLS & self._withheld:
+            del budgets[name]  # a veto shows the model every key
         for name in allowed_mcp:
             group = self._mcp_tools.get(name)
             if group is None:
@@ -475,6 +479,13 @@ class ToolRegistry:
         """Share the automatic video cutoff between Instagram tools and public summons."""
         return self._video_chunk_seconds
 
+    def param_names_in(self, platform: str) -> Mapping[str, frozenset[str]]:
+        """The accepted names of a called turn there: in the portal `message_send` takes a card."""
+        names = self.tool_param_names()
+        if self._cards is None or platform != PORTAL:
+            return names
+        return {**names, "message_send": names["message_send"] | {"card"}}
+
     def tool_param_names(self) -> Mapping[str, frozenset[str]]:
         """Derive accepted names from signatures and exclude SDK-injected parameters. Missing
         entries leave the guard without enough evidence to veto."""
@@ -492,6 +503,8 @@ class ToolRegistry:
                 names[spec.name] = frozenset(
                     name for name in params if name not in _SPECIAL_TOOL_PARAMS
                 )
+            for name in CARD_TOOLS & self._withheld:
+                names.pop(name, None)  # it has no budget either, so the guard knows none of it
             self._param_names = names
         return self._param_names
 
@@ -552,7 +565,7 @@ class ToolRegistry:
             social_source=self._social,
             presence_source=self._presence, presence_circles=self._circles,
             location_trusted=location_trusted,
-            mobility=self._mobility,
+            mobility=self._mobility, unit_places=self._unit_places,
             refresher=self._refresher,
             geocoder=self._geocoder,
             question=question, context_window=context_window,
@@ -575,6 +588,7 @@ class ToolRegistry:
                 if (engagement if commit_intentions is None else commit_intentions) else None
             ),
             memory_intake=self._memory_intake, recognition_off=self._recognition_off,
+            cards=self._cards,
             lineage=self._lineage,
             profile_reader=self._profile_reader,
             social_items=self._social_items, social_actions=self._social_actions,

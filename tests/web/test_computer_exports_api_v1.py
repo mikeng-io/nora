@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 
-from nora.app.api import public_blobs
+from nora.app.blobs_api import public_blobs
 from nora.computer.app import export_reads
 from nora.computer.app.export_reads import encode_export_key
 from nora.domain.api import encode_cursor

@@ -44,8 +44,6 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 STOP = AT + timedelta(days=2)
 HOUR = timedelta(hours=1)
 LATER, LATE, IDEA = UUID(int=1), UUID(int=2), UUID(int=3)

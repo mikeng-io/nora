@@ -56,12 +56,20 @@ class Named(Protocol):
     def name(self) -> str: ...
 
 
+class Nameable(Named, Protocol):
+    @property
+    def ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def refused(self) -> frozenset[str]: ...
+
+
 class SeenPost(Protocol):
     @property
     def poster(self) -> Named | None: ...
 
     @property
-    def named(self) -> tuple[Named, ...]: ...
+    def named(self) -> tuple[Nameable, ...]: ...
 
 
 class Seen(Protocol[T_co]):
@@ -77,12 +85,19 @@ class Seen(Protocol[T_co]):
     @property
     def complete(self) -> bool: ...
 
+    @property
+    def access(self) -> object: ...
+
 
 class PostAuthority(Protocol):
-    """Memory's answer to whom a unit's posts may be shown and whom they may name; both methods
-    raise when that could not be settled."""
+    """Memory's answer to whom a unit's posts may be shown and whom they may name; every method
+    raises when that could not be settled."""
 
-    async def nameable_ids(self, unit: str, person_id: str) -> tuple[str, ...]: ...
+    async def still(self, viewer: str, access: object) -> bool:
+        """Whether the viewer may read exactly what they could when `read` gave that `access`."""
+        ...
+
+    async def nameable(self, unit: str, person_id: str) -> Nameable | None: ...
 
     async def read(
         self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],
@@ -110,26 +125,52 @@ class OpenedMedium:
     blob: CheckedBlob
 
 
-class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
+class NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
     """The viewer may not see it, or it does not exist: one answer for both."""
 
 
-class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
+class Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """What was read changed while it was being read, or could not be read."""
 
 
-def _now_utc() -> datetime:
+def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _posters(rows: Collection[PostMedium]) -> dict[str, str]:
+async def answered(
+    source: str, at: datetime, work: Callable[[], Awaitable[tuple[T, bool]]],
+) -> Read[T]:
+    """Run one read: its payload, and whether everybody it rests on could be asked about."""
+    scope = Scope(kind=ScopeKind.SELF)
+    try:
+        payload, complete = await work()
+    except NotVisible:
+        return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=at,
+                    source=source, scope=scope)
+    except Exception as exc:  # noqa: BLE001 — fail closed; the message may name what was read
+        # Unsettled is an expected answer, also of a part that is switched off: no fault to report.
+        level = logging.WARNING if isinstance(exc, Unsettled) else logging.ERROR
+        log.log(level, "%s read failed: error=%s", source, type(exc).__name__)
+        return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=at,
+                    source=source, scope=scope, failed_sources=(source,), complete=False)
+    return Read(outcome=ReadOutcome.OK, payload=payload, observed_at=at, source=source,
+                scope=scope, complete=complete)
+
+
+def posters(rows: Collection[PostMedium]) -> dict[str, str]:
     return {row.graph_id: row.poster for row in rows}
+
+
+def named_on(post: SeenPost, medium: PostMedium) -> tuple[Nameable, ...]:
+    """Whom one medium of a post may be said to show: a name belongs to the post, and a refusal to
+    the picture it was said of."""
+    return tuple(person for person in post.named if medium.sha256 not in person.refused)
 
 
 class GalleryReads:
     def __init__(
         self, *, store: GalleryStore, posts: PostAuthority, screen: Callable[[str], str | None],
-        blobs: CheckedBlobs | None = None, clock: Callable[[], datetime] = _now_utc,
+        blobs: CheckedBlobs | None = None, clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
         self._posts = posts
@@ -137,29 +178,14 @@ class GalleryReads:
         self._blobs = blobs
         self._clock = clock
 
-    async def _answer(self, source: str, work: Callable[[], Awaitable[tuple[T, bool]]]) -> Read[T]:
-        """Run one read: its payload, and whether everybody it rests on could be asked about."""
-        at, scope = self._clock(), Scope(kind=ScopeKind.SELF)
-        try:
-            payload, complete = await work()
-        except _NotVisible:
-            return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=at,
-                        source=source, scope=scope)
-        except Exception as exc:  # noqa: BLE001 — fail closed; the message may name what was read
-            log.error("%s read failed: error=%s", source, type(exc).__name__)
-            return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=at,
-                        source=source, scope=scope, failed_sources=(source,), complete=False)
-        return Read(outcome=ReadOutcome.OK, payload=payload, observed_at=at, source=source,
-                    scope=scope, complete=complete)
-
     async def list_media(
         self, viewer: str, *, unit: str, limit: int, cursor: str | None = None,
         person: str | None = None, since: datetime | None = None,
         until: datetime | None = None, words: str = "",
     ) -> Read[Page[ShownMedium]]:
         """The unit's media, newest first. `person` keeps those that name them now, and `words`
-        those whose released texts hold every one: such a page looks through a bounded number and
-        may be short, or empty, with a cursor."""
+        those whose released texts hold every one. A page looks through a bounded number: with
+        either it may be short, or empty, with a cursor."""
         # Somebody who is off takes the same path as somebody in no picture, so that neither an
         # outage nor the time it takes tells them apart.
         after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
@@ -173,7 +199,8 @@ class GalleryReads:
             """What may go on the page; the next page follows the last."""
             nonlocal named, every, more, passed
             if person is not None:
-                named = await self._posts.nameable_ids(unit, person)
+                who = await self._posts.nameable(unit, person)
+                named = who.ids if who is not None else ()
             rows, every = await self._store.page(
                 unit, GalleryFilter(since, until, named), after=after, limit=most + 1,
                 texts=bool(wanted))
@@ -195,15 +222,15 @@ class GalleryReads:
             return tuple(found)
 
         async def _work() -> tuple[Page[ShownMedium], bool]:
-            seen = await self._posts.read(viewer, unit, _rows, _posters)
+            seen = await self._posts.read(viewer, unit, _rows, posters)
             if seen is None:
-                raise _NotVisible
+                raise NotVisible
             if named is not None and not seen.named:
-                raise _Unsettled
+                raise Unsettled
             rows = seen.loaded
             # The cursor names the last row, and may only name one this answer releases.
             if more and rows[-1].graph_id not in seen.posts:
-                raise _Unsettled
+                raise Unsettled
             items = tuple(shown for row in rows if (shown := self._shown(seen, row)) is not None
                           and row is not passed
                           and (named is None or any(p.id in named for p in shown.people)))
@@ -211,7 +238,7 @@ class GalleryReads:
             complete = every and seen.complete
             return Page(items=items, order=_ORDER, next_cursor=last, complete=complete), complete
 
-        return await self._answer(_MEDIA_SOURCE, _work)
+        return await answered(_MEDIA_SOURCE, self._clock(), _work)
 
     def _says(self, row: PostMedium, words: Collection[str]) -> bool:
         """Whether every word is in the texts exactly as `get_medium` releases them."""
@@ -223,7 +250,7 @@ class GalleryReads:
         if post is None:
             return None
         return ShownMedium(
-            row, post.poster, post.named,
+            row, post.poster, named_on(post, row),
             caption=self._text(row.caption) if texts else None,
             reading=self._text(row.reading) if texts else None)
 
@@ -237,23 +264,23 @@ class GalleryReads:
 
         async def _work() -> tuple[ShownMedium, bool]:
             if key is None:
-                raise _NotVisible
+                raise NotVisible
             asked = await self._store.medium(key)
             if asked is None:
-                raise _NotVisible
+                raise NotVisible
 
             async def _again() -> tuple[PostMedium, ...]:
                 now = await self._store.medium(key)
                 return () if now is None else (now,)
 
-            seen = await self._posts.read(viewer, asked.unit, _again, _posters)
+            seen = await self._posts.read(viewer, asked.unit, _again, posters)
             shown = (self._shown(seen, seen.loaded[0], texts=True)
                      if seen is not None and seen.loaded else None)
             if seen is None or shown is None:
-                raise _NotVisible
+                raise NotVisible
             return shown, seen.complete
 
-        return await self._answer(_MEDIA_SOURCE, _work)
+        return await answered(_MEDIA_SOURCE, self._clock(), _work)
 
     async def get_blob(self, viewer: str, token: str) -> Read[OpenedMedium]:
         """The bytes of a medium or of its small copy. Whether both may still be read is asked
@@ -263,13 +290,13 @@ class GalleryReads:
         async def _work() -> tuple[OpenedMedium, bool]:
             blobs = self._blobs
             if blobs is None:
-                raise _Unsettled
+                raise Unsettled
             if named is None:
-                raise _NotVisible
+                raise NotVisible
             key, size = named
             asked = await self._store.medium(key)
             if asked is None:
-                raise _NotVisible
+                raise NotVisible
 
             def _sha256(row: PostMedium) -> str | None:
                 return row.sha256 if size == "full" else row.small.sha256 if row.small else None
@@ -283,14 +310,14 @@ class GalleryReads:
                 return ((now, blob),)
 
             seen = await self._posts.read(  # Bytes need nobody's name.
-                viewer, asked.unit, _open, lambda found: _posters([row for row, _ in found]),
+                viewer, asked.unit, _open, lambda found: posters([row for row, _ in found]),
                 naming=False)
             if seen is None or not seen.loaded or not seen.posts:
-                raise _NotVisible
+                raise NotVisible
             ((_, blob),) = seen.loaded
             media_type = sniff_media_type(blob.head)
             if media_type not in SERVED_TYPES:
-                raise _NotVisible
+                raise NotVisible
             return OpenedMedium(media_type, blob), True
 
-        return await self._answer(_BLOBS_SOURCE, _work)
+        return await answered(_BLOBS_SOURCE, self._clock(), _work)

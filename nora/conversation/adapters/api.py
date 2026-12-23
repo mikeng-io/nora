@@ -7,10 +7,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
+    Attachment,
     DirectTranscriptReads,
     ShownMessage,
     TextScreen,
@@ -22,6 +23,8 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
+from nora.conversation.domain.line_files import FileKind
+from nora.documents import DocumentBlobRef
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -30,7 +33,10 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.web.v1 import CollectionRoute
+from nora.domain.asked_about import AboutKind, AboutNames
+from nora.domain.cards import Card, encode_card_key
+from nora.domain.turn_step import TurnStep
+from nora.web.v1 import BlobRef, CollectionRoute
 
 
 class MessageListParams(BaseModel):
@@ -42,10 +48,16 @@ class MessageListParams(BaseModel):
 
 
 class MessageAttachment(BaseModel):
-    """A file held for a line, by content key; the bytes are the `media` contract's."""
+    """A file held for a line. Its bytes are read at `GET /v1/files/blobs/{key}`, by whoever the
+    line is shown to and nobody else, as the type they prove to be."""
 
-    key: str
-    media_type: str
+    id: str
+    name: str | None = Field(
+        None, description="As its sender named it; null when it has none that may be shown.")
+    kind: FileKind = Field(
+        description="`voice` was spoken as a voice note; a `file` is only ever a download.")
+    sent_at: datetime
+    blob: BlobRef
 
 
 class MessageReplyTo(BaseModel):
@@ -56,10 +68,39 @@ class MessageReplyTo(BaseModel):
     part: str | None = None
 
 
+class MessageAbout(BaseModel):
+    """What a person's portal line was asked about, as it was sent."""
+
+    kind: AboutKind
+    id: str
+    name: str | None = Field(
+        None, description="What it is called now: a thread's sentence, a row's words or a "
+        "document's title, cut short; null when the reader may not see it, it is gone, it has "
+        "no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has "
+        "none; a document has one wherever the reader may read it. A person and a place have no "
+        "name here yet.")
+
+
 class MessageAnswer(BaseModel):
     """Where the answer a person's portal line is owed stands; never why it ended."""
 
     state: AnswerState
+    step: TurnStep | None = Field(
+        default=None,
+        description="While `working`, what she is doing, as last recorded. `reading`: taking in "
+        "the message, what belongs to it, or what she found. `looking`: looking something up. "
+        "`writing`: putting a message into words, whichever room it is for. `drafting`: saying "
+        "it in another room, which is known only once it is written. Null when none of these "
+        "fits, when it is not recorded, and in every other state.")
+
+
+class MessageCard(BaseModel):
+    """The part of a line of hers a person can use, in the shape a document has: `{blocks, root}`
+    with a `Card` as its root, and the pictures it names. A record in it is an id alone: each is
+    read by its own route, as its reader may see it then."""
+
+    spec: dict[str, Any]
+    blobs: list[DocumentBlobRef]
 
 
 class MessageItem(BaseModel):
@@ -75,7 +116,23 @@ class MessageItem(BaseModel):
     #: On the person's own portal lines; null on every other line.
     reply_to: MessageReplyTo | None = None
     #: On the person's own portal lines; null on every other line.
+    about: MessageAbout | None = None
+    #: On the person's own portal lines; null on every other line.
     answer: MessageAnswer | None = None
+    #: On a portal line of hers that carries one; the words say it all without it.
+    card: MessageCard | None = None
+
+
+def _to_card(row_id: str, card: Card) -> MessageCard:
+    return MessageCard(spec=card.spec, blobs=[
+        DocumentBlobRef(key=encode_card_key(int(row_id), sha), hash=sha) for sha in card.media])
+
+
+def _to_attachment(file: Attachment, sent_at: datetime) -> MessageAttachment:
+    return MessageAttachment(
+        id=file.id, name=file.name, kind=file.kind, sent_at=sent_at,
+        blob=BlobRef(key=file.key, hash=file.sha256, media_type=file.media_type, size=file.size,
+                     width=file.width, height=file.height))
 
 
 def _to_item(shown: ShownMessage) -> MessageItem:
@@ -85,12 +142,14 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         sent_at=shown.said_at,
         author=shown.said_by,
         platform=shown.platform,
-        attachments=[
-            MessageAttachment(key=a.key, media_type=a.media_type) for a in shown.attachments
-        ],
+        attachments=[_to_attachment(a, shown.said_at) for a in shown.attachments],
         reply_to=None if shown.reply_to is None else MessageReplyTo(
             message_id=shown.reply_to.message_id, part=shown.reply_to.part),
-        answer=None if shown.answer is None else MessageAnswer(state=shown.answer),
+        about=None if shown.about is None else MessageAbout(
+            kind=shown.about.kind, id=shown.about.id, name=shown.about.name),
+        answer=None if shown.answer is None else MessageAnswer(
+            state=shown.answer.state, step=shown.answer.step),
+        card=None if shown.card is None else _to_card(shown.id, shown.card),
     )
 
 
@@ -105,14 +164,16 @@ def messages_route(
     rows: TranscriptRows,
     screen: TextScreen,
     turns: OwedTurns | None = None,
+    about_names: AboutNames | None = None,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
     """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged.
-    Without `turns`, a person's portal lines read `unknown` and the page partial."""
+    Without `turns`, a person's portal lines read `unknown` and the page partial; without
+    `about_names`, one asked about something has no name for it, and the page is partial too."""
     reads = DirectTranscriptReads(
         access=access, primary_unit=primary_unit, rows=rows, screen=screen, turns=turns,
-        clock=clock, read_timeout=read_timeout,
+        about_names=about_names, clock=clock, read_timeout=read_timeout,
     )
 
     async def _list_messages(request: ReadRequest) -> Read[Page[MessageItem]]:

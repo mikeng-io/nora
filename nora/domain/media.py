@@ -106,10 +106,22 @@ class MediaBlob:
     # An empty role marks a direct attachment. Persist cover status per sighting because the
     # same bytes can later arrive as a photo.
     role: str = ""
+    # As it is meant to be seen, upright; None where nobody measured it.
+    width: int | None = None
+    height: int | None = None
 
     @property
     def handle(self) -> str:
         return self.sha256[:HANDLE_CHARS]
+
+
+@dataclass(frozen=True)
+class SentFile:
+    """A file somebody sent in the portal. `kept` is what they sent, for them alone; `read` is
+    what Nora has of it: the same bytes, of a picture its clean copy, or nothing."""
+
+    kept: MediaBlob
+    read: MediaBlob | None
 
 
 @dataclass(frozen=True)
@@ -349,7 +361,7 @@ class RoomSightings:
 
 
 async def room_sightings(
-    store: RecordStore, *, conversation_id: str, now_ms: int,
+    store: RecordStore, *, platform: str, conversation_id: str, now_ms: int,
     window: int = 0, days: int = ROOM_MEDIA_DAYS,
     media: MediaObjectStore | None = None,
 ) -> RoomSightings:
@@ -366,7 +378,7 @@ async def room_sightings(
     }
     # Over-fetch by one: a full answer means there may be more behind it.
     fetched = await store.media_rows(
-        conversation_id=conversation_id, since_ts=now_ms - days * _MS_PER_DAY,
+        platform=platform, conversation_id=conversation_id, since_ts=now_ms - days * _MS_PER_DAY,
         limit=ROOM_MEDIA_ROWS + 1, as_of_ms=now_ms,
     )
     truncated = len(fetched) > ROOM_MEDIA_ROWS
@@ -580,18 +592,19 @@ _NOT_STORABLE = re.compile("[\x00\ud800-\udfff]")
 def media_json(blobs: tuple[MediaBlob, ...]) -> str | None:
     """Encode held attachments consistently across stores. None means no bytes were retained.
     A sender's name and type lose what the database could not read as JSON."""
-    if not blobs:
-        return None
-    return json.dumps([
-        {
-            "sha256": blob.sha256,
-            "media_type": _NOT_STORABLE.sub("", blob.media_type),
-            "size": blob.size,
-            "filename": blob.filename and _NOT_STORABLE.sub("", blob.filename),
-            **({"role": blob.role} if blob.role else {}),
-        }
-        for blob in blobs
-    ])
+    return json.dumps([_media_entry(blob) for blob in blobs]) if blobs else None
+
+
+def _media_entry(blob: MediaBlob) -> dict[str, object]:
+    return {
+        "sha256": blob.sha256,
+        "media_type": _NOT_STORABLE.sub("", blob.media_type),
+        "size": blob.size,
+        "filename": blob.filename and _NOT_STORABLE.sub("", blob.filename),
+        **({"role": blob.role} if blob.role else {}),
+        **({"width": blob.width, "height": blob.height}
+           if blob.width and blob.height else {}),
+    }
 
 
 def blobs_from_media_json(text: str | None) -> tuple[MediaBlob, ...]:
@@ -612,6 +625,7 @@ def blobs_from_media_json(text: str | None) -> tuple[MediaBlob, ...]:
             sha256=item["sha256"], media_type=str(item.get("media_type") or ""),
             size=int(item.get("size") or 0), filename=item.get("filename"),
             role=str(item.get("role") or ""),
+            width=item.get("width"), height=item.get("height"),
         ))
     return tuple(out)
 

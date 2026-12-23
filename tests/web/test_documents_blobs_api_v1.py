@@ -12,7 +12,8 @@ from uuid import uuid4
 
 import pytest
 
-from nora.app.api import build_public_door, public_blobs, public_routes
+from nora.app.api import build_public_door, public_routes
+from nora.app.blobs_api import public_blobs
 from nora.documents import encode_blob_key
 from nora.domain.access_contract import (
     Action,

@@ -41,8 +41,6 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 PLACES = "/v1/places:searchText"
 ROUTE = {"origin": "Generated Museum", "destination": "Generated Park"}
 

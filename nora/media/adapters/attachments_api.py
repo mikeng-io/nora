@@ -69,9 +69,9 @@ class DirectSource(BaseModel):
 
 
 class AttachmentBlob(BaseModel):
-    """The file's bytes. They are sent as a download, and as `application/octet-stream` unless
-    their own beginning proves a type a browser never runs. One that turns out to be a picture or
-    a video is not sent."""
+    """The file's bytes. A shared room's is a download, `application/octet-stream` unless its bytes
+    prove a type no browser runs, and not sent when it is a picture or a video. A direct room's is
+    sent as its message in `graph` `messages` sends it, under the same key."""
 
     key: str = Field(description="What its bytes are read under. It grants nothing.")
     hash: str
@@ -104,7 +104,7 @@ def _to_item(shown: ShownFile) -> AttachmentItem:
         sent_by=PersonRef(id=sender.id, name=sender.name) if sender is not None else None,
         source=DirectSource(kind="direct") if room is None
         else RoomSource(kind="room", room=RoomRef(id=room.id, name=room.name)),
-        blob=AttachmentBlob(key=file.key.blob(file.sha256), hash=file.sha256,
+        blob=AttachmentBlob(key=shown.key, hash=file.sha256,
                             media_type=shown.media_type, size=file.size))
 
 
@@ -158,7 +158,7 @@ def is_attachment_blob_key(key: str) -> bool:
 
 
 def attachment_blob_route(reads: AttachmentReads) -> BlobRoute:
-    """Declare the bytes of a file somebody sent, which are always a download."""
+    """Declare the bytes of a file somebody sent in a shared room, which are always a download."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         return _mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(

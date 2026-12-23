@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { refers } from "../api/messages";
+import { askable } from "../api/messages";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
@@ -16,7 +16,7 @@ import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
-import { anchorOf, inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
+import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
@@ -46,8 +46,8 @@ export function ThreadPage({ id }: { id: string }) {
   const end = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
   const over = stopped || head?.state === "settled";
-  const anchor = detail && anchorOf(detail);
-  const asks = refers && !over, stops = !!extra?.stoppable && !over;
+  const anchor = detail?.anchor;
+  const asks = !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
 
   return (
     <div className="in wide">
@@ -79,13 +79,13 @@ export function ThreadPage({ id }: { id: string }) {
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
             {detail && (
-              <div>
+              <div className="matter">
                 <Sections thread={detail} offerId={extra?.offer ?? null} />
                 {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
                 {(asks || anchor || stops) && <div className="acts">
                   {asks && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
                     <MessageCircle className="i" aria-hidden="true" />
-                    {t("thread.askToChange")}
+                    {t("circle.askThis")}
                   </button>}
                   {anchor && <Link className="b" to="/graph" search={{ tell: anchor }} viewTransition>
                     <Arches />
@@ -152,7 +152,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
   return (
     <>
       {thread.rests_on.length > 0 && (
-        <section className="blk">
+        <section className={steps.length ? "blk rests" : "blk"}>
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
             {inTime(thread.rests_on, (r) => r.at).map((r) => <Rests key={r.id} row={r} />)}
@@ -160,7 +160,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
         </section>
       )}
       {offerId && <OfferBlock offerId={offerId} />}
-      {(steps.length > 0 || thread.state === "open") && <section className="blk">
+      {(steps.length > 0 || thread.state === "open") && <section className="blk comes">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
           {steps.length === 0 && (

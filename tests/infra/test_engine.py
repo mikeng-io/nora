@@ -17,7 +17,6 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 
 
-@pytest.mark.fresh_database
 async def test_the_readwrite_engine_can_write(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
@@ -30,6 +29,19 @@ async def test_the_readwrite_engine_can_write(clean_pg_url):
         await engine.dispose()
 
 
+async def test_a_refused_write_does_not_list_the_values_it_carried(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("CREATE TABLE t (words text CHECK (words = 'a'))"))
+        with pytest.raises(DBAPIError) as refused:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("INSERT INTO t VALUES (:words)"), {"words": "b" * 40})
+    finally:
+        await engine.dispose()
+    assert "[parameters:" not in str(refused.value)
+
+
 # The ts→BigInteger guard is
 # tests/test_migration.py::test_a_signal_magnitude_timestamp_round_trips_through_the_store,
 # which inserts 1785950108283 through the MIGRATED `messages` table — reverting
@@ -38,7 +50,6 @@ async def test_the_readwrite_engine_can_write(clean_pg_url):
 # so it is not repeated.
 
 
-@pytest.mark.fresh_database
 async def test_the_readonly_engine_reads(clean_pg_url):
     write = create_sql_engine(clean_pg_url)
     try:
@@ -56,7 +67,6 @@ async def test_the_readonly_engine_reads(clean_pg_url):
         await ro.dispose()
 
 
-@pytest.mark.fresh_database
 async def test_the_readonly_engine_refuses_a_write_at_the_server(clean_pg_url):
     """`default_transaction_read_only=on` is enforced by Postgres, so an INSERT
     raises `ReadOnlySqlTransaction` ("cannot execute … in a read-only
@@ -93,9 +103,10 @@ async def test_no_connection_compiles_a_query_before_running_it(clean_pg_url):
             await engine.dispose()
 
 
-_BY_NAME = sa.text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name")
+_BY_NAME = sa.text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name "
+                   "AND datname = current_database()")
 _END = sa.text("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
-               "WHERE application_name = :name")
+               "WHERE application_name = :name AND datname = current_database()")
 
 
 async def _open_connections(observer, name: str) -> int:

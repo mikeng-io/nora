@@ -84,6 +84,22 @@ async def test_distinct_sources_hold_independently(record: StatementRecord) -> N
     assert set(await record.all_statements()) == {manual, other}
 
 
+async def test_a_change_that_finds_nothing_to_change_blocks_nobody(
+    record: StatementRecord,
+) -> None:
+    held = Statement(ALICE, Action.SPEAK, ROOM, Effect.DENY, authored())
+    opened = Statement(ANYONE, Action.SPEAK, ROOM, Effect.ALLOW, authored())
+    assert (await record.change(add=(held,), operation_id="op-1")).status is OutcomeStatus.COMPLETE
+    for change in (
+        {"release": (opened,), "narrow": (ANYONE,)},  # anyone was never let in
+        {"add": (held,), "narrow": (ALICE,)},  # denied already
+        {"add": (opened,), "narrow": (ALICE,)},  # somebody else's changed
+    ):
+        out = await record.change(**change, operation_id="op-2")
+        assert out.status is OutcomeStatus.COMPLETE
+        assert await record.blocked_subjects() == frozenset()
+
+
 async def test_narrow_writes_person_and_anyone_blocks_cleared_together(
     record: StatementRecord,
 ) -> None:
@@ -105,9 +121,9 @@ async def test_narrow_writes_person_and_anyone_blocks_cleared_together(
     ).status is OutcomeStatus.COMPLETE
     assert await record.blocked_subjects() == frozenset({ALICE, ANYONE})
 
-    # Repeating a narrow for an already-blocked subject is idempotent.
+    # Repeating a change whose block still stands leaves the block.
     assert (
-        await record.change(narrow=(ALICE, ANYONE), operation_id="op-4")
+        await record.change(release=(s_open,), narrow=(ANYONE,), operation_id="op-3")
     ).status is OutcomeStatus.COMPLETE
     assert await record.blocked_subjects() == frozenset({ALICE, ANYONE})
 

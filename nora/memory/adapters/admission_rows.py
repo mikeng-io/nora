@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
 
+from nora.agent.egress import text_fragments
 from nora.domain.graph_registration import identities_column
 from nora.domain.lineage import Lineage
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -32,6 +33,7 @@ from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
+from nora.memory.domain.events import Event
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
@@ -72,6 +74,12 @@ class SqlAdmissionRows:
                 return result
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def on(
+        self, conn: AsyncConnection, unit: str, graph_id: str,
+    ) -> Mapping[str, RowFacts]:
+        """One row, as the caller's own transaction sees it."""
+        return await self._batch(conn, unit, {graph_id})
 
     async def _batch(
         self,
@@ -205,9 +213,19 @@ class SqlAdmissionRows:
             drop_when_form=row.get("drop_when_form") if table == "intention" else None,
             drop_when=row.get("drop_when") if table == "intention" else None,
             date_moves=row.get("date_moves") or 0,
+            event=Event.from_json(row.get("event")) if table == "intention" else None,
             finished_job=bool(row.get("finished_job")),
-            on_nora_message=bool(row.get("on_nora_message")),
+            on_nora_message=bool(row.get("on_nora_message")), words=_words(row),
         )
+
+
+def _words(row: sa.RowMapping) -> str | None:
+    """What a message says, or an intention in every part, its conditions and event included."""
+    if row.get("words") is None:
+        return None
+    return "\n".join(text_fragments(
+        [row.get(name) for name in (
+            "words", "done_when", "holds_while", "drop_when", "trigger", "event")]))
 
 
 def _document_write(table: sa.Table) -> sa.ColumnElement[bool]:
@@ -269,7 +287,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         table.c[name]
         for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
                      "part", "ending", "source_ref_kind", "source_ref_value",
-                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves")
+                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves",
+                     *(("event",) if table.name == "intention" else ()))
         if name in table.c
     )
     if current is not None:
@@ -281,6 +300,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         needed.append(table.c.output_kind)
     if table.name == "graph_deed":
         needed.append(table.c.revision)
+    if table.name in ("intention", "messages"):
+        needed.append(table.c["content" if table.name == "intention" else "body"].label("words"))
+    if table.name == "intention":
+        needed.extend((table.c.done_when, table.c.holds_while))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
     if table.name == "fetched_pages":

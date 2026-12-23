@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import quote
 
 from aiohttp import web
+from pydantic import BaseModel, Field
 
 from nora.domain.api import (
     READ_OUTCOMES,
@@ -40,6 +41,7 @@ from .envelope import (
     unavailable_envelope,
 )
 from .routes import STABLE_NAME_RE, RecordRead, TraceId
+from .uploads import BlobUpload, make_upload_view, upload_path_entry
 
 log = logging.getLogger("nora.web.v1.blobs")
 
@@ -57,6 +59,20 @@ _BLOB_HEADERS = {
 
 #: A download name that cannot break out of the header it is quoted in.
 _SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,160}")
+
+
+class BlobRef(BaseModel):
+    """The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type
+    and size, and how large a picture is as it is seen."""
+
+    key: str
+    hash: str
+    media_type: str
+    size: int
+    width: int | None = Field(
+        None, description="In pixels; null when it is no picture, or unknown.")
+    height: int | None = Field(
+        None, description="In pixels; null when it is no picture, or unknown.")
 
 
 @dataclass(frozen=True)
@@ -98,13 +114,14 @@ BlobHandler = Callable[[Caller, str], Awaitable[Read[BlobPayload]]]
 
 @dataclass(frozen=True)
 class BlobRoute:
-    """One declared blob read route (`GET /v1/{contract}/blobs/{key}`)."""
+    """One declared blob route: `GET /v1/{contract}/blobs/{key}`, and the `PUT` of an `upload`."""
 
     contract: ContractName
     stable_name: str
     callers: frozenset[CallerKind]
     media_types: tuple[str, ...]
     handler: BlobHandler
+    upload: BlobUpload | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -301,6 +318,11 @@ def add_blob_paths(
                 "responses": _responses(blob, env_ref),
             },
         }
+        if blob.upload is not None:
+            if blob.upload.stable_name in seen_names:
+                raise ValueError(f"duplicate route stable name: {blob.upload.stable_name!r}")
+            seen_names.add(blob.upload.stable_name)
+            paths[blob.path]["put"] = upload_path_entry(blob.upload, blob.contract, schemas)
 
 
 def _let_go_when_stalled(request: web.Request) -> None:
@@ -463,11 +485,18 @@ def register_blob_routes(
     caller_key: str,
     record: RecordRead,
     trace_id: TraceId,
+    *,
+    portal_origin: str | None = None,
 ) -> None:
-    """Register GET-only handlers for all declared blob routes; stopping `app` ends them."""
+    """Register the handlers of all declared blob routes; stopping `app` ends what they do."""
     sending = _Sending()
     app.on_shutdown.append(sending.end)
     for blob in tuple(blobs):
         view = _make_blob_view(blob, caller_key=caller_key, record=record, trace_id=trace_id)
         app.router.add_get(blob.path, functools.partial(sending.run, handle=view),
                            allow_head=False)
+        if blob.upload is not None:
+            take = make_upload_view(
+                blob.upload, blob.contract, caller_key=caller_key, portal_origin=portal_origin,
+                record=record, trace_id=trace_id)
+            app.router.add_put(blob.path, functools.partial(sending.run, handle=take))

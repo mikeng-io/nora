@@ -106,7 +106,8 @@ def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> 
         'default = "deny"\n\n[dm]\npersons = ["alice"]\n\n'
         '[units.family]\nworkspace = "home"\nprimary = true\n\n'
         '[units.work]\nworkspace = "home"\n\n'
-        '[[conversations]]\nplatform = "signal"\nid = "sig-north"\nlabel = "North"\n'
+        '[[conversations]]\nplatform = "signal"\nid = "sig-north"\n'
+        'also_ids = ["sig-north-other"]\nlabel = "North"\n'
         'unit = "family"\npersons = ["alice"]\ndescription = "the kitchen table"\n'
         'home_room = true\nproactive = true\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-south"\nlabel = "South"\n'
@@ -522,7 +523,9 @@ async def test_an_unpublished_narrowing_is_not_in_force_and_one_for_anyone_is_un
     assert out.status is OutcomeStatus.COMPLETE
     items = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]["items"]
     assert [(_subject(s), s["in_force"]) for s in items] == [("anyone", True), ("bob", False)]
-    await world.statements.change(narrow=(ANYONE,), operation_id="op-narrow-anyone")
+    await world.statements.change(
+        release=(Statement(ANYONE, Action.SPEAK, HALL, Effect.ALLOW, authored()),),
+        narrow=(ANYONE,), operation_id="op-narrow-anyone")
     for path in ("/v1/management/resources", _statements(rid[HALL])):
         response = await client.get(path, headers=_h("roomadmin"))
         assert response.status == 503

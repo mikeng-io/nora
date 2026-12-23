@@ -5,14 +5,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from nora.domain.managed import CheckResult, Outcome, complete
+from nora.domain.managed import CheckResult, Outcome, OutcomeStatus, complete
 from nora.domain.managed_ports import IdentityRegistry
 from nora.infra.ory import KratosClient
+from nora.people.domain.sessions import SessionsEnded
 
 
 class KratosIdentityRegistry(IdentityRegistry):
-    def __init__(self, client: KratosClient) -> None:
+    def __init__(
+        self, client: KratosClient, *, sessions_ended: SessionsEnded | None = None,
+    ) -> None:
         self._client = client
+        self._sessions_ended = sessions_ended
 
     async def ensure_identity(
         self, *, external_id: str, traits: dict[str, Any]
@@ -61,11 +65,22 @@ class KratosIdentityRegistry(IdentityRegistry):
             kratos_identity_id=identity.kratos_identity_id, display_name=display_name
         )
 
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        outcome, identity = await self._client.get_by_external_id(external_id)
+        if identity is None:
+            return outcome
+        return await self._client.set_social(
+            kratos_identity_id=identity.kratos_identity_id, enabled=enabled
+        )
+
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         outcome, identity = await self._client.get_by_external_id(external_id)
         if identity is None:
             return outcome
-        return await self._client.drop_sessions(kratos_identity_id=identity.kratos_identity_id)
+        ended = await self._client.drop_sessions(kratos_identity_id=identity.kratos_identity_id)
+        if ended.status is OutcomeStatus.COMPLETE and self._sessions_ended is not None:
+            await self._sessions_ended(external_id, None)
+        return ended
 
     async def aclose(self) -> None:
         """The client shares the caller's session — nothing to close."""

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import functools
-import importlib
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
@@ -180,11 +179,9 @@ def poller(
 @dataclass(frozen=True)
 class ExpiryWiring:
     story_expiry: Any
-    #: Makes the small copies of held pictures, and deletes each with its original.
-    small_copies: Any
 
 
-def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any, access: Any) -> ExpiryWiring:
+def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any)-> ExpiryWiring:
 
     # The bound is on bytes the poller already kept, so it holds while the
     # poller is off; it reads every person's frames, opted out or not.
@@ -205,8 +202,4 @@ def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any, access: Any) -> Expi
         if blobs is not None and cfg.social.story_expiry_enabled
         else None
     )
-    # Deletion must run while the poller is off, so it hangs on custody alone.
-    copies = importlib.import_module("nora.media.wire").small_copies(
-        engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics,
-        making=cfg.media.small_copies)
-    return ExpiryWiring(story_expiry=story_expiry, small_copies=copies)
+    return ExpiryWiring(story_expiry=story_expiry)

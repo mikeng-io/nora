@@ -91,10 +91,11 @@ class Signal:
 
 def write_config(
     example_config_path: Path, tmp_path: Path, ory: Any, signal_url: str, *,
-    policy: str = POLICY, otp: Mapping[str, Any] | None = None, **door: Any,
+    policy: str = POLICY, otp: Mapping[str, Any] | None = None,
+    rustfs: Mapping[str, Any] | None = None, **door: Any,
 ) -> Path:
     """The one file both processes load: managed identity over `ory`, codes on, Signal direct
-    and `[api.public]` on, with `otp` and `door` changed as asked."""
+    and `[api.public]` on, with `otp`, `[media.rustfs]` and `door` changed as asked."""
     cfg = tomllib.loads(example_config_path.read_text())
     cfg["platforms"]["signal"].update(mode="direct", base_url=signal_url)
     cfg["store"]["data_dir"] = str(tmp_path)
@@ -106,6 +107,7 @@ def write_config(
     cfg["obs"]["tracing"]["enabled"] = False  # a test that reads spans captures them itself
     cfg["engagement"]["trigger"]["min_interval_seconds"] = 0  # tags here come back to back
     cfg["otp"].update({"enabled": True, **(otp or {})})
+    cfg["media"]["rustfs"].update(rustfs or {})
     cfg["identity"] = {"backend": "managed", "managed": {
         "kratos_admin_url": ory.kratos_admin, "kratos_public_url": ory.kratos_public,
         "keto_read_url": ory.keto_read, "keto_write_url": ory.keto_write,
@@ -175,10 +177,11 @@ class Door:
         return status, "" if cookie is None else cookie.value
 
     async def say(self, token: str, text: str, *, operation: str | None = None,
-                  ) -> tuple[int, Any]:
+                  **more: Any) -> tuple[int, Any]:
         status, body, _ = await self.call(
             "POST", "/v1/intake/operations", token=token,
-            json={"id": operation or str(uuid.uuid4()), "kind": "message", "text": text})
+            json={"id": operation or str(uuid.uuid4()), "kind": "message", "text": text,
+                  **more})
         return status, body
 
     async def portal(self, token: str) -> list[dict[str, Any]]:

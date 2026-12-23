@@ -2,7 +2,6 @@
 
 import asyncio
 
-import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
@@ -84,7 +83,6 @@ async def test_search_room_key_and_vectors_survive_preparation(pg_url):
         await db.dispose()
 
 
-@pytest.mark.fresh_database
 async def test_unset_search_room_key_makes_both_seeds_unavailable(scenario):
     await scenario.claim("room-key-target", content={"text": "Synthetic room key evidence"})
     async with scenario.engine.begin() as conn:

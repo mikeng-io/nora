@@ -352,7 +352,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
-        on_evidence_revoked: EvidenceRevoked | None = None,
+        on_evidence_revoked: EvidenceRevoked | None = None, device_notices: bool = False,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation
@@ -365,6 +365,7 @@ class SqlRecordStore:
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
         self._on_evidence_revoked = on_evidence_revoked
+        self._device_notices = device_notices
 
     async def append(
         self,
@@ -404,8 +405,9 @@ class SqlRecordStore:
                     linked=owner_required and not is_nora,
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
-            await publish_portal_line(conn, message, owner)
-            if message.media_blobs:
+            tells = is_nora and self._device_notices
+            await publish_portal_line(conn, message, owner, nora_line=row_id if tells else None)
+            if message.media_blobs or message.raw.get("files"):
                 await tell_files(conn, ChangeKind.CONTENT_CHANGED, MESSAGES.c.id == row_id)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
@@ -424,7 +426,7 @@ class SqlRecordStore:
                                   as_of_ms=as_of_ms, kind=kind)
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Bound both posts and edits by the caller's instant so historical media reads cannot
@@ -432,9 +434,8 @@ class SqlRecordStore:
         if limit <= 0:
             return []
         where = [
-            MESSAGES.c.conversation_id == conversation_id,
-            MESSAGES.c.ts >= since_ts,
-            MESSAGES.c.is_nora == 0,
+            MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == conversation_id,
+            MESSAGES.c.ts >= since_ts, MESSAGES.c.is_nora == 0,
             # NULL, never [], means Nora holds nothing for this row.
             MESSAGES.c.media_json.is_not(None),
         ]
@@ -452,7 +453,7 @@ class SqlRecordStore:
         return with_reactions([self._row(r) for r in rows], states)
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """See `nora.domain.ports.RecordStore.external_file_rows`. The
@@ -460,9 +461,8 @@ class SqlRecordStore:
         if limit <= 0:
             return []
         where = [
-            MESSAGES.c.conversation_id == conversation_id,
-            MESSAGES.c.ts >= since_ts,
-            MESSAGES.c.is_nora == 0,
+            MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == conversation_id,
+            MESSAGES.c.ts >= since_ts, MESSAGES.c.is_nora == 0,
             MESSAGES.c.external_files_json.is_not(None),
         ]
         if as_of_ms is not None:
@@ -797,14 +797,10 @@ class SqlRecordStore:
     async def append_delete(
         self, *, message_id: int, message: NormalizedMessage, person_id: str | None,
     ) -> int:
-        """See `nora.domain.ports.RecordStore.append_delete`. One INSERT; the
-        deleted row is never touched."""
+        """One INSERT; the deleted row is never touched (`RecordStore.append_delete`)."""
         stmt = sa.insert(MESSAGE_DELETE).values(
-            message_id=message_id,
-            sender_id=message.sender_id,
-            person_id=person_id,
-            ts=message.timestamp,
-            raw_json=json.dumps(message.raw),
+            message_id=message_id, sender_id=message.sender_id, person_id=person_id,
+            ts=message.timestamp, raw_json=json.dumps(message.raw),
         ).returning(MESSAGE_DELETE.c.id)
         async with self._engine.begin() as conn:
             await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
@@ -812,8 +808,7 @@ class SqlRecordStore:
                 await self._exchanges.lock_message(conn, message_id)
             stmt = stmt.values(**await touch_planes(
                 self._registration, conn, MESSAGE_DELETE, message_id, message, person_id,
-                own=message.sender_id in self._self_ids(message.platform),
-            ))
+                own=message.sender_id in self._self_ids(message.platform)))
             result = await conn.execute(stmt)
             if self._exchanges is not None:
                 await self._exchanges.refresh_message(conn, message_id)
@@ -824,8 +819,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             return await hide_message_in(
                 conn, message_id, now_ms, exchanges=self._exchanges,
-                on_evidence_revoked=self._on_evidence_revoked,
-            )
+                on_evidence_revoked=self._on_evidence_revoked)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

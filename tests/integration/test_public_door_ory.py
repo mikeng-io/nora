@@ -3,6 +3,7 @@ the pinned Ory stack, serving a person with a real Kratos session."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -18,6 +19,7 @@ from nora.app.public_door import SharedParts, open_door_parts, public_door
 from nora.app.service_credentials import service_directory
 from nora.config_api import ServiceConfig
 from nora.documents.app.media import encode_blob_key
+from nora.domain.access_contract import Action
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import CONFIG_REVISION, FACE_REFERENCE
 from nora.obs.health import serve
@@ -45,7 +47,9 @@ SERVICE_RECOGNISER_ENV = "NORA_SERVICE_GENERATED_DOOR"
 async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory)
+    # The skills lie beside the doctrine, and the copied example names a folder without them.
+    cfg = override_config(door_config(example_config, tmp_path, ory),
+                          {"doctrine.dir": CONTRACT.parents[2] / "nora" / "doctrine"})
     async with door_world(cfg, clean_pg_url) as world:
         status, sessions = await world.get("/v1/management/sessions", headers=world.headers)
         assert (status, sessions["outcome"], len(sessions["payload"]["items"])) == (200, "ok", 1)
@@ -65,7 +69,7 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
 
         status, portal = await world.get("/v1/graph/messages?room=portal", headers=world.headers)
         assert (status, [(m["text"], m["answer"]) for m in portal["payload"]["items"]]) == (
-            200, [("in the portal", {"state": "waiting"})])
+            200, [("in the portal", {"state": "waiting", "step": None})])
 
         status, managed = await world.get("/v1/management/resources", headers=world.headers)
         assert (status, [r["name"] for r in managed["payload"]["items"]]) == (200, ["Family"])
@@ -73,6 +77,11 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
         status, standing = await world.get(f"/v1/management/statements?resource={room}",
                                            headers=world.headers)
         assert (status, [s["action"] for s in standing["payload"]["items"]]) == (200, ["view"])
+
+        for collection in ("tools", "skills"):
+            status, herself = await world.get(f"/v1/system/{collection}", headers=world.headers)
+            assert (status, herself["outcome"]) == (200, "ok")
+            assert herself["payload"]["items"], collection
 
         # The test stack runs no presence collector, so whose position may be shown is unknown.
         status, positions = await world.get("/v1/presence/positions", headers=world.headers)
@@ -110,6 +119,95 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
                 assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
 
             assert await own(world) == ("ok", "off")
+        async with engine.connect() as conn:
+            assert await conn.scalar(
+                sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
+    finally:
+        await engine.dispose()
+
+
+async def test_the_composed_door_tells_an_open_page_of_a_new_look_and_asks_access_once(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        grants = world.process.parts.shared.managed.grants
+        asked, ask = [], grants.ask
+
+        async def counted(questions: Any, registry: Any) -> Any:
+            asked.append(len(questions))
+            return await ask(questions, registry)
+
+        grants.ask = counted
+        async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
+            assert stream.status == 200
+            # One question for every part of the first check, beside the one about the own lines.
+            assert len(asked) == 2 and min(asked) == 1, asked
+            operation = {"id": str(uuid.uuid4()), "kind": "profile", "look": {
+                "hue": 101.5, "shape": "hexagon", "eyes": "wink", "mouth": None}}
+            async with world.http.post(f"{world.base}/v1/management/operations", json=operation,
+                                       headers=world.headers) as resp:
+                assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+            async with asyncio.timeout(9):  # before the next check could tell of anything
+                async for raw in stream.content:
+                    if raw.startswith(b"data:"):
+                        break
+            assert json.loads(raw[5:]) == {"contract": "management", "collection": "identities",
+                                           "kind": "content_changed"}
+
+
+async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choice(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        async def do(**body: str) -> str:
+            async with world.http.post(
+                f"{world.base}/v1/management/operations", headers=world.headers,
+                json={"id": str(uuid.uuid4()), **body},
+            ) as resp:
+                said = await resp.json()
+                return str(said.get("outcome") or said.get("reason"))
+
+        # Somebody who holds a management action and no strong proof is sent to the host first.
+        assert await do(kind="remove_proof", subject="passkey:000000000000") == "set_up_at_host"
+        statements = world.process.parts.shared.managed.statements
+        manages = tuple(held for held in await statements.all_statements()
+                        if held.action is Action.MANAGE_GRANTS)
+        await statements.change(release=manages, operation_id=uuid.uuid4().hex)
+        status, held = await world.get("/v1/management/proofs", headers=world.headers)
+        assert (status, held["outcome"], held["payload"]["items"]) == (200, "ok", [])
+        assert await do(kind="remove_proof", subject="passkey:000000000000") == "rejected"
+        assert await do(kind="turn_off_social_reading") == "complete"
+        _, read = await world.get("/v1/management/identities", headers=world.headers)
+        assert read["payload"]["items"][0]["social_reading"] == {"state": "off", "since": None}
+        # The test Kratos names another portal, so its passkeys could never work here.
+        async with world.http.post(f"{world.base}/v1/sign-in/ways", json={},
+                                   headers={"Origin": PORTAL_ORIGIN}) as resp:
+            assert (resp.status, await resp.json()) == (
+                200, {"code_platforms": [], "passkey": False, "providers": []})
+
+
+async def test_removing_the_last_reference_at_the_door_takes_one_connection_of_its_pool(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = override_config(
+        door_config(example_config, tmp_path, ory, pool_size=1, statement_timeout_seconds=20),
+        {"media.recognition.enabled": True})
+    engine, reference = create_sql_engine(clean_pg_url), uuid.uuid4()
+    try:
+        async with asyncio.timeout(60), door_world(cfg, clean_pg_url) as world:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(FACE_REFERENCE).values(
+                    id=reference, unit=UNIT, person_id=world.person, vector=[0.0] * 128,
+                    matcher="generated", picture_sha256="a" * 64, source="generated",
+                    source_at=sa.func.now(), quality={}, confirmed=False))
+            for subject, came_to in ((uuid.uuid4(), ("rejected", False)),
+                                     (reference, ("complete", True))):
+                async with asyncio.timeout(10), world.http.post(
+                    f"{world.base}/v1/intake/operations", headers=world.headers, json={
+                        "id": str(uuid.uuid4()), "kind": "remove_reference",
+                        "subject": str(subject)}) as resp:
+                    body = await resp.json()
+                assert (body["outcome"], (body["payload"] or {}).get("turned_off")) == came_to
         async with engine.connect() as conn:
             assert await conn.scalar(
                 sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
@@ -236,7 +334,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
             managed = managed_services(managed=cfg.identity.managed, session=session,
                                        policy=policy, engine=engine, credentials={})
             shared = SharedParts(managed=managed, doctrine=built.doctrine, blobs=None,
-                                 metrics=built.metrics, session=session)
+                                 metrics=built.metrics, session=session, ory=session)
             parts = await open_door_parts(cfg, engine, policy=policy,
                                           database_url=clean_pg_url, shared=shared)
             runner = await serve(public_door(parts), 0, host="127.0.0.1")

@@ -7,14 +7,13 @@ has no per-medium embedding callback, so frames wait for the hard limit."""
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -38,6 +37,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
@@ -50,26 +50,8 @@ KEEP, MAX = 7, 30
 
 
 @pytest.fixture(scope="module")
-def _db(pg_admin: Any, pg_template: str) -> Iterator[str]:
-    dbname = "t_story_media_expiry_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = %s AND pid <> pg_backend_pid()", (pg_template,),
-        )
-        conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    try:
-        yield (
-            f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-            f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-        )
-    finally:
-        with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 class Clock:
@@ -235,7 +217,6 @@ def _production_embedded(world: World) -> EmbeddedFrames | None:
     """The embedding collaborator the production composition wires today."""
     cfg = SimpleNamespace(
         memory=SimpleNamespace(index=SimpleNamespace(embedder_model="a-model")),
-        media=SimpleNamespace(small_copies=False),
         social=SimpleNamespace(
             story_expiry_enabled=True,
             story_media_keep_days=KEEP,
@@ -245,7 +226,6 @@ def _production_embedded(world: World) -> EmbeddedFrames | None:
     )
     wired = composition_social.expiry(
         blobs=world.blobs, cfg=cfg, engine=world.engine, metrics=world.metrics,
-        access=SimpleNamespace(social_off_ids=None),
     ).story_expiry
     assert wired is not None
     return wired._embedded
@@ -558,6 +538,17 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     }),
     "music_sounds.blob_key": lambda sha: (MUSIC_SOUNDS, _sound(sha, blob_key=sha)),
     "music_sounds.sha256": lambda sha: (MUSIC_SOUNDS, _sound(sha, sha256=sha)),
+    "file_uploads.sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": sha,
+    }),
+    "file_uploads.read_sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": "0" * 64, "media_type": "image/png",
+        "size": 1, "read_sha256": sha, "read_size": 1,
+    }),
+    "messages.raw_json": lambda sha: (MESSAGES, {
+        **_row("messages"), "platform": "portal",
+        "raw_json": json.dumps({"files": [{"sha256": sha}]}),
+    }),
     "small_copy.small_sha256": lambda sha: (SMALL_COPY, {
         "original_sha256": "0" * 64, "state": "kept", "small_sha256": sha,
         "width": 1, "height": 1, "original_width": 1, "original_height": 1,

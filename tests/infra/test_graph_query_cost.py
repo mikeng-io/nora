@@ -66,6 +66,8 @@ from tests.infra import test_called_pass_context as called_path
 from tests.infra.test_retrieval_scope import BOUNDS, OTHER_ROOM, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
+pytestmark = pytest.mark.own_postgres  # measures the server's work
+
 scenario = scope_scenario
 called = called_path.called
 
@@ -386,7 +388,6 @@ def test_portable_growth_reports_pages_and_enforces_executed_work():
             check(seek, {**grown, temp_io: 1})
 
 
-@pytest.mark.fresh_database
 async def test_missing_vector_index_refuses_approximate_work_with_a_typed_cause(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)

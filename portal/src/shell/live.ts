@@ -8,15 +8,15 @@ import { onAnnounce, type Topic } from "../api/sample/state";
 /** Which reads each of the sample's own notices makes stale. */
 const READS: Record<Topic, string[][]> = {
   threads: [["threads"], ["thread"], ["thread-extra"], ["graph"]],
-  conversation: [["portal-lines"], ["progress"], ["draft"]],
+  conversation: [["portal-lines"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"], ["graph"]],
-  you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"], ["recognition"]],
+  you: [["claims"], ["sessions"], ["clients"], ["proofs"], ["accounts"], ["links"], ["choices"], ["recognition"]],
   manage: [["health"], ["managed"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"], ["health"]],
   people: [["looks"]],
   music: [["music"], ["music-songs"]],
-  map: [["map-week"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
+  map: [["map", "places"], ["map", "events"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
 };
 
 /** Reads again whatever a change notice makes stale; what is on screen stays until it answers. */

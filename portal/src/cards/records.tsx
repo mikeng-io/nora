@@ -10,7 +10,7 @@ import { letter } from "../blocks/Places";
 import { Inside, Near } from "../blocks/shared";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
-import { dayOf } from "../circle/moment";
+import { dateOf, dayOf } from "../circle/moment";
 import { legAt } from "../circle/movement";
 import { knownUntil, whereAt } from "../circle/signal";
 import { legName } from "../circle/words";
@@ -26,8 +26,8 @@ type InCard<K> = Extract<CardProps<"Map">, K>;
 /** Places the reader may see, side by side on a map. */
 export function NamedPlaces({ ids }: InCard<{ ids: unknown }>) {
   const week = useWeek();
-  const { error, data } = useQuery(q.week);
-  if (!week) return <Missing error={error} answered={!!data} what={t("read.map")} />;
+  const { error, data } = useQuery(q.mapPlaces);
+  if (!data) return <Missing error={error} answered={false} what={t("read.map")} />;
   const places = ids.map(week.placeOf).filter((p): p is MapPlace => !!p);
   if (!places.length) return <Missing error={null} answered what="" />;
   return (
@@ -42,11 +42,12 @@ export function NamedPlaces({ ids }: InCard<{ ids: unknown }>) {
 
 /** Where people were at one moment. It opens there on the map. */
 export function Moment({ at, people }: InCard<{ at: unknown }>) {
-  const week = useWeek();
-  const { error, data } = useQuery(q.week);
-  if (!week) return <Missing error={error} answered={!!data} what={t("read.map")} />;
   const ms = Date.parse(at);
-  const seen = week.tracks(dayOf(ms)).filter((track) => people.includes(track.person.id)).flatMap((track) => {
+  const day = dayOf(ms);
+  const week = useWeek([day]);
+  const { error, data } = useQuery(q.stays(dateOf(day)));
+  if (!data) return <Missing error={error} answered={false} what={t("read.map")} />;
+  const seen = week.tracks(day).filter((track) => people.includes(track.person.id)).flatMap((track) => {
     const spot = whereAt(track, ms);
     return spot ? [{ track, mark: { key: track.person.id, at: spot, person: track.person } }] : [];
   });

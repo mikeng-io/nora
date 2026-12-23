@@ -191,6 +191,7 @@ def test_affected_target_renders_links_before_its_text_cap():
 HAND_BUILT = {
     ("nora/agent/prefill.py", "_tag_block"): "<message_to_consider>, the message she answers",
     ("nora/agent/prefill.py", "_replying_to_block"): "<quoted_message>, the quoted parent",
+    ("nora/agent/prefill.py", "_asked_about_block"): "<asked_about>, what they had open",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
         "transcript_read / record_query results",
@@ -301,6 +302,8 @@ _INPUT_EXEMPT = {
         "an index node's searchable text (60 §2), stored, never a model input",
     ("nora/infra/sql/memory_index.py", "_project_character", "text"):
         "an index node's searchable text (60 §2), stored, never a model input",
+    ("nora/conversation/adapters/drafts_store.py", "_draft", "text"):
+        "a draft read from its table, for its asker and the send they approve",
 }
 
 

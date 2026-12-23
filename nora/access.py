@@ -21,6 +21,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
+    social_choice_id,
     split_room_scope_id,
 )
 from nora.domain.managed_ports import (
@@ -621,6 +622,10 @@ class IdentityAccess:
             outcome, traits = await self._registry.identity_traits(
                 external_id=external_id
             )
+            # An id the registry never held leaves it to what the person chose themselves.
+            if (external_id != ids[0] and outcome.status is OutcomeStatus.DENIED
+                    and await self._bindings.operation(social_choice_id(ids[0])) is not None):
+                continue
             if outcome.status is not OutcomeStatus.COMPLETE or traits is None:
                 raise SocialPreferenceUnavailableError(
                     f"preference read for {external_id!r}: {outcome.status.value}"

@@ -12,10 +12,14 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.external_files import ExternalFileRef
 from nora.domain.lineage import PORTAL
+from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagementRequest
+from nora.engagement.portal_records import PortalRoomRecords
 from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from tests.integration.portal_world import (
     FORMER,
     GROUP,
@@ -64,11 +68,12 @@ class Reads(Echo):
 
 async def _said(world: World, platform: str, room: str, kind: str, sender: str, body: str, *,
                 at_ms: int, owner: str | None = None, nora: bool = False,
-                unowned: bool = False) -> None:
+                unowned: bool = False, files: tuple[MediaBlob, ...] = (),
+                links: tuple[ExternalFileRef, ...] = ()) -> None:
     """A line said earlier; `owner` is the holder its room had when it was written."""
     row = await world.record_store().append(
         message=replace(NormalizedMessage(platform, room, kind, sender, None, at_ms, body, {}),
-                        admitted_unit=UNIT),
+                        admitted_unit=UNIT, media_blobs=files, external_files=links),
         person_id=None if nora else sender, is_nora=nora, delivery_status=DeliveryStatus.SENT)
     if owner is not None or unowned:
         async with world.engine.begin() as conn:
@@ -177,3 +182,25 @@ async def test_a_group_turn_reads_through_the_store_it_read_through_before(world
         await nora.close()
 
     assert _bodies(model.answers[0]) == ["Fixture group line"]
+
+
+async def test_a_portal_turns_tools_find_its_rooms_files_by_owner_and_nobody_elses(world):
+    """The room's files are its holder's, under any id of theirs; a room elsewhere with the same
+    id, another person's room, and what she sent herself are not among them."""
+    said = [(PORTAL, FORMER, "dm", FORMER, False), (PORTAL, PERSON, "dm", PERSON, False),
+            (PORTAL, PERSON, "dm", "fixture-nora", True), (PORTAL, OTHER, "dm", OTHER, False),
+            ("signal", PERSON, "group", PERSON, False)]
+    for n, (platform, room, kind, sender, nora) in enumerate(said):
+        await _said(world, platform, room, kind, sender, f"Fixture {n}", at_ms=MS - 90 + n,
+                    owner=sender if sender == FORMER else None, nora=nora,
+                    files=(MediaBlob(f"{n:064x}", "image/png", 3),),
+                    links=(ExternalFileRef("google_drive", f"fixture-{n}", "u", label="link"),))
+    records = PortalRoomRecords(
+        world.record_store(), SqlTranscriptHistory(world.engine), world.access(), PERSON)
+    window = {"since_ts": 0, "limit": 9}
+
+    for read in (records.media_rows, records.external_file_rows):
+        mine = await read(platform=PORTAL, conversation_id=PERSON, **window)
+        assert [row.body for row in mine] == ["Fixture 1", "Fixture 0"]
+        elsewhere = await read(platform="signal", conversation_id=PERSON, **window)
+        assert [row.body for row in elsewhere] == ["Fixture 4"]

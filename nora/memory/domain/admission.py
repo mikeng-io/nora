@@ -47,7 +47,7 @@ from nora.memory.domain.review_admission import (
     claim_evidence_refusal,
     review_operation,
 )
-from nora.memory.domain.sightings import SightingRefusal, misplaced_sighting
+from nora.memory.domain.sightings import SightingRefusal, is_sighting, misplaced_sighting
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -60,13 +60,12 @@ FormRefusal = Literal[
     LessonFormRefusal, ReviewRefusal, skills.SkillFormRefusal,
 ]
 WriteRefusal = Literal[
-    "stale_base", "credential", "doctrine", "content", "unsafe_page_reference",
+    "stale_base", "credential", "doctrine", "content", "unsafe_page_reference", "not_a_speaker",
     "unresolved_match", "unrecorded_match", "not_open", "closing_evidence_not_met",
-    "untyped_condition", "duplicate_delivery",
-    "already_delivered", "uncertain_prior",
-    "not_this_delivery", "passive_commit_only", "citation_outside_pass",
+    "untyped_condition", "duplicate_delivery", "already_delivered", "uncertain_prior",
+    "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
-    LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded",
+    LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
     skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
@@ -314,10 +313,10 @@ class _Admission:
         if sourced_row:
             if not sources:
                 raise _RefusalError("missing_evidence", "citations")
-            self._reasoning(data.basis, data.reasoning, data.confidence, grounding)
-        if isinstance(data, CreateIntention) and base and base.trigger != data.trigger and (
-            not evidence
-        ):
+            self._reasoning(
+                data.basis, data.reasoning, data.confidence, grounding, said=is_sighting(data))
+        if (isinstance(data, CreateIntention) and base and base.trigger != data.trigger
+                and not evidence):
             raise _RefusalError("trigger_without_evidence", "citations")
         date_moves = 0
         if isinstance(data, CreateIntention) and base is not None:
@@ -470,7 +469,7 @@ class _Admission:
         basis: str,
         reasoning: str | None,
         confidence: str | None,
-        evidence: tuple[RowFacts, ...],
+        evidence: tuple[RowFacts, ...], *, said: bool = False,
     ) -> None:
         if (basis == "inferred" and reasoning not in get_args(graph.Reasoning)) or (
             basis != "inferred" and reasoning is not None
@@ -480,7 +479,7 @@ class _Admission:
             basis != "inferred" and confidence is not None
         ):
             raise _RefusalError("invalid_confidence", "confidence")
-        if reasoning == "told" and not any(
+        if reasoning == "told" and not said and not any(
             row.kind == "item"
             and row.source in _SPEECH_SOURCES
             and isinstance(row.author, IdentityAuthor)
@@ -596,6 +595,9 @@ class _Admission:
             room, dm = next(iter(private_rooms)), True
             if room is None:
                 raise _RefusalError("unresolved_room", "origin_room")
+        if self.context.portal_room not in (None, room):
+            # What a pass there writes may hold what was said there: uncited, it would carry it out.
+            raise _RefusalError("missing_evidence", "citations")
         if infer_room and answer is not None and answer.id != room:
             raise _RefusalError("scope_widening", "origin_room")
         lineage = Lineage()

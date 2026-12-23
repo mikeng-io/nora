@@ -35,6 +35,7 @@ from nora.infra.sql.intention_verdict_schema import (
 )
 from nora.infra.sql.lesson_tally_schema import attach_lesson_tally_constraints, lesson_tally_table
 from nora.infra.sql.media_item_schema import media_item_table
+from nora.infra.sql.person_act_schema import attach_person_act_keys, person_act_tables
 from nora.infra.sql.presence_event_schema import attach_presence_event_key, presence_event_table
 from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
@@ -265,8 +266,10 @@ INTENTION = sa.Table(
     sa.Column("ending", sa.Text),
     sa.Column("ended_at", sa.DateTime(timezone=True)),
     sa.Column("date_moves", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("event", pg.JSONB(none_as_null=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_intention"),
     sa.CheckConstraint("date_moves >= 0", name="ck_intention_date_moves"),
+    sa.CheckConstraint("event IS NULL OR jsonb_typeof(event) = 'object'", "ck_intention_event"),
     sa.CheckConstraint("form IN ('achieve', 'maintain')", name="ck_intention_form"),
     sa.CheckConstraint(
         "done_when_form IS NULL OR done_when_form IN "
@@ -292,9 +295,7 @@ INTENTION = sa.Table(
         "OR (done_when_form IS NULL) <> (holds_while_form IS NULL)",
         name="ck_intention_condition_pair",
     ),
-    sa.CheckConstraint(
-        "(done_when_form IS NULL) = (done_when IS NULL)", name="ck_intention_done_pair"
-    ),
+    sa.CheckConstraint("(done_when_form IS NULL) = (done_when IS NULL)", "ck_intention_done_pair"),
     sa.CheckConstraint(
         "(holds_while_form IS NULL) = (holds_while IS NULL)",
         name="ck_intention_holds_pair",
@@ -449,21 +450,7 @@ WATCH_RESULT = sa.Table(
 
 PRESENCE_EVENT = presence_event_table(METADATA)
 
-FORGET_REQUEST = sa.Table(
-    "forget_request", METADATA,
-    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
-    sa.Column("author", sa.Text, nullable=False),
-    sa.Column("targets", pg.ARRAY(sa.Text), nullable=False),
-    sa.Column("delete_now", sa.Boolean, nullable=False),
-    sa.Column("blocked", pg.JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
-)
-
-DISPUTE = sa.Table(
-    "dispute", METADATA,
-    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
-    sa.Column("author", sa.Text, nullable=False),
-    sa.Column("claim_id", sa.Text, nullable=False),
-)
+FORGET_REQUEST, DISPUTE, INTENTION_STOP = person_act_tables(METADATA)
 
 CLAIM_SUPPORT = sa.Table(
     "claim_support", METADATA,
@@ -556,6 +543,7 @@ _ITEM_WRITERS = {
     "tool_call_log": ("SqlToolCallLogStore", "internal"),
     "forget_request": ("SqlMemoryIntake", "internal"),
     "dispute": ("SqlMemoryIntake", "internal"),
+    "intention_stop": ("SqlThreadStops", "internal"),
 }
 
 GRAPH_DEED = graph_deed_table(METADATA)
@@ -586,8 +574,8 @@ _AGGREGATE_WRITERS = {
 
 _SCOPED_ONLY = frozenset({
     "activity_event", "activity_session", "rollup_coplay",
-    "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
-    "graph_deed", "graph_exchange",
+    "forget_request", "dispute", "intention_stop", "claim_support", "intention_verdict",
+    "lesson_tally", "graph_deed", "graph_exchange",
 })
 
 
@@ -693,9 +681,7 @@ attach_lesson_tally_constraints(LESSON_TALLY)
 
 for _key in ("unit", "graph_id"):
     WATCH_RESULT.c[_key].nullable = False
-DISPUTE.append_constraint(sa.ForeignKeyConstraint(
-    ["claim_id", "unit"], ["claim.id", "claim.unit"], name="fk_dispute_claim",
-))
+attach_person_act_keys(DISPUTE, INTENTION_STOP)
 CLAIM_SUPPORT.append_constraint(sa.PrimaryKeyConstraint("claim_id", "unit"))
 CLAIM_SUPPORT.append_constraint(sa.ForeignKeyConstraint(
     ["claim_id", "unit"], ["claim.id", "claim.unit"], name="fk_claim_support_claim",

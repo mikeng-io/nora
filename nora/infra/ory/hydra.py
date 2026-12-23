@@ -10,14 +10,22 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-import aiohttp
+from yarl import URL
 
-from nora.domain.authentication import ConsentRequest, IssuedToken
+from nora.domain.authentication import (
+    Approval,
+    ClientSignIn,
+    ConsentRequest,
+    IssuedToken,
+)
 from nora.domain.managed import Outcome, complete, denied, unavailable
-from nora.infra.ory.http import HttpStatus, request
-from nora.infra.ory.kratos import _path, _valid_token_text
+from nora.infra.ory.http import HttpStatus, OrySession, request
+from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
 APPROVAL_MARK = "nora_approved"  # set at consent, carried by every token of that approval
+_ALL_KINDS = "all"
+# One person's approvals, a page at a time; more pages than this is an issuer gone wrong.
+_PAGE_SIZE, _MOST_PAGES = "250", 20
 _REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 404: HttpStatus.DENIED,
             410: HttpStatus.DENIED}
 
@@ -37,6 +45,45 @@ def _strings(value: Any) -> tuple[str, ...] | None:
     return tuple(value)
 
 
+def _mark(approval: Approval) -> dict[str, Any]:
+    kinds = _ALL_KINDS if approval.kinds is None else sorted(approval.kinds)
+    return {APPROVAL_MARK: {"sign_in": approval.sign_in_id, "name": approval.claimed_name,
+                            "ended": approval.ended, "kinds": kinds}}
+
+
+def _parse_mark(claims: Any) -> Approval | None:
+    """The approval Nora recorded, or None: a mark not fully understood approves nothing."""
+    mark = claims.get(APPROVAL_MARK) if isinstance(claims, dict) else None
+    if not isinstance(mark, dict):
+        return None
+    sign_in_id, name, ended = mark.get("sign_in"), mark.get("name"), mark.get("ended")
+    if not isinstance(sign_in_id, str) or not sign_in_id.strip():
+        return None
+    if not isinstance(name, str) or type(ended) is not int:
+        return None
+    kinds = mark.get("kinds")
+    if kinds == _ALL_KINDS:
+        return Approval(sign_in_id, name, ended)
+    named = _strings(kinds) if isinstance(kinds, list) else None
+    return None if named is None else Approval(sign_in_id, name, ended, frozenset(named))
+
+
+def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
+    """Whether the consent reads as one of `subject`'s, and its client sign-in, if Nora's."""
+    if not isinstance(item, dict) or not isinstance(item.get("session"), dict):
+        return False, None
+    asked = item.get("consent_request")
+    if not isinstance(asked, dict) or asked.get("subject") != subject:
+        return False, None
+    approval = _parse_mark(item["session"].get("access_token"))
+    if approval is None:
+        return True, None
+    handled = _parse_timestamp(item.get("handled_at"))
+    if approval.sign_in_id != item.get("consent_request_id") or handled is None:
+        return False, None
+    return True, ClientSignIn(approval, handled)
+
+
 def _parse_token(body: Any) -> IssuedToken | None:
     if not isinstance(body, dict):
         return None
@@ -49,10 +96,9 @@ def _parse_token(body: Any) -> IssuedToken | None:
     issued_at, expires = body.get("iat"), body.get("exp")
     if type(issued_at) is not int or type(expires) is not int or expires < issued_at:
         return None
-    ext = body.get("ext")
-    approved = isinstance(ext, dict) and ext.get(APPROVAL_MARK) is True
     return IssuedToken(subject=subject, client_id=client_id, audience=audience,
-                       lifetime=timedelta(seconds=expires - issued_at), approved=approved)
+                       lifetime=timedelta(seconds=expires - issued_at),
+                       approval=_parse_mark(body.get("ext")))
 
 
 def _parse_consent(body: Any) -> ConsentRequest | None:
@@ -60,6 +106,9 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
         return None
     client = body["client"]
     subject, client_id = body.get("subject"), client.get("client_id")
+    request_id = body.get("consent_request_id")
+    if not isinstance(request_id, str) or not request_id.strip():
+        return None
     name = client.get("client_name") or ""
     scopes = _strings(body.get("requested_scope"))
     audience = _strings(body.get("requested_access_token_audience"))
@@ -71,7 +120,8 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
     own_lifespans = any(key.endswith("_lifespan") and value is not None
                         for key, value in client.items())
     return ConsentRequest(
-        subject=subject, client_id=client_id, client_name=name, scopes=scopes or (),
+        request_id=request_id, subject=subject, client_id=client_id, client_name=name,
+        scopes=scopes or (),
         audience=audience or (), grant_types=grants or (), redirect_uris=redirects or (),
         public=client.get("token_endpoint_auth_method") == "none",
         own_lifespans=own_lifespans)
@@ -81,7 +131,7 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
 class HydraClient:
     """Calls on Hydra's private admin listener, which only Nora reaches."""
 
-    session: aiohttp.ClientSession
+    session: OrySession
     admin_url: str
     timeout_seconds: float = 5.0
 
@@ -161,16 +211,16 @@ class HydraClient:
 
     async def accept_consent(
         self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
-        approved_with: str,
+        approved_with: str, approval: Approval,
     ) -> tuple[Outcome, str | None]:
         """Grant `scopes` for `audience`, remembered so it is listed and can be ended, and
-        mark its tokens as approved; `approved_with` names the approving session."""
+        mark its tokens with `approval`; `approved_with` names the approving session."""
         return await self._put("consent", "accept", challenge, {
             "grant_scope": list(scopes),
             "grant_access_token_audience": list(audience),
             "remember": True,
             "context": {"approved_with": approved_with},
-            "session": {"access_token": {APPROVAL_MARK: True}},
+            "session": {"access_token": _mark(approval)},
         })
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
@@ -178,3 +228,43 @@ class HydraClient:
         return await self._put("consent", "reject", challenge, {
             "error": "access_denied", "error_description": "The person refused.",
         })
+
+    async def client_sign_ins(
+        self, *, subject: str,
+    ) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
+        """Every client sign-in `subject` approved and has not ended."""
+        found: list[ClientSignIn] = []
+        page: dict[str, str] = {}
+        for _ in range(_MOST_PAGES):
+            result = await request(
+                self.session, "GET", self._sign_ins_url(),
+                params={"subject": subject, "page_size": _PAGE_SIZE, **page},
+                timeout_seconds=self.timeout_seconds, expected={200: HttpStatus.OK},
+            )
+            if result.status is not HttpStatus.OK or not isinstance(result.body, list):
+                return unavailable(result.detail or "malformed-body"), None
+            for item in result.body:
+                understood, sign_in = _parse_sign_in(item, subject)
+                if not understood:
+                    return unavailable("malformed-body"), None
+                if sign_in is not None:
+                    found.append(sign_in)
+            if result.next_page is None:
+                return complete(), tuple(found)
+            page = {"page_token": result.next_page}
+        return unavailable("too-many-pages"), None
+
+    async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
+        """End one client sign-in and every token of it. Hydra ends it whoever approved it and
+        answers alike when there is none, so the caller checks whose it is and reads back."""
+        if not sign_in_id.strip():
+            return denied("invalid-sign-in")
+        result = await request(
+            self.session, "DELETE", self._sign_ins_url(),
+            params={"consent_request_id": sign_in_id},
+            timeout_seconds=self.timeout_seconds, expected={204: HttpStatus.OK},
+        )
+        return complete() if result.status is HttpStatus.OK else unavailable(result.detail)
+
+    def _sign_ins_url(self) -> URL:
+        return _path(self.admin_url, "admin", "oauth2", "auth", "sessions", "consent")

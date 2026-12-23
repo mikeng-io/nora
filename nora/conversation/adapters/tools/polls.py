@@ -6,6 +6,7 @@ from nora.agent.toolkit.results import _record
 from nora.domain.observations import SourceScope, parse_handle
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
 from nora.domain.self_presence import platform_name
+from nora.memory import STOPPED
 
 log = logging.getLogger("nora.tools")
 
@@ -13,6 +14,9 @@ log = logging.getLogger("nora.tools")
 _OUTCOMES = {
     "sent": ("ok", None),
     "held": ("held_for_review", "The {act} is on hold for review. Do not repeat it."),
+    STOPPED: ("held_for_review",
+              "A person stopped the matter this {act} is for, so nothing was posted. "
+              "Do not repeat it."),
     "send_uncertain": (
         "unavailable",
         "The {act} may or may not have reached the room. Do not retry it or say it did."),

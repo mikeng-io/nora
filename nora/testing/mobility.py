@@ -17,14 +17,10 @@ from nora.domain.mobility import (
 )
 from nora.domain.presence_events import ADMITTED_FIX_ACCURACY_M, ADMITTED_FIX_WIRE_STATE
 from nora.domain.rollup import (
-    FIX_RANK,
-    POLL_RANK,
-    Event,
     EventPosition,
     FixEvent,
     FoldState,
     NoRollupBuildError,
-    PollEvent,
     StoredCorridor,
 )
 
@@ -73,10 +69,6 @@ class _Tables:
     next_poll_id: int = 1
     next_build: int = 2
     current_build: int | None = 1
-
-
-def _after(position: EventPosition, after: EventPosition) -> bool:
-    return position > after
 
 
 class FakeMobilityStore:
@@ -159,13 +151,12 @@ class FakeMobilityStore:
     async def fold_state(self, *, subject_id: str) -> FoldState | None:
         return self._t.folds.get((self._bound(), subject_id))
 
-    async def events_since(
-        self, *, person_ids: Sequence[str], circle_ids: Sequence[str],
-        after: EventPosition, through_ms: int, limit: int,
-    ) -> list[Event]:
-        events: list[Event] = [
+    async def fixes_since(
+        self, *, person_ids: Sequence[str], after: EventPosition, through_ms: int, limit: int,
+    ) -> list[FixEvent]:
+        events = [
             FixEvent(
-                position=EventPosition(f.recorded_at, FIX_RANK, f.id),
+                position=EventPosition(f.recorded_at, f.id),
                 fix=RawFix(
                     id=f.id, ts=f.ts, lat=f.lat, lng=f.lng, address=f.address,
                     is_driving=f.is_driving,
@@ -174,17 +165,17 @@ class FakeMobilityStore:
             for f in self._t.fixes
             if f.person_id in person_ids and f.accuracy_m <= ADMITTED_FIX_ACCURACY_M
             and f.wire_state == ADMITTED_FIX_WIRE_STATE and f.recorded_at <= through_ms
-            and _after(EventPosition(f.recorded_at, FIX_RANK, f.id), after)
+            and EventPosition(f.recorded_at, f.id) > after
         ]
-        events.extend(
-            PollEvent(position=EventPosition(p.recorded_ms, POLL_RANK, p.id), at_ms=p.at_ms)
-            for p in self._t.polls
-            if p.scope in circle_ids and p.outcome == "ok"
-            and p.recorded_ms <= through_ms
-            and _after(EventPosition(p.recorded_ms, POLL_RANK, p.id), after)
-        )
-        events.sort(key=lambda e: e.position)
-        return events[:limit]
+        return sorted(events, key=lambda e: e.position)[:limit]
+
+    async def latest_poll_ms(
+        self, *, circle_ids: Sequence[str], through_ms: int,
+    ) -> int | None:
+        return max((
+            p.at_ms for p in self._t.polls
+            if p.scope in circle_ids and p.outcome == "ok" and p.recorded_ms <= through_ms
+        ), default=None)
 
     async def fixes_by_id(self, *, ids: Sequence[int]) -> list[RawFix]:
         by_id = {f.id: f for f in self._t.fixes}

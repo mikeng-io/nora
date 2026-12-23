@@ -413,6 +413,19 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -437,6 +450,7 @@ ADD CONSTRAINT ck_media_item_graph_pair CHECK (((unit IS NULL) = (graph_id IS NU
 ADD CONSTRAINT ck_message_delete_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_message_edit_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_message_reaction_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
+ADD CONSTRAINT ck_messages_delivery_status CHECK ((delivery_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'uncertain'::text, 'withheld'::text]))) NOT VALID;
 ADD CONSTRAINT ck_messages_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_platform_object_state_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_platform_observation_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
@@ -484,6 +498,7 @@ ADD CONSTRAINT dispute_pkey PRIMARY KEY (id);
 ADD CONSTRAINT doctrine_revision_pkey PRIMARY KEY (id);
 ADD CONSTRAINT document_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT documents_pkey PRIMARY KEY (id);
+ADD CONSTRAINT drafts_pkey PRIMARY KEY (id);
 ADD CONSTRAINT dream_schedule_state_pkey PRIMARY KEY (adaptor_name, scope_id);
 ADD CONSTRAINT entity_merged_into_fkey FOREIGN KEY (merged_into) REFERENCES public.legacy_entity(id);
 ADD CONSTRAINT entity_pkey PRIMARY KEY (id);
@@ -555,6 +570,9 @@ ADD CONSTRAINT fk_graph_stimulus_revision FOREIGN KEY (revision_id, unit) REFERE
 ADD CONSTRAINT fk_graph_stimulus_row FOREIGN KEY (graph_id, unit) REFERENCES public.registry(id, unit);
 ADD CONSTRAINT fk_intention_registry FOREIGN KEY (id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_intention_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_intention_stop_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_intention_stop_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_intention_stop_intention FOREIGN KEY (intention_id, unit) REFERENCES public.intention(id, unit);
 ADD CONSTRAINT fk_intention_verdict_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_intention_verdict_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_intention_verdict_intention FOREIGN KEY (intention_id, unit) REFERENCES public.intention(id, unit);
@@ -639,6 +657,7 @@ ADD CONSTRAINT graph_restore_revocation_pkey PRIMARY KEY (unit, key_kind, key_va
 ADD CONSTRAINT instagram_summons_comment_id_key UNIQUE (comment_id);
 ADD CONSTRAINT instagram_summons_message_id_key UNIQUE (message_id);
 ADD CONSTRAINT instagram_summons_pkey PRIMARY KEY (id);
+ADD CONSTRAINT intention_stop_pkey PRIMARY KEY (id);
 ADD CONSTRAINT language_observation_message_id_canonical_form_sense_key UNIQUE (message_id, canonical_form, sense);
 ADD CONSTRAINT language_observation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT lesson_pkey PRIMARY KEY (id);
@@ -705,16 +724,21 @@ ADD CONSTRAINT notebook_entry_pkey PRIMARY KEY (id);
 ADD CONSTRAINT notebook_entry_revision_base_revision_id_fkey FOREIGN KEY (base_revision_id) REFERENCES public.notebook_entry_revision(id);
 ADD CONSTRAINT notebook_entry_revision_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.notebook_entry(id);
 ADD CONSTRAINT notebook_entry_revision_pkey PRIMARY KEY (id);
+ADD CONSTRAINT notified_device_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT otp_claim_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT pending_pass_stimulus_pkey PRIMARY KEY (unit, pass_id);
+ADD CONSTRAINT person_look_pkey PRIMARY KEY (person_id);
 ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_face_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
+ADD CONSTRAINT pk_face_weighed PRIMARY KEY (unit, graph_id);
+ADD CONSTRAINT pk_file_uploads PRIMARY KEY (person_id, key);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
@@ -734,12 +758,15 @@ ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_operations PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_work PRIMARY KEY (kind, subject);
+ADD CONSTRAINT pk_notified_device_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
+ADD CONSTRAINT pk_place_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
 ADD CONSTRAINT platform_observation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_target_fkey FOREIGN KEY (target_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
+ADD CONSTRAINT portal_open_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_corridor_speed_pkey PRIMARY KEY (subject_id, corridor_id, hour_of_week);
 ADD CONSTRAINT presence_corridors_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_derived_places_pkey PRIMARY KEY (id);
@@ -761,6 +788,7 @@ ADD CONSTRAINT relation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT relation_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES public.legacy_relation(id);
 ADD CONSTRAINT reminders_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rendered_claim_pkey PRIMARY KEY (conversation_id, kind, row_key);
+ADD CONSTRAINT resource_channel_listing_pkey PRIMARY KEY (guild_id);
 ADD CONSTRAINT resource_channel_observation_pkey PRIMARY KEY (guild_id, channel_id);
 ADD CONSTRAINT revision_blob_pkey PRIMARY KEY (sha256);
 ADD CONSTRAINT rollup_build_pkey PRIMARY KEY (id);
@@ -801,6 +829,7 @@ ADD CONSTRAINT tag_debounce_state_pkey PRIMARY KEY (platform, conversation_id);
 ADD CONSTRAINT tag_trace_pkey PRIMARY KEY (id);
 ADD CONSTRAINT tool_call_log_pkey PRIMARY KEY (id);
 ADD CONSTRAINT turn_verdict_pkey PRIMARY KEY (tag_id);
+ADD CONSTRAINT unit_place_pkey PRIMARY KEY (id);
 ADD CONSTRAINT uq_access_statement UNIQUE NULLS NOT DISTINCT (subject_id, action, resource_kind, resource_key, effect, source);
 ADD CONSTRAINT uq_activity_event_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_activity_session_graph_replaces UNIQUE (replaces);
@@ -823,6 +852,8 @@ ADD CONSTRAINT uq_forget_request_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_graph_deed_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_graph_exchange_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_intention_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_intention_stop_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_intention_stop_intention UNIQUE (intention_id, unit);
 ADD CONSTRAINT uq_intention_verdict_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_lesson_tally_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_managed_authority_block_subject UNIQUE NULLS NOT DISTINCT (subject_id);
@@ -838,6 +869,8 @@ ADD CONSTRAINT uq_nora_act_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_nora_act_id_unit UNIQUE (id, unit);
 ADD CONSTRAINT uq_nora_act_outcome_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_nora_pass_output_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_notified_device_address UNIQUE (address);
+ADD CONSTRAINT uq_notified_device_session UNIQUE (session_id);
 ADD CONSTRAINT uq_occupancy_bin UNIQUE (subject_id, place_id, hour_of_week);
 ADD CONSTRAINT uq_platform_object_state_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_platform_object_state_object UNIQUE NULLS NOT DISTINCT (platform, account_key, conversation_id, thread, source_kind, object_ref, unit);
@@ -865,6 +898,7 @@ ADD CONSTRAINT uq_social_item_state_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_social_poll_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_tag_trace_turn_id UNIQUE (turn_id);
 ADD CONSTRAINT uq_tool_call_log_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_unit_place_name UNIQUE (unit, name_key);
 ADD CONSTRAINT uq_watch_result_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT version_announcements_pkey PRIMARY KEY (version, platform, conversation_id);
 ADD CONSTRAINT video_readings_pkey PRIMARY KEY (sha256, provider, model, chunk_seconds, chunk_max, reading_digest);
@@ -944,6 +978,7 @@ ALTER TABLE ONLY public.document_operation
 ALTER TABLE ONLY public.document_revision
 ALTER TABLE ONLY public.document_state
 ALTER TABLE ONLY public.documents
+ALTER TABLE ONLY public.drafts
 ALTER TABLE ONLY public.dream_schedule_state
 ALTER TABLE ONLY public.edge
 ALTER TABLE ONLY public.edge
@@ -976,8 +1011,10 @@ ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
+ALTER TABLE ONLY public.face_operation
 ALTER TABLE ONLY public.face_reference
 ALTER TABLE ONLY public.face_refusal
+ALTER TABLE ONLY public.face_weighed
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
@@ -994,6 +1031,7 @@ ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
+ALTER TABLE ONLY public.file_uploads
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
@@ -1032,6 +1070,12 @@ ALTER TABLE ONLY public.intention
 ALTER TABLE ONLY public.intention
 ALTER TABLE ONLY public.intention
 ALTER TABLE ONLY public.intention
+ALTER TABLE ONLY public.intention_stop
+ALTER TABLE ONLY public.intention_stop
+ALTER TABLE ONLY public.intention_stop
+ALTER TABLE ONLY public.intention_stop
+ALTER TABLE ONLY public.intention_stop
+ALTER TABLE ONLY public.intention_stop
 ALTER TABLE ONLY public.intention_verdict
 ALTER TABLE ONLY public.intention_verdict
 ALTER TABLE ONLY public.intention_verdict
@@ -1158,11 +1202,17 @@ ALTER TABLE ONLY public.notebook_entry
 ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.notebook_entry_revision
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device
+ALTER TABLE ONLY public.notified_device_operation
 ALTER TABLE ONLY public.otp_attempt
 ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.otp_claim
 ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.person_consent
+ALTER TABLE ONLY public.person_look
+ALTER TABLE ONLY public.place_operation
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -1175,6 +1225,7 @@ ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
 ALTER TABLE ONLY public.platform_observation
+ALTER TABLE ONLY public.portal_open
 ALTER TABLE ONLY public.presence_corridor_speed
 ALTER TABLE ONLY public.presence_corridors
 ALTER TABLE ONLY public.presence_corridors
@@ -1219,6 +1270,7 @@ ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.reminders
 ALTER TABLE ONLY public.rendered_claim
+ALTER TABLE ONLY public.resource_channel_listing
 ALTER TABLE ONLY public.resource_channel_observation
 ALTER TABLE ONLY public.revision_blob
 ALTER TABLE ONLY public.rollup_build
@@ -1294,6 +1346,8 @@ ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.turn_verdict
+ALTER TABLE ONLY public.unit_place
+ALTER TABLE ONLY public.unit_place
 ALTER TABLE ONLY public.version_announcements
 ALTER TABLE ONLY public.video_readings
 ALTER TABLE ONLY public.watch_result
@@ -1327,6 +1381,7 @@ ALTER TABLE public.extraction_claim ALTER COLUMN id ADD GENERATED BY DEFAULT AS 
 ALTER TABLE public.extraction_queue ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.fetched_pages
 ALTER TABLE public.forget_request ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+ALTER TABLE public.intention_stop ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.language_observation ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.legacy_graph_refusal ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.media_item
@@ -1337,6 +1392,7 @@ ALTER TABLE public.message_edit
 ALTER TABLE public.message_edit ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.message_reaction
 ALTER TABLE public.message_reaction ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+ALTER TABLE public.messages
 ALTER TABLE public.messages
 ALTER TABLE public.messages ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.nora_act_outcome ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
@@ -1601,6 +1657,7 @@ CACHE 1
 CACHE 1
 CACHE 1
 CACHE 1
+CACHE 1
 CACHE 1;
 CASE
 CASE
@@ -1725,6 +1782,10 @@ CONSTRAINT ck_document_revision_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_document_revision_spec_size CHECK ((octet_length((spec)::text) <= 1048576))
 CONSTRAINT ck_document_state_set_by CHECK ((length(set_by) > 0)),
 CONSTRAINT ck_document_state_state CHECK ((state = ANY (ARRAY['active'::text, 'archived'::text, 'deleted'::text])))
+CONSTRAINT ck_drafts_approval CHECK ((((approval_id IS NULL) = (approved_at IS NULL)) AND ((approval_id IS NULL) OR (state <> ALL (ARRAY['waiting'::text, 'lapsed'::text]))) AND ((approval_id IS NOT NULL) OR (state = ANY (ARRAY['waiting'::text, 'lapsed'::text, 'uncertain'::text]))) AND ((claimed_at IS NOT NULL) OR (state <> ALL (ARRAY['sending'::text, 'sent'::text, 'uncertain'::text]))))),
+CONSTRAINT ck_drafts_open CHECK ((open_until > made_at)),
+CONSTRAINT ck_drafts_said CHECK (((length(asker) > 0) AND (length(said_as) > 0) AND (length(body) > 0))),
+CONSTRAINT ck_drafts_state CHECK ((((state = ANY (ARRAY['waiting'::text, 'approved'::text, 'sending'::text, 'sent'::text, 'uncertain'::text])) AND (reason IS NULL)) OR ((state = 'lapsed'::text) AND (reason = ANY (ARRAY['expired'::text, 'replaced'::text, 'said'::text]))) OR ((state = 'refused'::text) AND (reason = ANY (ARRAY['not_allowed'::text, 'guard'::text, 'unreachable'::text])))))
 CONSTRAINT ck_edge_basis CHECK ((basis = ANY (ARRAY['observed'::text, 'computed'::text, 'inferred'::text, 'committed'::text]))),
 CONSTRAINT ck_edge_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_edge_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1764,6 +1825,12 @@ CONSTRAINT ck_events_reasoning_is_a_mode CHECK (((reasoning IS NULL) OR (reasoni
 CONSTRAINT ck_events_status CHECK ((status = ANY (ARRAY['staged'::text, 'proposed'::text, 'confirmed'::text, 'happened'::text, 'cancelled'::text, 'lapsed'::text, 'evicted'::text])))
 CONSTRAINT ck_expired_coverage_order CHECK (("from" <= "to"))
 CONSTRAINT ck_extraction_state CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'retired'::text, 'failed'::text])))
+CONSTRAINT ck_face_operation_ids CHECK (((length(actor) > 0) AND (length(subject) > 0))),
+CONSTRAINT ck_face_operation_kind CHECK ((kind = ANY (ARRAY['name_own_face'::text, 'refuse_name'::text, 'remove_reference'::text]))),
+CONSTRAINT ck_face_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
+CONSTRAINT ck_face_operation_outcome_reason CHECK (((outcome = 'rejected'::text) = (reason IS NOT NULL))),
+CONSTRAINT ck_face_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_mark'::text, 'no_such_medium'::text, 'no_such_reference'::text, 'recognition_off'::text, 'already_named'::text, 'taken_back'::text])))),
+CONSTRAINT ck_face_operation_turned_off CHECK (((NOT turned_off) OR ((outcome = 'complete'::text) AND (kind = 'remove_reference'::text))))
 CONSTRAINT ck_face_reference_ids CHECK (((length(unit) > 0) AND (length(person_id) > 0) AND (length(matcher) > 0) AND (length(source) > 0))),
 CONSTRAINT ck_face_reference_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_face_reference_quality CHECK ((jsonb_typeof(quality) = 'object'::text))
@@ -1777,6 +1844,10 @@ CONSTRAINT ck_fetched_pages_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_fetched_pages_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_fetched_pages_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_fetched_pages_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((blob_key IS NOT NULL) AND (provenance IS NOT NULL))))
+CONSTRAINT ck_file_uploads_held CHECK (((media_type IS NULL) = (size IS NULL))),
+CONSTRAINT ck_file_uploads_measures CHECK (((width IS NULL) = (height IS NULL))),
+CONSTRAINT ck_file_uploads_read CHECK (((read_sha256 IS NULL) = (read_size IS NULL))),
+CONSTRAINT ck_file_uploads_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_forget_request_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_forget_request_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_forget_request_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1822,6 +1893,7 @@ CONSTRAINT ck_intention_drop_pair CHECK (((drop_when_form IS NULL) = (drop_when 
 CONSTRAINT ck_intention_drop_when_form CHECK (((drop_when_form IS NULL) OR (drop_when_form = ANY (ARRAY['act_event'::text, 'identity_event'::text, 'predicate'::text, 'deadline'::text, 'untyped'::text])))),
 CONSTRAINT ck_intention_ended CHECK (((state = 'tombstoned'::text) OR ((state = 'ended'::text) = ((ending IS NOT NULL) AND (ended_at IS NOT NULL))))),
 CONSTRAINT ck_intention_ended_pair CHECK (((ending IS NULL) = (ended_at IS NULL))),
+CONSTRAINT ck_intention_event CHECK (((event IS NULL) OR (jsonb_typeof(event) = 'object'::text))),
 CONSTRAINT ck_intention_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
 CONSTRAINT ck_intention_form CHECK ((form = ANY (ARRAY['achieve'::text, 'maintain'::text]))),
 CONSTRAINT ck_intention_form_pair CHECK (((state = 'tombstoned'::text) OR ((form = 'achieve'::text) = (done_when_form IS NOT NULL)))),
@@ -1832,6 +1904,14 @@ CONSTRAINT ck_intention_kind CHECK ((kind = 'intention'::text)),
 CONSTRAINT ck_intention_maintain_ending CHECK (((form <> 'maintain'::text) OR (ending IS NULL) OR (ending = ANY (ARRAY['ceased'::text, 'dropped'::text])))),
 CONSTRAINT ck_intention_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_intention_state CHECK ((state = ANY (ARRAY['open'::text, 'ended'::text, 'superseded'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_intention_stop_graph_basis CHECK ((basis = 'observed'::text)),
+CONSTRAINT ck_intention_stop_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
+CONSTRAINT ck_intention_stop_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
+CONSTRAINT ck_intention_stop_graph_inferred_detail CHECK (((basis = 'inferred'::text) = ((reasoning IS NOT NULL) AND (confidence IS NOT NULL)))),
+CONSTRAINT ck_intention_stop_graph_kind CHECK ((kind = 'item'::text)),
+CONSTRAINT ck_intention_stop_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
+CONSTRAINT ck_intention_stop_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
+CONSTRAINT ck_intention_stop_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
 CONSTRAINT ck_intention_trigger CHECK (((state = 'tombstoned'::text) OR ((delivery_mode = 'choose_moment'::text) = (trigger IS NOT NULL)))),
 CONSTRAINT ck_intention_untyped_deadline CHECK (((state = 'tombstoned'::text) OR (done_when_form <> 'untyped'::text) OR (deadline IS NOT NULL))),
 CONSTRAINT ck_intention_untyped_drop CHECK (((state = 'tombstoned'::text) OR (holds_while_form <> 'untyped'::text) OR ((drop_when_form IS NOT NULL) AND (drop_when_form = 'deadline'::text))))
@@ -1903,10 +1983,10 @@ CONSTRAINT ck_memory_node_kind CHECK ((kind = ANY (ARRAY['message'::text, 'media
 CONSTRAINT ck_memory_node_state CHECK ((state = ANY (ARRAY['live'::text, 'retired'::text, 'superseded'::text])))
 CONSTRAINT ck_memory_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_memory_operation_ids CHECK (((length(actor) > 0) AND (length(unit) > 0) AND (length(subject) > 0))),
-CONSTRAINT ck_memory_operation_kind CHECK ((kind = ANY (ARRAY['dispute'::text, 'forget'::text]))),
+CONSTRAINT ck_memory_operation_kind CHECK ((kind = ANY (ARRAY['dispute'::text, 'forget'::text, 'stop'::text]))),
 CONSTRAINT ck_memory_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
 CONSTRAINT ck_memory_operation_outcome_reason CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason IS NOT NULL)))),
-CONSTRAINT ck_memory_operation_reason CHECK (((reason IS NULL) OR (reason = 'no_such_claim'::text)))
+CONSTRAINT ck_memory_operation_reason CHECK (((reason IS NULL) OR ((kind <> 'stop'::text) AND (reason = 'no_such_claim'::text)) OR ((kind = 'stop'::text) AND (reason = ANY (ARRAY['no_such_thread'::text, 'already_ended'::text, 'owed_to_someone_else'::text, 'owed_to_no_one_person'::text, 'being_delivered'::text])))))
 CONSTRAINT ck_message_delete_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_message_delete_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_message_delete_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1928,7 +2008,6 @@ CONSTRAINT ck_message_reaction_graph_inferred_detail CHECK (((basis = 'inferred'
 CONSTRAINT ck_message_reaction_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_message_reaction_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_message_reaction_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
-CONSTRAINT ck_messages_delivery_status CHECK ((delivery_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'uncertain'::text]))),
 CONSTRAINT ck_messages_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_messages_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_messages_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1981,6 +2060,12 @@ CONSTRAINT ck_nora_pass_output_graph_pair CHECK (((unit IS NULL) = (graph_id IS 
 CONSTRAINT ck_nora_pass_output_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_nora_pass_output_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text, 'handoff_note'::text, 'deed_answer'::text, 'lost_tool'::text, 'started'::text])))
+CONSTRAINT ck_notified_device_due CHECK (((due_at IS NULL) OR (owed_line IS NOT NULL))),
+CONSTRAINT ck_notified_device_ids CHECK (((length(person_id) > 0) AND (length(session_id) > 0))),
+CONSTRAINT ck_notified_device_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_notified_device_operation_kind CHECK ((kind = ANY (ARRAY['add_notified_device'::text, 'renew_notified_device'::text, 'remove_notified_device'::text]))),
+CONSTRAINT ck_notified_device_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason = 'no_such_device'::text))))
+CONSTRAINT ck_notified_device_owed CHECK (((owed_line IS NULL) = (owed_at IS NULL)))
 CONSTRAINT ck_occupancy_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168))),
 CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
@@ -1990,6 +2075,10 @@ CONSTRAINT ck_otp_claim_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_person_consent_consent CHECK ((consent = 'recognition'::text)),
 CONSTRAINT ck_person_consent_ids CHECK (((length(person_id) > 0) AND (length(set_by) > 0))),
 CONSTRAINT ck_person_consent_state CHECK ((state = ANY (ARRAY['off'::text, 'on'::text])))
+CONSTRAINT ck_place_operation_actor CHECK ((length(actor) > 0)),
+CONSTRAINT ck_place_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_place_operation_kind CHECK ((kind = ANY (ARRAY['save_place'::text, 'rename_place'::text, 'remove_place'::text]))),
+CONSTRAINT ck_place_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL) AND (subject IS NOT NULL)) OR ((outcome = ANY (ARRAY['denied'::text, 'rejected'::text])) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['no_such_unit'::text, 'no_such_place'::text, 'name_taken'::text, 'not_yours'::text, 'stale_revision'::text])))))
 CONSTRAINT ck_platform_object_state_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_platform_object_state_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_platform_object_state_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2007,10 +2096,11 @@ CONSTRAINT ck_platform_observation_graph_inferred_detail CHECK (((basis = 'infer
 CONSTRAINT ck_platform_observation_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_platform_observation_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_platform_observation_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
-CONSTRAINT ck_platform_observation_kind CHECK ((source_kind = ANY (ARRAY['reaction'::text, 'message_metadata'::text, 'poll'::text, 'room'::text, 'membership'::text, 'pin'::text, 'artifact'::text]))),
+CONSTRAINT ck_platform_observation_kind CHECK ((source_kind = ANY (ARRAY['reaction'::text, 'message_metadata'::text, 'poll'::text, 'room'::text, 'membership'::text, 'pin'::text, 'artifact'::text, 'offer'::text]))),
 CONSTRAINT ck_platform_observation_op CHECK ((operation = ANY (ARRAY['create'::text, 'revise'::text, 'withdraw'::text, 'add'::text, 'remove'::text, 'clear'::text, 'snapshot'::text]))),
 CONSTRAINT ck_platform_observation_timeq CHECK ((time_quality = ANY (ARRAY['upstream'::text, 'bridge_local'::text, 'unknown'::text]))),
 CONSTRAINT ck_platform_observation_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((payload IS NOT NULL) AND (coverage IS NOT NULL))))
+CONSTRAINT ck_portal_open_person CHECK ((length(person_id) > 0))
 CONSTRAINT ck_presence_corridors_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_presence_corridors_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_presence_corridors_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2225,6 +2315,7 @@ CONSTRAINT ck_tool_call_log_graph_inferred_detail CHECK (((basis = 'inferred'::t
 CONSTRAINT ck_tool_call_log_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_tool_call_log_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_tool_call_log_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
+CONSTRAINT ck_unit_place_named CHECK (((length(unit) > 0) AND (length(name_key) > 0) AND (length(saved_by) > 0)))
 CONSTRAINT ck_version_announcements_state CHECK ((state = ANY (ARRAY['announcing'::text, 'done'::text, 'failed'::text])))
 CONSTRAINT ck_watch_result_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_watch_result_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2500,6 +2591,9 @@ CREATE INDEX idx_document_act_destination ON public.nora_act USING btree (destin
 CREATE INDEX idx_document_state_latest ON public.document_state USING btree (document_id, id);
 CREATE INDEX idx_documents_creator ON public.documents USING btree (created_by);
 CREATE INDEX idx_documents_room ON public.documents USING btree (platform, conversation_id);
+CREATE INDEX idx_drafts_asker ON public.drafts USING btree (asker, made_at DESC, id DESC);
+CREATE INDEX idx_drafts_owed ON public.drafts USING btree (approved_at) WHERE (state = ANY (ARRAY['approved'::text, 'sending'::text]));
+CREATE INDEX idx_drafts_waiting ON public.drafts USING btree (open_until) WHERE (state = 'waiting'::text);
 CREATE INDEX idx_edge_dst ON public.edge USING btree (dst_id, type);
 CREATE INDEX idx_edge_src ON public.edge USING btree (src_id, type);
 CREATE INDEX idx_entity_name_trgm ON public.legacy_entity USING gin (name public.gin_trgm_ops);
@@ -2516,6 +2610,7 @@ CREATE INDEX idx_face_reference_unit_person ON public.face_reference USING btree
 CREATE INDEX idx_fact_disputed ON public.fact USING btree (unit) WHERE (disputed_at IS NOT NULL);
 CREATE INDEX idx_fact_premise_premise_fact_id ON public.fact_premise USING btree (premise_fact_id);
 CREATE INDEX idx_fact_standing ON public.fact USING btree (unit, subject_id) WHERE (superseded_at IS NULL);
+CREATE INDEX idx_file_uploads_sha256 ON public.file_uploads USING btree (sha256);
 CREATE INDEX idx_forget_request_targets ON public.forget_request USING gin (targets);
 CREATE INDEX idx_graph_aggregate_revocation_build ON public.graph_aggregate_revocation USING btree (build_id);
 CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btree (unit, room, queued_at) WHERE (batched IS FALSE);
@@ -2577,12 +2672,15 @@ CREATE INDEX idx_note_revision_body_trgm ON public.note_revision USING gin (body
 CREATE INDEX idx_note_revision_note_id ON public.note_revision USING btree (note_id);
 CREATE INDEX idx_note_standing ON public.note USING btree (unit) WHERE (retired_at IS NULL);
 CREATE INDEX idx_notebook_entry_unit ON public.notebook_entry USING btree (unit);
+CREATE INDEX idx_notified_device_person ON public.notified_device USING btree (person_id);
 CREATE INDEX idx_otp_challenge_person ON public.otp_challenge USING btree (person_id, purpose, issued_at);
 CREATE INDEX idx_otp_challenge_waiting ON public.otp_challenge USING btree (expires_at) WHERE (code_hash IS NULL);
 CREATE INDEX idx_platform_object_state_room ON public.platform_object_state USING btree (platform, account_key, conversation_id, source_kind);
 CREATE INDEX idx_platform_observation_object ON public.platform_observation USING btree (platform, account_key, conversation_id, source_kind, object_ref, id);
+CREATE INDEX idx_platform_observation_pick ON public.platform_observation USING btree (event_id) WHERE (source_kind = 'offer'::text);
 CREATE INDEX idx_platform_observation_target ON public.platform_observation USING btree (source_kind, target_message_id);
 CREATE INDEX idx_platform_observation_unresolved ON public.platform_observation USING btree (platform, account_key, conversation_id, target_key) WHERE (target_message_id IS NULL);
+CREATE INDEX idx_portal_open_person ON public.portal_open USING btree (person_id);
 CREATE INDEX idx_presence_corridors_build_subject ON public.presence_corridors USING btree (build_id, subject_id);
 CREATE INDEX idx_presence_corridors_subject ON public.presence_corridors USING btree (subject_id);
 CREATE INDEX idx_presence_derived_places_build_subject ON public.presence_derived_places USING btree (build_id, subject_id);
@@ -2619,6 +2717,7 @@ CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree (table_nam
 CREATE INDEX idx_q_intention_holdings ON public.intention USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, id) WHERE ((state = ANY (ARRAY['open'::text, 'ended'::text])) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state, review_time, id);
 CREATE INDEX idx_q_intention_room_time ON public.intention USING btree (unit, origin_room, occurred_at, id);
+CREATE INDEX idx_q_intention_stop_graph ON public.intention_stop USING btree (unit, graph_id);
 CREATE INDEX idx_q_intention_verdict_graph ON public.intention_verdict USING btree (unit, graph_id);
 CREATE INDEX idx_q_lesson_tally_graph ON public.lesson_tally USING btree (unit, graph_id);
 CREATE INDEX idx_q_live_situation ON public.claim USING btree (unit, id, valid_to) WHERE ((part = 'situation'::text) AND (state = 'live'::text));
@@ -2754,6 +2853,7 @@ CREATE TABLE public.document_operation (
 CREATE TABLE public.document_revision (
 CREATE TABLE public.document_state (
 CREATE TABLE public.documents (
+CREATE TABLE public.drafts (
 CREATE TABLE public.dream_schedule_state (
 CREATE TABLE public.edge (
 CREATE TABLE public.entity (
@@ -2766,14 +2866,17 @@ CREATE TABLE public.extraction (
 CREATE TABLE public.extraction_attempt (
 CREATE TABLE public.extraction_claim (
 CREATE TABLE public.extraction_queue (
+CREATE TABLE public.face_operation (
 CREATE TABLE public.face_reference (
 CREATE TABLE public.face_refusal (
+CREATE TABLE public.face_weighed (
 CREATE TABLE public.fact (
 CREATE TABLE public.fact_asserter (
 CREATE TABLE public.fact_candidate (
 CREATE TABLE public.fact_entity (
 CREATE TABLE public.fact_premise (
 CREATE TABLE public.fetched_pages (
+CREATE TABLE public.file_uploads (
 CREATE TABLE public.forget_request (
 CREATE TABLE public.geocode_cache (
 CREATE TABLE public.graph_aggregate_revocation (
@@ -2792,6 +2895,7 @@ CREATE TABLE public.graph_stimulus (
 CREATE TABLE public.graph_stimulus_claim (
 CREATE TABLE public.instagram_summons (
 CREATE TABLE public.intention (
+CREATE TABLE public.intention_stop (
 CREATE TABLE public.intention_verdict (
 CREATE TABLE public.language_observation (
 CREATE TABLE public.legacy_entity (
@@ -2847,13 +2951,18 @@ CREATE TABLE public.note_merge_decision (
 CREATE TABLE public.note_revision (
 CREATE TABLE public.notebook_entry (
 CREATE TABLE public.notebook_entry_revision (
+CREATE TABLE public.notified_device (
+CREATE TABLE public.notified_device_operation (
 CREATE TABLE public.otp_attempt (
 CREATE TABLE public.otp_challenge (
 CREATE TABLE public.otp_claim (
 CREATE TABLE public.pending_pass_stimulus (
 CREATE TABLE public.person_consent (
+CREATE TABLE public.person_look (
+CREATE TABLE public.place_operation (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
+CREATE TABLE public.portal_open (
 CREATE TABLE public.presence_corridor_speed (
 CREATE TABLE public.presence_corridors (
 CREATE TABLE public.presence_derived_places (
@@ -2872,6 +2981,7 @@ CREATE TABLE public.reasoning_strip_log (
 CREATE TABLE public.registry (
 CREATE TABLE public.reminders (
 CREATE TABLE public.rendered_claim (
+CREATE TABLE public.resource_channel_listing (
 CREATE TABLE public.resource_channel_observation (
 CREATE TABLE public.revision_blob (
 CREATE TABLE public.rollup_build (
@@ -2912,6 +3022,7 @@ CREATE TABLE public.tag_debounce_state (
 CREATE TABLE public.tag_trace (
 CREATE TABLE public.tool_call_log (
 CREATE TABLE public.turn_verdict (
+CREATE TABLE public.unit_place (
 CREATE TABLE public.version_announcements (
 CREATE TABLE public.video_readings (
 CREATE TABLE public.watch_result (
@@ -2999,6 +3110,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.graph
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.graph_stimulus_claim FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'kind', 'graph_id', 'occurrence', 'claimant');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.instagram_summons FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.intention FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id', 'unit');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.intention_stop FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.intention_verdict FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('intention_id', 'unit');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.legacy_entity FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.legacy_graph_arrival FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'message_id', 'revision');
@@ -3064,6 +3176,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.stand
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.sticker_index FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'fetch_token');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tag_debounce_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tool_call_log FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.unit_place FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.version_announcements FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('version', 'platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.video_readings FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('sha256', 'provider', 'model', 'chunk_seconds', 'chunk_max', 'reading_digest');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.watch_result FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -3095,6 +3208,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.graph_replay_
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.graph_stimulus_claim FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.instagram_summons FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.intention FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.intention_stop FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.intention_verdict FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.legacy_entity FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.legacy_graph_arrival FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3156,6 +3270,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing_thre
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.sticker_index FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tag_debounce_state FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tool_call_log FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.unit_place FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.version_announcements FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.video_readings FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.watch_result FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3175,6 +3290,8 @@ CREATE UNIQUE INDEX uq_activity_event_graph ON public.activity_event USING btree
 CREATE UNIQUE INDEX uq_activity_session_graph ON public.activity_session USING btree (unit, graph_id);
 CREATE UNIQUE INDEX uq_cognition_wake_outcome_wake ON public.cognition_wake_outcome USING btree (wake_id);
 CREATE UNIQUE INDEX uq_computer_sessions_open_scope ON public.computer_sessions USING btree (scope) WHERE (status = 'open'::text);
+CREATE UNIQUE INDEX uq_drafts_approval ON public.drafts USING btree (asker, approval_id) WHERE (approval_id IS NOT NULL);
+CREATE UNIQUE INDEX uq_drafts_waiting ON public.drafts USING btree (asker, platform, conversation_id) WHERE (state = 'waiting'::text);
 CREATE UNIQUE INDEX uq_entry_live_subject ON public.notebook_entry USING btree (unit, subject) WHERE (NOT retired);
 CREATE UNIQUE INDEX uq_entry_revision_seq ON public.notebook_entry_revision USING btree (entry_id, seq);
 CREATE UNIQUE INDEX uq_graph_deed_pass_room ON public.graph_deed USING btree (unit, pass_id, room_key);
@@ -3585,6 +3702,7 @@ INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
+INCREMENT BY 1
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
@@ -3744,6 +3862,8 @@ NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
+NO MAXVALUE
+NO MINVALUE
 NO MINVALUE
 NO MINVALUE
 NO MINVALUE
@@ -4047,6 +4167,7 @@ SEQUENCE NAME public.extraction_id_seq
 SEQUENCE NAME public.extraction_queue_id_seq
 SEQUENCE NAME public.forget_request_id_seq
 SEQUENCE NAME public.graph_refusal_id_seq
+SEQUENCE NAME public.intention_stop_id_seq
 SEQUENCE NAME public.language_observation_id_seq
 SEQUENCE NAME public.memory_node_id_seq
 SEQUENCE NAME public.message_delete_id_seq
@@ -4081,6 +4202,7 @@ SEQUENCE NAME public.stimulus_pending_id_seq
 SEQUENCE NAME public.stimulus_retraction_id_seq
 SEQUENCE NAME public.tag_trace_turn_id_seq
 SEQUENCE NAME public.watch_result_id_seq
+START WITH 1
 START WITH 1
 START WITH 1
 START WITH 1
@@ -4336,11 +4458,17 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
+actor text NOT NULL,
+actor text NOT NULL,
+actor text,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
+added_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 added_at timestamp with time zone NOT NULL,
 added_by_person_id text NOT NULL,
+address text NOT NULL,
 address text NOT NULL,
 address text,
 address text,
@@ -4363,6 +4491,8 @@ anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 announced_at timestamp with time zone NOT NULL,
 applied integer DEFAULT 0 NOT NULL,
+approval_id uuid,
+approved_at timestamp with time zone,
 array_to_string(sent || digest, ','), true);
 artifact_id text,
 artifact_id text,
@@ -4388,11 +4518,13 @@ as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
+asker text NOT NULL,
 assembled_sha256 text,
 asserted_at bigint NOT NULL,
 asserted_at bigint,
 asserted_at bigint,
 asserted_at timestamp with time zone CONSTRAINT relation_asserted_at_not_null NOT NULL,
+asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -4468,6 +4600,7 @@ attribute text,
 attributes jsonb DEFAULT '{}'::jsonb CONSTRAINT entity_attributes_not_null NOT NULL,
 author text NOT NULL,
 author text NOT NULL,
+author text NOT NULL,
 author_igid text NOT NULL,
 authority_identity text,
 authority_intention text,
@@ -4517,6 +4650,7 @@ basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
+basis text DEFAULT 'observed'::text NOT NULL,
 basis text NOT NULL,
 basis text NOT NULL,
 basis text NOT NULL,
@@ -4524,6 +4658,7 @@ basis text NOT NULL,
 batched boolean DEFAULT false CONSTRAINT graph_arrival_batched_not_null NOT NULL
 battery double precision,
 begin_event text NOT NULL,
+begun_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 blob_key text NOT NULL,
 blob_key text,
 blob_key text,
@@ -4531,6 +4666,7 @@ blocked jsonb DEFAULT '[]'::jsonb NOT NULL,
 body := body || ',' || piece;
 body := first;
 body := first;
+body text NOT NULL,
 body text NOT NULL,
 body text NOT NULL,
 body text NOT NULL,
@@ -4597,6 +4733,7 @@ channel_id text NOT NULL,
 check_model text,
 checkpoint jsonb,
 checkpoint_at timestamp with time zone,
+chosen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 chunk_max integer NOT NULL,
 chunk_seconds integer NOT NULL,
 circle_id text NOT NULL,
@@ -4621,6 +4758,8 @@ claim_id text NOT NULL,
 claim_id text NOT NULL,
 claimant text NOT NULL,
 claimed timestamp with time zone NOT NULL,
+claimed_at timestamp with time zone,
+client_sign_ins_ended bigint DEFAULT '0'::bigint NOT NULL,
 clock timestamp with time zone NOT NULL,
 closed_at bigint,
 closed_at bigint,
@@ -4647,6 +4786,7 @@ completed_at timestamp with time zone,
 completed_at timestamp with time zone,
 completed_at timestamp with time zone,
 condition_form text,
+confidence text,
 confidence text,
 confidence text,
 confidence text,
@@ -4732,6 +4872,7 @@ context_sha256 text DEFAULT ''::text NOT NULL,
 continuation_calls integer NOT NULL,
 contract integer NOT NULL,
 contradiction integer NOT NULL,
+conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
@@ -4871,7 +5012,10 @@ detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text,
+device uuid NOT NULL,
 digest constant text := md5(p_payload);
+digest text NOT NULL,
+digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
@@ -4915,6 +5059,7 @@ due_at timestamp with time zone DEFAULT now() CONSTRAINT memory_work_item_due_at
 due_at timestamp with time zone DEFAULT now() NOT NULL,
 due_at timestamp with time zone DEFAULT now() NOT NULL,
 due_at timestamp with time zone NOT NULL,
+due_at timestamp with time zone,
 due_ms bigint,
 due_tick bigint NOT NULL,
 due_tick bigint,
@@ -4982,6 +5127,7 @@ established_by text NOT NULL,
 established_by text NOT NULL,
 established_by text NOT NULL,
 established_in text NOT NULL,
+event jsonb,
 event text NOT NULL,
 event text NOT NULL,
 event text NOT NULL,
@@ -5054,6 +5200,7 @@ exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
+exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'location'::text NOT NULL,
 exposure text DEFAULT 'location'::text NOT NULL,
 exposure text DEFAULT 'location'::text NOT NULL,
@@ -5075,6 +5222,7 @@ extraction_id bigint NOT NULL,
 extraction_id bigint,
 extractor_confidence double precision NOT NULL,
 extractor_confidence double precision NOT NULL,
+eyes text,
 faces text,
 fact_id uuid NOT NULL,
 fact_id uuid NOT NULL,
@@ -5145,6 +5293,8 @@ graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
+graph_id text NOT NULL,
+graph_id text NOT NULL,
 graph_id text,
 graph_id text,
 graph_id text,
@@ -5180,6 +5330,7 @@ guarantee text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
+guild_id text NOT NULL,
 handoff_note_id text,
 head constant text := '{"contract":"graph","collections":["holdings","threads"],"scope":[';
 head_observation_id bigint,
@@ -5187,6 +5338,7 @@ head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
 heard timestamp with time zone,
+height integer,
 height integer,
 hidden_at bigint,
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
@@ -5205,6 +5357,7 @@ hostname text DEFAULT ''::text NOT NULL,
 hostname text DEFAULT ''::text NOT NULL,
 hour_of_week integer NOT NULL,
 hour_of_week integer NOT NULL,
+hue double precision,
 i.identities, i.lineage)
 i.identities, i.lineage))::text))
 i.identities, i.lineage))::text))
@@ -5213,6 +5366,7 @@ i_owe text,
 id bigint CONSTRAINT graph_refusal_id_not_null NOT NULL,
 id bigint CONSTRAINT relation_evidence_id_not_null NOT NULL,
 id bigint CONSTRAINT signal_id_not_null NOT NULL,
+id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
@@ -5291,6 +5445,7 @@ id text NOT NULL,
 id text NOT NULL,
 id text NOT NULL,
 id text NOT NULL,
+id text NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -5313,6 +5468,12 @@ id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
@@ -5335,6 +5496,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 idempotency_key text,
+identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5410,6 +5572,7 @@ instruction_sha256 text,
 instruction_sha256 text,
 intent text,
 intention_id text NOT NULL,
+intention_id text NOT NULL,
 intention_id text,
 is_driving integer,
 is_nora integer DEFAULT 0 NOT NULL,
@@ -5429,6 +5592,7 @@ items_posted integer,
 jsonb_build_array(p_unit, p_id)::text, 781507
 key text NOT NULL,
 key text NOT NULL,
+key uuid NOT NULL,
 key_kind text NOT NULL,
 key_value text NOT NULL
 keys jsonb;
@@ -5477,6 +5641,7 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
+kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
 kind text NOT NULL,
@@ -5504,7 +5669,12 @@ kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
+kind text NOT NULL,
+kind text NOT NULL,
+kind text NOT NULL,
+known text,
 kratos_identity_id text,
+label text NOT NULL,
 label text,
 label text,
 last_activity_at timestamp with time zone NOT NULL,
@@ -5549,6 +5719,7 @@ last_ts bigint NOT NULL,
 last_url text DEFAULT ''::text NOT NULL,
 last_wake_revision_id uuid,
 lat double precision NOT NULL,
+lat double precision NOT NULL,
 lat double precision,
 lat double precision,
 lat double precision,
@@ -5559,6 +5730,7 @@ late_fixes integer DEFAULT 0 NOT NULL,
 latency_ms integer,
 latest_reel_media bigint,
 layer text CONSTRAINT relation_layer_not_null NOT NULL,
+learned boolean DEFAULT true NOT NULL,
 lease_owner text,
 leased_until timestamp with time zone,
 left(jsonb_path_query_first(r.spec,
@@ -5629,8 +5801,11 @@ lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
+lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb,
 lineage_room text,
+listed_at timestamp with time zone NOT NULL
+lng double precision NOT NULL,
 lng double precision NOT NULL,
 lng double precision,
 lng double precision,
@@ -5652,6 +5827,7 @@ m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,
 made_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+made_at timestamp with time zone NOT NULL,
 manifest_status text NOT NULL,
 matcher text NOT NULL,
 mean_arrival_minute double precision,
@@ -5666,6 +5842,7 @@ media_type text DEFAULT ''::text NOT NULL,
 media_type text DEFAULT ''::text NOT NULL,
 media_type text NOT NULL,
 media_type text NOT NULL,
+media_type text,
 member_names jsonb,
 members jsonb,
 members text[] NOT NULL,
@@ -5682,6 +5859,7 @@ mentions_json text,
 merged_into text
 message_id bigint CONSTRAINT graph_arrival_message_id_not_null NOT NULL,
 message_id bigint NOT NULL,
+message_id bigint,
 message_id bigint,
 message_id integer NOT NULL,
 message_id integer NOT NULL,
@@ -5765,13 +5943,17 @@ model text,
 model text,
 model text,
 model text,
+model text,
 model_calls integer NOT NULL,
 model_id text,
 model_route text,
+mouth text,
 name text CONSTRAINT entity_name_not_null NOT NULL,
+name text NOT NULL,
 name text NOT NULL,
 name text,
 name text,
+name_key text NOT NULL,
 named_persons text[] DEFAULT '{}'::text[],
 narrative text NOT NULL,
 native_key text NOT NULL,
@@ -5801,6 +5983,7 @@ nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_search_project(
 not_before timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+note text,
 note text,
 note_id text,
 note_id text,
@@ -5876,6 +6059,8 @@ occasion text,
 occasion text,
 occasion text,
 occasion text,
+occasion text,
+occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
@@ -5946,6 +6131,7 @@ op text NOT NULL,
 open integer DEFAULT 0 NOT NULL,
 open integer DEFAULT 0 NOT NULL,
 open_stay jsonb,
+open_until timestamp with time zone NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
@@ -6018,11 +6204,15 @@ origin_room text,
 origin_room text,
 origin_room text,
 origin_room text,
+origin_room text,
 original_height integer,
 original_sha256 text NOT NULL,
 original_width integer,
 outcome text DEFAULT ''::text NOT NULL,
 outcome text DEFAULT 'started'::text NOT NULL,
+outcome text NOT NULL,
+outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
@@ -6042,6 +6232,8 @@ outings integer,
 output_kind text NOT NULL,
 output_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
 output_tokens bigint,
+owed_at timestamp with time zone,
+owed_line bigint,
 owed_since timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 owed_to text NOT NULL,
 owed_to text NOT NULL,
@@ -6143,6 +6335,7 @@ pass text,
 pass text,
 pass text,
 pass text,
+pass text,
 pass_id text NOT NULL
 pass_id text NOT NULL,
 pass_id text NOT NULL,
@@ -6167,6 +6360,10 @@ person text NOT NULL,
 person text NOT NULL,
 person_a text NOT NULL,
 person_b text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
@@ -6249,6 +6446,7 @@ platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
+platform text NOT NULL,
 platform text,
 platform text,
 platform_message_id text,
@@ -6284,6 +6482,7 @@ provenance jsonb DEFAULT '{}'::jsonb,
 provenance text NOT NULL,
 provider text NOT NULL,
 provider_model text,
+public_key text NOT NULL,
 purpose text NOT NULL,
 quality jsonb NOT NULL,
 queued_at timestamp with time zone DEFAULT now() CONSTRAINT graph_arrival_queued_at_not_null NOT NULL,
@@ -6291,6 +6490,7 @@ queued_at timestamp with time zone DEFAULT now() NOT NULL,
 queued_ms bigint NOT NULL,
 quoted_ts bigint,
 r.title,
+radius_m double precision NOT NULL,
 radius_m double precision,
 radius_m double precision,
 radius_m double precision,
@@ -6305,6 +6505,8 @@ reactions_ab integer,
 reactions_ba integer,
 read_id uuid,
 read_id uuid,
+read_sha256 text,
+read_size bigint,
 reading text NOT NULL,
 reading_digest text NOT NULL,
 reason text CONSTRAINT graph_refusal_reason_not_null NOT NULL,
@@ -6319,6 +6521,11 @@ reason text,
 reason text,
 reason text,
 reason text,
+reason text,
+reason text,
+reason text,
+reason text,
+reasoning text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -6452,6 +6659,9 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -6477,6 +6687,7 @@ reminder_id uuid,
 reminder_id uuid,
 removed integer DEFAULT 0 NOT NULL,
 replaced_by uuid,
+replaces text,
 replaces text,
 replaces text,
 replaces text,
@@ -6613,6 +6824,8 @@ rev_code text,
 rev_code text,
 rev_code text,
 rev_code text,
+rev_code text,
+rev_config text,
 rev_config text,
 rev_config text,
 rev_config text,
@@ -6703,6 +6916,8 @@ rev_identity text,
 rev_identity text,
 rev_identity text,
 rev_identity text,
+rev_identity text,
+rev_instruction text,
 rev_instruction text,
 rev_instruction text,
 rev_instruction text,
@@ -6793,6 +7008,8 @@ rev_policy text,
 rev_policy text,
 rev_policy text,
 rev_policy text,
+rev_policy text,
+rev_skill text,
 rev_skill text,
 rev_skill text,
 rev_skill text,
@@ -6844,7 +7061,9 @@ revision bigint DEFAULT '0'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
+revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint NOT NULL,
+revision bigint,
 revision integer DEFAULT 0 NOT NULL,
 revision integer DEFAULT 1 NOT NULL,
 revision integer NOT NULL,
@@ -6879,9 +7098,12 @@ row_key text NOT NULL,
 rows_query constant text := CASE TG_OP
 run_at_ms bigint NOT NULL,
 s.image)::text))
+said_as text NOT NULL,
 sample_count integer DEFAULT 0,
 sample_count integer DEFAULT 0,
 sample_count integer NOT NULL,
+saved_at timestamp with time zone NOT NULL,
+saved_by text NOT NULL,
 saved_place_id text,
 saved_place_id text,
 saved_place_id text,
@@ -6941,6 +7163,7 @@ session_id bigint,
 session_id bigint,
 session_id bigint,
 session_id bigint,
+session_id text NOT NULL,
 session_id uuid,
 session_id uuid,
 sessions jsonb NOT NULL
@@ -6949,6 +7172,7 @@ set_by text NOT NULL,
 set_by text NOT NULL,
 settled timestamp with time zone,
 settled_at bigint,
+settled_at timestamp with time zone,
 settled_at timestamp with time zone,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
@@ -6960,7 +7184,9 @@ sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
+sha256 text NOT NULL,
 sha256 text,
+shape text,
 shortcode text NOT NULL,
 side text NOT NULL,
 silence_reason text,
@@ -6968,6 +7194,7 @@ situation jsonb NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint NOT NULL,
+size bigint,
 size integer DEFAULT 0 NOT NULL,
 size_bytes bigint NOT NULL,
 size_bytes bigint NOT NULL,
@@ -7003,6 +7230,7 @@ source)
 source, p_build
 source, source, p_build
 source_at timestamp with time zone NOT NULL,
+source_conversation_id text NOT NULL,
 source_digest text NOT NULL,
 source_digest text NOT NULL,
 source_excerpt text,
@@ -7022,6 +7250,7 @@ source_kind text CONSTRAINT presence_derived_places_kind_not_null NOT NULL,
 source_kind text CONSTRAINT relation_evidence_source_kind_not_null NOT NULL,
 source_kind text CONSTRAINT social_item_kind_not_null NOT NULL,
 source_medium text[] DEFAULT '{}'::text[] NOT NULL,
+source_platform text NOT NULL,
 source_position bigint,
 source_position bigint,
 source_read_revision text
@@ -7104,12 +7333,14 @@ state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
+state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'open'::text NOT NULL,
 state text DEFAULT 'pending'::text CONSTRAINT memory_work_item_state_not_null NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
+state text DEFAULT 'waiting'::text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
@@ -7174,6 +7405,8 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject text NOT NULL,
+subject text,
 subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
@@ -7329,6 +7562,7 @@ trace text,
 trace text,
 trace text,
 trace text,
+trace text,
 trace_id text NOT NULL,
 trace_id text,
 trace_id text,
@@ -7337,6 +7571,7 @@ tracked integer DEFAULT 0 NOT NULL,
 transcript jsonb NOT NULL,
 transition text NOT NULL,
 tried_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+tries integer DEFAULT 0 NOT NULL,
 trigger jsonb,
 trigger_id text NOT NULL,
 trigger_room text,
@@ -7349,6 +7584,7 @@ ts bigint NOT NULL,
 ts bigint NOT NULL,
 ts bigint NOT NULL,
 turn_id bigint NOT NULL,
+turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
@@ -7360,6 +7596,9 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
@@ -7466,6 +7705,7 @@ units text[],
 unplayable boolean DEFAULT false NOT NULL,
 unprojected integer DEFAULT 0 NOT NULL,
 unsupported text[] DEFAULT '{}'::text[] NOT NULL,
+until timestamp with time zone NOT NULL,
 updated_at bigint NOT NULL,
 updated_at bigint NOT NULL,
 updated_at bigint NOT NULL,
@@ -7544,12 +7784,14 @@ valid_from timestamp with time zone,
 valid_from timestamp with time zone,
 valid_from timestamp with time zone,
 valid_from timestamp with time zone,
+valid_from timestamp with time zone,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_to bigint,
+valid_to timestamp with time zone,
 valid_to timestamp with time zone,
 valid_to timestamp with time zone,
 valid_to timestamp with time zone,
@@ -7652,8 +7894,10 @@ wake_id bigint,
 wake_ref text,
 warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
+weighed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 why text NOT NULL,
 why text NOT NULL,
+width integer,
 width integer,
 window_end timestamp with time zone,
 window_fix_ids integer[] DEFAULT '{}'::integer[] NOT NULL,
@@ -7703,6 +7947,7 @@ writer text DEFAULT 'SqlSocialStreamStore'::text NOT NULL,
 writer text DEFAULT 'SqlSocialStreamStore'::text NOT NULL,
 writer text DEFAULT 'SqlSocialStreamStore'::text NOT NULL,
 writer text DEFAULT 'SqlSocialStreamStore'::text NOT NULL,
+writer text DEFAULT 'SqlThreadStops'::text NOT NULL,
 writer text DEFAULT 'SqlToolCallLogStore'::text NOT NULL,
 writer text DEFAULT 'SqlWatchResults'::text NOT NULL,
 writer text NOT NULL,

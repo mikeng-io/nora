@@ -36,7 +36,6 @@ from nora.domain.resource_registry import Conversation
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import (
@@ -140,7 +139,6 @@ class _Counted:
 async def test_every_way_a_room_stops_naming_a_person_is_one_access_changed(
     clean_pg_url: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     try:
@@ -296,7 +294,10 @@ async def _cost_of_one_check(hub: Any, services: Any, public: KratosPublicClient
     counted.calls.clear()
     counted.tuples = 0
     try:
-        assert await stream._session_and_views() is not None
+        assert await stream._session_holds()
+        by = hub.clock.time() + hub.timings.check_timeout
+        assert await stream._views(hub.audiences, by) is not None
     finally:
+        await stream.stop()
         hub.release(stream)
     return counted

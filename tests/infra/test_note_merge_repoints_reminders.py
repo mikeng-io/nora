@@ -15,7 +15,6 @@ import sqlalchemy as sa
 from nora.domain.notes import Note, NoteRevision, StaleNoteHeadError
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import REMINDERS
@@ -27,7 +26,6 @@ NOW_MS = int(T0.timestamp() * 1000)
 
 @pytest.fixture
 async def stores(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     notes = SqlNoteStore(engine)
     reminders = SqlReminderStore(engine)

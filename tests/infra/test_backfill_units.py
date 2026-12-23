@@ -35,7 +35,6 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_run import _config, _driver, _ScriptedWakePass
 
 #: The backfill's state tables live in their own schema, so each case owns its database.
-pytestmark = pytest.mark.fresh_database
 
 A, B, B_ROOM = UNIT, "parity-b", "parity-b-room"
 B_PARTIAL = "wake:b-partial"
@@ -130,7 +129,7 @@ async def _walk(scn: Scenario, tmp_path: Path, unit: str, writer: _Writer,
     assert await state.unsettled_units(scn.engine, unit) == []
     boundary, begin = await state.resume_at(scn.engine, unit, AT)
     clock = moving_semantic_clock(begin)
-    driver = _driver(scn, clock, writer, config=_config(), unit=unit)
+    driver = _driver(scn, clock, writer, config=_config(sweep_seconds=60), unit=unit)
     driver.subject.deps.wake_poller.wrap_store(
         lambda store: state.PartialSettle(store, scn.engine))
     return await walk(driver, clock, Walk(AT, windows(boundary, UNTIL[unit], SIZE),

@@ -1,15 +1,24 @@
-import { ComposerPrimitive, ThreadPrimitive, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
+import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { sampled } from "../api/demo";
+import { api, read } from "../api/client";
 import { refers } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
+import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
-import { matching, useRecord, useRecords } from "../shell/records";
+import { Spool } from "../shell/icons";
+import { matching, useNamed } from "../shell/records";
 import { useMe } from "../shell/session";
+import { Waiting } from "../shell/states";
 import { Wrote } from "./Wrote";
+import { threadQuery } from "../threads/data";
+import { ReadNotice } from "../threads/ReadNotice";
 import { talk } from "./state";
+import { unsent } from "./unsent";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -20,15 +29,36 @@ function suggestions(path: string): MessageKey[] {
   return ["talk.suggest.whyHarbour", "talk.suggest.late"];
 }
 
+const MARKS = { thread: Spool, document: FileText, person: UserRound, place: MapPin, row: CornerDownRight };
+/** What a line or the words being typed are about: by its name, or by its kind where no name is told. */
 export function About({ about }: { about: AskedAbout }) {
-  const { record } = useRecord(about.kind === "row" ? "thread" : about.kind, about.id);
+  const Mark = MARKS[about.kind];
   return (
     <span className="about">
-      {record?.mark ?? <CornerDownRight className="i" aria-hidden="true" />}
-      <span>{about.label || record?.name || t("talk.aboutKept")}</span>
+      <Mark className="i" aria-hidden="true" />
+      {about.label ? <><span className="sr">{t("talk.about")} </span><span>{about.label}</span></> : <span>{t(`talk.about.${about.kind}`)}</span>}
     </span>
   );
 }
+
+/** What the words being typed are about. The device keeps no name, so after a reload it is read again from where it stands. */
+function Picked({ about }: { about: AskedAbout }) {
+  const { kind, id, label } = about, lost = !label;
+  const thread = useQuery({ ...threadQuery(id), enabled: lost && kind === "thread" }), paper = useQuery({ ...q.document(id), enabled: lost && kind === "document" });
+  const row = useQuery({ queryKey: ["graph", "asked", id], queryFn: () => read(api.GET("/v1/graph/holdings/{id}", { params: { path: { id } } })), enabled: lost && kind === "row" });
+  const name = { thread: thread.data?.payload?.text, document: paper.data?.payload?.title, row: row.data?.payload?.text, person: null, place: null }[kind];
+  return <About about={{ kind, id, label: label || name || "" }} />;
+}
+
+/** Past the last name the arrow keys come to what asks again for the others. The box keeps its words and its list meanwhile. */
+function toAgain(e: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowDown: "nextElementSibling", ArrowUp: "previousElementSibling" }[e.key] as "nextElementSibling" | undefined;
+  const again = document.querySelector<HTMLElement>(".points .note button:not(:disabled)");
+  if (!step || !again || e.nativeEvent.isComposing || again.closest(".points")!.querySelector("[data-highlighted]")?.[step]?.matches("button")) return;
+  e.preventDefault();
+  again.focus();
+}
+const toBox = () => document.getElementById("say")?.focus({ preventScroll: true });
 
 /** Types an @ where the cursor is, for a hand that has none on its keys. */
 function point() {
@@ -43,6 +73,9 @@ export function Composer() {
   const about = talk.about.use(), wrote = talk.wrote.use();
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  // Before anything was said the conversation has examples of its own.
+  const empty = useAuiState((s) => s.thread.isEmpty);
+  const idle = useRef<(() => void) | null>(null);
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
       <ComposerPrimitive.Root className="comp">
@@ -50,8 +83,8 @@ export function Composer() {
           <ArrowDown className="i" aria-hidden="true" />
           <Wrote />
         </ThreadPrimitive.ScrollToBottom>
-        {refers && <Pointing />}
-        {me && (
+        <Pointing idle={idle} />
+        {me && !empty && (
           <div className="sug">
             {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
           </div>
@@ -65,18 +98,18 @@ export function Composer() {
         </ComposerPrimitive.Quote>
         {about && (
           <div className="ctx picked" key={about.kind + about.id}>
-            <About about={about} />
+            <Picked about={about} />
             <button type="button" className="ib" onClick={() => talk.about.set(null)} aria-label={t("talk.aboutClear")}>
               <X className="i" aria-hidden="true" />
             </button>
           </div>
         )}
         <div className="say">
-          {refers && <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t("talk.pointHint")}>
+          <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t(sampled ? "talk.pointHint" : "talk.pointHintFew")}>
             <AtSign className="i" aria-hidden="true" />
-          </button>}
+          </button>
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
-          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
+          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onKeyDown={(e) => { toAgain(e); if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
           <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />
@@ -100,23 +133,25 @@ function deal<T extends { kind: string }>(all: T[], most = 7): T[] {
 }
 
 /** Typing @ names what the message is about, out of what this person may see. */
-function Pointing() {
-  const records = useRecords();
-  // A room is where something is said, not something she can be asked about.
-  const known = useMemo(() => records.filter((r): r is typeof r & { kind: AskedAbout["kind"] } => r.kind !== "room"), [records]);
+function Pointing({ idle }: { /** Closes the list while there is nothing in it to choose, for it would keep the keys that send a message or leave the box. */ idle: RefObject<(() => void) | null> }) {
+  const [{ known, waits, error, partly }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null, partly: false });
+  // They are many reads, so nothing is read before somebody types an @.
+  const typed = unsent.use().draft.includes("@");
   const adapter = useMemo((): TriggerAdapter => ({
     categories: () => [],
     categoryItems: () => [],
     search: (typed) => deal(matching(known, typed)).map((r) => ({ id: r.id, type: r.kind, label: r.name })),
   }), [known]);
-  return (
+  return <>
+    {typed && <Names give={setNamed} />}
     <ComposerPrimitive.TriggerPopover char="@" adapter={adapter} className="points" aria-label={t("talk.point")}>
       <ComposerPrimitive.TriggerPopover.Action
         removeOnExecute
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
+      <Idle idle={idle} />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => (items.length ? <>{items.map((item, index) => {
+        {(items) => <>{items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
             <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
@@ -125,10 +160,30 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        })}<InSight /></> : <p className="small soft">{t("talk.pointNone")}</p>)}
+        })}
+          <InSight />
+          {/* What is found already does not stand as if it were all. */}
+          {error ? <div onClick={toBox} onKeyDown={(e) => { if (/^(Arrow(Up|Down)|Escape)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); toBox(); } }}><ReadNotice error={error} what={t("read.names")} /></div>
+            : waits ? (items.length ? <p className="small soft">{t("read.coming", { what: t("read.names") })}</p> : <Waiting what={t("read.names")} many={1} />)
+            : partly ? <p className="small soft">{t("read.partly")}</p>
+            : !items.length && <p className="small soft">{t("talk.pointNone")}</p>}
+        </>}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
-  );
+  </>;
+}
+
+/** Reads the names there are to point at, and gives those of what she can be asked about. The list is another at every drawing, so what it is given to must not draw this again. */
+const Names = memo(function Names({ give }: { give: (named: ReturnType<typeof useNamed>) => void }) {
+  const { known, waits, error, partly } = useNamed(KINDS.filter(refers));
+  useEffect(() => give({ known: known.filter((r) => r.asks), waits, error, partly }), [known, waits, error, partly, give]);
+  return null;
+});
+
+function Idle({ idle }: { idle: RefObject<(() => void) | null> }) {
+  const { open, items, close } = usePopover();
+  useEffect(() => { idle.current = open && !items.length ? close : null; });
+  return null;
 }
 
 /** The row that the arrow keys are on is always in sight. */

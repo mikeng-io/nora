@@ -363,14 +363,17 @@ class LinkRefusal:
 
 @dataclass(frozen=True)
 class Unlink:
-    """`unlink_account`: the person the holder believes this exact account is
-    bound to, so a drifted or already-changed binding revalidates instead of
-    detaching what the holder never saw."""
+    """`unlink_account`: the person the holder believes this exact account is bound to, so a
+    changed binding is not detached unseen. `brought_by` names the link that brought the
+    account in, when an account held before it does the unlinking."""
 
     expected_person: str
+    brought_by: str | None = None
 
     def __post_init__(self) -> None:
         _nonblank("expected_person", self.expected_person)
+        if self.brought_by is not None:
+            _nonblank("brought_by", self.brought_by)
 
 
 @dataclass(frozen=True)
@@ -602,7 +605,7 @@ def _cross_check(op: Operation) -> None:
                 "a forwarded or replayed approval fails here"
             )
     elif op.kind == "unlink_account":
-        if actor.account != target.account:
+        if actor.account != target.account and cast(Unlink, payload).brought_by is None:
             raise OperationError(
                 "unlink_account: the holder detaches exactly the account it "
                 "proved — no other account, no other person's"

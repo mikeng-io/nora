@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from nora.domain.authentication import OpenedSession, PersonSession
+from nora.domain.authentication import OpenedSession, PersonSession, StrongProofs
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
-from nora.people.domain.sessions import SessionAuthority, SessionOpener
+from nora.people.domain.sessions import SessionAuthority, SessionOpener, SessionsEnded
+
+#: Kratos's names for the kinds of strong proof Nora has a step for.
+_PROOF_KINDS = {"passkey": "passkey", "totp": "second_factor"}
 
 
 def _to_person_session(session: KratosSession) -> PersonSession:
@@ -28,9 +31,11 @@ class KratosSessionAuthority(SessionAuthority):
         *,
         public: KratosPublicClient,
         admin: KratosClient,
+        sessions_ended: SessionsEnded | None = None,
     ) -> None:
         self._public = public
         self._admin = admin
+        self._sessions_ended = sessions_ended
 
     async def whoami(
         self, session_token: str
@@ -60,15 +65,22 @@ class KratosSessionAuthority(SessionAuthority):
         id_outcome, identity = await self._admin.get_by_external_id(external_id)
         if id_outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return id_outcome
-        return await self._admin.drop_session(
+        ended = await self._admin.drop_session(
             kratos_identity_id=identity.kratos_identity_id, session_id=session_id,
         )
+        if ended.status is OutcomeStatus.COMPLETE and self._sessions_ended is not None:
+            await self._sessions_ended(external_id, session_id)
+        return ended
 
-    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
+    async def strong_proofs(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, StrongProofs | None]:
         outcome, identity = await self._admin.get_by_external_id(external_id)
         if outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return outcome, None
-        return complete(), identity.second_factor
+        return complete(), StrongProofs(
+            frozenset(_PROOF_KINDS.get(kind, kind) for kind in identity.strong),
+            active=identity.state == "active")
 
 
 class KratosSessionOpener(SessionOpener):

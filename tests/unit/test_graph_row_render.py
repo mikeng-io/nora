@@ -11,6 +11,7 @@ from nora.domain.identity import room_handle
 from nora.domain.lineage import Lineage, RoomFacts
 from nora.memory import ActAuthority
 from nora.memory.adapters.graph_row_render import (
+    _claim,
     render_graph_row,
     render_graph_rows,
     render_related_rows,
@@ -379,3 +380,11 @@ def test_ended_series_and_unavailable_publication_stay_distinct():
     shown = render_graph_row(_scheduled(None), **{**RENDER, "now": CHECK})
     assert "Publication unavailable." in shown and "Delivery unknown." in shown
     assert "Next scheduled 2026-11-02T21:20+08:00." in shown
+
+
+def test_a_sighting_its_person_told_reads_like_any_other() -> None:
+    sighting = replace(CLAIM, part="sighting", content="Nora recognised fixture-person")
+    told, recognised = (
+        _claim(replace(sighting, reasoning=how), NOW) for how in ("told", "abduced"))
+    assert told == recognised
+    assert "reported" in _claim(CLAIM, NOW)

@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.identity import room_handle
 from nora.domain.lineage import ROW, Lineage, LineageEntry, message
 from nora.memory.domain.member_scope import (
     MemberScope,
@@ -12,6 +13,7 @@ from nora.memory.domain.member_scope import (
     deed_account_permits,
     evidence_rooms,
     member_permits,
+    shared_room,
 )
 
 GROUP = "signal:group"
@@ -147,3 +149,13 @@ def test_a_learned_skill_is_judged_on_its_evidence_and_a_lesson_never_passes():
     assert _permits(_row(part="skill"))
     assert not _permits(_row(part="skill", origin_room=HIDDEN))
     assert not _permits(_row(part="lesson"))
+
+
+def test_a_room_is_named_by_its_handle_only_where_access_grants_it_and_it_is_shared():
+    scope = replace(SCOPE, known={key: key for key in (GROUP, HIDDEN, OWN_DM)},
+                    direct_rooms=frozenset({OWN_DM}), own_rooms=frozenset({OWN_DM}))
+    granted = {("signal", "group"): "family", ("signal", "dm-alice"): "family",
+               ("signal", "hidden"): "another-unit"}
+    named = {key: shared_room(scope, granted, room_handle(key))
+             for key in (GROUP, HIDDEN, OWN_DM, BOB_DM)}
+    assert named == {GROUP: GROUP, HIDDEN: None, OWN_DM: None, BOB_DM: None}

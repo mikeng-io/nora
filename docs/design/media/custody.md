@@ -38,7 +38,8 @@ as it is for words.
   video from a spreadsheet.
 - A **filename is sender text of unbounded shape**: it may hold a number, an
   identifier or an instruction. It is recorded beside the hash and never
-  reaches a prompt. [Somebody who may see the file](#files-people-sent) is shown it.
+  rendered to a model. [Somebody who may see the file](#files-people-sent) is shown it, screened
+  as the words around it are.
 - Custody produces a type and a key and puts no bytes in a prompt. Learning
   what an item shows is a [reading](comprehension.md).
 
@@ -63,6 +64,34 @@ nothing having arrived.
 Bytes come from the platform adapter's own fetch, never from mounting the
 platform's store into Nora: she stays out of the account's identity keys
 ([platform](../platform/README.md)).
+
+## Sent in through the portal
+
+In the portal no platform holds a file before Nora does, so the bytes come first and the
+message that names them after.
+
+- A file is **taken in as it comes**, a piece at a time, up to one ceiling, with the hash
+  its sender promised. It is held whole or not at all: cut short, too large or other than
+  promised, it leaves nothing.
+- Its **type is told from its bytes**, never from its name or from what its sender says.
+  What a browser would run, a page or a drawing with a script, is a file of no type, and
+  is only ever saved.
+- It waits, recorded as its sender's, for the message that takes it. **What no message
+  takes within a day is let go**, unless something else names the same bytes. Whatever is
+  stored is recorded first, her own pictures for the portal too, so nothing is ever held
+  that the cleaning would not find; a step of it that fails leaves the others done.
+- **A photo is kept as it was taken**, with the place its camera wrote into it, for its
+  sender alone: they see it and save it, and nobody else is given it. Nora has a **copy
+  written again from the pixels**, without any of that. It is made once, as the photo comes
+  in, and is a file of its own with a hash of its own; everything she does, from reading it
+  to sending it on or putting it into a document of that room, is done with the copy, and no
+  handle of hers names the original.
+- A moving picture keeps its movement in the copy. **A picture no copy can be made of is one
+  she does not have**, as an attachment that never arrived: a photo in a format the library
+  cannot write, one that is damaged, or one too large to hold uncompressed.
+- **A video keeps its place.** What a camera writes into a video is not taken out, neither
+  here nor when one comes from a platform.
+- Nothing that comes from a platform changes by this: it is read as it is stored.
 
 ## The store
 
@@ -96,6 +125,10 @@ downloaded in the portal, with its name, who sent it and when.
 - **The room decides who sees it, now.** A group room's files are seen by whoever may view the
   room, and one sent in a direct room by the person who held that room when it was sent, and by
   nobody else. A room is always named with its platform: two platforms may use one id.
+- **A direct room's file is its line's.** What the conversation shows its holder of a line decides
+  whether a file of it is listed, and the file is opened there alone, under one key and in the way
+  a [message's files](../web/chat.md#pictures-files-and-voice) are. What follows on how a file
+  leaves is of shared rooms.
 - **It goes with its message.** A message that was removed, forgotten or expired, or a file
   revoked in the unit, has no file.
 - **What its sender meant to vanish is not among them**: the files of a message with a timer, or
@@ -114,7 +147,7 @@ downloaded in the portal, with its name, who sent it and when.
   written whether or not anybody could be told.
 - **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out,
   wherever in it that stands. The type its sender's app gave is shown only when it is a plain type.
-- **It leaves only as a download**, typed by its own beginning and never by what its sender said. A
+- **From a shared room it leaves only as a download**, typed by its own beginning and never by what its sender said. A
   page or a drawing that could run in a browser has no type at all.
 - **Pictures and videos are not among them**, and one sent under another type is not handed out:
   the original may still say where it was taken. Its own bytes tell which it is: a file whose

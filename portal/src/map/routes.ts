@@ -1,5 +1,4 @@
-// Routes over the city: a line of steady width on screen, solid by road and dotted by rail,
-// clear where it is in sight and faint where a building stands before it.
+// Routes over the city: a line of steady width on screen, clear where it is in sight and faint where a building stands before it.
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as LibreMap } from "maplibre-gl";
 import type { LngLat } from "../api/proposed";
 import { merc } from "./frame";
@@ -34,19 +33,12 @@ const FRAGMENT = `
 in float run;
 in float side;
 uniform vec4 colour;
-uniform vec2 span;
+uniform float until;
 uniform float width;
-uniform float dot_every;
-uniform float dot_px;
 out vec4 ink;
 void main() {
-  if (run < span.x || run > span.y) discard;
+  if (run > until) discard;
   float edge = 1. - smoothstep(width * .5 - .8, width * .5, abs(side) * width * .5);
-  if (dot_every > 0.) {
-    float u = (fract(run / dot_every) - .5) * dot_px;
-    float r = width * .5;
-    edge = 1. - smoothstep(r - .8, r, length(vec2(u, side * r)));
-  }
   ink = vec4(colour.rgb, 1.) * colour.a * edge;
 }`;
 
@@ -54,9 +46,9 @@ const STEP = 25;
 const HOVER = 5;
 
 export type Route = {
-  key: string; line: LngLat[]; run: number[]; colour: Rgb; width: number; dotted: boolean;
-  /** The stretch drawn, in metres along the line. */
-  since: number; until: number; opacity: number;
+  key: string; line: LngLat[]; run: number[]; colour: Rgb; width: number;
+  /** How much of it is drawn, in metres from its beginning. */
+  until: number; opacity: number;
 };
 type Held = { route: Route; origin: { x: number; y: number }; walls: Instances | null; grounded: boolean };
 
@@ -72,7 +64,7 @@ export class Routes implements CustomLayerInterface {
   onAdd(map: LibreMap, gl: WebGL2RenderingContext) {
     this.map = map;
     this.gl = gl;
-    this.brush = program(gl, VERTEX, FRAGMENT, ["matrix", "size", "width", "colour", "span", "dot_every", "dot_px"]);
+    this.brush = program(gl, VERTEX, FRAGMENT, ["matrix", "size", "width", "colour", "until"]);
   }
 
   onRemove() {
@@ -135,7 +127,6 @@ export class Routes implements CustomLayerInterface {
     const { p, at } = this.brush;
     const m = Array.from(defaultProjectionData.mainMatrix as ArrayLike<number>);
     const canvas = this.map.getCanvas();
-    const pixel = (512 * 2 ** this.map.getZoom()) / (40_075_016.68 * Math.cos((this.map.getCenter().lat * Math.PI) / 180));
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -150,10 +141,7 @@ export class Routes implements CustomLayerInterface {
       gl.uniformMatrix4fv(at.matrix!, false, moved);
       gl.uniform2f(at.size!, canvas.clientWidth, canvas.clientHeight);
       gl.uniform1f(at.width!, route.width);
-      gl.uniform2f(at.span!, route.since, route.until);
-      const gap = route.width * 2.4;
-      gl.uniform1f(at.dot_every!, route.dotted ? gap / pixel : 0);
-      gl.uniform1f(at.dot_px!, gap);
+      gl.uniform1f(at.until!, route.until);
       gl.bindVertexArray(h.walls.vao);
       for (const [test, opacity] of [[false, 0.45], [true, 1]] as const) {
         if (test) (gl.enable(gl.DEPTH_TEST), gl.depthFunc(gl.LEQUAL));

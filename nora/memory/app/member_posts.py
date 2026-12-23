@@ -43,9 +43,21 @@ class _Standing(Protocol):
     @property
     def standing(self) -> str: ...
 
+    @property
+    def refused(self) -> frozenset[str]: ...
+
 
 #: How each person stands in a unit now: `nameable`, `unreadable`, or anything else for never.
 Standings = Callable[[str, Collection[str]], Awaitable[Mapping[str, _Standing]]]
+
+
+@dataclass(frozen=True)
+class NameablePerson(ActivePerson):
+    """Somebody who may be named in a unit now; `ids` is every id they are known by, `refused`
+    the pictures they are never named on, whatever names their post."""
+
+    ids: tuple[str, ...]
+    refused: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -53,18 +65,20 @@ class PostPeople:
     """Who posted, or None when they can no longer be named, and who is named in it."""
 
     poster: ActivePerson | None
-    named: tuple[ActivePerson, ...]
+    named: tuple[NameablePerson, ...]
 
 
 @dataclass(frozen=True)
 class SeenPosts(Generic[T]):
     """What was loaded, and by graph id the posts of it the member may see. `named` is false when
-    nobody could be named at all, `complete` also when only somebody could not."""
+    nobody could be named at all, `complete` also when only somebody could not. `access` is what
+    the member could read then, for `MemberPosts.still`."""
 
     loaded: T
     posts: Mapping[str, PostPeople]
     named: bool
     complete: bool
+    access: object = None
 
 
 class MemberPosts:
@@ -84,17 +98,20 @@ class MemberPosts:
         self._guard = ReleaseGuard(
             source="files.media", bindings=bindings, screen=screen, clock=clock)
 
-    async def nameable_ids(self, unit: str, person_id: str) -> tuple[str, ...]:
-        """Every id of a person who may be named in `unit` now, else none: off, away and
-        unknown are alike, and are asked about alike. Raises when it cannot be read."""
+    async def nameable(self, unit: str, person_id: str) -> NameablePerson | None:
+        """A person who may be named in `unit` now, else None: off, away and unknown are
+        alike, and are asked about alike. Raises when it cannot be read."""
         if self._standings is None:
-            return ()
+            return None
         async with asyncio.timeout(self._timeout):
             found = (await self._standings(unit, (person_id,)))[person_id]
             active = await self._guard.active_people((person_id,))
         if found.standing == "unreadable":
             raise Unsettled
-        return found.ids if found.standing == "nameable" and active else ()
+        if found.standing != "nameable" or not active:
+            return None
+        person = active[person_id]
+        return NameablePerson(person.id, person.name, found.ids, found.refused)
 
     async def read(
         self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],
@@ -138,7 +155,16 @@ class MemberPosts:
             after = await self._viewer_access(viewer)
         if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
             raise Unsettled
-        return SeenPosts(loaded, posts, named=naming, complete=complete)
+        return SeenPosts(loaded, posts, named=naming, complete=complete, access=access_key(after))
+
+    async def still(self, viewer: str, access: object) -> bool:
+        """Whether the member may read exactly what they could when `read` gave that `access`:
+        asked last before a write that rests on it. Raises when nobody can say."""
+        async with asyncio.timeout(self._timeout):
+            now = await self._viewer_access(viewer)
+        if isinstance(now, CheckResult):
+            raise Unsettled
+        return access_key(now) == access
 
     async def _people(
         self, unit: str, by: Mapping[str, str], sighted: Mapping[str, tuple[str, ...]],
@@ -149,8 +175,9 @@ class MemberPosts:
         people = await self._guard.active_people(sorted({*by.values(), *nameable}))
         return {
             post: PostPeople(people.get(poster), tuple({
-                people[p].id: people[p] for p in sighted.get(post, ())
-                if p in nameable and p in people}.values()))
+                people[p].id: NameablePerson(
+                    people[p].id, people[p].name, standing[p].ids, standing[p].refused)
+                for p in sighted.get(post, ()) if p in nameable and p in people}.values()))
             for post, poster in by.items()
         }, all(s.standing != "unreadable" for s in standing.values())
 

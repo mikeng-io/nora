@@ -11,7 +11,7 @@ import pytest
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.media.domain.recognition import HeldItem
-from tests.infra.recognition_world import FAMILY, FRIENDS, World, policy_of
+from tests.infra.recognition_world import FAMILY, FRIENDS, World, matched, policy_of
 from tests.unit.face_fixtures import axis, unit
 
 
@@ -19,7 +19,7 @@ from tests.unit.face_fixtures import axis, unit
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 
@@ -73,7 +73,7 @@ async def test_a_possible_match_claims_nothing_and_shows_nothing(world: World) -
             rest = _less(rest, held)
         basis.append(unit(rest))
         aside = _less(aside, basis[-1])
-    likeness = 0.44  # Between possible (0.40) and sure (0.48).
+    likeness = 0.44  # Between possible (0.40) and sure (0.52).
     face = unit([likeness * a + math.sqrt(1 - likeness**2) * b
                  for a, b in zip(near, unit(aside), strict=True)])
     assert max(math.sumprod(face, vector) for vector in known) == pytest.approx(likeness)
@@ -118,6 +118,7 @@ async def test_the_three_results_of_a_look_stay_apart(world: World) -> None:
 async def test_an_unavailable_face_service_neither_fails_nor_repeats_the_reading(
     world: World,
 ) -> None:
+    await world.learned("ada")
     world.finder.down = True
     await world.post("p1", "ada", world.picture("ada"))
     for _ in range(2):
@@ -186,8 +187,17 @@ async def test_who_left_or_turned_it_off_is_not_matched_at_once(world: World) ->
         file_persons=left.persons_view(),
         file_policy=policy_of({FRIENDS: ("ada", "cy"), FAMILY: ("ada", "dee")}))
     # Neither face reaches the comparison, whatever the later check would refuse.
-    matched = await world.references.for_matching(FRIENDS)
-    assert {reference.person_id for reference in matched} == {"ada"}
+    compared = await matched(world.references, FRIENDS)
+    assert {reference.person_id for reference in compared} == {"ada"}
     await world.post("p1", "ada", world.picture("ada", "bea", "cy"))
     await world.perception().tick()
     assert await world.sighted("p1") == ["ada"]
+    # Compared, somebody off who looks just like her would leave her unnamed.
+    first = next(ref.face for ref in await world.references.held(FRIENDS)
+                 if ref.person_id == "ada")
+    await world.choices.turn_on(("cy",), set_by="cy")
+    await world.references.replace(FRIENDS, "cy", [first])
+    await world.choices.turn_off(("cy",), set_by="cy", erasers=())
+    await world.post("p2", "ada", world.still(first.vector))
+    await world.perception().tick()
+    assert await world.sighted("p2") == ["ada"]

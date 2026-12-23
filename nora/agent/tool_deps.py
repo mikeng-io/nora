@@ -120,6 +120,7 @@ class ToolDeps:
     fetched_pages: Any = None
     social_source: Any = None
     presence_source: Any = None
+    unit_places: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False
     mobility: Any = None
@@ -142,6 +143,8 @@ class ToolDeps:
     # Reads answer as of `clock`, a past instant: a replayed pass, never a live one.
     historical: bool = False
     links: LinkCarry | None = None
+    # Grounds a card for the portal room (`DocumentService`); None while `[cards]` is off.
+    cards: Any = None
     versions: Any = None
     releases: Any = None
     giphy_source: GifSource | None = None
@@ -500,6 +503,7 @@ class ToolDeps:
         found = await resolve_file_code(
             self.store,
             code=hex_code,
+            platform=self.room.platform,
             conversation_id=self.bound_conversation_id,
             now_ms=self._now_ms(),
         )

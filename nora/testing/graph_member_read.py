@@ -98,11 +98,16 @@ class FakeMemberRead:
         shown = {key: row for key in ends if (row := self._admitted(key)) is not None}
         return edges, shown
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
+    async def anchor_candidates(
+        self, room: str | None = None, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]:
+        if room is not None:
+            raise NotImplementedError("no test reads one room's threads from memory")
         # The engine's candidates: open intentions and live situations, judged as read.
         open_rows = tuple(key for key, row in sorted(self._rows.items()) if (
             row.kind == "intention" and row.state == "open") or (
-            row.part == "situation" and row.state == "live"))
+            row.part == "situation" and row.state == "live")
+            if not with_event or (row.image or {}).get("event") is not None)
         return await self.open_rows(open_rows)
 
     async def deed_accounts(
@@ -125,6 +130,29 @@ class FakeMemberRead:
                 at=row.event_time or row.asserted_at,
             ))
         return self._result(tuple(accounts), 0)
+
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        askers = {}
+        for key in dict.fromkeys(intentions):
+            row = self._admitted(key)
+            if (row is None or row.kind != "intention" or not row.replaces
+                    or (row.image or {}).get("occasion") != "called"):
+                continue
+            if row.ended_at is not None and row.ended_at > row.asserted_at:
+                continue
+            called_by = {(o.image or {})["content"]["by"] for o in self._rows.values()
+                         if o.source == "nora_pass_output"
+                         and (o.image or {}).get("output_kind") == "started"
+                         and (o.image or {}).get("pass") == (row.image or {}).get("pass")}
+            cited = [self._rows[e.edge.target] for e in self._rows.values()
+                     if e.edge is not None and e.edge.type == "cites" and e.edge.source == key
+                     and e.edge.target in called_by and e.edge.target in self._rows]
+            for said in cited:
+                if (person := _text((said.image or {}).get("person_id"))) is not None:
+                    askers[key] = person
+        return self._result(tuple(askers.items()), 0)
 
     async def current(
         self, graph_ids: tuple[str, ...],

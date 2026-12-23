@@ -26,6 +26,7 @@ from .operations import (
     register_operation_routes,
     validate_operation_routes,
 )
+from .reports import ReportRoute, register_report_routes
 from .responses import not_found as _not_found
 from .responses import unauthorized as _unauthorized
 from .responses import unavailable_auth as _unavailable_auth
@@ -216,6 +217,7 @@ def build_door(
     operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None,
     blobs: Sequence[BlobRoute] = (), changes: ChangesRoute | None = None,
+    reports: Sequence[ReportRoute] = (),
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
@@ -233,10 +235,10 @@ def build_door(
         if session_cookie is None:
             raise ValueError("sign-in steps require a session_cookie")
 
-    sign_in_paths = frozenset(step.path for step in declared_steps)
+    sign_in_paths = frozenset(s.path for s in declared_steps if not s.needs_session)
     contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
                                            operations=declared_operations, blobs=blobs,
-                                           changes=changes)
+                                           changes=changes, reports=reports)
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
@@ -262,9 +264,12 @@ def build_door(
         record_read=record,
         record_operation=record_operation,
         trace_id=trace_id,
+        session_cookie=session_cookie,
     )
-    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
+    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id,
+                         portal_origin=validated_origin)
     register_changes_route(app, changes, portal_origin=validated_origin)
+    register_report_routes(app, reports, portal_origin=validated_origin)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")

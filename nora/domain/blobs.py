@@ -5,7 +5,7 @@ a piece at a time, so whoever sends it holds one piece and never the file.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -19,6 +19,10 @@ BROKEN_OFF = "broken_off"
 
 class BlobBrokenError(Exception):
     """The stored bytes are not the ones their key names, or not the ones that were checked."""
+
+
+class BlobKeyTakenError(Exception):
+    """The sender's own key already names another file."""
 
 
 class CheckedBlob(Protocol):
@@ -48,6 +52,20 @@ class CheckedBlobs(Protocol):
         """Check the whole file under `key`. None when there is none; raises when its bytes
         cannot be had or do not match."""
         ...
+
+
+class IncomingBlobs(Protocol):
+    """The store of files, as whoever takes one in needs it."""
+
+    async def take(self, *, sha256: str, pieces: AsyncIterator[bytes]) -> int:
+        """Store what comes under the digest it was promised to have, holding a part at a time;
+        its size. `BlobBrokenError` when it is another file; then, and when `pieces` ends in an
+        error, nothing is stored."""
+        ...
+
+    async def get(self, *, key: str) -> bytes | None: ...
+
+    async def put(self, *, data: bytes) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)

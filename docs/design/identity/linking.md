@@ -62,14 +62,51 @@ chat of an account they hold:
   [direct room](direct-messages.md#admission), and they open none.
 - An account that is not registered is first registered as an identity of its own, then
   linked.
-- **The identity registered first survives**, and only the portal lets the holders name the
-  other. An identity that holds a management action always survives one that does not;
-  between two that do, the survivor keeps the passkeys and second factors of both. When only
-  one does, the other's are removed, because nobody confirmed them for an administrator.
+- **The identity registered first survives**, and nobody chooses. One that holds a management
+  action always survives one that does not. The survivor keeps its own passkeys and second
+  factors and the other's end, because the sign-in service cannot move them; the holder
+  who loses them is told before approving.
+- **An account brought in does not hand its identity on.** While an account the identity held
+  before that link is still there, only such an account can give the side that would end.
 - An unregistered account is answered only when it brings a live code, so a stranger
   learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
 - Nora never suggests a link and never asks whether two accounts are one person.
+
+## In the portal
+
+The portal shows a link code, takes one, and shows both holders the open request. It is the
+same link service that a private chat uses.
+
+- **A side is given for the account the session was opened with**, with fresh proof. An
+  [administrator](../web/sign-in.md#fresh-proof)'s passkey or second factor stands for any
+  account of theirs instead.
+- An account is shown by its platform and its label, or by the last four digits of a phone
+  without one: enough to recognise one's own, and nothing to reach somebody else by. A label
+  that spells an identifier, or has enough digits to be a number, is not shown.
+- A code is shown to whoever asked for it, and shown again when the same operation is sent
+  again, until it lapses or is used. Nora keeps only what recognises it: the code is worked
+  out from the operation and a key that is not in the database.
+- An account says what may be done with it and, where it cannot be linked, why: this kind
+  never is, sign in with it, or give a second factor. An installation without that key makes
+  no codes, and says so there.
+- A request shows whose identity remains and what ends with the other.
+- **Whoever waits is told.** Both holders, and nobody who merely sees one of them, get a
+  [change notice](../api/conventions.md#live-changes) when the request is opened, approved,
+  refused or carried out. One that lapses sends none: it says until when it stands.
+- A code that lapsed, was used or was never made is refused in the same words, and so is one
+  whose account changed hands. Only its own identity is told that it is their own.
+- **What is owed in a private chat is recorded**: that a code was brought, to both accounts,
+  and that the link is done. The portal's [door](../api/callers.md#two-doors-one-api) records it,
+  and the Nora that holds the account sends it. It says whose identity would remain and
+  nothing that approves. Signal and WhatsApp holders are told; a
+  Discord or Telegram account has no private delivery yet, so its holder sees the request in
+  the portal alone. A message waits while its platform is away. It is sent again only when the
+  platform says it took nothing, for a rate limit or a connection that is down; one that timed
+  out may have arrived and is not.
+- **What can never be carried out is closed**, so nobody is shown two approvals that wait
+  for nothing. Approvals Nora could not carry out while something was away are carried out
+  once it is back, unless the request lapsed first.
 
 ## Proof differs by platform, the contract does not
 
@@ -112,6 +149,7 @@ in can also be unlinked from an account the surviving identity held before that 
 borrowed phone cannot join a stranger to it for good. An account brought in has no such power
 over the accounts that were there before it. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
-detaches the binding and revokes the sessions and access that binding carried. The
+detaches the binding and revokes the sessions and access that binding carried, those opened
+by a passkey added through it included, also while the sign-in service is away. The
 alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.

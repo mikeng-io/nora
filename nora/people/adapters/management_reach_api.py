@@ -142,6 +142,8 @@ class StatementItem(BaseModel):
     sources: list[SourceItem]
     since: datetime
     in_force: bool
+    #: What the caller may read for this subject on this resource, all of it: a change names it.
+    revision: str
 
 
 class PlacedStatementItem(BaseModel):
@@ -153,6 +155,7 @@ class PlacedStatementItem(BaseModel):
     sources: list[SourceItem]
     since: datetime
     in_force: bool
+    revision: str
 
 
 class HoldingsItem(BaseModel):
@@ -240,7 +243,7 @@ def _statement_fields(item: ShownStatement) -> dict[str, Any]:
     return {
         "action": item.action.value, "effect": item.effect.value,
         "sources": [{"kind": s.kind, "resource": s.resource} for s in item.sources],
-        "since": item.since, "in_force": item.in_force,
+        "since": item.since, "in_force": item.in_force, "revision": item.revision,
     }
 
 
@@ -442,4 +445,6 @@ def subjects_route(
         item_type=HoldingsItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=SubjectsQuery, paged=True,
         query_body_type=SubjectsSearch, query_handler=_list,
+        description="Who holds what within a resource the caller manages, `anyone` first and "
+        "then in the order of `people`: by name with case ignored, the nameless last, then by id.",
     )

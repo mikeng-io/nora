@@ -45,6 +45,7 @@ from tests.unit.summons_bridge import (
     FakeSummonsBridge,
     serve,
 )
+from tests.unit.test_summons_occasion import _relay
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[2] / "nora" / "doctrine"
 NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
@@ -179,7 +180,7 @@ class World:
             descriptions=self.descriptions, media_store=self.media_objects,
             describe_models={"image": "test/image-model", "video": "test/video-model"},
             rooms=_Explode("room directory"),
-            relay=_Explode("relay"), mobility=_Explode("mobility store"),
+            relay=_relay(), mobility=_Explode("mobility store"),
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.seen: dict[str, Any] = {}

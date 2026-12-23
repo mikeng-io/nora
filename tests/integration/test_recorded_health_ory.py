@@ -78,3 +78,9 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
             {"id": "positions", "state": "unknown", "since": None, **nothing}])
         status, body = await world.get(past, headers=world.headers)
         assert (status, body["outcome"], body["payload"]) == (200, "nothing_found", None)
+
+        status, body = await world.get("/v1/system/installations", headers=world.headers)
+        assert (status, body["payload"]["items"]) == (200, [
+            {"id": "installation", "timezone": cfg.cognition.timezone,
+             "map_seconds": cfg.presence.retention_days * 86_400, "notification_key": None,
+             "uploads": None}])

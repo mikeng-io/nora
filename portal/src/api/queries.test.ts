@@ -1,23 +1,23 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const person = (id: string) => ({ id, name: id.toUpperCase() });
+const person = (id: string, self = false) => ({ id, name: id.toUpperCase(), self, look: null });
 /** The portal with Nora herself asked, answering with these people. */
 async function asked(items: ReturnType<typeof person>[] | null) {
   vi.resetModules();
   vi.stubEnv("VITE_NORA_DATA", "api");
-  const body = { outcome: items ? "ok" : "unavailable", when: "2026-12-22T10:00:00Z", from: { source: "people.identities", complete: true }, payload: items && { items, order: "id", complete: true } };
+  const body = { outcome: items ? "ok" : "unavailable", when: "2026-12-22T10:00:00Z", from: { source: "people.identities", complete: true }, payload: items && { items, order: "self,name,id", complete: true } };
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }));
   const [{ q }, client, { proposed }] = [await import("./queries"), await import("./client"), await import("./proposed")];
   return { me: () => (q.me(0).queryFn as () => Promise<unknown>)(), Unavailable: client.Unavailable, proposed };
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-test("the one identity Nora names is who is signed in, and the operator is nobody", async () => {
-  await expect((await asked([person("a")])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, operator: false } });
+test("the identity that Nora marks as the asker's is who is signed in, and the operator is nobody", async () => {
+  await expect((await asked([person("b"), person("a", true)])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, operator: false } });
 });
 
-test("nobody, several people or no answer is never taken for somebody", async () => {
-  for (const items of [[], [person("a"), person("b")], null]) {
+test("nobody, only other people or no answer is never taken for somebody", async () => {
+  for (const items of [[], [person("a")], [person("a"), person("b")], null]) {
     const { me, Unavailable } = await asked(items);
     await expect(me()).rejects.toBeInstanceOf(Unavailable);
   }
@@ -26,7 +26,7 @@ test("nobody, several people or no answer is never taken for somebody", async ()
 test("with Nora herself asked, what she does not serve yet is unavailable and never the sample", async () => {
   const { proposed } = await asked([person("a")]);
   await expect(proposed.people()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
-  await expect(proposed.lessons()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
+  await expect(proposed.looks()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
   await expect(proposed.stop("thread-passport")).resolves.toMatchObject({ outcome: "unavailable" });
 });
 
@@ -46,5 +46,39 @@ test("a question that Nora refuses is not asked again, and one that nobody answe
     };
     expect(await times(async () => new Response(JSON.stringify({ error: "invalid_cursor" }), { status: 400 }))).toBe(1);
     expect(await times(() => Promise.reject(new TypeError("no way there")))).toBe(3);
+  } finally { vi.useRealTimers(); }
+});
+
+test("a day is read page by page, and one that was read whole after it was over is not asked for again", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const asked: URL[] = [], END = Date.parse("2026-12-20T16:00:00Z"), HOUR = 3_600_000;
+  let when = END + 2 * HOUR, complete = true;
+  vi.stubGlobal("fetch", async (r: Request) => {
+    const url = new URL(r.url), first = !url.searchParams.has("cursor");
+    asked.push(url);
+    return new Response(JSON.stringify({ outcome: "ok", when: new Date(when).toISOString(), payload: { items: [first ? "a" : "b"], complete, next_cursor: first ? "more" : null } }), { headers: { "Content-Type": "application/json" } });
+  });
+  const [{ q }, { newCache }, { zone }] = [await import("./queries"), await import("./cache"), await import("../zone")];
+  zone.set("Asia/Hong_Kong");
+  const again = async () => {
+    const cache = newCache();
+    vi.setSystemTime(when);
+    const read = await cache.fetchQuery(q.trips("2026-12-20") as never) as { payload: { items: string[] } };
+    vi.setSystemTime(when + HOUR);
+    asked.length = 0;
+    await cache.fetchQuery(q.trips("2026-12-20") as never);
+    return [read.payload.items, asked.length];
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    expect(await again()).toEqual([["a", "b"], 0]);
+    expect(asked).toEqual([]);
+    complete = false;
+    expect(await again()).toEqual([["a", "b"], 2]);
+    expect(asked.map((u) => u.pathname + u.search)).toEqual(["/v1/presence/trips?date=2026-12-20&limit=200", "/v1/presence/trips?date=2026-12-20&limit=200&cursor=more"]);
+    // The day was over by then, and its record not.
+    [complete, when] = [true, END + HOUR / 2];
+    expect(await again()).toEqual([["a", "b"], 2]);
   } finally { vi.useRealTimers(); }
 });

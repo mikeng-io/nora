@@ -35,6 +35,7 @@ class AnchorItem:
 class CalledInput:
     item: AnchorItem
     quotes: str | None = None
+    about: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

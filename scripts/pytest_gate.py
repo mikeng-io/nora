@@ -1,4 +1,4 @@
-"""Cap pytest workers and run timing contracts without competing workers."""
+"""Cap pytest workers and local run size; run timing contracts without competing workers."""
 
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ pytest_plugins = ["scripts.pytest_cost"]
 
 # Two by default; a dedicated CI runner raises it to its own vCPUs.
 MAX_WORKERS = int(os.environ.get("NORA_TEST_MAX_WORKERS", "2"))
+#: A wider run belongs to hosted CI, which selects and shards it.
+MAX_LOCAL_TESTS = 200
+LARGE_RUN_ENV = "NORA_TEST_LARGE_RUN"
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _REPLAY_ENV = "_NORA_PYTEST_REPLAY"
 _ORDER = pytest.StashKey[int]()
@@ -57,6 +60,26 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             raise pytest.UsageError(
                 "Timing contracts require a serial phase; use python -m scripts.pytest_gate"
             )
+
+
+def _refuse_a_large_local_run(count: int) -> None:
+    if count > MAX_LOCAL_TESTS and not (os.environ.get("CI") or os.environ.get(LARGE_RUN_ENV)):
+        raise pytest.UsageError(
+            f"{count} tests selected; a local run stops at {MAX_LOCAL_TESTS}. Name the tests "
+            "you touched and let the pull request's Affected run take the rest, or set "
+            f"{LARGE_RUN_ENV}=1 when this run has to be local."
+        )
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    config = session.config
+    if not config.option.collectonly and not hasattr(config, "workerinput"):
+        _refuse_a_large_local_run(len(session.items))
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(ids: Sequence[str]) -> None:
+    _refuse_a_large_local_run(len(ids))
 
 
 @pytest.hookimpl(tryfirst=True, wrapper=True)

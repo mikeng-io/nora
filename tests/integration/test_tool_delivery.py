@@ -19,7 +19,7 @@ from nora.testing import (
     FakeRosterSource,
 )
 from tests.fakes import SinkSender
-from tests.test_tools import (
+from tests.tool_helpers import (
     TARGET,
     _assert_noted,
     _call,
@@ -27,10 +27,10 @@ from tests.test_tools import (
     _Picker,
     _tools_over,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring as wiring,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring_with as wiring_with,
 )
 
@@ -113,6 +113,9 @@ def test_every_declared_tool_is_built(wiring):
         "document_set_status",
         "document_list",
         "document_revise",
+        # Words for another room, and a choice for people: offered only while `[cards]` is on.
+        "draft_create",
+        "offer_create",
         # Subagents.
         "subagent_create",
         "subagent_list",

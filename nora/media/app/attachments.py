@@ -52,7 +52,7 @@ class Named(Protocol):
     def id(self) -> str: ...
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str | None: ...
 
 
 class ViewerRooms(Protocol):
@@ -70,22 +70,25 @@ class ViewerRooms(Protocol):
 
 @dataclass(frozen=True)
 class Authority:
-    """Who may see what, asked anew at every call. `rooms` is one person's access, `ids` every id
-    that is theirs (None when unknown), `people` those of some ids who may be named,
-    `primary_room` and `room_label` what a room is listed under."""
+    """Who may see what, asked anew at every call. `ids` is every id of a person, None when unknown;
+    `people` those who may be named; `line_keys` the file keys of the direct lines somebody is
+    shown, by row; `primary_room` and `room_label` what a room is listed under."""
 
     rooms: Callable[[str], Awaitable[ViewerRooms | CheckResult]]
     ids: Callable[[str], Awaitable[Collection[str] | None]]
     people: Callable[[Collection[str]], Awaitable[Mapping[str, Named]]]
+    line_keys: Callable[[str, Collection[int]], Awaitable[Mapping[int, tuple[str, ...]]]]
     primary_room: Callable[[str, str], str]
     room_label: Callable[[str, str], str]
 
 
 @dataclass(frozen=True)
 class ShownFile:
-    """One file with what this viewer may be told of it; `room` is None for a direct room's."""
+    """One file with what this viewer may be told of it, and the `key` its bytes are read under;
+    `room` is None for a direct room's."""
 
     file: SentFile
+    key: str
     name: str | None
     media_type: str
     sender: Named | None
@@ -189,13 +192,19 @@ class AttachmentReads:
         return NamedRoom.of((room.platform, room.conversation_id), self._authority.room_label,
                             self._authority.primary_room)
 
-    async def _shown(self, files: Collection[SentFile]) -> tuple[ShownFile, ...]:
+    async def _shown(self, viewer: str, files: Collection[SentFile]) -> tuple[ShownFile, ...]:
+        """Those of `files` the viewer is shown: of a direct room, what its line shows them."""
+        direct = {file.row for file in files if file.room is None}
+        lines = await self._authority.line_keys(viewer, direct) if direct else {}
+        keys = {file.key: file.key.blob(file.sha256) if file.room is not None else next(
+            iter(lines.get(file.row, ())[file.key.position - 1:]), None) for file in files}
         senders = {file.sender for file in files if file.sender}
         people = await self._authority.people(sorted(senders)) if senders else {}
         return tuple(ShownFile(
-            file, self._name(file.name), self._type(file.media_type), people.get(file.sender or ""),
+            file, key, self._name(file.name), self._type(file.media_type),
+            people.get(file.sender or ""),
             None if file.room is None else self._named(file.room),
-        ) for file in files)
+        ) for file in files if (key := keys[file.key]) is not None)
 
     def _refused(self, text: str) -> bool:
         """Whether `text` holds what is never shown, also when `_` or `/` stands for a space."""
@@ -229,10 +238,12 @@ class AttachmentReads:
                 raise _NotVisible
             page = await self._store.page(
                 self._within(scope, unit, room), after=after, limit=limit)
+            items = await self._shown(viewer, page.files)
+            complete = page.complete and len(items) == len(page.files)
             return Page(
-                items=await self._shown(page.files), order=_ORDER, complete=page.complete,
+                items=items, order=_ORDER, complete=complete,
                 next_cursor=page.after.encode() if page.after is not None else None,
-            ), page.complete
+            ), complete
 
         return await self._answer(_FILES_SOURCE, lambda: self._twice(viewer, _load))
 
@@ -241,23 +252,24 @@ class AttachmentReads:
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownFile, bool]:
             found = await self._store.file(scope, key) if key is not None else None
-            if found is None:
+            shown = await self._shown(viewer, (found,)) if found is not None else ()
+            if not shown:
                 raise _NotVisible
-            [shown] = await self._shown((found,))
-            return shown, True
+            return shown[0], True
 
         return await self._answer(_FILES_SOURCE, lambda: self._twice(viewer, _load))
 
     async def get_blob(self, viewer: str, token: str) -> Read[OpenedFile]:
-        """The bytes of one file. Whether it may still be read is asked again after the whole
-        file was checked, which can take a while."""
+        """The bytes of one file of a group room. Whether it may still be read is asked again after
+        the whole file was checked, which can take a while."""
         named = decode_blob(token)
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[OpenedFile, bool]:
             if self._blobs is None:
                 raise _Unsettled
             found = await self._store.file(scope, named[0]) if named is not None else None
-            if found is None or named is None or found.sha256 != named[1]:
+            if (found is None or named is None or found.sha256 != named[1]
+                    or found.room is None):  # A direct room's is opened by its line alone.
                 raise _NotVisible
             blob = await self._blobs.open(key=found.sha256)
             if blob is None or await self._store.file(scope, found.key) != found:

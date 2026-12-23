@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Literal
 
+from .asked_about import AboutReference, AskedAbout
 from .computer_context import ComputerView
 from .decision_log import DecisionRow
 from .documents_context import DocumentsView
@@ -136,6 +137,8 @@ class NormalizedMessage:
     thread: str = ""
     # None before admission, empty when admission found no enclosing unit.
     admitted_unit: str | None = field(default=None, compare=False, repr=False)
+    # Set only by the portal's intake: what the message was asked about, resolved as the turn runs.
+    about: AboutReference | None = None
     # The platform's own structured "everyone" tag, set by the parser and never read from the
     # body. It names nobody, so it stays out of `mentions`.
     tags_everyone: bool = False
@@ -178,6 +181,8 @@ class DeliveryStatus(Enum):
     # row would keep the owner valid and invite a blind resend), never
     # folded into `failed`: an unknown outcome is not a proven non-send.
     UNCERTAIN = "uncertain"
+    # Never handed to the platform: a person stopped what it was for. No failure.
+    WITHHELD = "withheld"
 
 
 @dataclass(frozen=True)
@@ -216,6 +221,8 @@ class TranscriptRow:
     turn_id: int | None = None
     mention_persons: tuple[str, ...] = ()
     unit: str | None = None
+    # What an earlier portal line was asked about, by its kind and its name where one may be told.
+    about: str | None = None
 
     @property
     def turn_handle(self) -> str | None:
@@ -532,5 +539,7 @@ class TagContext:
     # The line a portal message answers, read by its row id as the turn runs; None when it is
     # gone or could not be read. Beside the transcript, never in it.
     quoted: TranscriptRow | None = None
+    # What a portal message was asked about, read as the turn runs, or why nothing of it is shown.
+    asked_about: AskedAbout | None = None
 
 

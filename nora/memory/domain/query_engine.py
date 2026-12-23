@@ -243,6 +243,21 @@ class DeedAccount:
     at: datetime | None
 
 
+@dataclass(frozen=True, slots=True)
+class SkillAccount:
+    """What a member read tells of a learned skill; its steps and its row never leave the read."""
+
+    name: str
+    when: str
+    tools: tuple[str, ...]
+    learned_at: datetime
+    #: How many rows it cites, along its revisions.
+    rests_on: int
+    #: What spoke for and against it since, in what this member may be told of.
+    support: int
+    contradiction: int
+
+
 class MemberGraphRead(Protocol):
     """A member-authority read: rows are admitted one by one under the member rule, or absent."""
 
@@ -257,7 +272,11 @@ class MemberGraphRead(Protocol):
         self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]: ...
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]: ...
+    async def anchor_candidates(
+        self, room: str | None = None, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]: ...
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
@@ -266,6 +285,10 @@ class MemberGraphRead(Protocol):
     async def sighted(
         self, posts: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, tuple[str, ...]]]: ...
+
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]: ...
 
     async def current(
         self, graph_ids: tuple[str, ...],
@@ -286,6 +309,8 @@ class MemberGraphRead(Protocol):
     async def holding_messages(
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[tuple[int, bool, bool]]: ...
+
+    async def learned_skills(self) -> GraphReadResult[SkillAccount]: ...
 
     def from_direct_room(self, row: GraphRow) -> bool: ...
 

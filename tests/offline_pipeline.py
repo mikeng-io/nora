@@ -58,7 +58,7 @@ def build_offline_pipeline(
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
     extra_adapters: Mapping[str, Any] | None = None,
-    room_commands: Any = None, portal_lines: Any = None,
+    room_commands: Any = None, portal_lines: Any = None, graph: Any = None, asked_about: Any = None,
 ) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
@@ -113,7 +113,7 @@ def build_offline_pipeline(
         # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it, so the history read is unbounded.
-        clock=None, as_of=None, portal_lines=portal_lines,
+        clock=None, as_of=None, portal_lines=portal_lines, asked_about=asked_about,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:
@@ -165,7 +165,7 @@ def build_offline_pipeline(
         # optional collaborator here. A caller that wants to assert on retained
         # `TagTrace`s (e.g. the integration suite) passes its own.
         tag_trace_store=tag_trace_store,
-        room_commands=room_commands, portal_lines=portal_lines,
+        room_commands=room_commands, portal_lines=portal_lines, graph=graph,
     )
     dispatcher = Dispatcher(
         ingest=ingest, engagement=engagement, background=background,

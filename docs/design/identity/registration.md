@@ -4,6 +4,7 @@ subject: "which people are registered as identities without anyone's work, and w
 owns:
   - automatic registration: "making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself"
   - list limit: "the largest member list registered as a whole, one number for every platform"
+  - roster synchronisation
 area: identity
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -46,6 +47,26 @@ by the kind and size of the collection, never by which platform it is on:
 - **A collection that grows past the limit** keeps everybody already registered and
   registers the rest as they speak. A statement derived earlier still ends when its
   identity leaves.
+
+## Roster synchronisation
+
+An operator approves which platform collections may be onboarded. Registering a group
+room from a chat approves that room for registering its people and, where its member list
+is used, derives view on that room from it. A bridge reports
+accounts and membership with the provenance to interpret them; it cannot grant
+beyond that scope. Join, leave and role events keep membership current and
+reconciliation repairs missed events.
+
+- A roster states its own completeness. Only a complete, fresh observation of a
+  collection establishes absence from it; a partial, stale or failed one is
+  unavailable and removes no one.
+- The newest accepted observation per source and collection wins. An older one
+  never supersedes it, and a replay returns its recorded result.
+- A server roster is not a channel audience: a room's membership and disclosure use
+  the channel's own visibility. Leaving a collection retracts only the grants
+  derived from that collection.
+- Registering an observed account grants no access and claims no other identity's
+  account.
 
 ## What each platform can report
 

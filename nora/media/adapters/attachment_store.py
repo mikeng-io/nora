@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.media import PICTURE_ENDINGS
+from nora.infra.sql.attachment_notices import carries_files, files_as_sent
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.gallery_notices import text_array
 from nora.infra.sql.graph_revocations import graph_visible, visible_media
@@ -33,15 +34,7 @@ _ITEM = "item:"
 _OWN_PLAN = sa.text("SET LOCAL plan_cache_mode = force_custom_plan")
 
 
-def _listed() -> Any:
-    """What a message carried; one empty place when the stored text cannot be read."""
-    stored = sa.case((sa.func.pg_input_is_valid(_M.media_json, "jsonb"),
-                      sa.cast(_M.media_json, JSONB)))
-    return sa.case((sa.func.jsonb_typeof(stored) == "array", stored),
-                   else_=sa.text("'[null]'::jsonb"))
-
-
-_LISTED = _listed()
+_LISTED = files_as_sent()
 _CARRIED = sa.func.jsonb_array_elements(_LISTED).table_valued(
     sa.column("blob", JSONB), with_ordinality="position").render_derived()
 _BLOB = _CARRIED.c.blob
@@ -65,7 +58,8 @@ def _readable() -> list[sa.ColumnElement[bool]]:
     """What a person's message and its file must be for anybody at all to be shown them."""
     r, d = REGISTRY.c, MESSAGE_DELETE.c
     return [
-        _M.is_nora == 0, _M.media_json.is_not(None), _M.media_json != "", _M.hidden_at.is_(None),
+        _M.is_nora == 0, _M.hidden_at.is_(None),
+        carries_files(),
         _M.state == "live", _M.exposure == "external", vanishes(_M.raw_json).is_not(True),
         graph_visible(MESSAGES),
         sa.exists().where(r.unit == _M.unit, r.id == _M.graph_id, r.state != "tombstoned"),
@@ -82,7 +76,7 @@ def _files(*which: sa.ColumnElement[bool]) -> sa.Select[Any]:
         e.message_id == _M.id).order_by(e.id.desc()).limit(1).correlate(MESSAGES).scalar_subquery()
     readable = sa.func.coalesce(_DIGEST.regexp_match("^[0-9a-f]{64}$"), sa.false())
     return sa.select(
-        _M.graph_id, _M.unit, _M.platform, _M.conversation_id, _M.conversation_type, _M.ts,
+        _M.id, _M.graph_id, _M.unit, _M.platform, _M.conversation_id, _M.conversation_type, _M.ts,
         _M.person_id, _BLOB, _POSITION, sa.func.jsonb_array_length(_LISTED).label("held"),
         sa.and_(readable, vanishes(_M.raw_json).is_not(None)).label("readable"),
         _M.raw_json.label("original"), edit.label("edit"),
@@ -129,7 +123,7 @@ def _file(row: Any) -> tuple[SentFile | None, bool]:
     name = blob.get("filename")
     try:
         return SentFile(
-            key=_key(row), sent_at=datetime.fromtimestamp(row.ts / 1000, tz=UTC),
+            key=_key(row), row=row.id, sent_at=datetime.fromtimestamp(row.ts / 1000, tz=UTC),
             sender=row.person_id,
             room=Room(row.platform, row.conversation_id, row.unit) if group else None,
             sha256=blob["sha256"], media_type=str(blob.get("media_type") or ""),

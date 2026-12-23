@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { api, every, read, type Schemas, type ThreadDetail, type ThreadItem } from "../api/client";
+import { useMemo, useRef } from "react";
+import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -13,6 +14,16 @@ export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] 
     byUnit.set(r.unit, names);
   }
   return [...byUnit].map(([id, names]) => ({ id, rooms: names }));
+}
+
+/** The units a page stands on, and whether they are all of them (`complete`). The rooms are let go of with anything that is lost, so while they are read again (`again`) the units
+    stay by their ids and without a name: what somebody is doing on the page goes on, and a unit that is gone goes with the answer. */
+export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; complete: boolean; error: unknown } {
+  const { data, error, isPending } = useQuery(q.rooms), last = useRef({ units: [] as Unit[], complete: true });
+  const read = useMemo(() => data && unitsOf(data.payload?.items ?? []), [data]);
+  if (read) last.current = { units: read.map(({ id }) => ({ id, rooms: [] })), complete: data?.payload?.complete !== false };
+  const units = read ?? (isPending ? last.current.units : []);
+  return { units, again: !read && units.length > 0, answered: !!read, complete: last.current.complete, error };
 }
 
 export const threadsQuery = (unit: string) =>
@@ -43,9 +54,9 @@ const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
 
 /** Every open thread the viewer may see. `all` says whether each of their units has answered, `partly` that some could not be read. */
 export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean } {
-  const rooms = useQuery(q.rooms);
-  const { items, error, all, partly } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
-  return { items, error: rooms.error ?? error, all: !!rooms.data && all, partly };
+  const { units, again, answered, error: unread } = useUnits();
+  const { items, error, all, partly } = useQueries({ queries: units.map((u) => allThreads(u.id)), combine: together });
+  return { items, error: unread ?? error, all: (answered || again) && all, partly };
 }
 
 export const threadQuery = (id: string) =>
@@ -61,9 +72,6 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap(([, data]) => (!data ? [] : "pages" in data ? data.pages : [data]))
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
-
-/** The row a thread stands on, by which the graph knows it. The contract does not name it yet, so until then only the sample does. */
-export const anchorOf = (thread: ThreadDetail): string | undefined => (thread as { anchor?: string }).anchor;
 
 /** Rows in the order of time, and last those that have none. */
 export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {

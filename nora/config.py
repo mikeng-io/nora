@@ -24,7 +24,8 @@ from pydantic import (
     model_validator,
 )
 
-from nora.config_api import ApiConfig
+from nora.config_api import ApiConfig, check_notices
+from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
@@ -421,11 +422,8 @@ class MediaConfig(BaseModel):
     # Keep vision_model as an alias for the image model only.
     describe: DescribersConfig = DescribersConfig()
 
-    # Making a small copy of every held picture and video works through all that is already held
-    # when first turned on. Off, those made are still deleted with their originals.
-    small_copies: bool = False
-    # Sticker interpretation costs model calls. Disabling it still allows custody and
-    # reuse of previously fetched bytes.
+    small_copies: bool = False  # Off, those made are still deleted with their originals.
+    # Sticker interpretation costs model calls. Off, bytes fetched before are kept and reused.
     sticker_descriptions: bool = False
     # One comprehension read per medium, shared; off, custody still records a voice note's words.
     comprehension: bool = True
@@ -565,13 +563,7 @@ class AnalyticsConfig(BaseModel):
 
     enabled: bool = False
     tick_seconds: float = Field(default=120.0, gt=0)
-    safety_lag: int = Field(default=600, ge=1)
-    settled_seconds: float = Field(default=900.0, ge=0)
-    # Fires at lag 0 on purpose, because labelling is recency-gated.
-    max_age_seconds: float = Field(default=86_400.0, gt=0)
     batch_limit: int = Field(default=400, ge=1)
-    backfill_batch_limit: int = Field(default=20_000, ge=1)
-    backfill_threshold: int = Field(default=4_000, ge=1)
     grace_seconds: float = Field(default=60.0, ge=0)
     stay_radius_m: float = Field(default=120.0, gt=0)
     stay_min_dwell_seconds: float = Field(default=600.0, gt=0)
@@ -597,9 +589,6 @@ class AnalyticsConfig(BaseModel):
     corridor_cluster_batch_limit: int = Field(default=500, ge=1)
     # A solitary stray fix would contribute a fabricated zero-speed sample.
     min_trip_fixes: int = Field(default=2, ge=2)
-    # Bound a stuck driving flag by elapsed fix time. A silent device cannot advance
-    # that clock, so settlement then depends on a gap when fixes resume.
-    max_trip_duration_seconds: float = Field(default=10800.0, gt=0)
     # Stay radius (120 m) plus resting-scatter median (~50 m); the wander radius merges neighbours.
     colocation_radius_m: float = Field(default=150.0, gt=0)
     # ...and they overlap at least this long: the stay's own min dwell, so a
@@ -1469,8 +1458,8 @@ class CognitionConfig(BaseModel):
     # Include room-bound time stimuli for upcoming open events at the floor wake.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Agenda items per session; a starting value.
-    max_items: int = Field(default=12, ge=1)
+    intention_events: bool = False  # An intention may say when and where it takes place.
+    max_items: int = Field(default=12, ge=1)  # Agenda items per session; a starting value.
     # The pass timeout must expire before this deadline. An expired wake releases its
     # unit and returns its stimuli to pending.
     session_timeout_seconds: float = Field(default=3900.0, gt=0)
@@ -1718,6 +1707,8 @@ class ErrorsConfig(BaseModel):
     # into one issue. Free-form; `""` records `unknown` rather than nothing,
     # since an unlabelled issue is worse than a wrongly labelled one.
     environment: str = ""
+    # Whether the web app's crash reports go to the same Sentry; needs `enabled` as well.
+    page_faults: bool = False
 
 
 class ObsConfig(BaseModel):
@@ -1819,7 +1810,7 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel):
+class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
     _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
@@ -1896,9 +1887,11 @@ class Config(BaseModel):
         return lift_plugin_aliases(data)
 
     @model_validator(mode="after")
-    def _plugins_resolve(self) -> Config:
+    def _plugins_and_cards_resolve(self) -> Config:
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
         check_geocoder(self.plugins, self.presence.geocode_provider)
+        check_cards(self.cards, public_api=self.api.public.enabled)
+        check_notices(self.api, identity_backend=self.identity.backend)
         return self
 
     @model_validator(mode="before")
@@ -1918,6 +1911,13 @@ class Config(BaseModel):
                         "working_set_max_items", "working_set_max_chars"):
                 if key in standing:
                     raise ValueError(f"[standing] {key} has been removed; delete the key")
+        analytics = data.get("analytics")
+        if isinstance(analytics, dict):
+            for key in ("safety_lag", "settled_seconds", "max_age_seconds",
+                        "backfill_batch_limit", "backfill_threshold",
+                        "max_trip_duration_seconds"):
+                if key in analytics:
+                    raise ValueError(f"[analytics] {key} has been removed; delete the key")
         renamed_keys = {"index": {"drain_seconds": "refresh_seconds"}}
         if "memory_index" in data:
             values = data["memory_index"]
@@ -2007,8 +2007,7 @@ class Config(BaseModel):
     # Optional and defaulted, see `VideoGenConfig`. Ships INERT (`enabled = false`): no
     # backend is built and the registry withholds `video_create`.
     video_gen: VideoGenConfig = VideoGenConfig()
-    # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is mounted.
-    tools: ToolsConfig = ToolsConfig()
+    tools: ToolsConfig = ToolsConfig()  # Optional; empty means no MCP server is mounted.
     proactive: ProactiveConfig = ProactiveConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig
@@ -2018,16 +2017,14 @@ class Config(BaseModel):
     dreamer: DreamerConfig = DreamerConfig()
     # See `CognitionConfig`. Ships OFF: no stimulus written, no wake evaluator run, until `enabled`.
     cognition: CognitionConfig = CognitionConfig()
-    # Optional and defaulted — see `SubagentConfig`. Ships OFF.
-    subagent: SubagentConfig = SubagentConfig()
+    subagent: SubagentConfig = SubagentConfig()  # Optional and defaulted. Ships OFF.
     skills: SkillsConfig = SkillsConfig()
+    cards: CardsConfig = CardsConfig()
     # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
-    # Optional and defaulted — see `LineageConfig`. Ships OFF.
+    # Optional and defaulted, each of these three — see its class. They ship OFF.
     lineage: LineageConfig = LineageConfig()
-    # Optional and defaulted — see `DocumentsConfig`. Ships OFF.
     documents: DocumentsConfig = DocumentsConfig()
-    # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
     google: GoogleConfig = GoogleConfig()
     google_cloud: GoogleCloudConfig = GoogleCloudConfig()
@@ -2178,12 +2175,14 @@ class Config(BaseModel):
         return self
 
 
-
-def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
+def load(
+    path: Path, *, require_secrets: bool = True, source: bytes | None = None,
+    starting: bool = False,
+) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
-    Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/operations/configuration.md."""
+    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
+    and restart semantics are documented in docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
@@ -2211,7 +2210,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
             for endpoint in (default, *routed):
                 if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
                     require(cfg.credentials, endpoint.api_key_env)
-            cfg.api.check_secrets(cfg.credentials)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg

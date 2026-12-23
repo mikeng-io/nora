@@ -101,7 +101,7 @@ under the lock. Never `sed -i` the live file: it writes a new inode that a runni
 container never sees. Never bind-mount from `~/workspace/nora` to validate: Docker
 creates a missing source as root.
 
-**Then branch once on what the edit touches** ([live policy change](../../../docs/design/identity/access.md#live-policy-change)):
+**Then branch once on what the edit touches** ([live policy change](../../../docs/design/identity/resources.md#live-policy-change)):
 
 | edit | applies by | after the copy |
 |---|---|---|

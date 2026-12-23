@@ -177,7 +177,7 @@ def _to_detail(shown: ShownMedium) -> MediaDetail:
         full=full if medium.media_type in SERVED_TYPES else None)
 
 
-def _mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
+def mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
     payload = None if read.payload is None else project(read.payload)
     return cast("Read[ItemT]", replace(cast("Any", read), payload=payload))
 
@@ -200,13 +200,13 @@ def media_route(reads: GalleryReads) -> CollectionRoute[MediaItem]:
             until=params.until, cursor=request.cursor,
             words=params.words if isinstance(params, MediaQueryParams) else "",
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT)
-        return _mapped(found, lambda page: cast("Page[MediaItem]", replace(
+        return mapped(found, lambda page: cast("Page[MediaItem]", replace(
             cast("Any", page), items=tuple(_to_item(shown) for shown in page.items))))
 
     async def _item(request: ReadRequest) -> Read[MediaDetail]:
         if request.item_id is None:
             raise TypeError("get_media requires an item id")
-        return _mapped(
+        return mapped(
             await reads.get_medium(_viewer(request.caller), request.item_id), _to_detail)
 
     return CollectionRoute(
@@ -235,7 +235,7 @@ def media_blob_route(reads: GalleryReads) -> BlobRoute:
     """Declare the bytes of a picture or video and of its small copy."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        return _mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(
+        return mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(
             media_type=opened.media_type, content=opened.blob))
 
     return BlobRoute(

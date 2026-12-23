@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.api import Caller, CallerKind, OperationOutcome
-from nora.domain.managed import OutcomeStatus, room_scope_id
+from nora.domain.managed import MembershipState, OutcomeStatus, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
@@ -26,18 +26,20 @@ from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_REFUSAL, PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media import FaceReferenceErasure, SqlFaceReferences
+from nora.media.adapters.face_references import Removed
 from nora.media.domain.face_references import LearnedFace
 from nora.memory.wire import SightingErasure
 from nora.people import RecognitionOperations, SqlRecognitionChoice
 from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
 from nora.testing.managed import FakeTopologySource
+from tests.infra.recognition_world import matched, refuse, remove
 
 PERSON = "person-face-a"
 OTHER = "person-face-b"
 FORMER = "person-face-a-old"
 UNIT, ELSEWHERE = "unit-face-1", "unit-face-2"
 AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-ROOM_1, ROOM_2, ROOM_3 = (room_scope_id("signal", f"group-{n}") for n in (1, 2, 3))
+ROOM_1, ROOM_2, ROOM_3, ROOM_4 = (room_scope_id("signal", f"group-{n}") for n in (1, 2, 3, 4))
 
 
 class _Gate:
@@ -62,6 +64,8 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
             ])
             await conn.execute(sa.insert(MANAGED_ALIAS).values(
                 former_person_id=FORMER, person_id=PERSON))
+        for person in (PERSON, OTHER):  # Both said yes, or nothing could be held of them.
+            await SqlRecognitionChoice(engine).turn_on((person,), set_by=person)
         yield engine
     finally:
         await engine.dispose()
@@ -119,6 +123,12 @@ async def _held(engine: AsyncEngine) -> list[tuple[str, str]]:
         return [(r.unit, r.person_id) for r in rows]
 
 
+async def _said_no(engine: AsyncEngine) -> list[str]:
+    async with engine.connect() as conn:
+        return list(await conn.scalars(sa.select(PERSON_CONSENT.c.person_id).where(
+            PERSON_CONSENT.c.state == "off")))
+
+
 async def _a_lock_is_waited_on(engine: AsyncEngine, unless: asyncio.Task[Any] | None = None,
                                ) -> None:
     # Another connection blocked on an advisory lock proves the interleaving is real; `unless`
@@ -126,7 +136,8 @@ async def _a_lock_is_waited_on(engine: AsyncEngine, unless: asyncio.Task[Any] | 
     async with engine.connect() as conn:
         for _ in range(200):
             waiting = await conn.scalar(sa.text(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"))
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"))
             if waiting or (unless is not None and unless.done()):
                 return
             await asyncio.sleep(0.05)
@@ -171,19 +182,16 @@ async def test_removing_the_last_reference_turns_the_person_off(engine: AsyncEng
     refs = _references(engine)
     await refs.replace(UNIT, PERSON, [_face(1)])
     await refs.replace(ELSEWHERE, PERSON, [_face(2)])
-    first, second = sorted((r.id, r.unit) for r in await refs.for_matching(UNIT)
-                           + await refs.for_matching(ELSEWHERE))
+    first, second = sorted((r.id, r.unit) for r in await matched(refs, UNIT)
+                           + await matched(refs, ELSEWHERE))
 
-    assert await refs.remove(first[0], FORMER) is True  # a former id acts as the person
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
-    assert await refs.remove(second[0], PERSON) is True
+    assert await remove(refs, FORMER, first[0]) == Removed(turned_off=False)
+    assert await _said_no(engine) == []
+    assert await remove(refs, PERSON, second[0]) == Removed(turned_off=True)
 
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state)
-                                   )).all()
         refused = set(await conn.scalars(sa.select(FACE_REFUSAL.c.picture_sha256)))
-    assert [(r.person_id, r.state) for r in rows] == [(PERSON, "off")]
+    assert await _said_no(engine) == [PERSON]
     assert refused == {_face(1).picture_sha256, _face(2).picture_sha256}
 
 
@@ -194,8 +202,7 @@ async def test_a_learning_run_that_drops_every_reference_never_turns_anyone_off(
     await refs.replace(UNIT, PERSON, [_face(1)])
 
     assert await refs.replace(UNIT, PERSON, []) == 0
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
+    assert await _said_no(engine) == []
 
 
 async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
@@ -204,25 +211,24 @@ async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
     refs = _references(engine)
     await refs.replace(UNIT, PERSON, [_face(1), _face(2)])
 
-    await refs.refuse(PERSON, _face(1).picture_sha256)
+    await refuse(refs, PERSON, _face(1).picture_sha256)
     kept = await refs.replace(UNIT, PERSON, [_face(1), _face(2), _face(3)])
 
-    pictures = {r.face.picture_sha256 for r in await refs.for_matching(UNIT)}
+    pictures = {r.face.picture_sha256 for r in await matched(refs, UNIT)}
     assert kept == 2 and pictures == {_face(2).picture_sha256, _face(3).picture_sha256}
-    await refs.refuse(PERSON, _face(2).picture_sha256)
-    await refs.refuse(PERSON, _face(3).picture_sha256)
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
+    await refuse(refs, PERSON, _face(2).picture_sha256)
+    await refuse(refs, PERSON, _face(3).picture_sha256)
+    assert await _said_no(engine) == []
     assert await _held(engine) == []
 
 
 async def test_nobody_removes_or_refuses_for_someone_else(engine: AsyncEngine) -> None:
     refs = _references(engine)
     await refs.replace(UNIT, PERSON, [_face(1)])
-    reference = (await refs.for_matching(UNIT))[0]
+    reference = (await matched(refs, UNIT))[0]
 
-    assert await refs.remove(reference.id, OTHER) is False
-    await refs.refuse(OTHER, _face(1).picture_sha256)
+    assert await remove(refs, OTHER, reference.id) is None
+    await refuse(refs, OTHER, _face(1).picture_sha256)
 
     assert await _held(engine) == [(UNIT, PERSON)]
 
@@ -233,7 +239,7 @@ async def test_an_unknown_person_is_never_matched(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.update(FACE_REFERENCE).values(person_id="person-face-gone"))
 
-    assert await refs.for_matching(UNIT) == ()
+    assert await matched(refs, UNIT) == []
 
 
 async def test_a_leave_during_a_learning_write_leaves_no_reference(engine: AsyncEngine) -> None:
@@ -332,6 +338,24 @@ async def test_leaving_a_unit_erases_what_was_learned_there_and_no_other(
         person_id=PERSON, scope=Scope(ScopeKind.ROOM, ROOM_2), source="roster")
     assert await _held(engine) == [(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
     assert await _seen(engine) == {(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)}
+
+    # A process that cannot place every room erases nothing and leaves the membership to Nora.
+    for known in (ROOM_3, ROOM_4):
+        partial = FakeTopologySource(rooms={known: ELSEWHERE})
+        partial.partial = True
+        door = SqlBindingStore(
+            engine, membership_left=LeaveUnitErasure(partial, recognition_erasers()))
+        for room in (ROOM_3, ROOM_4):
+            await bindings.set_membership(person_id=OTHER, scope=Scope(ScopeKind.ROOM, room),
+                                          member=True, source="roster")
+        with pytest.raises(RuntimeError, match="not known"):
+            await door.drop_membership_support(
+                person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_3), source="roster")
+        assert await _held(engine) == [(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
+        assert len([m for m in await bindings.memberships_for(OTHER)
+                    if m.state is MembershipState.MEMBER]) == 2
+    await bindings.drop_membership_support(
+        person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_4), source="roster")
 
     # An operator removal of the last room of the other unit.
     await bindings.set_membership(person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_3),

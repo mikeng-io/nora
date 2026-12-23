@@ -4,21 +4,34 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.agent.egress import mask_coordinates
+from nora.agent.egress import has_position, mask_coordinates
 from nora.conversation.domain.direct_transcript import (
-    AnswerState,
     DirectAccess,
     DirectRoomName,
     OwedTurn,
     OwedTurns,
+    ShownAnswer,
     TranscriptRows,
 )
-from nora.conversation.domain.portal_message import answered_turn, read_envelope
+from nora.conversation.domain.line_files import (
+    FileKind,
+    encode_file_key,
+    file_id,
+    kinds_of,
+    line_digest,
+    shown_type,
+)
+from nora.conversation.domain.portal_message import (
+    answered_turn,
+    files_kept,
+    read_envelope,
+    said_with_files,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -31,11 +44,13 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.asked_about import AboutKind, AboutNames, read_about
+from nora.domain.cards import Card, card_lines, card_texts, read_card
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
-from nora.domain.media import blobs_from_media_json
+from nora.domain.media import MediaBlob, blobs_from_media_json, without_media_markers
 from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
 from nora.domain.transcript_history import RecordHit
@@ -47,6 +62,7 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "graph.messages"
 _ANSWERS = "graph.messages.answers"
+_ABOUT = "graph.messages.about"
 _ORDER = "sent_at desc,id"
 _MAX_MS = 2**62
 #: How far the clocks of the processes that write a room's lines may differ.
@@ -57,10 +73,18 @@ TextScreen = Callable[[str], str | None]
 
 @dataclass(frozen=True)
 class Attachment:
-    """A file held for a line: its content key and type, never its bytes or its name."""
+    """A file held for a line: the key its bytes are read by, never the bytes, and what is shown
+    of it. The name is as its sender gave it, None when it has none that may be shown."""
 
+    id: str
     key: str
+    sha256: str
     media_type: str
+    kind: FileKind
+    name: str | None
+    size: int
+    width: int | None = None
+    height: int | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +94,16 @@ class ShownReply:
 
     message_id: str
     part: str | None
+
+
+@dataclass(frozen=True)
+class ShownAbout:
+    """What a person's portal line was asked about, as sent, and what it is called now; no name
+    when that cannot be told."""
+
+    kind: AboutKind
+    id: str
+    name: str | None
 
 
 @dataclass(frozen=True)
@@ -84,7 +118,10 @@ class ShownMessage:
     attachments: tuple[Attachment, ...]
     reply_to: ShownReply | None = None
     #: On the person's own portal lines; None on every other line.
-    answer: AnswerState | None = None
+    answer: ShownAnswer | None = None
+    about: ShownAbout | None = None
+    #: On a portal line of hers that carries one.
+    card: Card | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -93,8 +130,64 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
     # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
     if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
         return None
-    text = mask_coordinates(row.body) if row.body else ""
+    # A file is shown as a file, not by the mark the record keeps of it among the words.
+    said = said_with_files(row.raw_json) if hit.platform == PORTAL else None
+    body = without_media_markers(row.body, (
+        blob.sha256 for blob in blobs_from_media_json(row.media_json))) if said is None else said
+    text = mask_coordinates(body) if body else ""
     return None if text and screen(text) else text
+
+
+def _files(hit: RecordHit) -> tuple[MediaBlob, ...]:
+    # A person's portal line keeps them as they were sent; what Nora has of them may be a copy.
+    kept = files_kept(hit.row.raw_json) if hit.platform == PORTAL else None
+    return blobs_from_media_json(hit.row.media_json) if kept is None else kept
+
+
+def _unnamed(hit: RecordHit) -> bool:
+    """Whether a line has files that cannot be listed, because it is registered nowhere."""
+    return line_digest(hit.graph_id) is None and bool(_files(hit))
+
+
+def shown_files(hit: RecordHit, screen: TextScreen) -> tuple[Attachment, ...]:
+    """What the API shows of a shown line's files, in the order they were sent."""
+    row, line, files = hit.row, line_digest(hit.graph_id), _files(hit)
+    if line is None:
+        return ()
+    kinds = kinds_of(row.body or "")
+    return tuple(
+        Attachment(
+            id=file_id(line, position), key=encode_file_key(line, position, blob.sha256),
+            sha256=blob.sha256, media_type=shown_type(blob.media_type),
+            kind=kinds(blob), size=blob.size, width=blob.width, height=blob.height,
+            name=None if not blob.filename or screen(blob.filename)
+            else mask_coordinates(blob.filename),
+        )
+        for position, blob in enumerate(files, start=1)
+    )
+
+
+def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
+    """The card of a portal line of hers whose words are shown, unless the screen stops it or it
+    names a position: a number on a chart has no words to withhold it with."""
+    if hit.platform != PORTAL or not hit.row.is_nora or not shown_text(hit, screen):
+        return None
+    card = read_card(hit.row.raw_json)
+    if card is None:
+        return None
+    for text in dict.fromkeys(card_texts(card.spec)):
+        kind = screen(text)
+        if kind == "coordinate":  # numbers of two lines beside each other; positions follow below
+            kind = screen(mask_coordinates(text))
+        if kind:
+            return None
+    return None if has_position(card_lines(card.spec)) else card
+
+
+def shown_cards(hits: Iterable[RecordHit], screen: TextScreen) -> dict[int, Card]:
+    """The cards of the lines that show one, by line."""
+    return {hit.row.id: card for hit in hits
+            if '"card"' in (hit.row.raw_json or "") and (card := shown_card(hit, screen))}
 
 
 def _kept(part: str | None, said: str | None) -> str | None:
@@ -102,13 +195,13 @@ def _kept(part: str | None, said: str | None) -> str | None:
     return part if part is not None and said and contains_source_span(part, said) else None
 
 
-def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> AnswerState:
+def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> ShownAnswer:
     """Where a line's answer stands, by its newest turn and the turns her shown lines answer."""
     if turn is None:
-        return "unknown"
+        return ShownAnswer("unknown")
     if not turn.ended:
-        return "working" if turn.working else "waiting"
-    return "answered" if turn.id in answering else "ended"
+        return ShownAnswer("working", turn.step) if turn.working else ShownAnswer("waiting")
+    return ShownAnswer("answered" if turn.id in answering else "ended")
 
 
 @dataclass(frozen=True)
@@ -164,6 +257,7 @@ class DirectTranscriptReads:
         rows: TranscriptRows,
         screen: TextScreen,
         turns: OwedTurns | None = None,
+        about_names: AboutNames | None = None,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -174,6 +268,7 @@ class DirectTranscriptReads:
         self._rows = rows
         self._screen = screen
         self._turns = turns
+        self._about_names = about_names
         self._clock = clock
         self._read_timeout = read_timeout
 
@@ -191,14 +286,12 @@ class DirectTranscriptReads:
             raise _Unsettled
 
     def _shown(self, hit: RecordHit, replies: dict[int, ShownReply],
-               answers: Mapping[int, AnswerState]) -> ShownMessage | None:
+               answers: Mapping[int, ShownAnswer], about: Mapping[int, ShownAbout],
+               cards: Mapping[int, Card]) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
-        attachments = tuple(
-            Attachment(key=blob.sha256, media_type=blob.media_type)
-            for blob in blobs_from_media_json(row.media_json)
-        )
+        attachments = shown_files(hit, self._screen)
         if not text and not attachments:
             return None
         return ShownMessage(
@@ -210,6 +303,8 @@ class DirectTranscriptReads:
             attachments=attachments,
             reply_to=replies.get(row.id),
             answer=answers.get(row.id),
+            about=about.get(row.id),
+            card=cards.get(row.id),
         )
 
     async def _replies(
@@ -225,9 +320,29 @@ class DirectTranscriptReads:
         return {row_id: ShownReply(str(ref.row_id), _kept(ref.part, lines.get(ref.row_id)))
                 for row_id, ref in refs.items()}
 
+    async def _about(
+        self, viewer: str, hits: list[RecordHit],
+    ) -> tuple[dict[int, ShownAbout], bool]:
+        """What the person's portal lines were asked about, and whether its names were read."""
+        refs = {h.row.id: ref for h in hits if h.platform == PORTAL and not h.row.is_nora
+                and (ref := read_about(h.row.raw_json)) is not None}
+        if not refs:
+            return {}, True
+        names = None
+        if self._about_names is not None:
+            try:
+                # In half the page's time, so that a slow one leaves the lines standing.
+                async with asyncio.timeout(self._read_timeout / 2):
+                    names = await self._about_names(viewer, frozenset(refs.values()))
+            except Exception as exc:  # noqa: BLE001 — the lines stand; never log what was asked
+                log.warning("%s read failed: error=%s", _ABOUT, type(exc).__name__)
+        shown = {row_id: ShownAbout(ref.kind, ref.id, (names or {}).get(ref))
+                 for row_id, ref in refs.items()}
+        return shown, names is not None
+
     async def _answers(
         self, owners: frozenset[str], hits: list[RecordHit],
-    ) -> tuple[dict[int, AnswerState], bool]:
+    ) -> tuple[dict[int, ShownAnswer], bool]:
         """The person's portal lines' answers, and whether their turns and her lines were read."""
         said = {h.row.id: h.row.ts for h in hits if h.platform == PORTAL and not h.row.is_nora}
         mine = frozenset(said)
@@ -244,26 +359,27 @@ class DirectTranscriptReads:
                         since_ms=min(said[row_id] for row_id in ended) - _CLOCK_SLACK_MS)
                     # A line no longer shown answers nothing: `answered` would tell of it.
                     answering = frozenset(
-                        turn for h in hers if shown_text(h, self._screen)
+                        turn for h in hers if (text := shown_text(h, self._screen)) is not None
+                        and (text or shown_files(h, self._screen))
                         and (turn := answered_turn(h.row.raw_json)) is not None)
                 turns = found
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
                 log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
         if turns is None:
-            return dict.fromkeys(mine, "unknown"), False
+            return dict.fromkeys(mine, ShownAnswer("unknown")), False
         return {row_id: _answer(turns.get(row_id), answering) for row_id in mine}, True
 
     async def list_messages(
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
-        """The next `limit` lines older than `cursor`, each as it is now; the cursor's place keeps
-        the walk stable. The page is incomplete while a line the viewer wrote has no recorded
-        owner, and the read also while their portal lines' answers cannot be read."""
+        """The next `limit` lines older than `cursor`, each as it is now. The page is incomplete
+        while a line of the viewer's has no recorded owner or its files cannot be named, the read
+        also while their portal lines' answers, or the names they were asked about, are unread."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
-        async def _work() -> tuple[Page[ShownMessage], bool, bool]:
+        async def _work() -> tuple[Page[ShownMessage], bool, tuple[str, ...]]:
             await self._allowed(viewer)
             owners = frozenset({viewer, *await self._access.former_persons(viewer)})
             as_of = int(observed_at.timestamp() * 1000)
@@ -285,19 +401,23 @@ class DirectTranscriptReads:
                 raise _Unsettled
             replies = await self._replies(owners, taken, as_of)
             answers, answered = await self._answers(owners, taken)
+            about, named = await self._about(viewer, taken)
+            # In a thread: a page of the largest cards takes long enough to hold up the door.
+            cards = await asyncio.to_thread(shown_cards, taken, self._screen)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
+            missing = unowned or any(_unnamed(h) for h in taken)
             return Page(
                 items=tuple(s for h in taken
-                            if (s := self._shown(h, replies, answers)) is not None),
+                            if (s := self._shown(h, replies, answers, about, cards)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
-                complete=not unowned,
-            ), unowned, answered
+                complete=not missing,
+            ), missing, (*(() if answered else (_ANSWERS,)), *(() if named else (_ABOUT,)))
 
         try:
-            payload, unowned, answered = await asyncio.wait_for(
+            payload, missing, failed = await asyncio.wait_for(
                 _work(), timeout=self._read_timeout)
         except _NotVisible:
             return Read(
@@ -312,6 +432,6 @@ class DirectTranscriptReads:
             )
         return Read(
             outcome=ReadOutcome.OK, payload=payload, observed_at=observed_at,
-            source=_SOURCE, scope=_SELF_SCOPE, failed_sources=() if answered else (_ANSWERS,),
-            complete=answered and not unowned,
+            source=_SOURCE, scope=_SELF_SCOPE, failed_sources=failed,
+            complete=not failed and not missing,
         )

@@ -6,16 +6,19 @@ from dataclasses import replace
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
+from nora.domain.access_contract import Action
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
+    PORTAL,
     LiveRoom,
     RenderRoom,
+    RoomFacts,
     room_key,
     social_subjects,
     split_room,
 )
 from nora.domain.live import LiveSequence
-from nora.domain.managed import PersonLifecycle
+from nora.domain.managed import PersonLifecycle, Verdict
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -41,9 +44,11 @@ class AdmissionIdentity:
         self._units = frozenset(policy.unit_workspaces())
         self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
+        self._file_circles = LiveSequence(
+            lambda: circles_from_persons(persons) if persons else ())
         self._lineage = LineagePolicy.from_policy(
             policy, access=access, mode="on", content_checks=content_checks,
-            circles=LiveSequence(lambda: circles_from_persons(persons) if persons else ()),
+            circles=self._file_circles,
         )
 
     def resolve_admission_unit(self, ref: str) -> str | None:
@@ -67,8 +72,10 @@ class AdmissionIdentity:
     ) -> RoomReference | None:
         named_platform, room_id = split_room(ref)
         platform = named_platform or platform
+        # The portal's rooms are listed nowhere: they are the ones a read knows.
+        rooms = self._rooms if platform != PORTAL else await self._portal_rooms(unit)
         if ref.startswith("room:"):
-            matches = [room for room in self._rooms if room.unit == unit
+            matches = [room for room in rooms if room.unit == unit
                        and (platform is None or room.platform == platform)
                        and room_handle(room_key(room.platform, room.primary_id)) == ref]
             if len(matches) != 1:
@@ -76,7 +83,7 @@ class AdmissionIdentity:
         elif platform is None and not bare:
             matches = []
         else:
-            matches = [room for room in self._rooms if room_id in room.ids
+            matches = [room for room in rooms if room_id in room.ids
                        and (platform is None or room.platform == platform)]
         local = [room for room in matches if room.unit == unit]
         if not matches and named_platform is None:  # Legacy labels within this unit.
@@ -96,12 +103,30 @@ class AdmissionIdentity:
             selected.location,
         )
 
+    async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
+        try:
+            return await self._lineage.portal_rooms(unit)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
     async def identity(self, ref: str) -> str | None:
         try:
             person = await self._access.person(ref)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
+
+    async def may_speak(self, platform: str, conversation_id: str, person: str) -> bool:
+        """Whether this identity may speak in the room now; raises when it cannot be told."""
+        try:
+            verdict = (await self._access.permitted(
+                platform=platform, conversation_id=conversation_id, person_id=person,
+                permit=Action.SPEAK)).verdict
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        if verdict is Verdict.UNAVAILABLE:
+            raise AdmissionUnavailableError(commit_uncertain=False)
+        return verdict is Verdict.ALLOWED
 
     async def audience(self, unit: str, room: str) -> ReadingRoom | None:
         """The delivery room read as admission reads it: its configured roster, for a
@@ -135,6 +160,32 @@ class AdmissionIdentity:
             people = frozenset({holder})
             target = replace(target, room=replace(target.room, persons=people, present=people))
         return target.with_live(LiveRoom(people) if people is not None else None)
+
+    async def circles_around(self, unit: str, room: str) -> dict[str, frozenset[str]]:
+        """The location circles that hold everyone of a room, each with every id of its people:
+        what may be told there of a saved place. None where location is off, or where the room's
+        people are not known."""
+        destination = await self.stored_room(room, unit)
+        if destination is None or destination.unit != unit or not destination.location:
+            return {}
+        platform, room_id = split_room(destination.id)
+        target = (await self._configured(platform, room_id, unit, destination)
+                  if platform is not None else None)
+        people = target.room.persons if target is not None and target.room is not None else None
+        if not people:
+            return {}
+        if self._access.is_file_backend:
+            circles = {circle.circle_id: circle.person_ids for circle in self._file_circles}
+        else:
+            circles = await self._access.current_circles()
+        around = {}
+        for circle, held in sorted(circles.items()):
+            if people <= held:
+                ids = [await self._access.identity_ids(person) for person in sorted(held)]
+                if None in ids:
+                    raise AdmissionUnavailableError(commit_uncertain=False)
+                around[circle] = frozenset(known for family in ids for known in family or ())
+        return around
 
     async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
         platform, room_id = split_room(destination.id)

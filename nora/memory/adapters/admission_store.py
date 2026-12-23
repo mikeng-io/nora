@@ -47,6 +47,7 @@ from nora.memory.adapters.delivery_arbitration import (
     lock_deliveries,
 )
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
@@ -71,7 +72,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
-from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent
+from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent, is_sighting
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
     SKILL_PART,
@@ -99,6 +100,13 @@ class SqlAdmissionStore:
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def waits_on_offer(self, unit: str, intention: str) -> bool:
+        try:
+            async with self._engine.connect() as conn:
+                return await waits_on_offer(conn, unit, intention)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
     async def lesson_inventory(self, unit: str) -> LessonInventory:
         clock = self._engine.get_execution_options().get("semantic_clock")
@@ -280,7 +288,7 @@ class SqlAdmissionStore:
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
-        skill_rules: SkillRules | None = None,
+        skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
@@ -312,7 +320,6 @@ class SqlAdmissionStore:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
-        names = isinstance(data, CreateClaim) and data.part == SIGHTING_PART
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -383,8 +390,8 @@ class SqlAdmissionStore:
                 topics=topics,
                 before_lock=partial(
                     hold_nameable, unit=context.unit, claim=row, item=data.citations[0],
-                    consent=self._consent,
-                ) if names else None,
+                    consent=self._consent, provenance=data.provenance,
+                ) if is_sighting(data) and within is None else None,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
                     or confirmed_by is not None
@@ -392,6 +399,7 @@ class SqlAdmissionStore:
                 after_write=after_write if (
                     derive_about or revisions or scheduled or support_claim is not None
                 ) else None,
+                within=within,
             )
         except GraphWriteError as exc:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
@@ -585,7 +593,7 @@ def _serialize(
             valid_to=proposal.valid_to,
         )
         if proposal.part == SIGHTING_PART:
-            planes.update(proposal.provenance)
+            planes["trace"] = proposal.provenance["trace"]
     elif isinstance(proposal, CreateEntity):
         planes.update(name=proposal.name, aliases=list(proposal.aliases))
         if row.source_ref is not None:
@@ -617,4 +625,5 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,
         "date_moves": decision.row.date_moves,
+        "event": decision.row.event.to_json() if decision.row.event is not None else None,
     }

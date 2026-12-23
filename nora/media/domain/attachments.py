@@ -154,10 +154,11 @@ class FileScope:
 
 @dataclass(frozen=True, slots=True)
 class SentFile:
-    """One held file as its message recorded it. `room` is None for one from a direct room.
-    `name` is the sender's own text."""
+    """One held file as its message recorded it. `row` is the message's own number, for reads
+    inside; `room` is None for one from a direct room. `name` is the sender's own text."""
 
     key: FileKey
+    row: int
     sent_at: datetime
     sender: str | None
     room: Room | None
