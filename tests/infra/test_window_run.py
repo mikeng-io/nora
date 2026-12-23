@@ -89,17 +89,15 @@ def _driver(
 
 
 async def _create_intention(
-    scenario: Any, gid: str, asserted_at: datetime, *, review_time: datetime | None = None,
+    scenario: Any, gid: str, asserted_at: datetime, **times: datetime,
 ) -> None:
     row: dict[str, Any] = {
         "id": gid, "unit": UNIT, "kind": "intention", "basis": "committed",
         "state": "open", "writer": "fixture", "exposure": "internal",
         "origin_room": ROOM, "owner": "generated-nora", "owed_to": PERSON,
         "form": "achieve", "done_when_form": "predicate", "done_when": {"kind": "x"},
-        "asserted_at": asserted_at, "delivery_mode": "when_it_comes_up",
+        "asserted_at": asserted_at, "delivery_mode": "when_it_comes_up", **times,
     }
-    if review_time is not None:
-        row["review_time"] = review_time
     await scenario.graph.create(INTENTION, row)
 
 
@@ -248,7 +246,7 @@ async def test_clock_only_window_publishes_and_runs_wake_without_message_target(
     clock = moving_semantic_clock(since)
     advances: list[tuple[datetime, str]] = []
     wake_pass = _ScriptedWakePass([WakeClosed()])
-    driver = _driver(scenario, clock, wake_pass, config=_config())
+    driver = _driver(scenario, clock, wake_pass, config=_config(sweep_seconds=1))
     result = await run_window(
         driver, clock, since=since, until=until,
         advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
@@ -619,7 +617,7 @@ async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
     await _create_intention(scenario, "offgrid-review-intent", since, review_time=review_at)
     cfg = _config(
         tick_seconds=120, quiet_seconds=1, cue_quiet_seconds=1,
-        max_age_seconds=1, cooldown_seconds=60,
+        max_age_seconds=1, cooldown_seconds=60, sweep_seconds=1,
     )
     clock = moving_semantic_clock(since)
     advances: list[tuple[datetime, str]] = []
@@ -655,11 +653,11 @@ async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
 
 
 async def test_clock_publication_on_grid_tick_polls_immediately_including_at_window_end(scenario):
-    # tick=60s: review_time at +300s lands on a grid tick -> published and claimed at +300s
+    # tick=60s: deadline at +300s lands on a grid tick -> published and claimed at +300s
     # (not deferred to +360s), both when until=+600s and when until=+300s.
     since = AT
-    review_at = since + timedelta(seconds=300)
-    await _create_intention(scenario, "ongrid-review-intent", since, review_time=review_at)
+    due_at = since + timedelta(seconds=300)
+    await _create_intention(scenario, "ongrid-deadline-intent", since, deadline=due_at)
     cfg = _config(tick_seconds=60, cooldown_seconds=60)
     clock = moving_semantic_clock(since)
     driver = _driver(scenario, clock, _ScriptedWakePass([WakeClosed()]), config=cfg)
@@ -668,21 +666,21 @@ async def test_clock_publication_on_grid_tick_polls_immediately_including_at_win
         advance=lambda at, _r: clock.advance_to(at),
     )
     assert len(result.wakes) == 1
-    assert review_at <= result.wakes[0].claimed_at < review_at + timedelta(seconds=1)
+    assert due_at <= result.wakes[0].claimed_at < due_at + timedelta(seconds=1)
     assert result.unclaimed_context == 0
 
     # Same on-grid publication at +300s when until == +300s must still be claimed at +300s.
     since2 = since + timedelta(minutes=20)
-    review_at2 = since2 + timedelta(seconds=300)
-    await _create_intention(scenario, "ongrid-end-intent", since2, review_time=review_at2)
+    due_at2 = since2 + timedelta(seconds=300)
+    await _create_intention(scenario, "ongrid-end-intent", since2, deadline=due_at2)
     clock2 = moving_semantic_clock(since2)
     driver2 = _driver(scenario, clock2, _ScriptedWakePass([WakeClosed()]), config=cfg)
     result2 = await run_window(
-        driver2, clock2, since=since2, until=review_at2,
+        driver2, clock2, since=since2, until=due_at2,
         advance=lambda at, _r: clock2.advance_to(at),
     )
     assert len(result2.wakes) == 1
-    assert review_at2 <= result2.wakes[0].claimed_at < review_at2 + timedelta(seconds=1)
+    assert due_at2 <= result2.wakes[0].claimed_at < due_at2 + timedelta(seconds=1)
     assert result2.unclaimed_context == 0
 
 

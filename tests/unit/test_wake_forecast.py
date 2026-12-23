@@ -134,7 +134,9 @@ def _scenario(rng):
     """Arrivals either side of now, under random rules, brakes, spending and failures."""
     pending = tuple(sorted((
         (GraphStimulus(
-            "unit", rng.choice(["new_item"] * 5 + ["strong_cue", "deadline", "aggregate_crossing"]),
+            "unit", rng.choice(
+                ["new_item"] * 5 + ["strong_cue", "deadline", "review_time", "aggregate_crossing"],
+            ),
             f"item-{n}", NOW + timedelta(seconds=rng.randint(-400, 300)), rng.choice(_SOURCES),
         ), rng.choice([0] * 8 + [1, 2])) for n in range(rng.randint(1, 14))
     ), key=lambda waiting: waiting[0].eligible_at))

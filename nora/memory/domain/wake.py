@@ -21,7 +21,9 @@ WakeBrake = (
     | SourceBrake
 )
 WakeFailure = Literal["error", "cancelled", "timeout", "bound", "room_busy"]
-WAKE_CLOCK_KINDS = ("review_time", "valid_to", "deadline")
+WAKE_CLOCK_KINDS = ("deadline",)
+#: A due look at what she already holds: it joins the next wake, or starts one after the sweep.
+WAITING_CLOCK_KINDS = ("review_time", "valid_to")
 #: The rule of every stimulus no configured source rule names.
 DEFAULT_RULE = "default"
 
@@ -211,23 +213,29 @@ class _Group:
 
     def add(self, stimulus: GraphStimulus) -> None:
         at = stimulus.eligible_at
+        if stimulus.kind in WAITING_CLOCK_KINDS:
+            due = at + self._sweep
+            self._clock = due if self._clock is None else min(self._clock, due)
+            return
         self._arrivals.append(at)
         # Judged per stimulus: the default rule also groups passive feeds, which are never urgent.
         if self._cue is None and self._policy.urgent(stimulus):
             self._cue = at
-        if self._clock is None and stimulus.kind in WAKE_CLOCK_KINDS:
-            self._clock = at
+        if stimulus.kind in WAKE_CLOCK_KINDS:
+            self._clock = at if self._clock is None else min(self._clock, at)
 
     def triggers(self) -> list[_Trigger]:
         """Each condition the group meets with no new arrival, at the instant it starts to hold."""
         arrivals = self._arrivals
-        gathered = arrivals[0] + self._sweep
-        if len(arrivals) >= self._batch_min:
-            gathered = min(gathered, arrivals[self._batch_min - 1])
-        found: list[_Trigger] = [
-            (2, max(gathered, arrivals[-1] + self._quiet), "settled"),
-            (2, max(gathered, arrivals[0] + self._max_age), "max_age"),
-        ]
+        found: list[_Trigger] = []
+        if arrivals:
+            gathered = arrivals[0] + self._sweep
+            if len(arrivals) >= self._batch_min:
+                gathered = min(gathered, arrivals[self._batch_min - 1])
+            found = [
+                (2, max(gathered, arrivals[-1] + self._quiet), "settled"),
+                (2, max(gathered, arrivals[0] + self._max_age), "max_age"),
+            ]
         if len(arrivals) >= self._policy.batch_max:
             found.insert(1, (2, arrivals[self._policy.batch_max - 1], "batch"))
         if self._clock is not None:
