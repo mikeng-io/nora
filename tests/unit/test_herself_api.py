@@ -9,6 +9,7 @@ import time
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -45,7 +46,7 @@ EVERYTHING_OFF = {
     "search.enabled": False, "external_files.enabled": False, "route.enabled": False,
     "presence.enabled": False, "online.enabled": False, "platforms.discord.enabled": False,
     "social.enabled": False, "social.instagram.enabled": False, "social.actions.enabled": False,
-    "music.enabled": False, "api.public.enabled": False,
+    "music.enabled": False, "api.public.enabled": False, "cards.enabled": False,
 }
 SOCIAL_ACTS = {"social.actions.enabled": True, "social.actions.enabled_networks": ("instagram",)}
 #: Her own tools, told to nobody: they alone carry no words for people.
@@ -55,6 +56,9 @@ PLUMBING = {"tool_load", "skills", "checkpoint_update", "version_list", "version
 SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
     ({"documents.enabled": True}, {"document_publish", "document_read", "document_list",
                                    "document_revise", "document_set_status"}),
+    ({"cards.enabled": True, "api.public.enabled": True}, {
+        "draft_create", "offer_create", "music_play", "music_cancel", "music_update",
+        "music_read"}),
     ({"computer.enabled": True}, {
         "computer_run", "computer_read", "computer_write", "computer_edit", "computer_export",
         "computer_import", "computer_session_list"}),
@@ -389,7 +393,7 @@ def test_the_door_built_from_its_parts_serves_both_reads(quiet, doctrine):
         "herself": Herself.from_config(quiet, doctrine), "portal_origin": "https://portal.example",
         "database_url": "postgresql+asyncpg://door@127.0.0.1:9/none",
         "fresh_proof_seconds": 300.0, "roster_services": {}, "music": None, "sign_in": None,
-        "owned": ()})
+        "people": SimpleNamespace(audiences={}, reach=absent, looks=absent), "owned": ()})
     served = {route.resource.canonical for route in public_door.public_door(parts).router.routes()
               if route.resource is not None}
     assert {"/v1/system/tools", "/v1/system/skills"} <= served

@@ -155,6 +155,10 @@ TOOLS = {
     "draft_create": NativeTool(
         2,
         tool_class="shared_work",
+        for_people=ForPeople(
+            "chat", "Prepare a message for another room",
+            "Writes words for another room, sent only once somebody approves them.",
+        ),
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",

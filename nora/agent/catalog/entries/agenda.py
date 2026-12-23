@@ -19,6 +19,10 @@ TOOLS = {
     "offer_create": NativeTool(
         2,
         tool_class="shared_work",
+        for_people=ForPeople(
+            "chat", "Ask people to choose",
+            "Puts a choice to people and closes it once everyone has picked.",
+        ),
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
