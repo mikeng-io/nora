@@ -508,7 +508,9 @@ start:
 
 - **Nova 2 Lite**: conversation turns need `reasoning_effort = "none"`; elsewhere
   `low` and `medium` work too. At most 64000 output tokens, and a temperature
-  from 0 to 1.
+  from 0 to 1. Nora asks AWS to [keep the start of a
+  prompt](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) for five
+  minutes, and pays less for what it reads there again.
 - **Ergo 1.0**: not for conversation turns. `max_tokens` from 8192 to 131072,
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
