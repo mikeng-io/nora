@@ -65,9 +65,9 @@ class FreshProof:
         self._clock = clock
 
     async def needed(self, person_id: str) -> MissingProof:
-        """Every proof that would do for this person, whether or not one is fresh. Whatever any
-        id of theirs set up rules a code out, and so does a management action."""
-        held, usable = await self._strong(person_id)
+        """Every proof that would do for this person, whether or not one is fresh. A strong proof
+        rules a code out, and so does a management action."""
+        held = await self._strong(person_id)
         if not held:
             manages = await holds_management(self._bindings, self._statements, person_id)
             if manages is None:
@@ -75,25 +75,23 @@ class FreshProof:
             if not manages:
                 return MissingProof(
                     FreshProofStep.SIGN_IN, (ProofWay.CODE,) if self._codes else ())
-        steps = tuple(way for way in (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR) if way in usable)
+        steps = tuple(way for way in (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR) if way in held)
         return MissingProof(
             FreshProofStep.SECOND_FACTOR, steps, None if steps else "set_up_at_host")
 
-    async def _strong(self, person_id: str) -> tuple[set[str], set[str]]:
-        """The kinds set up under every id of theirs, and those an active one can still show."""
+    async def _strong(self, person_id: str) -> set[str]:
+        """The kinds set up under every id of theirs, but for what a retired one still holds."""
         ids = await self._bindings.identity_ids(person_id)
         if not ids:
             raise FreshProofUnavailableError("person-unread")
         held: set[str] = set()
-        usable: set[str] = set()
         for external_id in ids:
             outcome, strong = await self._sessions.strong_proofs(external_id=external_id)
             if strong is not None:
-                held |= strong.kinds
-                usable |= strong.kinds if strong.active else set()
+                held |= strong.kinds if strong.active or external_id == ids[0] else set()
             elif external_id == ids[0] or outcome.status is not OutcomeStatus.DENIED:
                 raise FreshProofUnavailableError(outcome.detail or "strong-proofs-unread")
-        return held, usable
+        return held
 
     async def renew(self, caller: Caller, *, strong: bool, proved_at: datetime) -> datetime:
         """Record that the caller proved themselves again in this very session, and answer until

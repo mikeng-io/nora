@@ -147,7 +147,7 @@ def managed_services(
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
     environment overrides included. Leaving a unit, or a link to an id that is off, erases what
-    `recognition_erasers` learned. A small `engine` needs a one-connection `lock_engine` beside."""
+    `recognition_erasers` learned. A small `engine` needs a `lock_engine` of four connections."""
     # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests

@@ -30,7 +30,6 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Actor, ActorKind, Operation, Target, TargetKind, Unlink
 from nora.people import ManagedServices
-from nora.people.app.proof_records import mark_used
 from nora.people.domain.proofs import ALONE
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
@@ -131,18 +130,19 @@ async def test_an_administrators_only_one_stays_on_its_own_and_nothing_takes_it_
     assert await world.held() == {"only": ALONE}
 
 
-@pytest.mark.parametrize(("shown", "stays"), [((), "new"), (("old",), "old"),
-                                              (("new", "old"), "old")])
-async def test_of_two_the_one_shown_last_stays_or_else_the_newest(
-    world: _World, shown: tuple[str, ...], stays: str,
-) -> None:
+async def test_of_an_administrators_two_the_newest_stays(world: _World) -> None:
     await world.manage()
     world.hold("old", LOST, day=1)
     world.hold("new", LOST, day=2)
-    for minutes, name in enumerate(shown):
-        await mark_used(world.bindings, name, DAY + timedelta(days=9, minutes=minutes))
-    assert (await world.unlink()).detail == f"last_proof_stays:{stays}"
-    assert await world.held() == {stays: ALONE}
+    assert (await world.unlink()).detail == "last_proof_stays:new"
+    assert await world.held() == {"new": ALONE}
+
+
+async def test_a_suspended_persons_proofs_go_as_well(world: _World) -> None:
+    world.hold("lost", LOST, usable=False)
+    world.hold("kept", KEPT, usable=False)
+    assert (await world.unlink()).status is OutcomeStatus.COMPLETE
+    assert await world.held() == {"kept": KEPT}
 
 
 async def test_an_administrator_with_one_through_another_account_loses_this_one(

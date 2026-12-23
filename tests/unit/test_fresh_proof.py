@@ -137,7 +137,7 @@ async def test_when_management_actions_cannot_be_read_a_code_is_not_taken(
         await check.missing_step(caller)
 
 
-async def test_what_a_former_identity_set_up_rules_a_code_out_though_it_opens_nothing() -> None:
+async def test_what_a_retired_identity_set_up_counts_neither_for_nor_against() -> None:
     check, sessions, caller = await _world(
         SessionProof(RECENT, second_factor=False), former="ada-before")
     # Never known to the sign-in service, as an id from a file is: it set up nothing.
@@ -146,7 +146,11 @@ async def test_what_a_former_identity_set_up_rules_a_code_out_though_it_opens_no
     sessions.suspended.add("ada-before")
     assert await check.missing_step(caller) is None
     sessions.strong["ada-before"] = frozenset({"passkey"})
-    assert await check.missing_step(caller) == AT_HOST
+    assert await check.missing_step(caller) is None
+    sessions.suspended.clear()  # not retired yet, so it still signs them in
+    assert await check.needed("ada") == MissingProof(
+        FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY,))
+    sessions.suspended.add("ada-before")
     sessions.strong["ada"] = frozenset({"second_factor"})
     assert await check.needed("ada") == BY_SECOND_FACTOR
 

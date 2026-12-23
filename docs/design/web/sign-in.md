@@ -88,8 +88,8 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
   management action the [last one stays](#fresh-proof), and the answer names it, so that they
   add another and remove it.
 - **Removing a proof ends the person's other sessions**, because it may have opened them.
-- **A proof of an identity that was linked into another** is shown and counts as set up, but
-  opens nothing.
+- **A proof of an identity that was linked into another counts for nothing**: it opens
+  nothing, is not shown, and does not stand in the way of a code.
 - **A second factor's codes count once, and tries end.** Six digits can be guessed, so after
   a few wrong ones none is checked for a while, and the right one is refused like a wrong one.
   The code that set the app up has counted. One Kratos could not check has not.
@@ -170,8 +170,9 @@ the phone receives it.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
 - The first administrator's is set up with the operator at the host, and so is a
   replacement when every one is lost. Without one, every act that needs fresh proof is
-  refused, adding a proof too, and the refusal says that it is set up at the host. The same
-  holds when what they may do cannot be read.
+  refused, adding a proof too, and the refusal says that it is set up at the host. So it is
+  for whoever manages and has one only from an identity that was linked into theirs. When
+  what somebody may do cannot be read, the act is unavailable.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition or social reading

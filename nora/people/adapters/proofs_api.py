@@ -89,10 +89,9 @@ class ProofItem(BaseModel):
     added_at: datetime
     removable: bool | None = Field(
         description="Whether `remove_proof` would take it now; null when that could not be read.")
-    reason: Literal["last_proof", "former_identity"] | None = Field(
+    reason: Literal["last_proof"] | None = Field(
         description="Why it is not removable: `last_proof`, the last one of somebody who holds "
-        "a management action; `former_identity`, it was set up under an identity that was "
-        "linked into this one, and opens nothing.")
+        "a management action.")
 
 
 class SignInWaysRequest(_Closed):

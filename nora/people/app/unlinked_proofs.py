@@ -19,7 +19,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.managed_ops import _fail, _finish, _pending, _step_done
-from nora.people.app.proof_records import account_counts, held_by, holds_management, last_used
+from nora.people.app.proof_records import account_counts, held_by, holds_management
 from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
@@ -75,11 +75,9 @@ class UnlinkedProofs:
             outcome, held = await held_by(self._bindings, self._proofs, person_id)
             if held is None:
                 return outcome
-            # What a former identity holds opens nothing, and nobody can take it from there.
-            usable = [proof for proof in held if proof.usable]
-            going = [p for p in usable if p.account is None
+            going = [p for p in held if p.account is None
                      or not await account_counts(self._bindings, p.account)]
-            stays = await self._stays(person_id, going) if len(going) == len(usable) else None
+            stays = await self._stays(person_id, going) if len(going) == len(held) else None
             if stays is not None:
                 kept = await self._proofs.describe(stays.holder, stays.id, account=ALONE)
                 if kept.status is not OutcomeStatus.COMPLETE:
@@ -96,9 +94,8 @@ class UnlinkedProofs:
         return complete("" if stays is None else f"{PROOF_STAYS}:{stays.id}")
 
     async def _stays(self, person_id: str, going: list[HeldProof]) -> HeldProof | None:
-        """The one that stays when all would go: the one shown last, else the newest."""
+        """The one that stays when all would go: the newest."""
         if not going or await holds_management(
                 self._bindings, self._statements, person_id) is False:
             return None
-        ranked = [(await last_used(self._bindings, proof), proof.id, proof) for proof in going]
-        return max(ranked, key=lambda entry: entry[:2])[2]
+        return max(going, key=lambda proof: (proof.added_at, proof.id))

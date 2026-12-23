@@ -43,7 +43,6 @@ from nora.people.app.proof_records import (
     account_counts,
     held_by,
     holds_management,
-    mark_used,
     record_passkey_session,
     session_account,
     still_counts,
@@ -99,7 +98,7 @@ class OwnProof:
 
     proof: HeldProof
     removable: bool | None = True
-    reason: Literal["last_proof", "former_identity"] | None = None
+    reason: Literal["last_proof"] | None = None
 
 
 class OwnProofs:
@@ -166,8 +165,9 @@ class OwnProofs:
     async def _check(
         self, opened: OpenedSession, ceremony: str, credential: str, person_id: str | None,
     ) -> Outcome:
-        # Kratos takes the same answer twice when it comes twice at once: the first one here wins.
-        if not await self._claim(_claim_id("ceremony", ceremony)):
+        # Kratos takes one answer several times at once, and its flow id in several spellings:
+        # the first one here wins.
+        if not await self._claim(_claim_id("ceremony", uuid.UUID(ceremony).hex)):
             return denied("refused")
         holder = opened.session.external_id
         if not holder:
@@ -185,7 +185,6 @@ class OwnProofs:
         if not await still_counts(self._bindings, proof):
             return denied("refused")
         await record_passkey_session(self._bindings, opened.session.session_id, proof)
-        await mark_used(self._bindings, proof.id, self._clock())
         return complete()
 
     async def _end(self, opened: OpenedSession) -> None:
@@ -257,7 +256,7 @@ class OwnProofs:
         outcome, held = await held_by(self._bindings, self._proofs, owner)
         if held is None:
             return outcome
-        app = next((p for p in held if p.kind == "second_factor" and p.usable), None)
+        app = next((p for p in held if p.kind == "second_factor"), None)
         if app is None or not await still_counts(self._bindings, app):
             return denied("refused")
         now = int(self._clock().timestamp())
@@ -269,7 +268,6 @@ class OwnProofs:
             await self._claim(free)
         if answered.status is OutcomeStatus.COMPLETE:
             await self._claim(_code_id(owner, code, now // _CODE_SECONDS))
-            await mark_used(self._bindings, app.id, self._clock())
         return answered
 
     async def _free_try(self, person_id: str, now: int) -> str | None:
@@ -308,15 +306,13 @@ class OwnProofs:
         outcome, held = await held_by(self._bindings, self._proofs, person_id)
         if held is None:
             return unavailable(outcome.detail or "proofs-unread"), None
-        last, kept = _last(held), await self._keeps_last(person_id, held)
+        kept = await self._keeps_last(person_id, held)
         verdict, _ = await active_canonical_person(self._bindings, person_id)
         if verdict is not Verdict.ALLOWED:
             return unavailable("caller-changed"), None
 
         def _own(proof: HeldProof) -> OwnProof:
-            if not proof.usable:
-                return OwnProof(proof, False, "former_identity")
-            if proof is not last or kept is False:
+            if len(held) > 1 or kept is False:
                 return OwnProof(proof)
             return OwnProof(proof, None if kept is None else False,
                             "last_proof" if kept else None)
@@ -335,7 +331,7 @@ class OwnProofs:
             outcome, held = await held_by(self._bindings, self._proofs, person_id)
             if held is None:
                 return OpenedCeremony(outcome)
-            if any(proof.kind == "second_factor" and proof.usable for proof in held):
+            if any(proof.kind == "second_factor" for proof in held):
                 return OpenedCeremony(denied("already-set-up"))
         outcome, ceremony = await self._proofs.open_new(person_id, kind)
         if ceremony is None:
@@ -398,8 +394,6 @@ class OwnProofs:
             named = next((proof for proof in held if proof.id == proof_id), None)
             if named is None:
                 return OperationOutcome.REJECTED, "no_such_proof"
-            if not named.usable:
-                return OperationOutcome.REJECTED, "former_identity"
             kept = await self._keeps_last(person_id, held)
             if kept is None:
                 return OperationOutcome.UNAVAILABLE, None
@@ -448,14 +442,9 @@ class OwnProofs:
 
     async def _keeps_last(self, person_id: str, held: tuple[HeldProof, ...]) -> bool | None:
         """Whether one proof is left and must stay; None when that cannot be read."""
-        if _last(held) is None:
+        if len(held) != 1:
             return False
         return await holds_management(self._bindings, self._statements, person_id)
-
-
-def _last(held: tuple[HeldProof, ...]) -> HeldProof | None:
-    usable = [proof for proof in held if proof.usable]
-    return usable[0] if len(usable) == 1 else None
 
 
 def _person(caller: Caller) -> str | None:

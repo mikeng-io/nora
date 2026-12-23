@@ -184,6 +184,12 @@ class _World:
             observed_revisions={"identity": str(person.revision), "authority": "0",
                                 "ownership": str(record.revision)}))
 
+    async def lifecycle(self, name: str, *, active: bool) -> None:
+        await self.bindings.set_lifecycle(person_id=name, lifecycle=(
+            PersonLifecycle.ACTIVE if active else PersonLifecycle.SUSPENDED))
+        done = await self.services.registry.set_state(external_id=name, active=active)
+        assert done.status is OutcomeStatus.COMPLETE
+
     async def by_code(self, name: str) -> _Browser:
         _, opened = await self.opener.open_session(external_id=name)
         assert opened is not None
@@ -582,14 +588,25 @@ async def test_an_administrator_without_a_strong_proof_is_sent_to_the_host_for_e
     assert await browser.proofs() == []
 
 
-async def test_one_answer_opens_one_session_however_often_it_comes_at_once(world: _World) -> None:
+async def test_one_answer_opens_one_session_however_often_and_however_spelled(
+    world: _World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     name, browser = await world.person()
     device = await _add_passkey(browser)
     before = await world.sessions(name)
     _, opened = await browser.step("passkey")
-    shown = {"ceremony": opened["ceremony"], "credential": device.get(opened["options"])}
+    flow, answered = uuid.UUID(opened["ceremony"]), device.get(opened["options"])
+
+    ready = [await world.opener.open_session(external_id=name) for _ in range(8)]
+
+    async def _taken(*_: Any) -> tuple[Outcome, Any]:
+        # What Kratos does with one answer that comes several times at the same moment.
+        return ready.pop()
+
+    monkeypatch.setattr(KratosProofAuthority, "sign_in", _taken)
     answers = await asyncio.gather(*(
-        world.stranger().step("passkey-session", **shown) for _ in range(8)))
+        world.stranger().step("passkey-session", ceremony=spelled, credential=answered)
+        for spelled in (str(flow), str(flow).upper(), flow.hex, flow.hex.upper()) * 2))
     assert sorted(status for status, _ in answers) == [200] + [401] * 7
     assert await world.sessions(name) == before + 1
 
@@ -693,7 +710,7 @@ async def test_an_administrators_last_proof_outlives_the_account_and_still_signs
     assert (await _sign_in(world.stranger(), another))[0] == 200
 
 
-async def test_what_a_linked_identity_set_up_is_shown_opens_nothing_and_rules_a_code_out(
+async def test_what_an_identity_set_up_before_it_was_linked_counts_for_nothing(
     world: _World,
 ) -> None:
     former, before = await world.person()
@@ -701,11 +718,30 @@ async def test_what_a_linked_identity_set_up_is_shown_opens_nothing_and_rules_a_
     name, browser = await world.person()
     await world.bindings.consolidate(survivor=name, former=former)
     await world.services.registry.set_state(external_id=former, active=False)
-    (shown,) = await browser.proofs()
-    assert (shown["removable"], shown["reason"]) == (False, "former_identity")
+    assert await browser.proofs() == []
     assert (await _sign_in(world.stranger(), device))[0] == 401
+    await world.allow(name)
     at_host = (403, {**needs(), "reason": "set_up_at_host"})
     assert await browser.step("new-proof", kind="passkey") == at_host
+    await world.statements.change(operation_id="taken", release=list(
+        await world.statements.all_statements()))
+    await _add_passkey(browser)  # nobody is locked out by having been linked
+    (own,) = await browser.proofs()
+    assert own["removable"] is True
+
+
+async def test_unlinking_somebody_suspended_leaves_no_proof_for_when_they_are_back(
+    world: _World,
+) -> None:
+    name, _ = await world.person()
+    second = await world.second_account(name)
+    device = await _add_passkey(await world.through(name))
+    await world.lifecycle(name, active=False)
+    await world.unlink(name)
+    await world.lifecycle(name, active=True)
+    assert (await _sign_in(world.stranger(), device))[0] == 401
+    await world.services.reconcile()
+    assert await (await world.through(name, second)).proofs() == []
 
 
 async def test_changing_proofs_never_holds_the_lock_that_sign_in_shares(
