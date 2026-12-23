@@ -11,6 +11,7 @@ import { Glaze } from "../shell/Glaze";
 import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
+import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
@@ -116,6 +117,7 @@ function Everyone({ week }: { week: Week }) {
           </Block>
         );
       })}
+      <Strip />
       <Rooms />
     </>
   );

@@ -4,6 +4,7 @@ import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { readingOf } from "./documents/address";
+import { choosingOf } from "./pictures/data";
 import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
@@ -20,6 +21,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
@@ -98,6 +100,16 @@ const room = createRoute({
     return <RoomPage key={id} id={id} />;
   },
 });
+const pictures = createRoute({
+  getParentRoute: () => frame,
+  path: "/pictures",
+  staticData: { called: "pictures.title" },
+  loader: () => PicturesPage.preload?.(),
+  validateSearch: choosingOf,
+  component: function Pictures() {
+    return <PicturesPage search={pictures.useSearch()} />;
+  },
+});
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
 const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const documents = createRoute({
@@ -138,7 +150,7 @@ const status = createRoute({ getParentRoute: () => frame, path: "/status", stati
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage, status]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, you, settings, manage, status]),
 ]);
 
 export const router = createRouter({

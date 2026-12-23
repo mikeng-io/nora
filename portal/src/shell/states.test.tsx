@@ -18,6 +18,7 @@ import MusicPage from "../music/MusicPage";
 import { NoraPage } from "../nora/NoraPage";
 import { PersonPage } from "../people/PersonPage";
 import { RoomPage } from "../rooms/RoomPage";
+import PicturesPage from "../pictures/PicturesPage";
 import { ReadNotice } from "../threads/ReadNotice";
 import StatusPage from "../status/StatusPage";
 import { ThreadPage } from "../threads/ThreadPage";
@@ -76,13 +77,23 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     parts: { late: [], nothing: [], unread: ["What you can answer here"] },
   },
   {
-    page: "the map's words", draw: () => <Panel />,
-    whole: { late: [["The map"]], nothing: ["Nobody and nothing is on the map yet."], unread: ["The map"] },
+    page: "the map's words", draw: () => <Panel />, main: /^(rooms|map-week)/,
+    whole: { late: [["The map"], ["Pictures"]], nothing: ["Nobody and nothing is on the map yet."], unread: ["The map"] },
+    parts: { late: [["Pictures"]], nothing: [], unread: ["Pictures"] },
   },
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
-    whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["Threads", "Your rooms"] },
+    whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
+    parts: { late: [["Threads", "Pictures", "Your rooms"]], nothing: [], unread: ["Threads", "Pictures", "Your rooms"] },
+  },
+  {
+    page: "pictures", draw: () => <PicturesPage search={{}} />,
+    whole: { late: [["Pictures"]], nothing: ["There are no pictures yet."], unread: ["Pictures"] },
+  },
+  {
+    page: "one picture", draw: () => <PicturesPage search={{ open: "photo-1-0" }} />, main: /^(rooms|pictures,unit)/,
+    whole: { late: [["Pictures", "This picture"]], nothing: ["There are no pictures yet.", "This picture is not there for you. It may have been taken down where it was posted."], unread: ["Pictures", "This picture"] },
+    parts: { late: [["This picture"]], nothing: ["This picture is not there for you. It may have been taken down where it was posted."], unread: ["This picture"] },
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,

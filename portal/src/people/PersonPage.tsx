@@ -16,6 +16,7 @@ import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
 import { Avatar, hue, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
+import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -74,6 +75,7 @@ export function PersonPage({ id }: { id: string }) {
                 {threads.all && theirs.length === 0 && <p className="soft">{t("person.noThreads")}</p>}
                 <ThreadLinks threads={theirs} />
               </section>
+              <Strip person={id} />
             </div>
             <div className="side">
               {week && track && <Today week={week} track={track} />}

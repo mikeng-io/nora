@@ -1,10 +1,12 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
+import type { Schemas } from "../client";
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
+import { mediaItem, mediaList } from "./photos";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
@@ -53,9 +55,11 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
+  ["GET", /^\/v1\/files\/media$/, (_m, _r, url) => { const asked = Object.fromEntries(url.searchParams) as { unit: string }; return json(mediaList({ ...asked, limit: Number(url.searchParams.get("limit") ?? 25) })); }],
+  ["GET", /^\/v1\/files\/media\/([^/]+)$/, (m) => json(mediaItem(decodeURIComponent(m[1]!)))],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { query: string };
-    return json(merged.documentSearch(body.query));
+    const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
+    return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.query));
   }],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
