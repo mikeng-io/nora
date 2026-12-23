@@ -8,11 +8,11 @@ import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
-import { useInstant } from "../circle/moment";
 import { Unread } from "../circle/Panel";
 import { signal, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
+import { useNow } from "../now";
 import { failing, noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
 import { NotThere, Waiting } from "../shell/states";
@@ -61,7 +61,6 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <NotYet parts={[[people.error, "room.people"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
           <div className={noPeople ? "cols one" : "cols of-room"}>
             <div>
               <section className="blk">
@@ -113,6 +112,7 @@ export function RoomPage({ id }: { id: string }) {
             </div>
             {!noPeople && <div className="side"><Where key={id} people={people} head={peopleHead} /></div>}
           </div>
+          <NotYet parts={[[people.error, "room.people"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
         </>
       )}
     </div>
@@ -125,7 +125,7 @@ const FIRST = 8;
 /** The room's people, and the map of those who share where they are. */
 function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head: RefObject<HTMLHeadingElement | null> }) {
   const week = useWeek();
-  const now = useInstant();
+  const now = useNow();
   const names = useNames();
   const where = useWhereNow();
   const [whole, setWhole] = useState(false);

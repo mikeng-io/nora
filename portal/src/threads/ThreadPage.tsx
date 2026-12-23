@@ -80,7 +80,7 @@ export function ThreadPage({ id }: { id: string }) {
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           <div className={event ? (offer && offer.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
-              <div>
+              <div className="matter">
                 <Sections thread={detail} offer={offer?.kind === "invitation" && event ? null : offer} />
                 {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
                 <div className="acts">
@@ -105,7 +105,7 @@ export function ThreadPage({ id }: { id: string }) {
                     <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
                   </Link>
                 )}
-                <TakesPlace event={event} asked={offer?.kind === "invitation" ? offer : null} />
+                <TakesPlace event={event} asked={offer?.kind === "invitation" ? offer : null} pictured={places.length === 1 && event.places.length === 1} />
               </div>
             )}
           </div>
@@ -118,16 +118,17 @@ export function ThreadPage({ id }: { id: string }) {
 /** How old what Nora believes is, and how much was said since. */
 const aged = ({ asserted_at, items_since }: Pick<ThreadDetail, "asserted_at" | "items_since">) => parts([asserted_at && age(asserted_at), !!items_since && tn("thread.newSince", items_since)]);
 
-/** When and where it takes place, who asked for it and who comes. */
-function TakesPlace({ event, asked }: { event: Event; asked: Offer | null }) {
+/** When and where it takes place, who asked for it and who comes. `pictured`: the place stands above it on the map, by its name. */
+function TakesPlace({ event, asked, pictured }: { event: Event; asked: Offer | null; pictured: boolean }) {
   const week = useWeek(), day = dated(event), at = where(week, event), by = useAskedBy()(event);
   return (
-    <section className="blk">
+    <section className="blk takes">
       <h2>{day ? eventTime(day) : t("event.where")}</h2>
-      {at && <p>{at}</p>}
+      {at && !pictured && <p>{at}</p>}
       {by && <p className="small soft">{by}</p>}
       {asked && (asked.can_pick || asked.mine) && <OfferChips id={asked.id} given={asked} />}
-      <EventPeople event={event} />
+      {/* Without an answer to tell, they stand under the title already. */}
+      {event.invitation && <EventPeople event={event} />}
     </section>
   );
 }
@@ -164,7 +165,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
   return (
     <>
       {thread.rests_on.length > 0 && (
-        <section className="blk">
+        <section className={steps.length ? "blk rests" : "blk"}>
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
             {inTime(thread.rests_on, (r) => r.at).map((r) => <Rests key={r.id} row={r} />)}
@@ -172,7 +173,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
         </section>
       )}
       {offer && <OfferBlock key={offer.id} given={offer} />}
-      {(steps.length > 0 || thread.state === "open") && <section className="blk">
+      {(steps.length > 0 || thread.state === "open") && <section className="blk comes">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
           {steps.length === 0 && (

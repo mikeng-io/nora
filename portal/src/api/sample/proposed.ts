@@ -89,7 +89,7 @@ function eventIn(said: string): AddedEvent | null {
   return null;
 }
 
-function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard } {
+function reply({ text, about, reply_to }: Said, own: string): { text: string; card?: LineCard } {
   const event = eventIn(text);
   if (event) {
     sampleState.events.push(event);
@@ -100,8 +100,8 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard
   const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
-    const id = propose(`I'll be about ${/half/.test(asked) ? "half an hour" : "20 minutes"} late on Wednesday. Start without waiting.`);
-    return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
+    propose(`I'll be about ${/half/.test(asked) ? "half an hour" : "20 minutes"} late on Wednesday. Start without waiting.`, own);
+    return { text: "This is what I would send. Say yes and it goes exactly like this." };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
@@ -142,7 +142,7 @@ async function answer(said: Said, own: string) {
     stands(own, "working", step);
     await pause(1500);
   }
-  const { text, ...more } = reply(said);
+  const { text, ...more } = reply(said, own);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   stands(own, "answered");
 }

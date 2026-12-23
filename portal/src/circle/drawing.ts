@@ -213,6 +213,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   /** Pictures and names keep their size and are only moved. */
   function place(where: Map<string, Live | null>, v: View, dt: number) {
     const glide = reduce ? 1 : 1 - Math.exp(-dt / 110);
+    // A replay is quick, and now goes at the pace of life: they make room and turn as gently.
+    const gently = reduce ? 1 : v.live ? 1 - Math.exp(-dt / 320) : glide;
     const edge = root.clientWidth;
     /** How far words of this width move to stay on the map while what they name is on it. */
     const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
@@ -232,7 +234,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
       // Who comes to the edge, or back from it, glides there from where they were drawn.
       if (pin.el.classList.contains("aside") === !edge && drawnAt.has(pin.id)) sides.set(pin.id, [drawnAt.get(pin.id)![0] - xy[0], drawnAt.get(pin.id)![1] - xy[1]]);
       const was = sides.get(pin.id) ?? want;
-      const side: [number, number] = [was[0] + (want[0] - was[0]) * glide, was[1] + (want[1] - was[1]) * glide];
+      const side: [number, number] = [was[0] + (want[0] - was[0]) * gently, was[1] + (want[1] - was[1]) * gently];
       sides.set(pin.id, side);
       drawnAt.set(pin.id, [xy[0] + side[0], xy[1] + side[1]]);
       pin.el.style.transform = `translate(${xy[0] + side[0]}px,${xy[1] + side[1]}px)`;
@@ -250,7 +252,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
         const to = s.ahead ? city.project(s.ahead) : xy;
         const turn = edge?.turn ?? Math.atan2(to[1] - xy[1], to[0] - xy[0]);
         const from = turns.get(pin.id) ?? turn;
-        turns.set(pin.id, from + Math.atan2(Math.sin(turn - from), Math.cos(turn - from)) * glide);
+        turns.set(pin.id, from + Math.atan2(Math.sin(turn - from), Math.cos(turn - from)) * gently);
         pin.head.style.transform = `rotate(${turns.get(pin.id)}rad) translateX(32px)`;
         if (!bunch) [gaze, down] = [Math.cos(turns.get(pin.id)!), Math.sin(turns.get(pin.id)!)];
       }

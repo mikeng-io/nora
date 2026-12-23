@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
 import { CityPicture } from "../circle/CityPicture";
+import { WaitingDrafts } from "../cards/Drafts";
 import { OfferChips, useAsked, useWaits } from "../cards/OfferChips";
 import { toTalk } from "../conversation/state";
 import { listed, t } from "../i18n";
@@ -35,6 +36,7 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <button className="ib seeks" onClick={() => jump.set(true)} aria-label={t("jump.label")}><Search className="i" aria-hidden="true" /></button>
         {!again && units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
+      <WaitingDrafts />
       <ReadNotice error={error} what={t("read.rooms")} />
       {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
@@ -126,18 +128,12 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
           <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
-          <span className="next swap" key={step ? step.id + step.at : "none"}>
-            {step ? (
-              <>
-                {step.at && <span className="will-t">{clock(step.at)}</span>} {step.text ?? t("threads.nextStep")}
-              </>
-            ) : (
-              <span className="soft">{t("threads.keptInMind")}</span>
-            )}
-          </span>
+          {/* What comes at a time is told on the line above, so its words stand here only when it has none. */}
+          {step?.text && !step.at && <span className="next soft">{step.text}</span>}
           <span className="meta">
             <Avatars people={th.people} />
             <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
+            {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

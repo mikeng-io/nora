@@ -106,6 +106,15 @@ test("where no answer will come it is said, and the last thing said can be asked
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "second" }]));
 });
 
+test("the words that a message asked her to say elsewhere stand under the last thing said on it, and nowhere else", async () => {
+  const draft = (id: string, message: string | null, text: string) => ({ id, message, text, said_as: "Ines", room: { id: "r", name: "Sunday hikers" }, platform: "signal", state: "waiting", reason: null, made_at: "2026-12-20T08:00:00Z", until: "2999-01-01T09:00:00Z", approved_at: null, settled_at: null });
+  more["graph/drafts"] = [draft("d", "1", "I'll be late."), draft("e", null, "Asked for in another chat.")];
+  more["graph/drafts/d"] = (more["graph/drafts"] as object[])[0]!;
+  const c = await page([{ id: "1", author: "person", text: "tell them" }, { id: "2", author: "nora", text: "Look it over." }, { id: "3", author: "nora", text: "It waits for you." }, { id: "4", author: "person", text: "thanks" }]);
+  await c.settled(() => expect([...c.el.querySelectorAll("blockquote")].map((b) => [b.textContent, b.closest(".m") === c.line("It waits for you.")])).toEqual([["Ines: I'll be late.", true]]));
+  expect(c.buttons(c.line("It waits"))).toContain("Send it");
+});
+
 const toHer: Item = { id: "2", author: "person", text: "why?", answer: { state: "ended" }, reply_to: { message_id: "1", part: "at nine" } };
 test("asked again, a message still answers the words of hers that it answered", async () => {
   const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }, toHer]);
@@ -488,4 +497,27 @@ test.each([["more is still to come", "never", "Still loading"], ["some could not
   await type(c.el, "why @din");
   await comes(() => expect([...c.el.querySelectorAll(".points .jn")].map((n) => n.textContent)).toEqual(["Dinner on Friday"]));
   await comes(() => expect(list(c)!.lastElementChild!.textContent).toContain(says));
+});
+
+test("what asks again for the names is reached by the arrow keys past the last of them, and the box goes on as it was", async () => {
+  more = { "management/rooms": HIKERS, "graph/threads": [...DINNER, { id: "t2", text: "Dinner on Monday", people: [] }], "files/documents": "ill" };
+  const c = await page([]), box = c.el.querySelector("textarea")!, again = () => list(c)!.querySelector<HTMLElement>(".note button")!, on = () => list(c)!.querySelector("[data-highlighted] .jn")?.textContent;
+  await act(async () => box.focus());
+  await type(c.el, "why @din");
+  await comes(() => expect([list(c)?.querySelectorAll(".jn").length, !!again()]).toEqual([2, true]));
+  await key(c.el, "ArrowDown");
+  expect([on(), document.activeElement]).toEqual(["Dinner on Monday", box]);
+  await key(c.el, "ArrowDown");
+  expect(document.activeElement).toBe(again());
+  await act(async () => void again().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect([document.activeElement, !!list(c)]).toEqual([box, true]);
+  // With no name found it is the only one there is to go to.
+  await type(c.el, "why @boil");
+  await comes(() => expect(list(c)?.querySelectorAll(".jn")).toHaveLength(0));
+  await key(c.el, "ArrowUp");
+  expect(document.activeElement).toBe(again());
+  more["files/documents"] = [{ id: "d", title: "Boiler repair", platform: "portal" }];
+  await act(async () => again().click());
+  expect(document.activeElement).toBe(box);
+  await comes(() => expect([on(), box.value]).toEqual(["Boiler repair", "why @boil"]));
 });

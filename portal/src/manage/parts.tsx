@@ -64,11 +64,19 @@ export function Sure({ children, go, busy, onGo, onLeave }: { children: ReactNod
   );
 }
 
+const NEW = "to-say";
+/** Goes to the words that are said to a room. */
+export function toNew() {
+  const to = document.getElementById(NEW)!;
+  to.parentElement!.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  to.focus({ preventScroll: true });
+}
+
 /** Words to be said to a room, to take along, each with what it does. */
 export function ToSay({ title, note, lines }: { title: string; note: string; lines: { words: string; does: string }[] }) {
   return (
     <section className="another">
-      <h2>{title}</h2>
+      <h2 id={NEW} tabIndex={-1}>{title}</h2>
       <p className="soft">{note}</p>
       <ol>{lines.map((line) => <li key={line.words}><Words>{line.words}</Words><span className="small soft">{line.does}</span></li>)}</ol>
     </section>

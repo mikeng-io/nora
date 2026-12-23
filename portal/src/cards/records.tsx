@@ -78,8 +78,12 @@ function became({ state, reason, until }: DraftItem, now: number) {
 }
 
 /** The exact words for a room, as it will hear them. Nothing is sent until they are approved, and then only these. */
-export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
-  const read = useQuery(q.draft(id)), client = useQueryClient(), now = useNow();
+export const Draft = ({ props: { id } }: { props: Props<"Draft"> }) => <DraftWords id={id} />;
+
+/** The same, beginning with what a list said of it. Where it is `listed` with the others that wait, newer words stand there already. */
+export function DraftWords({ id, known, knownAt, listed = false }: { id: string; known?: DraftItem; knownAt?: number; listed?: boolean }) {
+  const given: Schemas["drafts.item"] | undefined = known && { outcome: "ok", when: "", from: { source: "graph.drafts", complete: true }, scope: null, trace: null, payload: known };
+  const read = useQuery({ ...q.draft(id), initialData: given, initialDataUpdatedAt: knownAt }), client = useQueryClient(), now = useNow();
   const { act, busy, failure } = useAct({ no_speaking: "act.noSpeaking", no_such_draft: "card.gone", draft_not_waiting: "draft.notWaiting" });
   const [pressed, setPressed] = useState(false);
   const draft = read.data?.payload, end = draft && became(draft, now);
@@ -116,7 +120,7 @@ export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
         </button>
       )}
       {!(pressed && end) && failure}
-      {pressed && draft.reason === "replaced" && draft.room && <Newer room={draft.room.id} />}
+      {pressed && !listed && draft.reason === "replaced" && draft.room && <Newer room={draft.room.id} />}
     </>
   );
 }
@@ -125,7 +129,7 @@ export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
 function Newer({ room }: { room: string }) {
   const read = useQuery(q.drafts), draft = read.data?.payload?.items.find((d) => d.state === "waiting" && d.room?.id === room);
   if (!draft) return read.error ? <Missing error={read.error} answered={false} what={t("read.words")} /> : null;
-  return <><b>{t("draft.newer")}</b><Draft props={{ id: draft.id }} /></>;
+  return <><b>{t("draft.newer")}</b><DraftWords id={draft.id} /></>;
 }
 
 export function Open({ props: { kind, id } }: { props: Props<"Open"> }) {

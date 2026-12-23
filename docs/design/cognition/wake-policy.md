@@ -108,6 +108,11 @@ parameter inherits the unit default:
   rule is `ride_along` — including aggregate baseline crossings — waits in the
   pending set without triggering a pass of its own, and joins a pass admitted by
   a wake-capable stimulus.
+- **A due look waits for company.** A review time or an ended valid-to time
+  brings nothing new, so it never starts a pass when it comes due: it joins the
+  next pass started for another reason, and starts one itself only after waiting
+  its sweep ceiling. While it waits it counts toward no batch. A deadline starts
+  a pass on time.
 - **Non-blocking across sources.** Pending wake-capable stimuli are partitioned
   by their resolved source wake rule. The unit wakes as soon as **any** group
   satisfies its own quiet window, batch or age trigger and passes its own source
@@ -129,7 +134,7 @@ parameter inherits the unit default:
   unit's next local midnight resets the cap: its stimuli remain durable and join
   any pass woken by another source.
 - **Trigger-first batch claim.** Every admitted pass claims the qualifying
-  primary trigger group's stimuli first (oldest first), and only then fills any
+  primary trigger group's stimuli first (oldest first, due looks last), and only then fills any
   remaining batch capacity oldest-first across other pending and ride-along
   stimuli, preserving direct-room separation. A saturated ride-along backlog
   cannot crowd out the stimulus that admitted the pass.

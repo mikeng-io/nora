@@ -2,19 +2,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Schemas } from "../api/client";
+import { api, Unavailable, Unserved, type Schemas } from "../api/client";
 import { ok, page, people } from "../api/sample/common";
 import { offerItem } from "../api/sample/offers";
 import { announce, sampleState } from "../api/sample/state";
 import { useLiveChanges } from "../shell/live";
 import { present } from "../shell/session";
 import { CardView } from "./CardView";
+import { WaitingDrafts } from "./Drafts";
 
 let box: HTMLElement, root: Root;
 const compared = (...options: object[]) => ({ blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Compare", props: { offer: "offer-dinner", options } }] } });
-async function open(spec: unknown) {
-  const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} message="m1" />; };
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient()}><Live /></QueryClientProvider>));
+async function open(spec: unknown, what = <CardView spec={spec} blobs={[]} message="m1" />) {
+  const Live = () => { useLiveChanges(); return what; };
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Live /></QueryClientProvider>));
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
 /** Nora's own answers in place of the sample's: what a read of a path gives, by its id, and what an operation came to. */
@@ -157,6 +158,25 @@ test("a yes that got no answer is not shown as sent, and the same one can be giv
   expect(sent[0]!.id).toBe(sent[1]!.id);
 });
 
+test("words that wait and were asked for in another chat are listed, and those that were sent stay with that for as long as one looks", async () => {
+  const drafts: Schemas["DraftItem"][] = [{ ...DRAFT_ITEM, message: null }, { ...DRAFT_ITEM, id: "old", text: "Long gone.", state: "sent" }, { ...DRAFT_ITEM, id: "here", message: "m1", text: "Asked for here." }];
+  nora({
+    get: (path, id) => (path === DRAFTS ? page([...drafts]) : path === DRAFT ? drafts.find((d) => d.id === id) : undefined),
+    post: () => { drafts[0] = { ...drafts[0]!, state: "sent" }; return { outcome: "complete", kind: "approval", state: "approved" }; },
+  });
+  await open(null, <WaitingDrafts />);
+  await shows(() => expect([...box.querySelectorAll("blockquote")].map((b) => b.textContent)).toEqual(["Ines: I'll be late."]));
+  await act(async () => box.querySelector("button")!.click());
+  await shows(() => expect([box.querySelector("h2")?.textContent, status()]).toEqual(["Words waiting for your yes", "Sent"]));
+});
+
+test("where no words wait, nothing is said of them", async () => {
+  nora({ get: (path) => (path === DRAFTS ? null : undefined) });
+  await open(null, <WaitingDrafts />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(box.textContent).toBe("");
+});
+
 test.each<[Partial<Schemas["DraftItem"]>, string]>([
   [{ state: "uncertain" }, "This may have arrived. Nora won't send it a second time."],
   [{ state: "sent" }, "Sent"],
@@ -172,4 +192,15 @@ test.each<[Partial<Schemas["DraftItem"]>, string]>([
   await open(draftCard);
   await shows(() => expect(box.textContent).toContain(says));
   expect(box.querySelector("button")).toBeNull();
+});
+
+test("of what no route gives yet a card says nothing, and what could not be read it does say", async () => {
+  let why = new Unserved();
+  vi.spyOn(api, "GET").mockImplementation((async () => (why instanceof Unserved ? { error: { error: "not_found" }, response: new Response(null, { status: 404 }) } : { error: { when: "w" }, response: new Response(null, { status: 503 }) })) as never);
+  await open(chips);
+  await shows(() => expect(box.querySelector(".card")!.childNodes).toHaveLength(0));
+  await act(async () => root.unmount());
+  why = new Unavailable("w");
+  await open(chips);
+  await shows(() => expect(box.querySelector(".card .note")?.textContent).toContain("The options can't be read right now."));
 });
