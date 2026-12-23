@@ -313,10 +313,10 @@ def _make_message_send(deps):
             handoff_note: Private note to your next pass here: what you decided or left
                 open and did not say. Never sent. Only on the send that ends your turn.
         """
-        return await send(text, room, reply_to, media, reaction, caption, more, heads_up,
-                          handoff_note)
+        return await act(text, room, reply_to, media, reaction, caption, more, heads_up,
+                         handoff_note)
 
-    async def send(
+    async def act(
         text=None, room=None, reply_to=None, media=None, reaction=None, caption=None,
         more=False, heads_up=False, handoff_note=None, record=None,
     ) -> dict:
@@ -378,7 +378,8 @@ def _make_message_send(deps):
             cast(str, text), reply_to, fulfils=not heads_up, record=record)
         return _text_result(status)
 
-    return with_cards(deps, message_send, send)
+    carded = with_cards(deps, message_send, act)
+    return message_send if carded is None else carded
 
 
 def _text_result(status: str) -> dict:

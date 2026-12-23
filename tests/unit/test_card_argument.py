@@ -17,10 +17,11 @@ from nora.agent.room import Room
 from nora.app.documents_service import DocumentService
 from nora.config_cards import CardsConfig, check_cards
 from nora.domain.actions import ActionOwner
-from nora.domain.cards import read_card
+from nora.domain.cards import Card, card_record, read_card
 from nora.domain.documents import RevisionIn, handle_of
 from nora.domain.lineage import PORTAL
-from nora.domain.models import ConversationTarget, PersonRef
+from nora.domain.models import ConversationTarget, DeliveryStatus, PersonRef, TranscriptRow
+from nora.engagement.portal_records import with_card
 from nora.memory import ActAuthority, act_event
 from nora.memory.domain.threads import parse_address
 from nora.obs.metrics import Metrics
@@ -250,3 +251,17 @@ async def test_a_line_without_a_card_is_kept_as_it_was():
     assert await turn() == {"status": "ok"}
     [line] = turn.records.lines
     assert set(line.raw) == {"tag_id", "source", "doctrine_sha256", "message_id", "fulfils"}
+
+
+@pytest.mark.parametrize("before", ["", "x" * 780 + " "], ids=["short", "at-the-cut"])
+def test_a_file_link_of_a_card_never_reaches_a_later_turn_raw(before: str) -> None:
+    file_id = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+    url = f"https://docs.google.com/spreadsheets/d/{file_id}/edit"
+    made = Card(spec=card(block("Text", text=f"{before}{url}")), media=())
+    line = TranscriptRow(
+        id=7, sender_id="nora", sender_name="Nora", ts=1_000, body=f"See {url}", is_nora=True,
+        delivery_status=DeliveryStatus.SENT, raw_json=json.dumps(card_record(made)))
+
+    body = with_card(line).body
+
+    assert "[card: " in body and "google.com" not in body and file_id[:6] not in body

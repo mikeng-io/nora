@@ -31,8 +31,7 @@ _MAX_PLACE_FINDINGS = 10
 
 
 def _nodes(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Every node and the JSON Pointer of its props. Iterative: the document has passed the
-    checker, so depth is bounded, but nothing here needs to rely on that."""
+    """Every node and the JSON Pointer of its props, without relying on a bounded depth."""
     found: list[tuple[str, dict[str, Any]]] = []
     stack: list[tuple[dict[str, Any], str]] = [(document["root"], "/root")]
     while stack:

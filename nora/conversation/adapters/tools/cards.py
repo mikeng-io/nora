@@ -67,19 +67,20 @@ class CardDesk:
 
 def with_cards(
     deps: Any, message_send: Callable[..., Awaitable[dict]],
-    send: Callable[..., Awaitable[dict]],
-) -> Callable[..., Awaitable[dict]]:
-    """`message_send` as this turn offers it. `send` takes the same arguments and `record`."""
+    act: Callable[..., Awaitable[dict]],
+) -> Callable[..., Awaitable[dict]] | None:
+    """`message_send` with a card, or None for a turn that offers none. `act` takes the same
+    arguments and `record`."""
     called = not (deps.fire_turn or deps.dream_adaptor or deps.subagent_job)
     if deps.cards is None or not called or deps.room is None or deps.room.platform != PORTAL:
-        return message_send
+        return None
     desk, plain = CardDesk(deps), inspect.signature(message_send)
 
     @wraps(message_send)
     async def carrying(*args: Any, card: Any = None, **kwargs: Any) -> dict:
         given = plain.bind(*args, **kwargs).arguments
         if card is None:
-            return await send(**given)
+            return await act(**given)
         text = given.get("text")
         if given.get("room") is not None or not isinstance(text, str) or not text.strip():
             _record(deps.metrics, "message_send", "refused", reason="card_without_text")
@@ -89,7 +90,7 @@ def with_cards(
         if answer is not None:
             _record(deps.metrics, "message_send", "refused", reason="card")
             return answer
-        result = await send(**given, record=record)
+        result = await act(**given, record=record)
         if record is None and result.get("status") == "ok":
             return {**result, "note": "The text was sent without its card, which could not be "
                                       "used. Do not say that a card was sent."}

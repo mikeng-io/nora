@@ -9,7 +9,7 @@ const block = (type: string, props: object, more: object = {}) => ({ type, props
 const card = (...children: unknown[]) => ({ blocks: 1, root: { type: "Card", props: {}, children } });
 const sha = "a".repeat(64);
 
-/** Cards that are taken and cards that are refused, here and by Nora's own checker (tests/unit/test_card_checker.py). */
+/** Cards that are taken and cards that are refused, here and by Nora's own checker. */
 const VALID: Record<string, unknown> = {
   example: EXAMPLE,
   "a figure of each kind": card(block("Figure", { label: "a", value: "1" }), block("Figure", { label: "a", value: 1, target: 2 }), block("Figure", { label: "a", date: "2027-01-01", time: "09:30" })),

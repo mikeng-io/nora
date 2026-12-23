@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from nora.domain.cards import card_words, read_card
+from nora.domain.external_files import render_file_links
 from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
 from nora.domain.ports import RecordStore
@@ -27,11 +28,11 @@ def with_card(row: TranscriptRow) -> TranscriptRow:
     if not row.is_nora or not row.body or not row.raw_json or '"card"' not in row.raw_json:
         return row
     card = read_card(row.raw_json)
-    said = "" if card is None else " / ".join(card_words(card.spec))
+    said = "" if card is None else render_file_links(" / ".join(card_words(card.spec)))
     if not said:
         return row
     cut = said if len(said) <= _CARD_CHARS else said[:_CARD_CHARS] + "…"
-    return replace(row, body=f"{row.body}\n[card: {cut}]")
+    return replace(row, body=f"{render_file_links(row.body)}\n[card: {cut}]")
 
 
 class PortalRoomRecords:
