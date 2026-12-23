@@ -5,6 +5,7 @@ import os
 import runpy
 import subprocess
 import sys
+import time
 import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -65,6 +66,9 @@ def write_files() -> None:
     config = tomllib.loads(files["config.toml"])
     _put(config, settings())
     files["config.toml"] = tomlkit.dumps(config)
+    # The hour she thinks it is. AWS lets nobody set it on a function, whose own is UTC.
+    os.environ["TZ"] = config.get("cognition", {}).get("timezone", "Asia/Hong_Kong")
+    time.tzset()
     os.umask(0o077)
     HERE.mkdir(exist_ok=True)
     if not (HERE / "nora").exists():  # a folder in config.toml is looked for beside it

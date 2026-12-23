@@ -96,7 +96,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
     assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
                             "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress",
-                            "WorkQueue", "EventsFunction"}
+                            "WorkQueue", "TelegramAddress"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
@@ -381,18 +381,26 @@ def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
         assert template["Resources"][name]["DependsOn"] == ["Schema"]
 
 
-def test_the_door_is_open_to_all_at_its_own_address(template):
-    door = _functions(template)["PublicDoor"]
-    assert door["Environment"]["Variables"]["AWS_LWA_INVOKE_MODE"] == "response_stream"
-    here = {"Fn::GetAtt": ["PublicDoor", "Arn"]}
-    assert _only(template, "AWS::Lambda::Url")["Properties"] == {
-        "AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": here}
-    allowed = [made["Properties"] for made in _all(template, "AWS::Lambda::Permission").values()]
-    assert allowed == [
-        {"Action": "lambda:InvokeFunctionUrl", "FunctionName": here, "FunctionUrlAuthType": "NONE",
-         "Principal": "*"},
-        {"Action": "lambda:InvokeFunction", "FunctionName": here, "InvokedViaFunctionUrl": True,
-         "Principal": "*"}]
+def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(template):
+    """Each decides by itself whom it answers. Her work and the migration have none."""
+    made = _functions(template)
+    assert made["PublicDoor"]["Environment"]["Variables"][
+        "AWS_LWA_INVOKE_MODE"] == "response_stream"
+    # The one port of hers that asks for Telegram's secret, and not her other doors.
+    assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
+    addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]
+    allowed = [each["Properties"] for each in _all(template, "AWS::Lambda::Permission").values()]
+    here = [{"Fn::GetAtt": [name, "Arn"]} for name in ("PublicDoor", "Events")]
+    assert addresses == [
+        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": here[0]},
+        {"AuthType": "NONE", "TargetFunctionArn": here[1]}]
+    assert allowed == [each for function in here for each in (
+        {"Action": "lambda:InvokeFunctionUrl", "FunctionName": function,
+         "FunctionUrlAuthType": "NONE", "Principal": "*"},
+        {"Action": "lambda:InvokeFunction", "FunctionName": function,
+         "InvokedViaFunctionUrl": True, "Principal": "*"})]
+    assert template["Outputs"]["TelegramAddress"]["Value"] == {
+        "Fn::Join": ["", [{"Fn::GetAtt": ["EventsUrl", "FunctionUrl"]}, "telegram"]]}
 
 
 def _text(joined: dict) -> str:
@@ -461,13 +469,3 @@ def test_her_work_may_ask_one_model_through_its_global_profile(template):
         "arn:AWS::Partition:bedrock:::foundation-model/amazon.nova-2-lite-v1:0"]
     assert models["Condition"] == {
         "StringEquals": {"bedrock:InferenceProfileArn": profile["Resource"]}}
-
-
-def test_nobody_reaches_the_bridges_door_by_an_address(template):
-    """Only a role that is given the right to invoke it may. The one address and the two rights
-    the stack gives are the web API's."""
-    assert _functions(template)["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9110"
-    for kind in ("AWS::Lambda::Url", "AWS::Lambda::Permission"):
-        assert "Events" not in json.dumps(_all(template, kind))
-    assert "lambda:InvokeFunction" not in json.dumps(
-        [_all(template, kind) for kind in ("AWS::IAM::ManagedPolicy", "AWS::IAM::Role")])

@@ -21,11 +21,11 @@ makes:
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
   a sign-in code. Once an hour a schedule has it look for work whose message was lost.
-- **a door for a platform's bridge** as a fourth function, which takes the messages people write.
+- **an address for Telegram** as a fourth function, which
+  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message.
 
-Nothing brings her messages yet: you hand her one as [below](#hand-her-a-message). Telegram is to call
-an address of hers for each message, with nothing running in between. Signal and Discord need a bridge
-that always runs, which would be a second small task, at about $13 a month in Singapore.
+Signal and Discord need a bridge that always runs. The stack has none yet: it would be a second small
+task, at about $13 a month in Singapore.
 
 For a Nora on a machine of yours the stack makes no role: attach the rights to the one the machine has.
 She signs her calls to the sign-in service as that role.
@@ -108,8 +108,9 @@ enabled = false
 
 [platforms.telegram]
 enabled = true
-base_url = "https://BRIDGE"        # where her work reaches the bridge
-account_key = "ANY-NAME"
+webhook = true
+account_key = "ANY-NAME"           # not "default"; keep it once chosen
+base_url = "http://127.0.0.1:18094"
 
 [providers.aws]
 api = "bedrock-converse"
@@ -119,10 +120,26 @@ region = "REGION"
 provider = "aws"
 model = "global.amazon.nova-2-lite-v1:0"
 reasoning_effort = "none"
+defer_tools = true                 # or each question carries the description of every tool
+
+[llm.limits]                       # a model that goes in circles is stopped here, and paid until here
+turns = 8
+total_tokens = 200000
+output_tokens = 6000
 
 [dreamer]
 model = "global.amazon.nova-2-lite-v1:0"
 max_tokens = 16000
+
+[dreamer.budgets.cognition]
+turns = 25
+total_tokens = 600000
+output_tokens = 40000
+
+[dreamer.budgets.review]
+turns = 15
+total_tokens = 300000
+output_tokens = 20000
 
 [judge]                            # must be another model than the one that reflects
 model = "global.amazon.ergo-1.0"
@@ -135,18 +152,11 @@ comprehension = false
 
 [heartbeat]
 enabled = true                     # for reminders
-
-[api.services.telegram-bridge]
-contracts = ["intake"]
-kinds = ["intake.event"]
-sources = ["telegram"]
-platform_account = "telegram:ANY-NAME"
-recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
 ```
 
-`nora auth service` makes the bridge's credential and its recogniser. The recogniser goes into
-`secret.toml` as `NORA_SERVICE_TELEGRAM_BRIDGE`, beside `NORA_BRIDGE_TOKEN`, the token of the bridge's
-own door. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
+She goes by the clock of `timezone` in `[cognition]`. `secret.toml` needs the four values of [Let
+Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her), whose first step makes the
+bot. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
 there and says no reminder. A reminder also needs `proactive = true` on the room.
 
 **The stack lets her call Nova 2 Lite and no other model.** She does not start unless `[judge]` names
@@ -209,32 +219,32 @@ What keeps a function from starting is in the log group whose name starts with `
 `PublicDoorAddress` is where it answers: `/live`, and `/ready` once the database and the sign-in
 service answer too.
 
+**5. Telegram.** Give it the output `TelegramAddress` and the secret, with
+the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
+The output is the whole `url`, `/telegram` included.
+
 ## Hand her a message
 
-This is what a bridge does. `event.json` holds one message as
-`{"id": "ID", "kind": "event", "envelope": {…}}`; [`test_run.py`](test_run.py) shows a whole one.
-`CREDENTIAL` is what `nora auth service` printed:
+This is what Telegram does. With `ROOM` and `PERSON` as in `policy.toml` and `identity.toml`, and a new
+`message_id` each time:
 
 ```bash
-python3 -c 'import json, sys; print(json.dumps({"version": "2.0", "rawPath": "/v1/intake/operations",
-  "rawQueryString": "", "headers": {"host": "nora", "content-type": "application/json",
-  "authorization": "Bearer " + sys.argv[1]}, "body": open("event.json").read(),
-  "isBase64Encoded": False, "requestContext": {"http": {"method": "POST", "protocol": "HTTP/1.1",
-  "path": "/v1/intake/operations", "sourceIp": "127.0.0.1", "userAgent": "x"}, "domainName": "nora",
-  "requestId": "1", "timeEpoch": 1}}))' CREDENTIAL > call.json
-aws lambda invoke --function-name EVENTS_FUNCTION --cli-binary-format raw-in-base64-out \
-  --payload file://call.json answer.json && cat answer.json
+curl -i TELEGRAM_ADDRESS -H 'Content-Type: application/json' \
+  -H "X-Telegram-Bot-Api-Secret-Token: $TELEGRAM_WEBHOOK_SECRET" -d '{"update_id": 1, "message": {
+    "message_id": 1, "date": '"$(date +%s)"', "text": "Nora, hello",
+    "chat": {"id": ROOM, "type": "supergroup", "title": "Home"},
+    "from": {"id": PERSON, "is_bot": false, "first_name": "Ash"}}}'
 ```
 
-The answer holds `"outcome": "complete"`, and seconds later her reply arrives at `base_url`. To start work
-without a message, put what [the work door](../../docs/operations/work-door.md) takes on the queue:
+It answers 200 once the message is recorded, and seconds later her reply is in the room. 401 is a wrong
+secret. To start work without a message, put what
+[the work door](../../docs/operations/work-door.md) takes on the queue, whose address is the output
+`WorkQueue`:
 
 ```bash
 aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
   --message-deduplication-id "$(uuidgen)" --message-body '{"kind": "sweep"}'
 ```
-
-`EVENTS_FUNCTION` and `WORK_QUEUE` are the outputs `EventsFunction` and `WorkQueue`.
 
 At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
 When a run ends without knowing what is left, the work stays recorded: the room's next message or the
@@ -265,8 +275,8 @@ configuration, such as its description, starts it anew.
 
 ## How it is kept closed
 
-- **The door for a bridge has no address.** Only a role that you allow to invoke its function reaches it,
-  and Nora then asks for the bridge's own credential as well.
+- **Telegram's address** is open to the internet. A call without the secret you gave Telegram is
+  answered 401, and nothing in it is read. The other doors in that function have no address.
 - **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
   the sign-in service, put work on the queue, and call the one model.
 

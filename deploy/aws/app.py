@@ -416,6 +416,24 @@ schema = CfnCustomResource(
     stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
 schema.add_property_override("Image", image.value_as_string)
 
+
+def open_to_all(
+    output: str, made: functions.CfnFunction, says: str, path: str = "", **settings: str,
+) -> None:
+    """An address on the internet for a function that decides by itself whom it answers."""
+    address = functions.CfnUrl(
+        stack, f"{made.node.id}Url", target_function_arn=made.attr_arn, auth_type="NONE",
+        **settings)
+    # AWS asks both of a caller, and anybody may be one.
+    functions.CfnPermission(
+        stack, f"{made.node.id}Anybody", function_name=made.attr_arn, principal="*",
+        action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
+    functions.CfnPermission(
+        stack, f"{made.node.id}ByUrl", function_name=made.attr_arn, principal="*",
+        action="lambda:InvokeFunction", invoked_via_function_url=True)
+    CfnOutput(stack, output, value=address.attr_function_url + path, description=says)
+
+
 # No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
 door = function(
     "PublicDoor", "nora.app.public_door_process", seconds=60,
@@ -423,18 +441,8 @@ door = function(
     # A whole answer may be 6 MB; one that is streamed, 200 MB.
     environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
 door.add_resource_dependency(schema)
-address_of_door = functions.CfnUrl(
-    stack, "PublicDoorUrl", target_function_arn=door.attr_arn, auth_type="NONE",
-    invoke_mode="RESPONSE_STREAM")
-# Both are asked of a caller, and anybody may be one: Nora's door decides who gets in.
-functions.CfnPermission(
-    stack, "PublicDoorAnybody", function_name=door.attr_arn, principal="*",
-    action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
-functions.CfnPermission(
-    stack, "PublicDoorByUrl", function_name=door.attr_arn, principal="*",
-    action="lambda:InvokeFunction", invoked_via_function_url=True)
-CfnOutput(stack, "PublicDoorAddress", value=address_of_door.attr_function_url,
-          description="Where Nora's web API answers.")
+open_to_all("PublicDoorAddress", door, "Where Nora's web API answers.",
+            invoke_mode="RESPONSE_STREAM")
 
 # Bedrock asks for all three: the profile, the model here, and the model wherever it then runs.
 MODEL = "amazon.nova-2-lite-v1:0"
@@ -465,15 +473,14 @@ functions.CfnEventSourceMapping(
     # The least AWS takes. It bounds the bill and the connections to a small database.
     scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
 
-# The door a platform's bridge hands its messages to. It has no address: a role that may invoke
-# it does, and none may until it is given that right.
+# Telegram calls it with each message. Of all the doors in it, only this port has an address, and
+# there nothing of a call is read before Telegram's secret is.
 events = function(
     "Events", "nora", "work-door", seconds=60,
     rights=(write, sign_in_admin, start_work),
-    environment={"AWS_LWA_PORT": "9110"})  # Nora's private door
+    environment={"AWS_LWA_PORT": "9113"})
 events.add_resource_dependency(schema)
-CfnOutput(stack, "EventsFunction", value=events.attr_arn,
-          description="What the role of a platform's bridge may invoke.")
+open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")
 CfnOutput(stack, "WorkQueue", value=queue.queue_url,
           description="Where a message starts recorded work.")
 
