@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acted, api, every, Late, read, SignedOut, Unavailable, Unserved } from "./client";
+import { acted, api, AT_ONCE, every, Late, read, SignedOut, some, Unavailable, Unserved } from "./client";
 
 const envelope = (outcome: "ok" | "nothing_found" | "unavailable") => ({
   outcome,
@@ -85,5 +85,29 @@ describe("every", () => {
   it("holds the rows of every page, and is complete only if each of them was", async () => {
     await expect(list(true, true, true)).resolves.toMatchObject({ payload: { items: [0, 1, 2], complete: true } });
     await expect(list(true, false, true)).resolves.toMatchObject({ payload: { items: [0, 1, 2], complete: false } });
+  });
+});
+
+describe("some", () => {
+  /** Pages of these rows, the place of each its number. */
+  const list = (pages: number[][], from: string | null, enough: number, incomplete = -1) => some(from, enough, async (cursor) => {
+    const at = Number(cursor ?? 0);
+    return { payload: { items: pages[at]!, complete: at !== incomplete, next_cursor: at + 1 < pages.length ? String(at + 1) : null } };
+  });
+
+  it("goes past short and empty pages until there are enough, and says where it stopped", async () => {
+    await expect(list([[1], [], [], [2, 3], [4]], null, 3)).resolves.toMatchObject({ payload: { items: [1, 2, 3], complete: true, next_cursor: "4" } });
+    await expect(list([[1], [], [], [2, 3], [4]], "4", 3)).resolves.toMatchObject({ payload: { items: [4], next_cursor: null } });
+    await expect(list([[1], [], [2]], null, 9, 1)).resolves.toMatchObject({ payload: { items: [1, 2], complete: false, next_cursor: null } });
+  });
+
+  it("asks so often at most, and not again for a place it was at", async () => {
+    await expect(list(Array<number[]>(99).fill([]), null, 1)).resolves.toMatchObject({ payload: { items: [], complete: true, next_cursor: String(AT_ONCE) } });
+    let asked = 0;
+    await expect(some(null, 9, async () => ({ payload: { items: [++asked], complete: true, next_cursor: "same" } }))).resolves.toMatchObject({ payload: { items: [1, 2], complete: false, next_cursor: null } });
+  });
+
+  it("holds nothing once a page answers that there is nothing for them", async () => {
+    await expect(some(null, 9, async (cursor) => ({ payload: cursor ? null : { items: [1], complete: true, next_cursor: "1" } }))).resolves.toEqual({ payload: null });
   });
 });

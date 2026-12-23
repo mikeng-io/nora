@@ -55,9 +55,16 @@ to them are already in people's chats. Nora's links name a document by its
 [handle](../documents/lifecycle.md#links-and-reads); the page goes on to the one address every list
 uses, so what a reader ticks is kept once.
 
-**A file has a page of its own** in the frame: its name, what it is, how old it is, and a way to keep
-it. A picture, a sound and a film are shown there. What a browser could run is only ever given as a
-download, a PDF among it, because one may hold a script. One that expired, was taken away or is not for this person says so in the same words.
+**What belongs to a room is found from the room.** Its page shows the newest of its documents and of its
+files, and leads to all of them, which are the lists of Documents narrowed to that room. Its files are those
+[people sent there](../media/custody.md#files-people-sent) and those Nora made for it, one list in the order of
+time that says of each whose it is. Files that people sent are listed for one room at a time, never for all.
+Such a list is read a part at a time, and a part that was read and held nothing is never taken for its end.
+
+**A file has a page of its own** in the frame, whoever it is from: its name, what it is, who made or sent it and
+when, and a way to keep it. What its sender called it is shown as text, and stands in no address. A picture,
+a sound and a film are shown there. What a browser could run is only ever given as a download, a PDF among
+it, because one may hold a script. One that expired, was taken away or is not for this person says so in the same words.
 
 The privacy and terms pages are fixed text that anyone
 can read without signing in.

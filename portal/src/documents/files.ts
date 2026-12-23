@@ -27,5 +27,7 @@ const measured = (unit: "kilobyte" | "megabyte") => inLanguage((l) => new Intl.N
 const kilobytes = measured("kilobyte"), megabytes = measured("megabyte");
 export const size = (bytes: number) => (bytes < 1_000_000 ? kilobytes().format(bytes / 1000) : megabytes().format(bytes / 1_000_000));
 
+/** Who sent a file when Nora cannot say. */
+export const NOBODY = { id: "", name: null };
 /** What is known about one, in a row. It takes words alone, so that something else is refused before it is ever shown. */
 export const dotted = (all: (string | null | undefined | false)[]) => all.filter(Boolean).join(" · ");

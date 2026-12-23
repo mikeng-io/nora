@@ -8,39 +8,64 @@ import { q } from "../api/queries";
 import { useNear } from "../blocks/shared";
 import { t } from "../i18n";
 import { First } from "../shell/First";
-import { Cut, Nothing, Waiting } from "../shell/states";
+import { Cut, Nothing, NotThere, Waiting } from "../shell/states";
+import { Select } from "../shell/Select";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
-import { dotted, KIND, kindOf, size } from "./files";
+import { dotted } from "./files";
 import { DocumentView, readDocument } from "./render";
+import { FileRow, madeRow, RoomFiles } from "./RoomFiles";
 import { sought } from "./search";
 import { sheetName } from "./sheet";
 
-export default function DocumentsPage({ tab }: { tab: "documents" | "archived" | "files" }) {
+type Tab = "documents" | "archived" | "files";
+/** What an address of this page holds, without what goes without saying. */
+const at = (tab: Tab, room: string | undefined) => ({ ...(tab !== "documents" && { tab }), ...(room && { room }) });
+
+export default function DocumentsPage({ tab, room }: { tab: Tab; room?: string | undefined }) {
+  const one = useQuery({ ...q.room(room ?? ""), enabled: !!room }), r = one.data?.payload, named = { room: r?.name ?? t("room.unnamedInside") };
   return (
     <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("documents.title")}</h1>
-          <p className="soft">{t(tab === "files" ? "files.lede" : "documents.lede")}</p>
+          <p className="soft">{room ? r && t(tab === "files" ? "files.ledeOf" : "documents.ledeOf", named) : t(tab === "files" ? "files.lede" : "documents.lede")}</p>
         </div>
+        <RoomChoice tab={tab} room={room} name={r?.name} />
       </div>
       <nav className="tabs" aria-label={t("documents.title")}>
-        <Link to="/documents" search={{}} activeOptions={{ exact: true }} aria-current={tab === "archived" ? "page" : undefined}>{t("documents.tab")}</Link>
-        <Link to="/documents" search={{ tab: "files" }} activeOptions={{ exact: true }}>{t("files.tab")}</Link>
+        <Link to="/documents" search={at("documents", room)} activeOptions={{ exact: true }} aria-current={tab === "archived" ? "page" : undefined}>{t("documents.tab")}</Link>
+        <Link to="/documents" search={at("files", room)} activeOptions={{ exact: true }}>{t("files.tab")}</Link>
       </nav>
-      {tab === "files" ? <Files /> : <Documents state={tab === "archived" ? "archived" : "active"} />}
+      {one.data?.outcome === "nothing_found" ? <NotThere>{t("room.notThere")}</NotThere>
+        : tab !== "files" ? <Documents state={tab === "archived" ? "archived" : "active"} room={room} />
+        : !room ? <Files />
+        : r ? <RoomFiles key={r.id} unit={r.unit} room={r.id} />
+        : <><ReadNotice error={one.error} what={t("read.room")} />{one.isPending && <Waiting what={t("read.files")} />}</>}
     </div>
   );
 }
 
-function Documents({ state }: { state: "active" | "archived" }) {
+/** Which room's papers stand here. One that the list of rooms does not hold is there while it is the one shown. */
+function RoomChoice({ tab, room, name }: { tab: Tab; room: string | undefined; name: string | null | undefined }) {
+  const rooms = useQuery(q.rooms).data?.payload?.items ?? [], navigate = useNavigate();
+  if (!rooms.length && !room) return null;
+  return (
+    <Select aria-label={t("documents.whichRoom")} value={room ?? ""} onChange={(e) => void navigate({ to: "/documents", search: at(tab, e.target.value), replace: true, viewTransition: false })}>
+      <option value="">{t("documents.everyRoom")}</option>
+      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name ?? t("room.unnamed")}</option>)}
+      {room && !rooms.some((r) => r.id === room) && <option value={room}>{name ?? t("read.room")}</option>}
+    </Select>
+  );
+}
+
+function Documents({ state, room }: { state: "active" | "archived"; room: string | undefined }) {
   const text = sought.use();
   const query = useDeferredValue(text.trim());
   const navigate = useNavigate();
-  const all = useQuery(state === "archived" ? q.archived : q.documents);
+  const all = useQuery(room ? q.documentsOf(room, state) : state === "archived" ? q.archived : q.documents);
   // While somebody types, what was found stays until there is more to show. That nothing was found holds only for its own words.
-  const found = useInfiniteQuery({ ...q.documentSearch(query, state), enabled: query.length > 0, placeholderData: (before, of) => (of?.queryKey[2] === state && before?.pages.some((p) => p.payload?.items.length) ? before : undefined) });
+  const found = useInfiniteQuery({ ...q.documentSearch(query, state, room), enabled: query.length > 0, placeholderData: (before, of) => (of?.queryKey[2] === state && of.queryKey[3] === (room ?? null) && before?.pages.some((p) => p.payload?.items.length) ? before : undefined) });
   const list = query ? found : all;
   const pages = (query ? found.data?.pages : all.data && [all.data])?.map((p) => p.payload);
   const items = pages?.flatMap((p) => (p?.items ?? []).filter((d) => "title" in d)) ?? [], partly = pages?.some((p) => p?.complete === false);
@@ -52,11 +77,12 @@ function Documents({ state }: { state: "active" | "archived" }) {
           <label className="sr" htmlFor="doc-search">{t("documents.search")}</label>
           <input id="doc-search" className="input" maxLength={200} placeholder={t("documents.search")} value={text} onChange={(e) => sought.set(e.target.value)} />
         </div>
-        <SegmentedControl aria-label={t("documents.which")} value={state} onValueChange={(to) => void navigate({ to: "/documents", search: to === "archived" ? { tab: "archived" } : {}, replace: true })} items={(["active", "archived"] as const).map((value) => ({ value, label: t(`documents.${value}`) }))} />
+        <SegmentedControl aria-label={t("documents.which")} value={state} onValueChange={(to) => void navigate({ to: "/documents", search: at(to === "archived" ? to : "documents", room), replace: true })} items={(["active", "archived"] as const).map((value) => ({ value, label: t(`documents.${value}`) }))} />
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
       {list.isPending && <Waiting what={t("read.documents")} like="leaves" />}
       {pages && items.length === 0 && !partly && (query || state === "archived" ? <Nothing>{t(query ? "documents.noneFound" : "documents.noneArchived")}</Nothing>
+        : room ? <Nothing>{t("room.noDocuments")}</Nothing>
         : <First of="documents" title="documents.none"><p className="soft">{t("documents.noneBrings")}</p></First>)}
       <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
       {partly && <p className="small soft">{t("read.partly")}</p>}
@@ -83,20 +109,7 @@ function Files() {
   return (
     <Held read={useQuery(q.files)} what={t("read.files")} none={<First of="files" title="files.none"><p className="soft">{t("files.noneBrings")}</p></First>}>{({ items }) => (
       <ul className="list">
-        {items.map((f) => {
-          const { icon: Icon, name } = KIND[kindOf(f.media_type)];
-          return (
-            <li key={f.id}>
-              <Link className="li" to="/artifacts/$id" params={{ id: f.id }} viewTransition>
-                <span className="tile"><Icon className="i" aria-hidden="true" /></span>
-                <div>
-                  <b className="filename" dir="auto">{f.title}</b>
-                  <div className="small soft">{dotted([t(name), size(f.size), f.room && (f.room.name ?? t("room.unnamed")), clock(f.created_at)])}</div>
-                </div>
-              </Link>
-            </li>
-          );
-        })}
+        {items.map((f) => <FileRow key={f.id} row={madeRow(f)} room={f.room && (f.room.name ?? t("room.unnamed"))} />)}
       </ul>
     )}</Held>
   );

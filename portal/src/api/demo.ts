@@ -16,6 +16,7 @@ export const demo = {
   locationDown: store(false),
   signedIn: store(true),
   manages: store(true),
+  copies: store(true),
   answers,
 };
 

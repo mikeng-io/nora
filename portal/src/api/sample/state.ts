@@ -5,7 +5,7 @@ import { nowMs } from "../../now";
 import { demo } from "../demo";
 import type { components } from "../contract.gen";
 
-export type Topic = "threads" | "conversation" | "offers" | "drafts" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
+export type Topic = "threads" | "conversation" | "offers" | "drafts" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music" | "pictures";
 /** An event that Nora was asked for while the page was open. */
 export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; where: string; invited: string[] };
 
@@ -36,6 +36,10 @@ export const sampleState = {
   /** Not answered, so that the question can be seen. */
   recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "unanswered"; since: string | null },
   signedInAgain: false,
+  /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */
+  faces: new Map<string, number | "no">(),
+  /** The pictures they took away from what their face was learned from. */
+  unlearned: new Set<string>(),
   looks: new Map<string, components["schemas"]["LookItem"]>(),
   /** What was put away, taken away or brought back while the page was open. */
   documents: new Map<string, "active" | "archived" | "deleted">(),
@@ -48,6 +52,7 @@ let quietSince: number | null = null;
 demo.signalLost.subscribe(() => { quietSince = demo.signalLost.get() ? nowMs() : null; announce("positions"); });
 demo.locationDown.subscribe(() => announce("positions"));
 demo.manages.subscribe(() => announce("manage"));
+demo.copies.subscribe(() => announce("pictures"));
 /** Since when the sample's one lost phone has been quiet. */
 export const quiet = () => quietSince;
 

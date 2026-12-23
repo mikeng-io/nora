@@ -1,16 +1,18 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
+import type { Schemas } from "../client";
 import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
 import { approve, draftItem, draftList } from "./drafts";
-import { fileItem, files, takeFile } from "./files";
+import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
 import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { offerItem, pickOffer } from "./offers";
+import { markList, mediaItem, mediaList, referenceList, sayOfFace } from "./photos";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleComing, sampleThreads } from "./threads";
@@ -165,17 +167,24 @@ export const routes: [string, RegExp, Handler][] = [
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
     return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
   }],
-  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
+  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active", undefined, url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
+  ["GET", /^\/v1\/files\/media$/, (_m, _r, url) => { const asked = Object.fromEntries(url.searchParams) as { unit: string }; return json(mediaList({ ...asked, limit: Number(url.searchParams.get("limit") ?? 25) })); }],
+  ["GET", /^\/v1\/files\/media\/([^/]+)\/marks$/, (m) => json(markList(decodeURIComponent(m[1]!)))],
+  ["GET", /^\/v1\/files\/references$/, () => json(referenceList())],
+  ["GET", /^\/v1\/files\/media\/([^/]+)$/, (m) => json(mediaItem(decodeURIComponent(m[1]!)))],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { words: string; state: string };
-    return json(merged.documentSearch(body.words, body.state));
+    const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
+    if (body.collection === "media" && (body.words.length > 200 || !/^\s*\S+(\s+\S+){0,11}\s*$/.test(body.words))) return json({ error: "invalid_request" }, 400);
+    return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.words, body.state ?? "active", body.room));
   }],
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
-  ["GET", /^\/v1\/files\/exports$/, () => json(files())],
+  ["GET", /^\/v1\/files\/exports$/, (_m, _r, url) => json(files(url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
+  ["GET", /^\/v1\/files\/attachments$/, (_m, _r, url) => paged(attachmentList({ unit: url.searchParams.get("unit")!, room: url.searchParams.get("room"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit") ?? 25) }))],
+  ["GET", /^\/v1\/files\/attachments\/([^/]+)$/, (m) => json(attachmentItem(decodeURIComponent(m[1]!)))],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
@@ -189,7 +198,12 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
+    const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
+    if (all.kind === "name_own_face" || all.kind === "refuse_name" || all.kind === "remove_reference") {
+      const came = sayOfFace(all);
+      return json({ ...ok({ ...all, ...came, recorded_at: new Date().toISOString() }), outcome: came.outcome });
+    }
+    const { kind, ...said } = all;
     if (/_place$/.test(kind)) return json(circle.onPlace({ kind, ...said } as unknown as Parameters<typeof circle.onPlace>[0]));
     if ("subject" in said && !("unit" in said && kind !== "stop")) return json(operated(kind as "stop" | "approval" | "pick", said));
     if ("subject" in said) {
