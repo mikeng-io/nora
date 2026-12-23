@@ -14,8 +14,7 @@ from pathlib import Path
 import pytest
 
 # The server of the release, with the extension Nora's schema needs.
-SERVER = ("pgvector/pgvector@"
-          "sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782")
+SERVER = (Path(__file__).resolve().parents[1] / "postgres/image").read_text().strip()
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
 OWNER = "postgresql://nora_owner:made-up-owner@{host}:5432/nora?sslmode=require&channel_binding=require"
 SECRETS = {"KratosPassword": "k" * 16 + "Kp3" * 5, "KetoPassword": "t" * 16 + "Tp4" * 5,
