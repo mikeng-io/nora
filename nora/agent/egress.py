@@ -257,6 +257,11 @@ def _verbatim_span(candidate: str, haystacks: Iterable[str], min_span: int) -> s
     """The first `min_span` window of `candidate` that a haystack holds verbatim."""
     if len(candidate) < min_span:
         return None
+    haystacks, half = tuple(haystacks), max(1, min_span // 2)
+    # Every window holds one of these halves whole, so a text none of whose halves is held has none.
+    halves = (candidate[at:at + half] for at in range(0, len(candidate) - half + 1, half))
+    if not any(part in haystack for part in halves for haystack in haystacks):
+        return None
     for start in range(0, len(candidate) - min_span + 1):
         span = candidate[start:start + min_span]
         if any(span in haystack for haystack in haystacks):

@@ -103,7 +103,7 @@ class SmallCopy:
 class PostMedium:
     """One held medium of a post shared at `shared_at`. The original's measures, upright, are known
     once it was looked at for a small copy, whether or not one could be made. `caption` and
-    `reading` are read for one medium, never for a list."""
+    `reading` are as they are stored, and only where they were asked for."""
 
     key: MediumKey
     unit: str
@@ -128,11 +128,11 @@ class PostMedium:
 
 @dataclass(frozen=True, slots=True)
 class GalleryFilter:
-    """What a list is narrowed by; `named` is every id of the one person it must show."""
+    """What a list is narrowed by. `named` is every id of the one person it must show, and is empty
+    for somebody nobody may name: they are looked for all the same, and found nowhere."""
 
     since: datetime | None = None
     until: datetime | None = None
-    words: tuple[str, ...] = ()
     named: Collection[str] | None = None
 
 
@@ -141,6 +141,7 @@ class GalleryStore(Protocol):
 
     async def page(
         self, unit: str, chosen: GalleryFilter, *, after: GalleryPlace | None, limit: int,
+        texts: bool = False,
     ) -> tuple[tuple[PostMedium, ...], bool]:
         """At most `limit` rows after `after`, newest first, and whether that is all of them:
         posts whose poster nobody can answer for now are left out."""

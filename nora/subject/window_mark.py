@@ -32,6 +32,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.held_media import social_item_hidden
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     emission_names,
@@ -54,7 +55,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
     SOCIAL_POLL,
 )
-from nora.infra.sql.social_item_writes import SocialItemWrites, social_item_hidden
+from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import Subject
 from nora.subject.window_presence import at_clock, mark_presence_events

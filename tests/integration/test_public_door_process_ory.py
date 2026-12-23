@@ -20,7 +20,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
-from nora.domain.changes import copies_made
+from nora.domain.changes import media_changed
 from nora.domain.media import SOCIAL_MEDIA_SOURCE
 from nora.infra.sql import engine as engine_module
 from nora.infra.sql.changes import LISTENER_NAME, publish
@@ -241,7 +241,7 @@ async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_
             async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
                 async with engine.begin() as conn:
                     await _post(conn, world.person)
-                    await publish(conn, copies_made(UNIT))
+                    await publish(conn, media_changed(UNIT))
                 async with asyncio.timeout(15):
                     while b'"collection":"media"' not in await stream.content.readline():
                         pass

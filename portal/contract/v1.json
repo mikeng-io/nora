@@ -1668,7 +1668,16 @@
       "title": "Caption"
      },
      "full": {
-      "$ref": "#/components/schemas/MediaFile"
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaFile"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when it is of a type a browser is not sent, such as HEIC."
      },
      "height": {
       "anyOf": [
@@ -1769,8 +1778,7 @@
      "kind",
      "shared_at",
      "source",
-     "people",
-     "full"
+     "people"
     ],
     "title": "MediaDetail",
     "type": "object"
@@ -4820,6 +4828,7 @@
      "collection": {
       "enum": [
        "documents",
+       "media",
        "revisions"
       ],
       "type": "string"
@@ -6623,6 +6632,7 @@
        }
       ],
       "default": null,
+      "description": "The earliest time it was posted; that time itself is included.",
       "title": "Since"
      },
      "unit": {
@@ -6642,6 +6652,7 @@
        }
       ],
       "default": null,
+      "description": "The time before which it was posted; that time itself is not included.",
       "title": "Until"
      },
      "words": {
@@ -9607,6 +9618,7 @@
         }
        ],
        "default": null,
+       "description": "The earliest time it was posted; that time itself is included.",
        "title": "Since"
       }
      },
@@ -9625,6 +9637,7 @@
         }
        ],
        "default": null,
+       "description": "The time before which it was posted; that time itself is not included.",
        "title": "Until"
       }
      },
@@ -10158,7 +10171,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "oneOf": [
+         "anyOf": [
           {
            "$ref": "#/components/schemas/documents.list"
           },
@@ -10231,7 +10244,7 @@
         "schema": {
          "anyOf": [
           {
-           "oneOf": [
+           "anyOf": [
             {
              "$ref": "#/components/schemas/documents.list"
             },

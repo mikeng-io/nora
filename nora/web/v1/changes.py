@@ -25,6 +25,7 @@ from nora.domain.changes import (
     ChangeFeed,
     ChangeKind,
     ChangeView,
+    SharedAudience,
     feed_of,
 )
 
@@ -324,14 +325,18 @@ class ChangeStream:
     async def _views(self, feeds: Iterable[ChangeFeed]) -> Views | None:
         """Each feed's view, None if any is unanswered; a feed with no rule shows none."""
         views: dict[ChangeFeed, ChangeView] = {}
+        asked: dict[int, ChangeView] = {}
         for feed in set(feeds):
             audience = self.hub.audiences.get(feed)
             if audience is None:
                 continue
-            view = await audience.reach(self.person_id)
+            shared = audience if isinstance(audience, SharedAudience) else None
+            source = audience if shared is None else shared.source
+            view = asked.get(id(source)) or await source.reach(self.person_id)
             if view is None:
                 return None
-            views[feed] = view
+            asked[id(source)] = view
+            views[feed] = view if shared is None else shared.seen_as(view)
         return views
 
     async def _session_and_views(self) -> Views | None:

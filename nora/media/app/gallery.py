@@ -4,6 +4,7 @@ like what does not exist. Nothing here logs a hash, a name, a caption or a word 
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
@@ -40,6 +41,10 @@ _ORDER = "shared_at desc,id"
 #: What a browser may be handed as the picture or video it is.
 SERVED_TYPES = ("image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4")
 
+#: How many media one page of a search looks through, and how many before others get their turn.
+_LOOKED_THROUGH = 300
+_AT_ONCE = 25
+
 
 class Named(Protocol):
     """Somebody who may be named now."""
@@ -67,6 +72,9 @@ class Seen(Protocol[T_co]):
     def posts(self) -> Mapping[str, SeenPost]: ...
 
     @property
+    def named(self) -> bool: ...
+
+    @property
     def complete(self) -> bool: ...
 
 
@@ -79,6 +87,7 @@ class PostAuthority(Protocol):
     async def read(
         self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],
         posters: Callable[[T], Mapping[str, str]],
+        *, naming: bool = True,
     ) -> Seen[T] | None: ...
 
 
@@ -148,37 +157,66 @@ class GalleryReads:
         person: str | None = None, since: datetime | None = None,
         until: datetime | None = None, words: str = "",
     ) -> Read[Page[ShownMedium]]:
-        """The unit's media, newest first; `person` keeps those that name them now, so somebody
-        who is off answers like somebody who is in none."""
+        """The unit's media, newest first. `person` keeps those that name them now, and `words`
+        those whose released texts hold every one: such a page looks through a bounded number and
+        may be short, or empty, with a cursor."""
+        # Somebody who is off takes the same path as somebody in no picture, so that neither an
+        # outage nor the time it takes tells them apart.
         after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
+        wanted = tuple(word.casefold() for word in words.split())
+        most = _LOOKED_THROUGH if wanted else limit
         named: tuple[str, ...] | None = None
-        every = True
+        every = more = True
+        passed: PostMedium | None = None  # Looked at last and not found.
 
         async def _rows() -> tuple[PostMedium, ...]:
-            nonlocal named, every
+            """What may go on the page; the next page follows the last."""
+            nonlocal named, every, more, passed
             if person is not None:
                 named = await self._posts.nameable_ids(unit, person)
-                if not named:
-                    return ()
-            chosen = GalleryFilter(since, until, tuple(words.split()), named)
-            rows, every = await self._store.page(unit, chosen, after=after, limit=limit + 1)
-            return rows
+            rows, every = await self._store.page(
+                unit, GalleryFilter(since, until, named), after=after, limit=most + 1,
+                texts=bool(wanted))
+            looked, more = rows[:most], len(rows) > most
+            if not wanted:
+                return looked
+            found = []
+            for at, row in enumerate(looked):
+                if self._says(row, wanted):
+                    found.append(row)
+                    if len(found) == limit:
+                        more = more or at + 1 < len(looked)
+                        return tuple(found)
+                if at % _AT_ONCE == _AT_ONCE - 1:
+                    await asyncio.sleep(0)  # Others are answered meanwhile.
+            if more and looked[-1] not in found:
+                passed = looked[-1]
+                found.append(passed)
+            return tuple(found)
 
         async def _work() -> tuple[Page[ShownMedium], bool]:
             seen = await self._posts.read(viewer, unit, _rows, _posters)
             if seen is None:
                 raise _NotVisible
-            rows, more = seen.loaded[:limit], len(seen.loaded) > limit
-            items = tuple(shown for row in rows if (shown := self._shown(seen, row)) is not None
-                          and (named is None or any(p.id in named for p in shown.people)))
-            # The cursor names the last row, and may only name one this answer releases.
-            if more and (not items or items[-1].medium is not rows[-1]):
+            if named is not None and not seen.named:
                 raise _Unsettled
+            rows = seen.loaded
+            # The cursor names the last row, and may only name one this answer releases.
+            if more and rows[-1].graph_id not in seen.posts:
+                raise _Unsettled
+            items = tuple(shown for row in rows if (shown := self._shown(seen, row)) is not None
+                          and row is not passed
+                          and (named is None or any(p.id in named for p in shown.people)))
             last = GalleryPlace(unit, rows[-1].shared_at, rows[-1].key).encode() if more else None
             complete = every and seen.complete
             return Page(items=items, order=_ORDER, next_cursor=last, complete=complete), complete
 
         return await self._answer(_MEDIA_SOURCE, _work)
+
+    def _says(self, row: PostMedium, words: Collection[str]) -> bool:
+        """Whether every word is in the texts exactly as `get_medium` releases them."""
+        said = " ".join(filter(None, map(self._text, (row.caption, row.reading)))).casefold()
+        return all(word in said for word in words)
 
     def _shown(self, seen: Seen[T], row: PostMedium, *, texts: bool = False) -> ShownMedium | None:
         post = seen.posts.get(row.graph_id)
@@ -244,8 +282,9 @@ class GalleryReads:
                     return ()
                 return ((now, blob),)
 
-            seen = await self._posts.read(
-                viewer, asked.unit, _open, lambda found: _posters([row for row, _ in found]))
+            seen = await self._posts.read(  # Bytes need nobody's name.
+                viewer, asked.unit, _open, lambda found: _posters([row for row, _ in found]),
+                naming=False)
             if seen is None or not seen.loaded or not seen.posts:
                 raise _NotVisible
             ((_, blob),) = seen.loaded

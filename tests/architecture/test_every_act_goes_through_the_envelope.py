@@ -334,6 +334,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
+ # Notices in Nora's own change feed, on the writer's transaction.
+ 'infra/sql/gallery_notices.py': {'tell_media publish': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.
  'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1,
@@ -389,12 +391,12 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
- # Notices in Nora's own change feed, on the writer's transaction.
- 'media/adapters/gallery_notices.py': {'tell_copies_made publish': 1,
-                                       'tell_names_lost publish': 1},
  # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
  'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
                                         'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
+ # Decodes one picture or video apart; it writes only its answer.
+ 'media/adapters/small_copy_maker.py': {'_answer_of asyncio.create_subprocess_exec': 1},
+ 'media/adapters/small_copy_process.py': {'_tool subprocess.run': 1},
  'media/app/small_copies.py': {'SmallCopies._delete self._blobs.delete': 1,
                                'SmallCopies._make self._blobs.put': 1},
  'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},

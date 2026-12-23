@@ -13,6 +13,9 @@ LONG_SIDE = 640
 MOST_PICTURE_BYTES = 32 * 1024 * 1024
 MOST_VIDEO_BYTES = 100 * 1024 * 1024
 MOST_PIXELS = 40_000_000
+#: What making one copy may take before it is stopped, in seconds and in bytes of memory.
+MAKE_SECONDS = 30.0
+MOST_MEMORY = 1024 * 1024 * 1024
 #: Tries that may fail for a passing reason before an original is given up on.
 MOST_ATTEMPTS = 3
 
@@ -64,13 +67,14 @@ class CannotBeMadeError(Exception):
         self.size = size
 
 
-class MakersBusyError(Exception):
-    """No maker is free; it says nothing about the original."""
+class MakingFailedError(Exception):
+    """It ran out of memory, or its decoder failed: another try may go better."""
 
 
 class SmallCopyMaker(Protocol):
     async def make(self, data: bytes, *, video: bool) -> MadeCopy:
-        """Raises `CannotBeMadeError` or `MakersBusyError`; anything else may pass."""
+        """Raises `CannotBeMadeError`, or anything else when another try may go better. Cancelled,
+        it stops at once whatever it runs."""
         ...
 
 
@@ -88,6 +92,10 @@ class SmallCopyStore(Protocol):
     async def keep(self, copies: Mapping[str, str]) -> None:
         """The bytes of these are stored (original to copy), so they may be shown; whoever may
         see one is told once for all of them."""
+        ...
+
+    async def rest(self, original: str) -> None:
+        """Leave it alone for a while, counting nothing against it."""
         ...
 
     async def failed(

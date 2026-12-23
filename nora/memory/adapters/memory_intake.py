@@ -10,9 +10,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import media_lost
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, content_digest, dependent_claims
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -24,9 +26,11 @@ from nora.infra.sql.schema import (
     MESSAGE_EDIT,
     MESSAGES,
     METADATA,
+    SOCIAL_ITEM,
 )
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.adapters.sightings import tell_names_lost
 from nora.memory.adapters.subject_claims import ClaimRows, actionable_claims
 from nora.memory.domain.operations import (
     MemoryCommitUncertainError,
@@ -218,6 +222,7 @@ class SqlMemoryIntake:
             conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,), linked=linked,
         )
         graph_id: str = planes["graph_id"]
+        await self._tell_gallery(conn, unit, targets)
         await conn.execute(sa.update(CLAIM).where(
             CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
             sa.any_(CLAIM.c.identities) == author,
@@ -248,6 +253,17 @@ class SqlMemoryIntake:
             conn, unit=unit, targets=(*targets, *touches), at=at,
         )
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
+
+    @staticmethod
+    async def _tell_gallery(conn: AsyncConnection, unit: str, targets: tuple[str, ...]) -> None:
+        """Forgetting takes a post, a name, or the picture a forgotten message carried."""
+        here, wanted = SOCIAL_ITEM.c.unit == unit, text_array(targets)
+        await tell_media(conn, media_lost, here, SOCIAL_ITEM.c.graph_id == sa.any_(wanted))
+        await tell_names_lost(conn, here, CLAIM.c.id == sa.any_(wanted))
+        carried = tuple(await conn.scalars(
+            sa.select(sa.func.nora_forgotten_message_media(unit, wanted))))
+        if carried:
+            await tell_media(conn, media_lost, here, holds_any(text_array(carried)))
 
     @staticmethod
     async def _lock_exchange_sources(
@@ -294,6 +310,7 @@ class SqlMemoryIntake:
             **planes, author=author, claim_id=claim_id,
         ))
         dispute_id: str = planes["graph_id"]
+        await tell_names_lost(conn, CLAIM.c.unit == unit, CLAIM.c.id == claim_id)
         if claim["state"] not in {"hidden", "tombstoned"}:
             await conn.execute(sa.update(CLAIM).where(
                 CLAIM.c.id == claim_id, CLAIM.c.unit == unit,

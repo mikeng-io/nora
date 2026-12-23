@@ -10,14 +10,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.graph_revocations import graph_visible, visible_media
-from nora.infra.sql.schema import (
-    BLOB_TOMBSTONE,
-    MEDIA_OBJECTS,
-    SOCIAL_ITEM,
-    SOCIAL_PERCEPTION,
-)
-from nora.infra.sql.social_item_writes import social_item_hidden
+from nora.infra.sql.held_media import held_media, readable
+from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
 
 _I = SOCIAL_ITEM.c
@@ -44,36 +38,6 @@ async def who_is_off(social_off: SocialOff, posters: Collection[str]) -> tuple[s
             log.warning("held items: a poster's choice was not read: %s", type(exc).__name__)
             unknown.add(poster)
     return off, unknown
-
-
-def readable(opted_out: Collection[str]) -> list[sa.ColumnElement[bool]]:
-    """What a unit's copy must be for anyone there to read it."""
-    return [
-        _I.unit.is_not(None), _I.graph_id.is_not(None), _I.state == "live",
-        graph_visible(SOCIAL_ITEM), ~social_item_hidden(_I.network, _I.item_id),
-        _I.person.not_in(sorted(opted_out)),
-    ]
-
-
-def held_media(
-    opted_out: Collection[str], *which: sa.ColumnElement[bool],
-) -> sa.Subquery:
-    """One row per held medium of each readable copy that `which` selects, in the item's own
-    order."""
-    kept = sa.func.unnest(sa.func.string_to_array(_I.media_ref, ",")).table_valued(
-        sa.column("sha256", sa.Text), with_ordinality="position",
-    ).render_derived()
-    t = BLOB_TOMBSTONE.c
-    gone = sa.exists().where(t.sha256 == kept.c.sha256, t.deleted_at > _I.recorded_at)
-    return sa.select(
-        _I.id, _I.network, _I.item_id, _I.person, _I.taken_at, _I.unit, _I.graph_id,
-        _I.recorded_at, kept.c.sha256, kept.c.position, MEDIA_OBJECTS.c.media_type,
-        MEDIA_OBJECTS.c.size,
-    ).select_from(SOCIAL_ITEM.join(kept, sa.true()).join(
-        MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == kept.c.sha256,
-    )).where(
-        *readable(opted_out), *which, ~gone, visible_media(kept.c.sha256, unit=_I.unit),
-    ).subquery()
 
 
 class SqlHeldItems:
