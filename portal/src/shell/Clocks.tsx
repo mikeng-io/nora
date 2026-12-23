@@ -9,9 +9,9 @@ import { setZone, zone } from "../zone";
 /** Hands every page once more what it read, so that it tells its times anew where it stands: drawn from nothing, the map and the graph would begin again. */
 function tellAnew(client: QueryClient) {
   for (const read of client.getQueryCache().getAll()) {
-    const data = read.state.data as object | undefined;
+    const data = read.state.data as unknown;
     // An answer, or the pages of one. What the graph holds is no answer but the thing itself, and follows the zone by itself.
-    if (data && ("payload" in data || "pages" in data)) read.setState({ data: { ...data } });
+    if (typeof data === "object" && data && ("payload" in data || "pages" in data)) read.setState({ data: { ...data } });
   }
 }
 

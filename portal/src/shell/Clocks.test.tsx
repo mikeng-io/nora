@@ -70,6 +70,16 @@ test("a device whose clock shows the same time is told nothing, though its zone 
   expect([line(), zone.get()]).toEqual([null, "Asia/Hong_Kong"]);
 });
 
+test("a read that holds no answer, only yes or no, is passed over, and those after it are told anew", async () => {
+  const tell = away("Europe/London"), client = newCache(), held = { payload: { items: [] } };
+  client.setQueryData(["file-bytes", "a"], true);
+  client.setQueryData(["after"], held);
+  await act(async () => { (root = createRoot(box)).render(<QueryClientProvider client={client}><Clocks /></QueryClientProvider>); });
+  await tell("Asia/Hong_Kong");
+  expect([line(), client.getQueryData(["file-bytes", "a"])]).toEqual(["Shown in Hong Kong Standard Time", true]);
+  expect(client.getQueryData(["after"])).not.toBe(held);
+});
+
 test.each([["cannot say", null], ["names a zone that this browser does not know", "Nowhere/Known"]])("when Nora %s the device's own clock is shown, and nothing is claimed", async (_, named) => {
   const tell = away("America/New_York");
   await draw(<Clocks />);
