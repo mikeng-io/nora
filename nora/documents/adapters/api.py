@@ -66,6 +66,10 @@ ItemT = TypeVar("ItemT")
 _PORTAL_WRITER = "portal:"
 _MAX_REVISION = 2**31 - 1
 
+_RoomId = Annotated[str, Field(min_length=1, max_length=128, description=(
+    "Only this room's, by its id as `GET /v1/management/rooms` gives it."))]
+
+
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -76,6 +80,7 @@ class DocumentListParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: ListedState = "active"
+    room: _RoomId | None = None
 
 
 class DocumentQueryParams(BaseModel):
@@ -85,6 +90,7 @@ class DocumentQueryParams(BaseModel):
 
     words: Annotated[str, Field(min_length=1, max_length=DOCUMENT_QUERY_MAX)]
     state: ListedState = "active"
+    room: _RoomId | None = None
 
     @field_validator("words")
     @classmethod
@@ -250,6 +256,7 @@ def documents_route(
         result = await reads.list_documents(
             _viewer_id(request),
             state=params.state,
+            room=params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
@@ -262,6 +269,7 @@ def documents_route(
             _viewer_id(request),
             state=request.params.state,
             query=request.params.words,
+            room=request.params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )

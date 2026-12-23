@@ -37,6 +37,7 @@ class TranscriptRows(Protocol):
 
     async def direct_lines(
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+        portal: bool | None = True,
     ) -> tuple[RecordHit, ...]: ...
 
     async def direct_line(

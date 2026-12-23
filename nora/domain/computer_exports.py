@@ -31,6 +31,7 @@ __all__ = [
     "SharedPage",
     "download_name",
     "export_ref",
+    "file_names",
     "is_artifact_id",
     "is_inline",
     "mint_artifact_id",
@@ -85,8 +86,11 @@ _INLINE_PREFIXES = ("audio/", "video/")
 
 #: What a download file name may hold: anything else becomes `_`.
 _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+#: What no name holds, in any script; what is unprintable is dropped as well.
+_BREAKS_A_NAME = re.compile(r"[/\\\\\"']+")
 _NAME_CHARS = 120
-_SUFFIX_CHARS = 16
+#: A file's type at the end of its name; any other text after a dot belongs to the name.
+_ENDING = re.compile(r"\.[A-Za-z0-9]{1,16}\Z")
 
 
 def is_inline(media_type: str) -> bool:
@@ -272,20 +276,25 @@ def export_ref(export: ComputerExport) -> str:
 
 
 def download_name(export: ComputerExport) -> str:
-    """A plain ASCII file name for `export`: its title with anything but letters, digits,
-    `.`, `_` and `-` replaced, plus the workspace file's suffix when the title lacks it.
-    Never empty, never a path, never a quote."""
-    suffix = ""
-    base = export.path.rsplit("/", 1)[-1]
-    if "." in base.lstrip("."):
-        suffix = "." + base.rsplit(".", 1)[-1]
-    name = _UNSAFE_NAME.sub("_", export.title).strip("._-")[:_NAME_CHARS] or "file"
+    """The plain one of `file_names` for `export`: its title, with the workspace file's suffix."""
+    return file_names(export.title, export.path)[0]
+
+
+def file_names(title: str, path: str) -> tuple[str, str]:
+    """The two names a download is saved under, each with the suffix of the file at `path`: a
+    plain ASCII one, and `title` in its own script. Neither is empty or only a suffix, and none
+    holds a slash, a quote, a control character or one that changes the direction of text."""
+    base = path.rsplit("/", 1)[-1]
+    ending = _ENDING.search(base.lstrip("."))
+    suffix = ending[0] if ending else ""
+    if suffix and title.lower().endswith(suffix.lower()):
+        title, suffix = title[:-len(suffix)], title[-len(suffix):]
     # Capped too: the portal repeats a name of at most 160 characters, and falls
     # back to "file" (losing the suffix) past that.
-    safe_suffix = _UNSAFE_NAME.sub("_", suffix)[:_SUFFIX_CHARS]
-    if safe_suffix and not name.lower().endswith(safe_suffix.lower()):
-        name += safe_suffix
-    return name
+    plain = _UNSAFE_NAME.sub("_", title).strip("._-")[:_NAME_CHARS] or "file"
+    shown = "".join(c for c in _BREAKS_A_NAME.sub("_", title) if c.isprintable())
+    own = shown.strip(" ._")[:_NAME_CHARS] or plain
+    return plain + suffix, own + suffix
 
 
 def normalise_export(export: ComputerExport) -> ComputerExport:

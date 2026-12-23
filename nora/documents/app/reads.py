@@ -212,6 +212,18 @@ class DocumentReads:
             raise _Unsettled
         return result
 
+    def _in(self, rooms: frozenset[RoomKey], room: str | None) -> frozenset[RoomKey] | None:
+        """Those of `rooms` whose opaque id is `room`, or None when none is named."""
+        if room is None:
+            return None
+        if self._primary_room is None:
+            raise _Unsettled
+        chosen = frozenset(
+            key for key in rooms if NamedRoom.of(key, None, self._primary_room).id == room)
+        if not chosen:
+            raise _NotVisible
+        return chosen
+
     async def _answer(self, source: str, work: Callable[[], Awaitable[T]]) -> Read[T]:
         """Run one read and answer it: anything that could not be settled is `unavailable`."""
         observed_at = self._clock()
@@ -321,6 +333,7 @@ class DocumentReads:
         *,
         state: ListedState = "active",
         query: str = "",
+        room: str | None = None,
         cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[Shown[DocumentSummary]]]:
@@ -330,12 +343,13 @@ class DocumentReads:
             rooms_before = await self._rooms(viewer)
             sliced = await self._store.page_visible(
                 person_id=viewer, rooms=rooms_before, limit=limit,
-                after=after, state=state, query=query,
+                after=after, state=state, query=query, within=self._in(rooms_before, room),
             )
             creators = await self._visible_creators(
                 viewer, rooms_before, {item.created_by for item in sliced.items},
             )
             rooms = await self._rooms(viewer)
+            self._in(rooms, room)  # Lost meanwhile, it is nothing found.
             kept = tuple(item for item in sliced.items if may_read(item, viewer, rooms))
             # The cursor names the page's last row; it may only name a row this answer releases.
             ends_kept = bool(kept) and sliced.next is not None and (

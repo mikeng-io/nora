@@ -317,6 +317,7 @@
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |
 | seed | counterfactual initial state written only through production store writers |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | semantic clock | the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
 | service | a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity |  | [design/api/callers.md](design/api/callers.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |

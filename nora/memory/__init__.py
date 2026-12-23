@@ -201,6 +201,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".app.skills_shown", __name__), name)
     if name == "HoldingChangeAudience":
         return getattr(import_module(".app.holding_notices", __name__), name)
+    if name == "ReleaseGuard":
+        return getattr(import_module(".app.api_reads", __name__), name)
     if name in ("MemberPosts", "posts_view"):
         return getattr(import_module(".app.member_posts", __name__), name)
     if name == "intake_operations_route":

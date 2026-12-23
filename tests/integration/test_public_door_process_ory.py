@@ -24,7 +24,7 @@ from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupErr
 from nora.domain.changes import media_changed
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
-from nora.domain.media import SOCIAL_MEDIA_SOURCE
+from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaBlob, media_json
 from nora.infra.ory import KratosClient, KratosProviderClient
 from nora.infra.sql import engine as engine_module
 from nora.infra.sql.changes import LISTENER_NAME, publish
@@ -32,12 +32,13 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
-from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from tests.builders import override_config
 from tests.integration.managed_ory import _docker, hydra_service
 from tests.integration.public_door_world import (
     POLICY,
+    ROOM,
     UNIT,
     door_config,
     door_world,
@@ -229,6 +230,44 @@ async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_
     assert (marks["outcome"], marks["payload"]["items"], marks["payload"]["complete"]) == (
         "ok", [], False)
     assert (references["outcome"], references["payload"]["items"]) == ("ok", [])
+
+
+async def test_the_door_shows_a_room_the_files_sent_in_it(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        engine, at = create_sql_engine(clean_pg_url), datetime.now(UTC)
+        item = "item:" + "a" * 64  # As a message is registered.
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id=item, unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(MESSAGES).values(
+                    graph_id=item, unit=UNIT, platform=ROOM[0], conversation_id=ROOM[1],
+                    conversation_type="group", origin_room=f"{ROOM[0]}:{ROOM[1]}",
+                    sender_id="generated-sender", person_id=world.person,
+                    ts=int(at.timestamp() * 1000), occurred_at=at, asserted_at=at, valid_from=at,
+                    body="[document]", raw_json="{}", media_json=media_json(
+                        (MediaBlob("d" * 64, "application/pdf", 9, "plan.pdf"),))))
+        finally:
+            await engine.dispose()
+        _, rooms = await world.get("/v1/management/rooms", headers=world.headers)
+        [room] = rooms["payload"]["items"]
+        status, body = await world.get(
+            f"/v1/files/attachments?unit={UNIT}&room={room['id']}", headers=world.headers)
+        for shown in body["payload"]["items"]:
+            _, alone = await world.get(
+                f"/v1/files/attachments/{shown['id']}", headers=world.headers)
+            assert alone["payload"] == shown
+        for path in ("documents", "exports"):
+            one = await world.get(f"/v1/files/{path}?room={room['id']}", headers=world.headers)
+            assert (one[0], one[1]["outcome"]) == (200, "ok"), one
+    assert (status, body["outcome"]) == (200, "ok"), body
+    assert body["payload"]["complete"]
+    [file] = body["payload"]["items"]
+    assert (file["name"], file["sent_by"]) == (
+        "plan.pdf", {"id": world.person, "name": "Door Person"})
+    assert file["source"]["room"] == {"id": room["id"], "name": room["name"]}
 
 
 async def test_a_schema_ahead_of_the_door_is_ready_and_said_once(
