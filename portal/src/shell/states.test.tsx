@@ -131,7 +131,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
   {
     page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,
-    whole: { late: [["The conversation"], ["The options"]], nothing: ["Write to Nora as you would to anybody."], unread: ["The conversation"] },
+    whole: { late: [["The conversation"], ["This", "The options", "The map", "This"]], nothing: ["Write to Nora as you would to anybody."], unread: ["The conversation"] },
     parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This"] },
   },
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
