@@ -510,6 +510,8 @@ export const en = {
   "music.noSong": "That song cannot be played. Choose another.",
   "music.removedOne": "{title} is removed",
   "music.skipped": "Skipped",
+  "music.waiting": "Waiting for Nora",
+  "music.listWaits": "Nora has not answered yet. The list moves on when she does.",
   "music.older": "Show older",
   "music.onOwn": "Playing on your other device",
   "music.on": "Playing on a device of {name}'s",

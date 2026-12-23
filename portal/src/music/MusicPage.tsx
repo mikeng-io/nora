@@ -18,7 +18,7 @@ import { Finder, NEXT, SEARCH, type AddSong } from "./Finder";
 import { carry, useSettle } from "./motion";
 import { usePresses } from "./presses";
 import { By, Cover, length, noted } from "./Song";
-import { before, here, local, playHere, position, press as pressHere, refused, skip, stopHere, tell } from "./speaker";
+import { before, here, local, passing, playHere, position, press as pressHere, refused, skip, stopHere, tell } from "./speaker";
 
 const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.player.quiet;
 
@@ -89,13 +89,16 @@ function Group({ unit }: { unit: string }) {
 /** What plays, how far it is, and where the sound comes out. */
 function Deck({ music: list, told, say, reread }: { music: Music; told: number; say: (words: string) => void; reread: () => void }) {
   const mine = here.use() === list.unit;
-  const own = local.use(), no = refused.use();
+  const own = local.use(), no = refused.use(), passed = passing.use();
   const { press, busy, failure } = usePresses(reread);
   // What a remote has asked for and not yet been answered: the key shows it at once.
   const [asked, setAsked] = useState<boolean>();
   // On the device that plays, what sounds is what is shown, ahead of Nora's list.
   const now = mine ? own && { song: own.entry, paused: own.paused } : list.now;
   const paused = asked ?? now?.paused;
+  // Silent here while Nora has not answered: her list has not moved, so it cannot be said that nothing is left.
+  const waiting = mine && !own && !!passed;
+  const notDone = mine && no?.unit === list.unit && no.entry === list.now?.song.id && no.paused === list.now?.paused;
   const on = mine ? !!own && !own.paused : playing(list);
   const song = now?.song.song;
   const read = useQuery({ ...music.loudness(song ?? ""), enabled: !!song }).data;
@@ -117,7 +120,7 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
     void press("toggle", () => tell(list.unit, { id: crypto.randomUUID(), kind: paused ? "resume" : "pause", playing: null })).then(() => setAsked(undefined));
   };
   const goOn = (entry: string) => {
-    if (mine) { skip(); return say(t("music.skipped")); }
+    if (mine) return void (skip() && say(t("music.skipped")));
     void press(`skip:${entry}`, async () => {
       const done = await tell(list.unit, { id: crypto.randomUUID(), kind: "go_past", entry });
       if (done.outcome === "complete") say(t("music.skipped"));
@@ -136,22 +139,23 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
           <p className="mus-whose"><By song={now.song} /></p>
         </div>
       ) : (
-        <div className="mus-song"><h2>{t("music.nothing")}</h2><p className="soft">{t(alone ? "music.nothingLine" : "music.nothingStarts")}</p></div>
+        <div className="mus-song"><h2>{t(waiting ? "music.waiting" : "music.nothing")}</h2><p className="soft">{t(waiting ? "music.listWaits" : alone ? "music.nothingLine" : "music.nothingStarts")}</p></div>
       )}
       {now && <Along at={at} of={now.song.seconds} levels={loud?.levels} />}
       <div className="mus-keys">
         {alone ? (
           <button className="b pri" onClick={play} aria-busy={busy("here")}><Volume2 className="i" aria-hidden="true" />{t("music.here")}</button>
         ) : !now ? (
-          <button className="b pri" onClick={() => document.getElementById(SEARCH)?.focus()}><Plus className="i" aria-hidden="true" />{t("music.add")}</button>
+          !waiting && <button className="b pri" onClick={() => document.getElementById(SEARCH)?.focus()}><Plus className="i" aria-hidden="true" />{t("music.add")}</button>
         ) : (
           <button className="mus-play" onClick={toggle} aria-label={t(paused ? "music.resume" : "music.pause")}>
             {paused ? <Play className="i" aria-hidden="true" /> : <Pause className="i" aria-hidden="true" />}
           </button>
         )}
-        {now && <button className="ib" onClick={() => goOn(now.song.id)} aria-disabled={busy(`skip:${now.song.id}`)} aria-label={t("music.skip")} title={t("music.skip")}><SkipForward className="i" aria-hidden="true" /></button>}
+        {now && <button className="ib" onClick={() => goOn(now.song.id)} aria-disabled={mine ? !!passed : busy(`skip:${now.song.id}`)} aria-label={t("music.skip")} title={t("music.skip")}><SkipForward className="i" aria-hidden="true" /></button>}
       </div>
-      {no ? <p className="small danger" role="alert">{t("act.refused")}</p> : failure}
+      {notDone ? <p className="small danger" role="alert">{t("act.refused")}</p> : failure}
+      {mine && now && passed === "unanswered" && <p className="small soft" role="status">{t("music.listWaits")}</p>}
       <Where music={list} mine={mine} getting={getting} play={play} />
     </>
   );

@@ -174,7 +174,7 @@ p.danger { color: var(--bad); }
 .mus-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin-top: 16px; min-height: 44px; max-width: 44ch; }
 .mus-where svg.i { width: 17px; height: 17px; color: var(--copper-t); }
 /* What was not done is said in the part where it was pressed, and what is being done shows on what was pressed. */
-.mus-now > .danger { margin-top: 12px; }
+.mus-now > .danger, .mus-now > .soft[role=status] { margin-top: 12px; }
 .mus-list .danger { margin-bottom: 8px; }
 .mus-keys [aria-busy=true], .mus-keys [aria-disabled=true], .shelf [aria-busy=true], .strung .going { opacity: .45; }
 .mus-older { margin-top: 20px; }

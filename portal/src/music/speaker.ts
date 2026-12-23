@@ -10,12 +10,17 @@ export const here = store<string | null>(null);
 /** This page of this device, for as long as it is open. */
 export const device = crypto.randomUUID();
 const PLAYED = "nora/played-here";
-/** The page that last played in this tab before it was loaded again. */
-export const before = attempt(() => sessionStorage.getItem(PLAYED), null);
+/** The page that last played in this tab, if this one is it loaded again. A copied tab takes the note with it, and is not. */
+export const before = attempt(() => ((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).type === "reload" ? sessionStorage.getItem(PLAYED) : null), null);
 /** What sounds on this device, or is held in a pause here. It is ahead of Nora's list until she has answered. */
 export const local = store<{ entry: Entry; paused: boolean } | null>(null);
-/** Nora refused what was done here, until the next press. */
-export const refused = store(false);
+/** What was done here and Nora refused, with how her list then stood: it is said only while that still stands. */
+export const refused = store<{ unit: string; entry: string | undefined; paused: boolean | undefined } | null>(null);
+/** A song this device went past and Nora has not answered for: `unanswered` once she was asked in vain. */
+export const passing = store<"told" | "unanswered" | null>(null);
+/** Two presses of Skip this close together are one. */
+const ONCE = 500;
+let skipped = 0;
 
 const EVERY = 2_000;
 /** For how many seconds of a song that comes slowly the next one waits. */
@@ -67,6 +72,8 @@ export const position = () => (audio && playing ? audio.currentTime : 0);
 /** Asks for a change, and does here what the answer says. */
 export async function tell(unit: string, d: Do) {
   const answer = await change(unit, d);
+  // Something was done since, so what was refused before is no longer what to say.
+  if (answer.outcome === "complete" && d.kind !== "report") refused.set(null);
   if (answer.list) { told(answer.list); follow(answer.list); }
   // The group's music is no longer theirs.
   else if (answer.outcome !== "unavailable" && here.get() === unit) quiet();
@@ -75,18 +82,26 @@ export async function tell(unit: string, d: Do) {
 /** Nobody is there to be told that an answer never came. That they are signed out has to be asked. */
 const lost = (e: unknown) => { if (e instanceof SignedOut) askAgain(); return null; };
 
+function owes(vain = false) {
+  passing.set(!owed.some((d) => d.kind === "go_past") ? null : vain || passing.get() === "unanswered" ? "unanswered" : "told");
+}
+
 /** Tells what this device did by itself, again and again until Nora has answered. */
 async function owe(d?: Do) {
   if (d) owed.push(d);
+  owes();
   if (telling) return;
   telling = true;
   for (let first = owed[0], unit = here.get(); first && unit; first = owed[0], unit = here.get()) {
     const answer = await change(unit, first).catch(lost);
-    if (!answer || answer.outcome === "unavailable" || owed[0] !== first) break;
-    // Her list says how things stand, and following it takes the sound back there.
-    if (answer.outcome !== "complete") refused.set(true);
+    if (!answer || answer.outcome === "unavailable") { owes(true); break; }
+    if (owed[0] !== first) break;
+    // Without a list the group's music is no longer theirs, and there is nothing to say it of.
     if (!answer.list) { quiet(); break; }
+    // Her list says how things stand, and following it takes the sound back there.
+    if (answer.outcome !== "complete") refused.set({ unit, entry: answer.list.now?.song.id, paused: answer.list.now?.paused });
     owed.shift();
+    owes();
     told(answer.list);
     follow(answer.list);
   }
@@ -129,14 +144,18 @@ function tellPaused(paused: boolean) {
 /** A press on this device: the sound follows it at once. Also where no sound comes, so that no event of it would tell. */
 export function press(paused: boolean) {
   if (!here.get() || !playing) return;
-  refused.set(false);
+  refused.set(null);
   tellPaused(paused);
   if (paused) audio!.pause();
   else sound();
 }
-export function skip() {
-  refused.set(false);
+/** One press too many passes over somebody's song: none counts while the last waits for Nora, nor as a double press. */
+export function skip(): boolean {
+  if (passing.get() || Date.now() - skipped < ONCE) return false;
+  skipped = Date.now();
+  refused.set(null);
   onward();
+  return true;
 }
 
 async function listen(song: string) {
@@ -264,6 +283,8 @@ function quiet() {
   playing = after = null;
   show();
   owed = [];
+  owes();
+  skipped = 0;
   clearInterval(timer);
   for (const a of [audio, spare]) if (a) { a.pause(); a.removeAttribute("src"); a.load(); }
   drop(ahead);
@@ -284,7 +305,7 @@ export async function playHere(unit: string, m: Music | null): Promise<boolean> 
     keys?.setActionHandler("nexttrack", onward);
   }
   whose = session.get().person;
-  refused.set(false);
+  refused.set(null);
   // While it plays already, the second element holds the next song.
   if (!here.get()) { spare!.src = NOTHING; void spare!.play().catch(() => {}); }
   if (m?.now) load(m.now.song, m.now.at);

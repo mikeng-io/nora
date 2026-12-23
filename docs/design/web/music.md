@@ -69,6 +69,7 @@ same operations and the same checks as the page.
 - It starts by a touch on that device. Nothing else may make a person's phone sound.
 - **Its keys are heard at once.** A pause or a skip made on it changes the sound first and tells Nora
   after, until she answers; what she refuses goes back. Until then it shows what sounds there.
+  One skip waits at a time, and the page says that it waits, never that nothing is left.
 - **It can be told from every page.** While it sounds, the menu says so on its Music entry, and the
   wide menu has a key beside that entry to pause and resume.
 - **It is expected to be locked, in a pocket.** So it knows the next song before the current one

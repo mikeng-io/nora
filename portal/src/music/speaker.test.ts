@@ -77,12 +77,15 @@ class Sound extends EventTarget {
   end() { this.paused = this.ended = true; this.dispatchEvent(new Event("ended")); }
 }
 const settle = () => vi.advanceTimersByTimeAsync(1);
+/** How the page was come to, as the browser tells it. */
+const came = (type: string) => Object.defineProperty(performance, "getEntriesByType", { configurable: true, value: () => [{ type }] });
 const add = (id: string) => { held = step(held, { do: "add", id, found: { track: id, title: id, by: null, seconds: 200 } }, you, Date.now()); };
 
 beforeEach(() => {
   Object.defineProperty(navigator, "mediaSession", { configurable: true, value: { metadata: null, setActionHandler: (k: string, f: () => void) => { keys[k] = f; } } });
   vi.stubGlobal("MediaMetadata", class { constructor(of: typeof shown) { shown = of; } });
   sessionStorage.clear();
+  came("navigate");
   vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = sent.length = Sound.all.length = 0; slow = null; down = shut = no = false; freed.length = 0; ends = {}; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -486,14 +489,14 @@ test("what Nora refuses goes back, and that is kept to be said", async () => {
   speaker.press(true);
   expect(one.paused).toBe(true);
   await settle();
-  expect([one.paused, speaker.local.get()!.paused, speaker.refused.get()]).toEqual([false, false, true]);
+  expect([one.paused, speaker.local.get()!.paused, speaker.refused.get()]).toEqual([false, false, { unit: "unit", entry: "a", paused: false }]);
   speaker.skip();
   expect(one.src).toBe("/b");
   await settle();
-  expect([one.src, speaker.refused.get()]).toEqual(["/a", true]);
+  expect([one.src, speaker.refused.get()?.entry]).toEqual(["/a", "a"]);
   no = false;
   speaker.press(true);
-  expect(speaker.refused.get()).toBe(false);
+  expect(speaker.refused.get()).toBe(null);
 });
 
 test("a key pressed while the sound has failed is still told, and the next try leaves it paused", async () => {
@@ -516,9 +519,50 @@ test("the lock screen is given the picture of the song", async () => {
   expect(shown.artwork).toEqual([{ src: `${location.origin}/pictures/none` }]);
 });
 
-test("after a page is loaded again it still knows that it was the one that played", async () => {
+test("after a page is loaded again it still knows that it was the one that played, and a copied tab does not", async () => {
   const was = (await started()).device;
+  came("reload");
   vi.resetModules();
   const again = await import("./speaker");
   expect([again.before, again.device === was, again.local.get()]).toEqual([was, false, null]);
+  came("navigate");
+  vi.resetModules();
+  expect((await import("./speaker")).before).toBe(null);
+});
+
+test("a skip Nora has not answered takes no other, and it is kept that she was asked in vain", async () => {
+  const speaker = await started();
+  await settle();
+  down = true;
+  // Owed from the moment it is pressed, before she has said anything.
+  expect([speaker.skip(), speaker.passing.get()]).toEqual([true, "told"]);
+  await settle();
+  vi.setSystemTime(Date.now() + 1_000);
+  expect([speaker.skip(), Sound.all[0]!.src, speaker.passing.get()]).toEqual([false, "/b", "unanswered"]);
+  down = false;
+  await later();
+  expect([speaker.passing.get(), held.now!.song.id]).toEqual([null, "b"]);
+  // A device that stops playing owes nothing more.
+  down = true;
+  vi.setSystemTime(Date.now() + 1_000);
+  speaker.skip();
+  await settle();
+  speaker.stopHere();
+  expect(speaker.passing.get()).toBe(null);
+});
+
+test("what was refused is no longer said once something was done, and nothing is said of music that is no longer theirs", async () => {
+  const speaker = await started();
+  await settle();
+  no = true;
+  speaker.press(true);
+  await settle();
+  expect(speaker.refused.get()).not.toBe(null);
+  no = false;
+  await speaker.tell("unit", { id: "x", kind: "remove", entry: "c" });
+  expect(speaker.refused.get()).toBe(null);
+  shut = true;
+  speaker.press(true);
+  await settle();
+  expect([speaker.here.get(), speaker.refused.get()]).toEqual([null, null]);
 });

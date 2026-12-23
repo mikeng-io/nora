@@ -505,6 +505,8 @@ export const hans: Catalogue = {
   "music.noSong": "这首歌放不了，换一首吧。",
   "music.removedOne": "已移除{title}",
   "music.skipped": "已跳过",
+  "music.waiting": "正在等 Nora",
+  "music.listWaits": "Nora 还没有回应。收到回应后，播放列表就会更新。",
   "music.older": "显示更早的歌曲",
   "music.onOwn": "正在你的另一台设备上播放",
   "music.on": "正在{name}的设备上播放",

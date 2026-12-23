@@ -505,6 +505,8 @@ export const hant: Catalogue = {
   "music.noSong": "這首歌播放不到，請選另一首。",
   "music.removedOne": "已移除{title}",
   "music.skipped": "已跳過",
+  "music.waiting": "正在等 Nora",
+  "music.listWaits": "Nora 還沒有回應。收到回應後，播放清單便會更新。",
   "music.older": "顯示更早的歌曲",
   "music.onOwn": "正在你另一部裝置播放",
   "music.on": "正在{name}的裝置播放",
