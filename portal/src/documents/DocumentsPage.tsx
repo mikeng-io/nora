@@ -33,7 +33,8 @@ function Documents() {
   const [text, setText] = useState("");
   const query = useDeferredValue(text.trim());
   const all = useQuery(q.documents);
-  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1 });
+  // While somebody types, what was found stays until there is more to show. That nothing was found holds only for its own words.
+  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1, placeholderData: (before) => (before?.payload?.items.length ? before : undefined) });
   const list = query.length > 1 ? found : all;
   const items = list.data?.payload?.items ?? [];
   return (

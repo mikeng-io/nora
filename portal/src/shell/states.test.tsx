@@ -201,17 +201,17 @@ test("a search that cannot be made says so, and is not shown as one that found n
   demo.answers.set("nothing");
   await type(field, "peaks");
   await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
-  // What was found for other words is no answer to these, neither nothing nor something.
-  const late = { late: ["Documents"], nothing: [], unread: [] };
+  // That nothing was found for other words is no answer to these.
   demo.answers.set("late");
   await type(field, "the peak");
-  expect(seen()).toEqual(late);
+  expect(seen()).toEqual({ late: ["Documents"], nothing: [], unread: [] });
   demo.answers.set("now");
   await type(field, "peak");
   await vi.waitFor(() => act(async () => expect(count(".leaves > li")).toBeGreaterThan(0)));
+  // What was found stays while somebody types on, so that it does not come and go with every letter.
   demo.answers.set("late");
-  await type(field, "boiler");
-  expect([count(".leaves > li"), seen()]).toEqual([0, late]);
+  await type(field, "peaks and");
+  expect([count(".leaves > li"), seen()]).toEqual([1, { late: [], nothing: [], unread: [] }]);
 });
 
 test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
