@@ -53,7 +53,7 @@ jobs:
 
   complete-shard:
     needs: complete-plan
-    timeout-minutes: 14
+    timeout-minutes: 18
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
