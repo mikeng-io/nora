@@ -77,6 +77,7 @@ from nora.people import (
     identify_operator,
     identify_person_token,
     identities_route,
+    manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
     read_by_management,
@@ -425,7 +426,7 @@ def public_routes(
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health,
+        recorded_health=recorded_health, sessions=sessions,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
@@ -441,6 +442,7 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
+    sessions: SessionAuthority,
 ) -> list[CollectionRoute[Any]]:
     """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
     routes: list[CollectionRoute[Any]] = []
@@ -467,6 +469,10 @@ def _management_routes(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
             bindings=bindings, services=roster_services,
         ))
+        routes += manage_people_routes(
+            topology=topology, authority=authority, reads=statement_reads, sessions=sessions,
+            services=roster_services,
+        )
     return routes
 
 

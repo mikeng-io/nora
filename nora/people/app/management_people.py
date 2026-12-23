@@ -1,0 +1,172 @@
+"""The people within one resource of a person's management reach, a page at a time
+(`docs/design/identity/access.md#reading-access`): who is a member there or holds a statement
+the caller may read, and the accounts they are seen by there."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from nora.domain.access_contract import Action
+from nora.domain.api import Caller, InvalidCursorError
+from nora.domain.managed import (
+    ManagedAccount,
+    Outcome,
+    OutcomeStatus,
+    complete,
+    unavailable,
+)
+from nora.domain.managed_ports import KnownPerson, PeopleAsked, StatementReads, TopologySource
+from nora.domain.management import ScopeKind
+from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.management_reach import (
+    below,
+    member_list_of,
+    read_reach,
+    readable_actions,
+    still_held,
+)
+from nora.people.domain.sessions import SessionAuthority
+
+#: How many people's proofs are asked for at once: the identity service answers for one at a time.
+_PROOFS_AT_ONCE = 8
+
+
+@dataclass(frozen=True)
+class ShownAccount:
+    """An account by its label, or without one by the last four digits of its phone."""
+
+    platform: str
+    label: str | None = None
+    phone_ends: str | None = None
+
+
+@dataclass(frozen=True)
+class ShownPerson:
+    """`ready` is None for a caller who may not delegate there, or when it could not be read."""
+
+    id: str
+    name: str
+    suspended: bool
+    ready: bool | None
+    accounts: tuple[ShownAccount, ...]
+
+
+@dataclass(frozen=True)
+class PeoplePage:
+    people: tuple[ShownPerson, ...]
+    #: The last person this page read when another page follows, else None.
+    after: str | None
+    #: Whether a space within the scope could not be listed, so its rooms' members may be missing.
+    partial: bool = False
+    #: Whether somebody's proof could not be read.
+    proofs_failed: bool = False
+
+
+def _label(account: ManagedAccount) -> str | None:
+    """The label, unless it is a number, a handle or an id written out."""
+    label = (account.label or "").strip()
+    digits = re.sub(r"\D", "", label)
+    if not label or label.startswith("@") or len(digits) >= 7 or any(
+        ident.value.casefold() in label.casefold() for ident in account.identifiers
+    ):
+        return None
+    return label
+
+
+def _account(platform: str, held: list[ManagedAccount]) -> ShownAccount:
+    if len(held) != 1:
+        # Nothing stored says which of several was seen here, so neither is told of.
+        return ShownAccount(platform)
+    label = _label(held[0])
+    if label is not None:
+        return ShownAccount(platform, label=label)
+    phones = [re.sub(r"\D", "", i.value) for i in held[0].identifiers if i.kind == "phone"]
+    ends = phones[0][-4:] if len(phones) == 1 and len(phones[0]) > 4 else None
+    return ShownAccount(platform, phone_ends=ends)
+
+
+def _accounts(
+    person: KnownPerson, services: Mapping[str, frozenset[str]],
+) -> tuple[ShownAccount, ...]:
+    """One account for each platform the person is seen on within the scope, where they hold one."""
+    platforms: set[str] = set()
+    for scope, sources in person.seen:
+        if scope.kind in (ScopeKind.SPACE, ScopeKind.ROOM):
+            platforms.add(scope.id.partition("/")[0])
+        lists = (member_list_of(source, services) for source in sources)
+        platforms.update(named[0] for named in lists if named is not None)
+    held: dict[str, list[ManagedAccount]] = {}
+    for account in person.accounts:
+        if account.platform in platforms:
+            held.setdefault(account.platform, []).append(account)
+    return tuple(_account(platform, held[platform]) for platform in sorted(held))
+
+
+async def _ready(people: tuple[KnownPerson, ...], sessions: SessionAuthority) -> list[bool | None]:
+    """Whether each has a passkey or a second factor; None where nobody could say. After one
+    failure the rest are not asked, so an outage costs one wait and not a page of them."""
+    gate = asyncio.Semaphore(_PROOFS_AT_ONCE)
+    failed = False
+
+    async def one(person: KnownPerson) -> bool | None:
+        nonlocal failed
+        async with gate:
+            if failed:
+                return None
+            outcome, strong = await sessions.second_factor(external_id=person.person_id)
+            if outcome.status is OutcomeStatus.DENIED:
+                return False  # nobody signs in as them, so they have no proof
+            if outcome.status is not OutcomeStatus.COMPLETE or strong is None:
+                failed = True
+                return None
+            return strong
+
+    return list(await asyncio.gather(*(one(person) for person in people)))
+
+
+async def list_people(
+    caller: Caller, within: str, *, text: str | None, after: str | None, limit: int,
+    topology: TopologySource, authority: AuthorityService, reads: StatementReads,
+    sessions: SessionAuthority, services: Mapping[str, frozenset[str]],
+) -> tuple[Outcome, PeoplePage | None]:
+    """One page of the people within `within`. None when complete: an id outside reach, or
+    nobody in a scope wholly listed. A cursor whose person the question no longer finds raises
+    `InvalidCursorError`."""
+    outcome, reach = await read_reach(caller, topology=topology, authority=authority)
+    if reach is None:
+        return outcome, None
+    top = reach.find(within)
+    if top is None:
+        return complete(), None
+    scope = below(top, reach)
+    readable = {place.address: readable_actions(place, reach) for place in scope}
+    found = await reads.people_within(
+        PeopleAsked(
+            scopes=frozenset().union(*(place.scopes for place in scope)),
+            places={address: actions for address, actions in readable.items() if actions},
+            text=text,
+        ),
+        after=after, limit=limit + 1,
+    )
+    if found is None:
+        raise InvalidCursorError("invalid people cursor")
+    page = found[:limit]
+    delegates = Action.DELEGATE in top.actions
+    ready = await _ready(page, sessions) if delegates else [None] * len(page)
+    if not await still_held(reach, authority=authority):
+        return unavailable("reach-changed"), None
+    partial = any(not place.listed for place in scope)
+    if not page and not partial:
+        return complete(), None
+    return complete(), PeoplePage(
+        people=tuple(
+            ShownPerson(person.person_id, person.name, person.suspended, proof,
+                        _accounts(person, services))
+            for person, proof in zip(page, ready, strict=True)
+        ),
+        after=page[-1].person_id if len(found) > len(page) else None,
+        partial=partial, proofs_failed=delegates and None in ready,
+    )

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
+
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.access_contract import (
@@ -16,20 +19,54 @@ from nora.domain.access_contract import (
     authored,
     derived_from,
 )
-from nora.domain.managed_ports import HeldStatement, HeldSubject, SubjectsAsked
-from nora.infra.sql import statement_reads
-from nora.infra.sql.statement_reads import Place, StatementRow, SubjectsWhere
+from nora.domain.identity import Identifier
+from nora.domain.managed import AccountState, ManagedAccount, PersonLifecycle
+from nora.domain.managed_ports import (
+    HeldStatement,
+    HeldSubject,
+    KnownPerson,
+    PeopleAsked,
+    StatementChange,
+    SubjectsAsked,
+)
+from nora.domain.management import Scope, ScopeKind
+from nora.infra.sql import statement_changes, statement_reads
+from nora.infra.sql.statement_reads import PersonRow, Place, StatementRow, SubjectsWhere
+
+
+def _statement(
+    subject: str | None, row: StatementRow | statement_changes.ChangeRow,
+    resource: ResourceAddress,
+) -> Statement:
+    return Statement(
+        subject=ANYONE if subject is None else Identity(subject), action=Action(row.action),
+        resource=resource, effect=Effect(row.effect),
+        source=authored() if row.source == "authored" else derived_from(row.source),
+    )
+
+
+def _known(row: PersonRow) -> KnownPerson:
+    seen: dict[Scope, set[str]] = {}
+    for kind, scope_id, source in row.seen:
+        seen.setdefault(Scope(ScopeKind(kind), scope_id), set()).add(source)
+    held: dict[tuple[str, str, str | None], set[Identifier]] = {}
+    for account_id, platform, label, kind, value in row.identifiers:
+        held.setdefault((account_id, platform, label), set()).add(
+            Identifier(platform, kind, value))
+    return KnownPerson(
+        person_id=row.person_id, name=row.name,
+        suspended=PersonLifecycle(row.lifecycle) is not PersonLifecycle.ACTIVE,
+        seen=tuple((scope, frozenset(sources)) for scope, sources in seen.items()),
+        accounts=tuple(
+            ManagedAccount(account_id, row.person_id, platform, frozenset(identifiers),
+                           AccountState.BOUND, label=label)
+            for (account_id, platform, label), identifiers in held.items()),
+    )
 
 
 def _held(row: StatementRow, resource: ResourceAddress) -> HeldStatement:
     return HeldStatement(
-        statement=Statement(
-            subject=ANYONE if row.subject_id is None else Identity(row.subject_id),
-            action=Action(row.action),
-            resource=resource,
-            effect=Effect(row.effect),
-            source=authored() if row.source == "authored" else derived_from(row.source),
-        ),
+        statement=_statement(row.subject_id, row, resource),
         holder=ANYONE if row.holder is None else Identity(row.holder),
         name=row.name,
         since=row.created_at,
@@ -40,12 +77,16 @@ def _id(subject: Subject) -> str:
     return subject.id if isinstance(subject, Identity) else ""
 
 
+def _places(asked: Mapping[ResourceAddress, frozenset[Action]]) -> tuple[Place, ...]:
+    return tuple(
+        Place(place.kind.value, place.key, tuple(sorted(a.value for a in actions)))
+        for place, actions in asked.items() if actions
+    )
+
+
 def _filter(asked: SubjectsAsked) -> SubjectsWhere:
     return SubjectsWhere(
-        places=tuple(
-            Place(place.kind.value, place.key, tuple(sorted(a.value for a in actions)))
-            for place, actions in asked.places.items() if actions
-        ),
+        places=_places(asked.places),
         person=None if asked.person is None else _id(asked.person),
         text=asked.text,
     )
@@ -88,4 +129,29 @@ class SqlStatementReads:
         return tuple(
             _held(placed.row, ResourceAddress(ResourceKind(placed.kind), placed.key))
             for placed in rows
+        )
+
+    async def people_within(
+        self, asked: PeopleAsked, *, after: str | None, limit: int,
+    ) -> tuple[KnownPerson, ...] | None:
+        rows = await statement_reads.people_within(
+            self._engine, tuple(sorted((s.kind.value, s.id) for s in asked.scopes)),
+            SubjectsWhere(places=_places(asked.places), text=asked.text), after=after, limit=limit,
+        )
+        return None if rows is None else tuple(_known(row) for row in rows)
+
+    async def changes_on(
+        self, resource: ResourceAddress, actions: frozenset[Action], *,
+        before: datetime | None, skip: int, limit: int,
+    ) -> tuple[StatementChange, ...]:
+        rows = await statement_changes.changes_on(
+            self._engine, resource.kind.value, resource.key,
+            tuple(sorted(action.value for action in actions)),
+            before=before, skip=skip, limit=limit,
+        )
+        return tuple(
+            StatementChange(
+                holder=ANYONE if row.holder is None else Identity(row.holder), name=row.name,
+                statement=_statement(row.holder, row, resource), given=row.given, at=row.at)
+            for row in rows
         )
