@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from nora.conversation import about_names, about_reader
-from nora.domain.asked_about import AboutNames, AboutReader
+from nora.domain.asked_about import AboutNames, AboutReads
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.people import AuthorityService, named_viewable_rooms, viewer_scopes
@@ -31,10 +31,10 @@ def door_names(
     return about_names(owners)
 
 
-def turn_reader(
+def turn_reads(
     *, engine: Any, access: Any, lineage: Any, managed: Any, policy: Any,
     documents: DocumentStore, screen: Callable[[str], str | None],
-) -> AboutReader | None:
+) -> AboutReads | None:
     """What a turn's assembler asks; None without managed identity, which alone can say what a
     person may see."""
     if managed is None:
@@ -50,7 +50,9 @@ def turn_reader(
 
     rows, papers = _owners(graph, documents, managed.bindings, managed.topology,
                            managed.authority, primary_unit, screen)
-    return about_reader({"thread": rows.read, "row": rows.read, "document": papers.read})
+    return AboutReads(
+        about_reader({"thread": rows.read, "row": rows.read, "document": papers.read}),
+        about_names({"thread": rows.names, "row": rows.names, "document": papers.names}))
 
 
 def _owners(
@@ -63,6 +65,6 @@ def _owners(
         graph, bindings=bindings, screen=screen, primary_unit=primary_unit,
         viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority))
     papers = None if documents is None else importlib.import_module(
-        "nora.documents").wire.asked_about(documents, named_rooms=functools.partial(
+        "nora.documents").wire.asked_about(documents, screen=screen, named_rooms=functools.partial(
             named_viewable_rooms, topology=topology, authority=authority))
     return rows, papers

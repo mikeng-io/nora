@@ -18,8 +18,10 @@ def tool_specs(deps):
     return _build(deps)
 
 
-def asked_about(store: DocumentStore, *, named_rooms: NamedRooms) -> AskedAboutDocuments:
-    return AskedAboutDocuments(store=store, named_rooms=named_rooms)
+def asked_about(
+    store: DocumentStore, *, named_rooms: NamedRooms, screen: Callable[[str], str | None],
+) -> AskedAboutDocuments:
+    return AskedAboutDocuments(store=store, named_rooms=named_rooms, screen=screen)
 
 
 @dataclass(frozen=True)

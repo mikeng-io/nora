@@ -61,13 +61,6 @@ def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | Non
     return (digest if isinstance(digest, str) else None), reference
 
 
-def read_about(raw_json: str | None) -> AboutReference | None:
-    """What a person's portal line was asked about, as it was sent; None when it names nothing."""
-    raw = json.loads(raw_json) if raw_json else {}
-    held = raw.get("about") if isinstance(raw, dict) else None
-    return AboutReference(held["kind"], held["id"]) if isinstance(held, dict) else None
-
-
 def answered_turn(raw_json: str | None) -> int | None:
     """The turn a line of hers in a portal room answers, by its handle `turn:<id>:<n>`; None for
     a heads-up or a line no turn wrote. One recorded before lines said whether they answer

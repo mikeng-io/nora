@@ -18,7 +18,7 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
-from nora.conversation.domain.portal_message import answered_turn, read_about, read_envelope
+from nora.conversation.domain.portal_message import answered_turn, read_envelope
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -31,7 +31,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.asked_about import AboutKind, AboutNames
+from nora.domain.asked_about import AboutKind, AboutNames, read_about
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope

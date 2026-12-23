@@ -25,14 +25,14 @@ def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
     """The names of whatever a page's lines were asked about, each owner asked once."""
 
     async def _names(
-        viewer: str, about: frozenset[AboutReference],
+        viewer: str, about: frozenset[AboutReference], room: str | None = None,
     ) -> Mapping[AboutReference, str]:
         asked: dict[AboutNames, set[AboutReference]] = {}
         for ref in about:
             if ref.kind not in NOT_READ_YET:
                 asked.setdefault(_owner(owners, ref.kind), set()).add(ref)
         found = await asyncio.gather(
-            *(owner(viewer, frozenset(refs)) for owner, refs in asked.items()))
+            *(owner(viewer, frozenset(refs), room) for owner, refs in asked.items()))
         return {ref: name for names in found for ref, name in names.items()}
 
     return _names
@@ -43,7 +43,7 @@ def about_reader(owners: Mapping[AboutKind, AboutReader]) -> AboutReader:
 
     async def _read(viewer: str, room: str, about: AboutReference) -> AskedAbout | None:
         if about.kind in NOT_READ_YET:
-            return None
+            return AskedAbout(missing="nothing_to_read")
         return await _owner(owners, about.kind)(viewer, room, about)
 
     return _read

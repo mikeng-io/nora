@@ -219,6 +219,8 @@ class TranscriptRow:
     turn_id: int | None = None
     mention_persons: tuple[str, ...] = ()
     unit: str | None = None
+    # What an earlier portal line was asked about, by its kind and its name where one may be told.
+    about: str | None = None
 
     @property
     def turn_handle(self) -> str | None:
@@ -530,7 +532,7 @@ class TagContext:
     # The line a portal message answers, read by its row id as the turn runs; None when it is
     # gone or could not be read. Beside the transcript, never in it.
     quoted: TranscriptRow | None = None
-    # What a portal message was asked about, read as the turn runs; None when it did not resolve.
+    # What a portal message was asked about, read as the turn runs, or why nothing of it is shown.
     asked_about: AskedAbout | None = None
 
 

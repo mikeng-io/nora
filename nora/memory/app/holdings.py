@@ -27,13 +27,15 @@ from nora.memory.app.api_reads import (
     now_utc,
 )
 from nora.memory.app.member_reads import (
+    NORA,
     MemberAccess,
     MemberGraph,
     ending,
+    named_people,
+    owed_to,
     raw_text,
     read_twice,
     reasoning,
-    row_identities,
     row_people,
 )
 from nora.memory.app.threads import thread_of
@@ -71,7 +73,7 @@ HOLDING_BUDGET = GraphReadBudget(
 _CONFIDENCE = frozenset({"low", "medium", "high"})
 _FORMS = frozenset({"achieve", "maintain"})
 #: `by` for what Nora said or did herself, and for a person who can no longer be named.
-NORA, UNNAMED = "nora", "unnamed"
+UNNAMED = "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
 #: The items that give words by id. An exchange gives none: its lines name its messages,
@@ -118,6 +120,8 @@ class ShownHolding:
     text: str | None = None
     thread: str | None = None
     unit: str | None = None
+    #: Whom an intention is owed to: a person's id or `nora`.
+    owed_to: str | None = None
 
 
 @dataclass(frozen=True)
@@ -225,26 +229,32 @@ class HoldingReads:
         self, viewer: str, *, unit: str, ids: tuple[str, ...],
     ) -> Read[Mapping[str, ShownHolding]]:
         """The words of the current revision of each of `ids` the viewer may see, by the id
-        asked, so that a row revised since still answers to the id it had."""
+        asked, so that a row revised since still answers to the id it had. It is incomplete when
+        a bound left one of them out, and only that one is missing."""
         heads: dict[str, str] = {}
+        read_so: list[_Found] = []
 
         async def _work(read: MemberRead) -> _Found:
             reached = await read.current(ids)
-            if reached.status != "ok":
+            if reached.status == "unavailable":
                 raise Unsettled
             heads.update((key, row.graph_id) for key, row in reached.values)
             opened = await read.open_rows(tuple(dict.fromkeys(heads.values())))
-            if opened.status != "ok":
+            if opened.status == "unavailable":
                 raise Unsettled
-            return await self._found(
-                read, GraphReadResult("ok", _sendable(opened.values)), len(ids))
+            return await self._found(read, GraphReadResult(
+                "ok", _sendable(opened.values)) if reached.status == opened.status == "ok"
+                else GraphReadResult("partial", _sendable(opened.values),
+                                     reached.stop or opened.stop), len(ids))
 
         async def _answer() -> Mapping[str, ShownHolding]:
             found, people = await self._read(viewer, unit, _work)
+            read_so.append(found)
             shown = {row.id: row for row in self._render(found, people, words=True)}
             return {key: shown[head] for key, head in heads.items() if head in shown}
 
-        return await self._guard.answer(_answer)
+        return await self._guard.answer(
+            _answer, complete=lambda: not any(found.stopped for found in read_so))
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
         """One row's shape, words and thread, found in whichever unit the viewer may read. An id
@@ -378,6 +388,7 @@ class HoldingReads:
                 lines=tuple(ShownLine(edge.type, edge.target)
                             for edge in found.lines.get(row.graph_id, ())),
                 words=said, text=text, thread=found.threads.get(row.graph_id),
+                owed_to=owed_to(row, people),
             ))
         return tuple(shown)
 
@@ -444,7 +455,7 @@ def _by(author: str | None, people: Mapping[str, ActivePerson]) -> str | None:
 def _identities(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> Iterable[str]:
     """Whom a row names: as threads name a claim or an intention; else identities and author."""
     if row.kind in ("claim", "intention"):
-        yield from row_identities(row)
+        yield from named_people(row)
         return
     listed = (row.image or {}).get("identities")
     if isinstance(listed, list | tuple):

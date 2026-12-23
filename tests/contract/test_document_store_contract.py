@@ -857,3 +857,20 @@ async def test_search_compares_stored_text_and_query_under_the_same_whitespace(s
     assert (await _found(store, "beta  gamma"))[0] == {parts}
     assert (await _found(store, "delta epsilon"))[0] == {spaced}
     assert (await _found(store, "two spaces"))[0] == {spaced}
+
+
+async def test_several_documents_are_seen_together_as_each_is_alone(store):
+    seen = [await _make(store), await _make(store, created_by="mia", room=OTHER_ROOM),
+            await _make(store, created_by="mia"), uuid4()]
+    gone = await _make(store)
+    assert await store.set_state(document_id=gone, state="deleted", set_by="ken")
+    rooms = frozenset({ROOM})
+
+    among = await store.visible_among(
+        document_ids=frozenset({*seen, gone}), person_id="ken", rooms=rooms)
+
+    alone = [await store.get_visible(document_id=key, person_id="ken", rooms=rooms)
+             for key in (*seen, gone)]
+    assert {s.id for s in among} == {seen[0], seen[2]}
+    assert {s.id: s for s in among} == {d.summary.id: d.summary for d in alone if d}
+    assert await store.visible_among(document_ids=frozenset(), person_id="ken", rooms=rooms) == ()

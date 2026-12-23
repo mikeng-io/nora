@@ -7,7 +7,7 @@ from typing import Any
 from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
 from nora.app.assembler import build_assembler, lineage_policy
-from nora.app.composition_asked_about import turn_reader
+from nora.app.composition_asked_about import turn_reads
 from nora.app.composition_lesson_check import build_graph_lesson_check
 from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
@@ -72,7 +72,7 @@ def build_shared(
         # writes (docs/design/platform/observations.md).
         observations=observation_store,
         portal_lines=history,
-        asked_about=turn_reader(
+        asked_about=turn_reads(
             engine=engine, access=access, managed=managed, policy=allowlist,
             documents=documents_store, screen=screen,
             lineage=lineage_policy(cfg, policy=allowlist, persons=persons, access=access)),

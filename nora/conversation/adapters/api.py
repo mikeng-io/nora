@@ -64,9 +64,10 @@ class MessageAbout(BaseModel):
     id: str
     name: str | None = Field(
         None, description="What it is called now: a thread's sentence, a row's words or a "
-        "document's title, cut short; null when the reader may not see it, it is gone, it "
-        "belongs to an affiliate unit, or it has no words. A person and a place have no name "
-        "here yet.")
+        "document's title, cut short; null when the reader may not see it, it is gone, it has "
+        "no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has "
+        "none; a document has one wherever the reader may read it. A person and a place have no "
+        "name here yet.")
 
 
 class MessageAnswer(BaseModel):

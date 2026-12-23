@@ -29,6 +29,8 @@ from nora.memory.app.member_reads import (
     MemberAccess,
     MemberGraph,
     ending,
+    named_people,
+    owed_to,
     raw_text,
     read_twice,
     reasoning,
@@ -144,6 +146,8 @@ class ShownThread:
     next: tuple[ShownNext, ...]
     happened: tuple[ShownClosed | ShownDeed, ...]
     key: ThreadKey
+    #: Whom an intention is owed to: a person's id or `nora`.
+    owed_to: str | None
 
 
 @dataclass(frozen=True)
@@ -163,6 +167,14 @@ class _Draft:
     #: The rooms whose name may be shown; none when the anchor was said in a direct room.
     rooms: Collection[RoomKey]
     complete: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class NamedThread:
+    """A thread's sentence, and the current row that anchors it."""
+
+    graph_id: str
+    text: str
 
 
 @dataclass
@@ -260,24 +272,24 @@ class ThreadReads:
 
     async def name_threads(
         self, viewer: str, *, unit: str, ids: tuple[str, ...],
-    ) -> Read[Mapping[str, str]]:
+    ) -> Read[Mapping[str, NamedThread]]:
         """The sentence of each thread of `unit` among the addresses `ids` that the viewer may
-        see, by the address asked; at most `THREAD_BUDGET.anchors` of them."""
+        see, by the address asked; at most `THREAD_BUDGET.anchors` of them. One that a bound
+        leaves unsettled is left out alone."""
         asked = {key: held[1] for key in ids
                  if (held := parse_address(key)) is not None and held[0] == unit}
 
-        async def _work(read: MemberRead, walk: _Walk) -> dict[str, str]:
+        async def _work(read: MemberRead, walk: _Walk) -> dict[str, NamedThread]:
             reached = dict(walk.take(await read.current(tuple(dict.fromkeys(asked.values())))))
             rows = walk.take(await read.open_rows(tuple(dict.fromkeys(
                 row.graph_id for row in reached.values()))))
-            threads = await _threads_among(read, rows)
-            if not walk.complete:
-                raise Unsettled
-            texts = {row.graph_id: self._text(row) for row in rows if row.graph_id in threads}
-            return {key: text for key, anchor in asked.items()
-                    if anchor in reached and (text := texts.get(reached[anchor].graph_id))}
+            threads = await _settled_among(read, rows)
+            named = {row.graph_id: NamedThread(row.graph_id, text) for row in rows
+                     if row.graph_id in threads and (text := self._text(row))}
+            return {key: named[head.graph_id] for key, anchor in asked.items()
+                    if (head := reached.get(anchor)) is not None and head.graph_id in named}
 
-        async def _answer() -> Mapping[str, str]:
+        async def _answer() -> Mapping[str, NamedThread]:
             return (await self._read(viewer, unit, _work, lambda _: ()))[0] if asked else {}
 
         return await self._guard.answer(_answer)
@@ -319,7 +331,7 @@ class ThreadReads:
                   for k in kids if k.state == "ended"],
                 *[self._deed(d) for d in draft.deeds],
             ) if detail else (),
-            key=draft.key,
+            key=draft.key, owed_to=owed_to(anchor, people),
         )
 
     def _text(self, row: GraphRow) -> str | None:
@@ -419,7 +431,8 @@ async def _assemble(
             now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
-            names=tuple(person for row in named for person in row_identities(row)),
+            names=(*(person for row in named for person in row_identities(row)),
+                   *named_people(anchor)),
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
         ))
     return drafts
@@ -431,18 +444,34 @@ async def _nothing() -> ShownThread:
 
 async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
     """The address of the thread `row` anchors, or anchored when it ended, else None."""
-    if row.graph_id not in await _threads_among(read, (row,)):
+    threads = await _threads_among(read, (row,))
+    if threads is None:
+        raise Unsettled
+    if row.graph_id not in threads:
         return None
     return thread_address(read.scope.unit, row.graph_id)
 
 
-async def _threads_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozenset[str]:
-    """Which of `rows` anchor a thread, or anchored one when they ended."""
+async def _settled_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozenset[str]:
+    """`_threads_among` without the rows that reach a bound on their own: one busy matter, or
+    many together, are asked by halves, so that each costs only itself."""
+    if (found := await _threads_among(read, rows)) is not None:
+        return found
+    if len(rows) == 1:
+        return frozenset()
+    half = len(rows) // 2
+    return await _settled_among(read, rows[:half]) | await _settled_among(read, rows[half:])
+
+
+async def _threads_among(
+    read: MemberRead, rows: tuple[GraphRow, ...],
+) -> frozenset[str] | None:
+    """Which of `rows` anchor a thread, or anchored one when they ended; None when a bound
+    stopped the walk to what they serve, which leaves it unknown and never absent."""
     shape = _Walk()
     parents, resting = await _shape(read, shape, rows, content=True)
-    # A bound that stops the walk to what they serve leaves it unknown, never absent.
     if not shape.complete:
-        raise Unsettled
+        return None
     return frozenset(
         row.graph_id for row in rows
         if (mine := (parents.get(row.graph_id, ()), resting.get(row.graph_id, ())))

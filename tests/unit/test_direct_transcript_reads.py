@@ -14,7 +14,7 @@ from nora.conversation.app.asked_about import about_names, about_reader
 from nora.conversation.app.direct_transcript import DirectTranscriptReads, ShownAbout
 from nora.conversation.domain.direct_transcript import OwedTurn
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
-from nora.domain.asked_about import AboutReference
+from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -430,3 +430,5 @@ async def test_a_kind_with_no_owner_wired_fails_and_a_person_or_a_place_has_no_n
         await names("alice", frozenset({ROW_ABOUT}))
     with pytest.raises(LookupError):
         await about_reader({})("alice", "alice", ROW_ABOUT)
+    assert await about_reader({})("alice", "alice", AboutReference("place", "p")) == AskedAbout(
+        missing="nothing_to_read")

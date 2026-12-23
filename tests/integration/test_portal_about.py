@@ -25,8 +25,9 @@ from nora.agent.prefill import engagement_floor
 from nora.agent.room import Room
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.app.composition_asked_about import turn_reader
+from nora.app.composition_asked_about import turn_reads
 from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.documents.app.asked_about import AskedAboutDocuments
 from nora.domain.access_contract import (
     ANYONE,
     Action,
@@ -37,6 +38,7 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
+from nora.domain.asked_about import AboutReads, AboutReference, AskedAbout
 from nora.domain.documents import RevisionIn
 from nora.domain.framing import TAG_HEADER
 from nora.domain.identity import Identifier
@@ -54,6 +56,7 @@ from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
+from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
@@ -88,6 +91,7 @@ HIDDEN, AWAY, AFFILIATE = "fixture-hidden", "fixture-away", "fixture-affiliate"
 OPEN = "fixture-open"  # a room of the unit that anybody may view
 DM = {who: str(uuid5(NAMESPACE_DNS, f"about.{who}")) for who in (PERSON, OTHER)}
 SAID = "Quayside supper on Friday"
+GONE, UNREAD = "gone or cannot be shown", "could not be read"
 UNAVAILABLE = '<asked_about kind="{}" status="unavailable"'
 
 
@@ -240,7 +244,7 @@ async def about(world, aiohttp_client) -> About:
             direct_access=world.access(), primary_unit=lambda: UNIT, portal_answered=True,
             transcript=transcript, screen=screen),
         metrics=metrics, bindings=bindings, sessions=sessions)
-    reader = turn_reader(
+    reader = turn_reads(
         engine=world.engine, access=access, lineage=lineage, policy=world.policy,
         managed=SimpleNamespace(bindings=bindings, topology=topology, authority=authority),
         documents=documents, screen=screen)
@@ -316,7 +320,8 @@ async def test_a_thread_is_named_shown_with_where_it_stands_and_anchors_the_pass
     mine, = page["payload"]["items"]
     assert mine["about"] == {**ref, "name": SAID}
     assert SAID in _block(prompt) and 'status="unavailable"' not in _head(prompt)
-    for attr in ('kind="thread"', 'form="intention"', 'state="open"', "record=", "at="):
+    for attr in ('kind="thread"', 'form="intention"', 'state="open"', "record=", "at=",
+                 f'owed_to="{PERSON}"'):
         assert attr in _head(prompt)
     assert data.about == anchor and data.quotes is None
     assert prompt.index("<asked_about ") < prompt.index("<message_to_consider ")
@@ -375,11 +380,13 @@ async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, aske
 
 
 async def test_a_belief_from_ones_own_direct_room_is_shown(about):
-    await about.send({"kind": "row", "id": await _belief(about, room=DM[PERSON])})
+    await about.send({"kind": "row", "id": await _belief(
+        about, room=DM[PERSON], identities=[PERSON])})
 
     name, prompt = await about.name(), await about.prompt()
 
     assert name == SAID and SAID in _block(prompt)
+    assert f'subject="{PERSON}"' in _head(prompt) and 'state="current"' in _head(prompt)
 
 
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):
@@ -389,6 +396,119 @@ async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):
     name, prompt = await about.name(), await about.prompt()
 
     assert name == SAID and SAID in _block(prompt) and f'record="{key}"' in _head(prompt)
+    assert f'by="{PERSON}"' in _head(prompt) and 'state="active"' in _head(prompt)
+
+
+async def _revised(about: About, key: str, times: int) -> None:
+    """Revise the belief `key` so many times over."""
+    async with about.world.engine.connect() as conn:
+        held = dict((await conn.execute(
+            sa.select(CLAIM).where(CLAIM.c.id == key))).mappings().one())
+    start = datetime.now(UTC) - timedelta(minutes=30)
+    for index in range(times):
+        held |= {"id": f"{key}-{index}", "replaces": held["id"],
+                 "asserted_at": start + timedelta(minutes=index)}
+        await about.scenario.graph.revise(CLAIM, held)
+
+
+async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about):
+    deep, plain = await _belief(about, "claim:about-deep"), await _belief(about)
+    await _revised(about, deep, HOLDING_BUDGET.revision_hops + 1)
+    await about.send({"kind": "row", "id": plain})
+    await about.send({"kind": "row", "id": deep})
+
+    page = await about.page()
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+
+    assert {m["about"]["id"]: m["about"]["name"] for m in page["payload"]["items"]} == {
+        plain: SAID, deep: None}
+    assert page["from"]["complete"] and page["from"]["failed"] == []
+    assert ctx.asked_about == AskedAbout(missing="unread")
+    # The line the turn answers has a block for it: only the earlier one says it in the transcript.
+    assert [row.about for row in ctx.transcript] == [f"row: {SAID}", None]
+
+
+async def test_an_earlier_line_still_says_what_it_was_about(about):
+    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing the room
+    may not show keeps its name out of the prompt, though its reader sees it on the page."""
+    shared = await about.document(f"Shared {SAID}", platform="signal", room=GROUP)
+    await about.send({"kind": "row", "id": await _belief(about)})
+    await about.send({"kind": "document", "id": shared}, text="Fixture and this?")
+    anyone = await about.said("message:open", "Open words", room=OPEN)
+    await about.send({"kind": "row", "id": anyone}, text="Fixture and that?")
+    await about.send(text="Fixture move it")
+
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+    names = [m["about"] and m["about"]["name"] for m in (await about.page())["payload"]["items"]]
+
+    assert [(row.body, row.about) for row in ctx.transcript] == [
+        ("Fixture why?", f"row: {SAID}"), ("Fixture and this?", "document"),
+        ("Fixture and that?", "row"),        ("Fixture move it", None)]
+    assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
+
+
+async def test_earlier_names_that_cannot_be_read_leave_the_kind(about):
+    await about.send({"kind": "row", "id": await _belief(about)})
+    await about.send(text="Fixture move it")
+
+    about.topology.down = True
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+
+    assert [row.about for row in ctx.transcript] == ["row", None]
+
+
+@pytest.mark.parametrize(("title", "shown"), [
+    (f"Screened {SAID}", None), ("Quayside 22.3193, 114.1694", "Quayside ")])
+async def test_a_documents_title_is_released_as_any_other_text(about, title, shown):
+    await about.send({"kind": "document", "id": await about.document(
+        title, platform=PORTAL, room=PERSON)})
+
+    name, prompt = await about.name(), await about.prompt()
+
+    assert (name is None) if shown is None else name.startswith(shown)
+    assert "114.1694" not in f"{name}{prompt}" and "Screened" not in prompt
+    assert ("Quayside" in _block(prompt)) is (shown is not None)
+
+
+async def test_a_document_whose_room_was_lost_during_the_read_has_no_name(about):
+    """Access is asked again once the documents are read."""
+    key, asked = uuid4(), 0
+    await about.documents.create(
+        document_id=key, platform="signal", conversation_id=GROUP, created_by=OTHER,
+        revision=RevisionIn(SAID, {}, SAID, "a" * 64, (), OTHER))
+    ref = AboutReference("document", str(key))
+
+    async def rooms(_viewer: str) -> frozenset[tuple[str, str]]:
+        nonlocal asked
+        asked += 1
+        return frozenset({("signal", GROUP)}) if asked <= kept else frozenset()
+
+    names = AskedAboutDocuments(
+        store=about.documents, named_rooms=rooms, screen=lambda _: None).names
+    kept = 2
+    assert await names(PERSON, frozenset({ref})) == {ref: SAID}
+    kept, asked = 1, 0
+    assert await names(PERSON, frozenset({ref})) == {}
+
+
+async def test_the_documents_of_a_page_are_read_together(about):
+    keys = [await about.document(f"{SAID} {n}", platform=PORTAL, room=PERSON) for n in range(5)]
+    refs = frozenset(AboutReference("document", key) for key in keys)
+
+    async def rooms(_viewer: str) -> frozenset[tuple[str, str]]:
+        return frozenset()
+
+    statements: list[str] = []
+    listen = (about.world.engine.sync_engine, "before_cursor_execute",
+              lambda _c, _cur, statement, *_: statements.append(statement))
+    sa.event.listen(*listen)
+    try:
+        found = await AskedAboutDocuments(
+            store=about.documents, named_rooms=rooms, screen=lambda _: None).names(PERSON, refs)
+    finally:
+        sa.event.remove(*listen)
+
+    assert len(found) == 5 and len(statements) == 1
 
 
 # --- what does not, and tells nothing ----------------------------------------
@@ -469,7 +589,8 @@ async def test_what_the_person_may_not_see_or_is_not_there_is_taken_and_unavaila
     assert set(body["payload"]) == {"id", "kind", "message_id", "recorded_at"}
     assert page["payload"]["items"][0]["about"] == {**ref, "name": None}
     assert page["from"]["complete"] and page["from"]["failed"] == []
-    assert _head(prompt).startswith(UNAVAILABLE.format(ref["kind"]))
+    why = "has no text" if ref["kind"] in ("person", "place") else GONE
+    assert _head(prompt).startswith(UNAVAILABLE.format(ref["kind"])) and why in _head(prompt)
     assert _block(prompt).endswith("/>") and data.about is None
     assert "Quayside" not in prompt and ref["id"] not in prompt
 
@@ -516,7 +637,7 @@ async def test_a_replay_leaves_it_unavailable(about):
 
     ctx, _ = await pass_inputs(about.world, asked_about=about.reader, as_of=datetime.now(UTC))
 
-    assert ctx.message.about is not None and ctx.asked_about is None
+    assert ctx.message.about is not None and ctx.asked_about == AskedAbout(missing="unread")
 
 
 async def test_reads_that_fail_leave_the_line_without_a_name_and_the_turn_told_so(about):
@@ -528,7 +649,7 @@ async def test_reads_that_fail_leave_the_line_without_a_name_and_the_turn_told_s
     line, = page["payload"]["items"]
     assert line["text"] == "Fixture why?" and line["about"]["name"] is None
     assert page["from"]["failed"] == ["graph.messages.about"]
-    assert _head(prompt).startswith(UNAVAILABLE.format("row"))
+    assert _head(prompt).startswith(UNAVAILABLE.format("row")) and UNREAD in _head(prompt)
 
 
 async def test_a_turn_with_no_reader_says_it_is_unavailable(about):
@@ -580,7 +701,7 @@ async def test_a_message_about_nothing_is_recorded_owed_and_shown_as_before(abou
         raw = (await conn.execute(sa.select(MESSAGES.c.raw_json).where(
             MESSAGES.c.id == int(body["payload"]["message_id"])))).scalar_one()
     line, = (await about.page())["payload"]["items"]
-    prompt = await about.prompt(never)
+    prompt = await about.prompt(AboutReads(never, never))
 
     assert "about" not in payload["message"] and "about" not in json.loads(raw)
     assert line["about"] is None and "asked_about" not in prompt

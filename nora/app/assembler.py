@@ -8,7 +8,7 @@ from datetime import datetime
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
 from nora.config import Config
-from nora.domain.asked_about import AboutReader
+from nora.domain.asked_about import AboutReads
 from nora.domain.live import LiveSequence
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import (
@@ -59,7 +59,7 @@ def build_assembler(
     observations: object = None,
     access: object = None,
     portal_lines: object = None,
-    asked_about: AboutReader | None = None,
+    asked_about: AboutReads | None = None,
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, persons=persons,
