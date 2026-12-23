@@ -83,9 +83,12 @@ one browser, the older sign-in's notices can go on until you remove its device o
   sign in yet, you ask the operator. After your yes she learns your face from your
   own posts, and where she is sure it is you, she can name you to people who may see
   the picture. To find those who said yes she has to measure every face in the
-  pictures she holds, yours too, and compare it with theirs. Of any
-  other face she keeps nothing, unless somebody who said yes marks it as their own.
-  Tell her to stop recognising you, and what she learned of your face is erased.
+  pictures she holds, yours too, and compare it with theirs, and while learning she
+  compares all the faces in their posts with each other, in memory. Of any other face
+  she keeps nothing, with two exceptions: somebody who said yes marks it as their own,
+  or she takes it for theirs by mistake. It is then kept under their name, and a no
+  from the person whose face it is does not remove it. Tell her to stop recognising
+  you, and the face she keeps under your name is erased.
 
 ## Who can change what
 

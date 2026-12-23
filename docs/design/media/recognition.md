@@ -165,10 +165,14 @@ The operator turning recognition on lets Nora ask. It teaches her nobody's face.
 
 **What is measured of everybody else.** To find those who said yes in the pictures and videos she
 holds, Nora measures every face in them and compares it with *their* references. Of every other face
-nothing is kept, unless somebody who said yes marks it as their own. Where no unit that holds a post
-knows anybody's face, she does not look at it by herself; the faces of a picture that somebody opens
-are found for them, and forgotten. Whatever anybody answered, the whole picture still goes to the
-model that [reads](comprehension.md) it, wherever that model runs.
+nothing is kept, with two exceptions: somebody who said yes marks it as their own, or learning takes
+it for theirs, as when their posts keep showing it and seldom them. It is then a reference under
+their name, and a no from the person whose face it is does not remove it: Nora cannot tell whose it
+is without weighing the face of somebody who has not said yes.
+
+Where no unit that holds a post knows anybody's face, she does not look at it by herself; the faces
+of a picture that somebody opens are found for them, and forgotten. Whatever anybody answered, the
+whole picture still goes to the model that [reads](comprehension.md) it, wherever that model runs.
 
 ## In the graph
 
@@ -198,12 +202,12 @@ exposure.
 
 ## Boundaries
 
-- **Of faces, only those of members who said yes are ever named or kept.** Learning compares the
+- **A face is named or kept only as that of a member who said yes.** Learning compares the
   faces in their held posts with each other, in memory, for one run. Every face it does not give to
   one of them is discarded with the run: anybody else's numbers are never stored, numbered or followed
-  from one run to the next, unless a member who said yes [claims the face as theirs](#where-references-come-from). So she cannot remember that a stranger was once refused, and one who looks
+  from one run to the next, with [two exceptions](#whose-yes-it-takes). So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
-- **Off means off.** Turning recognition off deletes every reference to that person's face at once
+- **Off means off.** Turning recognition off deletes every reference under that person's name at once
   and hides every sighting of them, and they stay off until it is [turned on
   again](#whose-yes-it-takes), which brings back nothing that was erased. The choice is held
   [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
@@ -216,7 +220,7 @@ exposure.
   picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
-  identities: linking an identity to one that said no erases what was learned of either.
+  identities: linking an identity to one that said no erases every reference under either.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
