@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from nora.domain.authentication import PersonSession
 from nora.domain.managed import Outcome, complete, denied, unavailable
+from nora.people.domain.sessions import StrongProofs
 
 
 class FakeSessionAuthority:
@@ -57,9 +58,10 @@ class FakeSessionAuthority:
 
     async def strong_proofs(
         self, *, external_id: str,
-    ) -> tuple[Outcome, frozenset[str] | None]:
+    ) -> tuple[Outcome, StrongProofs | None]:
         if self.down:
             return unavailable("down"), None
         if external_id not in self.admitted:
             return denied("absent"), None
-        return complete(), self.strong.get(external_id, frozenset())
+        return complete(), StrongProofs(
+            self.strong.get(external_id, frozenset()), active=external_id not in self.suspended)

@@ -47,6 +47,7 @@ class _World:
     def __init__(self) -> None:
         self.bindings, self.registry = FakeBindingStore(), FakeIdentityRegistry()
         self.sessions, self.codes = FakeSessionAuthority(), FakeSignInCodes()
+        self.statements = FakeStatementRecord()
         self.client: Any = None
 
     async def admit(self, name: str) -> None:
@@ -89,20 +90,22 @@ async def world(aiohttp_client: Any) -> _World:
     for name in ("ada", "bea"):
         await made.admit(name)
     social = wire.own_choices(ManagedServices(
-        made.bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
+        made.bindings, made.statements, FakeGrantStore(), FakeTopologySource(),
         made.registry, FakeLinkRequests()))
     nobody_asks = cast("Any", None)  # a code is not Kratos's to check
     made.client = await aiohttp_client(build_public_door(
         routes=public_routes(bindings=made.bindings, sessions=made.sessions, social=social),
         operations=public_operations(bindings=made.bindings, sessions=made.sessions,
-                                     social=social, fresh_proof_seconds=300),
+                                     social=social, statements=made.statements,
+                                     fresh_proof_seconds=300),
         metrics=Metrics(), bindings=made.bindings, sessions=made.sessions,
         sign_in=CodeSignIn(codes=made.codes, opener=FakeSessionOpener(made.sessions),
                            account_sessions=AccountSessions(made.bindings, made.registry)),
         proofs=OwnProofs(
-            bindings=made.bindings, proofs=nobody_asks, statements=nobody_asks,
+            bindings=made.bindings, proofs=nobody_asks, statements=made.statements,
+            sessions=made.sessions,
             fresh_proof=FreshProof(bindings=made.bindings, sessions=made.sessions,
-                                   window=timedelta(seconds=300)),
+                                   statements=made.statements, window=timedelta(seconds=300)),
             portal_origin=ORIGIN),
         portal_origin=ORIGIN))
     return made

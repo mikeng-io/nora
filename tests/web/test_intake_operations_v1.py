@@ -206,7 +206,7 @@ async def make_world(
     app = build_public_door(
         routes=public_routes(**common, subject_claims=reader.read, screen=lambda _text: None),
         operations=public_operations(
-            **common, fresh_proof_seconds=300,
+            **common, statements=statements, fresh_proof_seconds=300,
             memory_operations=store or intake, claims=claims,
         ),
         metrics=metrics or Metrics(), bindings=bindings, sessions=sessions,

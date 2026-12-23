@@ -25,6 +25,7 @@ from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, KratosSessionAuthority, management_operations_route
 from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import OperationRoute
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
@@ -139,7 +140,8 @@ async def _probe(world: _World, base: str, token: str) -> tuple[int, dict[str, A
 
 
 def _fresh_proof(world: _World) -> FreshProof:
-    return FreshProof(bindings=world.bindings, sessions=world.authority, window=WINDOW)
+    return FreshProof(bindings=world.bindings, sessions=world.authority,
+                      statements=FakeStatementRecord(), window=WINDOW)
 
 
 async def test_a_stale_session_is_refused_and_let_through_after_signing_in_again(
@@ -213,7 +215,8 @@ async def test_ending_ones_own_sessions_needs_no_fresh_proof(world: _World) -> N
     name, token, asking = await world.person()
     _, other = await _mint_session(world.http, public_url=world.public_url, username=name)
     route = management_operations_route(
-        bindings=world.bindings, sessions=world.authority, fresh_proof_window=WINDOW)
+        bindings=world.bindings, sessions=world.authority,
+        statements=FakeStatementRecord(), fresh_proof_window=WINDOW)
     base, runner = await _served(world, route)
     try:
         await asyncio.sleep(WINDOW.total_seconds() + 1)

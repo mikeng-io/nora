@@ -31,6 +31,8 @@ from nora.people.domain.sessions import SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
 
+SESSION_ISSUER = "kratos"
+
 
 class PersonAuthenticationError(RuntimeError):
     """Raised when a person's session or binding state cannot be checked."""
@@ -147,6 +149,12 @@ async def list_own_sessions(
     return complete(), live
 
 
+def authentication_id(issuer: str, session_id: str) -> str:
+    """Where the account that opened a session is recorded."""
+    raw = json.dumps([issuer, session_id])
+    return "authentication:" + hashlib.sha256(raw.encode()).hexdigest()
+
+
 class AccountSessions:
     def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
         self._bindings = bindings
@@ -196,8 +204,7 @@ class AccountSessions:
     async def _capture(
         self, authentication: AccountAuthentication, binding: SessionBinding,
     ) -> Verdict:
-        identity = json.dumps([authentication.issuer, authentication.session_id])
-        operation_id = "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
+        operation_id = authentication_id(authentication.issuer, authentication.session_id)
         evidence = {"issuer": authentication.issuer, "session_id": authentication.session_id,
                     "account": asdict(authentication.account), "method": authentication.method,
                     "proof_issuer": authentication.proof_issuer,

@@ -17,7 +17,9 @@ from nora.domain.authentication import SessionProof
 from nora.domain.managed import OperationJournalState, OperationRecord, OutcomeStatus
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
+from nora.people.app.proof_records import holds_management
 from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.statement_record import StatementRecord
 
 # How far Kratos's clock may run ahead of Nora's. A proof dated further ahead is not
 # believed, and the window is shortened by the same amount so skew never lengthens it.
@@ -48,25 +50,50 @@ class FreshProof:
         *,
         bindings: BindingStore,
         sessions: SessionAuthority,
+        statements: StatementRecord,
         window: timedelta,
+        codes: bool = True,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         if window <= _CLOCK_SKEW:
             raise ValueError("the fresh proof window must be longer than the clock skew")
         self._bindings = bindings
         self._sessions = sessions
+        self._statements = statements
+        self._codes = codes
         self._window = window
         self._clock = clock
 
     async def needed(self, person_id: str) -> MissingProof:
-        """Every proof that would do for this person, whether or not one is fresh."""
-        outcome, strong = await self._sessions.strong_proofs(external_id=person_id)
-        if outcome.status is not OutcomeStatus.COMPLETE or strong is None:
-            raise FreshProofUnavailableError(outcome.detail or "strong-proofs-unread")
-        if not strong:
-            return MissingProof(FreshProofStep.SIGN_IN, (ProofWay.CODE,))
-        return MissingProof(FreshProofStep.SECOND_FACTOR, tuple(
-            way for way in (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR) if way in strong))
+        """Every proof that would do for this person, whether or not one is fresh. Whatever any
+        id of theirs set up rules a code out, and so does a management action."""
+        held, usable = await self._strong(person_id)
+        if not held:
+            manages = await holds_management(self._bindings, self._statements, person_id)
+            if manages is None:
+                raise FreshProofUnavailableError("management-actions-unread")
+            if not manages:
+                return MissingProof(
+                    FreshProofStep.SIGN_IN, (ProofWay.CODE,) if self._codes else ())
+        steps = tuple(way for way in (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR) if way in usable)
+        return MissingProof(
+            FreshProofStep.SECOND_FACTOR, steps, None if steps else "set_up_at_host")
+
+    async def _strong(self, person_id: str) -> tuple[set[str], set[str]]:
+        """The kinds set up under every id of theirs, and those an active one can still show."""
+        ids = await self._bindings.identity_ids(person_id)
+        if not ids:
+            raise FreshProofUnavailableError("person-unread")
+        held: set[str] = set()
+        usable: set[str] = set()
+        for external_id in ids:
+            outcome, strong = await self._sessions.strong_proofs(external_id=external_id)
+            if strong is not None:
+                held |= strong.kinds
+                usable |= strong.kinds if strong.active else set()
+            elif external_id == ids[0] or outcome.status is not OutcomeStatus.DENIED:
+                raise FreshProofUnavailableError(outcome.detail or "strong-proofs-unread")
+        return held, usable
 
     async def renew(self, caller: Caller, *, strong: bool, proved_at: datetime) -> datetime:
         """Record that the caller proved themselves again in this very session, and answer until

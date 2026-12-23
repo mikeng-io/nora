@@ -82,8 +82,17 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
 - **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code,
   checks what was shown, and Nora records the time beside that one session: another browser of
   the same person has proved nothing.
+- **A proof belongs to the account whose session added it**, and what a passkey let in belongs
+  to that passkey's account. When the account ends, the proofs added through it go with the
+  sessions it opened, so that whoever held the phone keeps no way in. Of somebody who holds a
+  management action the [last one stays](#fresh-proof), and the answer names it, so that they
+  add another and remove it.
+- **Removing a proof ends the person's other sessions**, because it may have opened them.
+- **A proof of an identity that was linked into another** is shown and counts as set up, but
+  opens nothing.
 - **A second factor's codes count once, and tries end.** Six digits can be guessed, so after
   a few wrong ones none is checked for a while, and the right one is refused like a wrong one.
+  The code that set the app up has counted. One Kratos could not check has not.
 - A person sees their own proofs: what kind, their own word for it, or what holds it where they
   gave none, when it was added, and whether it can be removed. Nobody else reads them. Kratos
   keeps the word beside the proof, and it goes when the proof does.
@@ -130,7 +139,7 @@ is limited to [what a chat may change](../identity/administration.md#what-it-may
 Fresh proof is a proof made moments ago. A person who has set up a second factor or a
 passkey proves themselves again with it; for one who has not, a
 [sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
-that would do for this person; it is never waived because the check could not be made. What was
+that would do for this person at this door; it is never waived because the check could not be made. What was
 asked is not recorded until then, so the same request is sent again after the proof.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
@@ -144,7 +153,9 @@ the phone receives it.
   denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
 - The first administrator's is set up with the operator at the host, and so is a
-  replacement when every one is lost.
+  replacement when every one is lost. Without one, every act that needs fresh proof is
+  refused, adding a proof too, and the refusal says that it is set up at the host. The same
+  holds when what they may do cannot be read.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition or social reading

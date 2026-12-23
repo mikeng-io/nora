@@ -110,6 +110,12 @@ class BindingStore(PersonDirectory, Protocol):
         """Serialize managed orchestration while preserving individually committed saga steps."""
         ...
 
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        """Serialize what is changed at the identity service for one person, across processes,
+        while everybody else goes on. Taken inside `mutation()` where both are, never around
+        it."""
+        ...
+
     async def hold_identity(self, *, person_id: str, operation_id: str) -> Outcome:
         """Persist the owning operation's publication hold before changing dependent stores."""
         ...

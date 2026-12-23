@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
+from weakref import WeakValueDictionary
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -69,6 +70,8 @@ from nora.infra.sql.schema_managed import (
 )
 
 MANAGED_MUTATION_LOCK = "nora-managed-identity-writer"
+#: How many people one process changes at the identity service at once.
+PERSON_LOCKS = 3
 
 #: Told, inside the transaction, that a person's membership of a scope ended.
 MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
@@ -86,10 +89,12 @@ class SqlBindingStore:
         linked: Linked | None = None, lock_engine: AsyncEngine | None = None,
     ) -> None:
         self._engine = engine
-        # Holds the lock while the reads and writes under it use `engine`: a store whose engine
-        # is small is given another here, or the two would wait for each other.
+        # Holds the locks while the reads and writes under them use `engine`: a store whose engine
+        # is small is given another of 1 + PERSON_LOCKS here, or they would wait for each other.
         self._lock_engine = lock_engine or engine
         self._mutation_lock = asyncio.Lock()
+        self._person_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+        self._person_slots = asyncio.Semaphore(PERSON_LOCKS)
         self._membership_left = membership_left
         self._linked = linked
 
@@ -100,6 +105,15 @@ class SqlBindingStore:
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))
+            yield
+
+    @asynccontextmanager
+    async def person_lock(self, person_id: str) -> AsyncIterator[None]:
+        # One person's waiters queue here, so they hold no connection and no other person's slot.
+        local = self._person_locks.setdefault(person_id, asyncio.Lock())
+        async with local, self._person_slots, self._lock_engine.begin() as connection:
+            await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                sa.func.hashtextextended(f"nora-person:{person_id}", 0))))
             yield
 
     async def aclose(self) -> None:

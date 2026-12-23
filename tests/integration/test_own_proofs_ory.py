@@ -30,17 +30,39 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.authentication import SessionBinding
 from nora.domain.changes import Change, own_change
-from nora.infra.ory import KratosClient, KratosPublicClient
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    Outcome,
+    OutcomeStatus,
+    PersonLifecycle,
+    unavailable,
+)
+from nora.domain.management import Actor, ActorKind, Operation, Target, TargetKind, Unlink
+from nora.infra.ory import KratosClient, KratosProofClient, KratosPublicClient
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority, KratosSessionOpener, wire
+from nora.people import (
+    AccountSessions,
+    CodeSignIn,
+    KratosSessionAuthority,
+    KratosSessionOpener,
+    ManagedServices,
+    wire,
+)
+from nora.people.adapters.kratos_proofs import KratosProofAuthority
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
-from nora.testing.managed import FakeBindingStore
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
+from nora.testing.sign_in_codes import FakeSignInCodes
 from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.managed_ory import kratos_service
 from tests.integration.passkey_device import PasskeyDevice
-from tests.integration.test_person_caller_ory import _register_binding, _totp_code
+from tests.integration.test_person_caller_ory import _totp_code
 
 pytestmark = pytest.mark.integration
 
@@ -106,6 +128,8 @@ class _World:
     bindings: FakeBindingStore
     statements: FakeStatementRecord
     told: list[Change]
+    services: ManagedServices
+    codes: FakeSignInCodes
 
     async def person(self) -> tuple[str, _Browser]:
         """Somebody Nora knows, signed in by code a moment ago, and their browser."""
@@ -113,9 +137,52 @@ class _World:
         _, identity = await self.admin.create_identity(
             external_id=name, traits={"display_name": name, "social": True})
         assert identity is not None
-        await _register_binding(self.bindings, person_id=name, account_val=name,
-                                kratos_identity_id=identity.kratos_identity_id)
+        await self.bindings.register(
+            person=ManagedPerson(name, PersonLifecycle.ACTIVE,
+                                 kratos_identity_id=identity.kratos_identity_id),
+            account=self._account(name, name))
         return name, await self.by_code(name)
+
+    async def through(self, name: str, account: str = "") -> _Browser:
+        """The person's browser, signed in at the door with a code sent to one of their accounts."""
+        wanted = Identifier("signal", "uuid", account or name)
+        held = await self.bindings.record_for(account=wanted)
+        assert held is not None
+        person = await self.bindings.person(held.person_id)
+        assert person is not None
+        asked = str(uuid.uuid4())
+        self.codes.seed(asked, "123456", wanted, SessionBinding(
+            person.person_id, str(person.revision), held.account_id, str(held.revision)))
+        browser = self.stranger()
+        status, _ = await browser.step("session", challenge_id=asked, code="123456")
+        assert status == 200
+        return browser
+
+    async def second_account(self, name: str) -> str:
+        """Another chat account of the person's own."""
+        person = await self.bindings.person(name)
+        assert person is not None
+        account = f"second-{name}"
+        await self.bindings.register(person=person, account=self._account(name, account))
+        return account
+
+    def _account(self, name: str, account: str) -> ManagedAccount:
+        return ManagedAccount(
+            account_id=f"acct-{account}", person_id=name, platform="signal",
+            identifiers=frozenset({Identifier("signal", "uuid", account)}),
+            state=AccountState.BOUND)
+
+    async def unlink(self, name: str, account: str = "") -> Outcome:
+        held = Identifier("signal", "uuid", account or name)
+        record, person = await self.bindings.record_for(account=held), await self.bindings.person(
+            name)
+        assert record is not None and person is not None
+        return await self.services.registration.apply(Operation(
+            operation_id=uuid.uuid4().hex, kind="unlink_account",
+            actor=Actor(ActorKind.HOLDER, person_id=name, account=held, proof_issuer="signal-cli"),
+            target=Target(TargetKind.ACCOUNT, account=held), payload=Unlink(name),
+            observed_revisions={"identity": str(person.revision), "authority": "0",
+                                "ownership": str(record.revision)}))
 
     async def by_code(self, name: str) -> _Browser:
         _, opened = await self.opener.open_session(external_id=name)
@@ -146,18 +213,18 @@ async def _served(
         told: list[Change] = []
         at = proofs_at or (public_url, admin_url)
         cfg = SimpleNamespace(
-            identity=SimpleNamespace(managed=SimpleNamespace(
-                kratos_public_url=at[0], kratos_admin_url=at[1], timeout_seconds=5.0,
-                fresh_proof_seconds=300)),
+            identity=SimpleNamespace(managed=SimpleNamespace(fresh_proof_seconds=300)),
             api=SimpleNamespace(public=SimpleNamespace(portal_origin=ORIGIN)),
             platforms=(("signal", SimpleNamespace(enabled=True)),
                        ("whatsapp", SimpleNamespace(enabled=False)),
                        ("discord", SimpleNamespace(enabled=True))),
         )
-        services: Any = SimpleNamespace(
-            bindings=bindings, statements=statements, registry=KratosIdentityRegistry(admin))
-        proofs = wire.own_proofs(services, cfg=cfg, session=http, sessions=authority,
-                                 opener=opener, admin_key=None, codes=True)
+        registry, codes = KratosIdentityRegistry(admin), FakeSignInCodes()
+        services = ManagedServices(
+            bindings, statements, FakeGrantStore(), FakeTopologySource(), registry,
+            FakeLinkRequests(), proofs=KratosProofAuthority(
+                KratosProofClient(http, *at), sessions=authority, opener=opener))
+        proofs = wire.own_proofs(services, cfg=cfg, sessions=authority, codes=True)
 
         async def _tell(change: Change) -> None:
             told.append(change)
@@ -166,14 +233,15 @@ async def _served(
         door = build_public_door(
             routes=public_routes(bindings=bindings, sessions=authority, proofs=proofs),
             operations=public_operations(bindings=bindings, sessions=authority, proofs=proofs,
-                                         fresh_proof_seconds=300),
+                                         statements=statements, fresh_proof_seconds=300),
             metrics=Metrics(), bindings=bindings, sessions=authority, proofs=proofs,
-            portal_origin=ORIGIN,
+            portal_origin=ORIGIN, sign_in=CodeSignIn(
+                codes=codes, opener=opener, account_sessions=AccountSessions(bindings, registry)),
         )
         runner = await serve(door, 0, host="127.0.0.1")
         try:
             yield _World(http, f"http://127.0.0.1:{runner.addresses[0][1]}", admin, opener,
-                         authority, bindings, statements, told)
+                         authority, bindings, statements, told, services, codes)
         finally:
             await runner.cleanup()
 
@@ -217,6 +285,11 @@ async def _add_second_factor(browser: _Browser, **named: Any) -> str:
         **named)
     assert (status, body["outcome"]) == (200, "complete"), body
     return secret
+
+
+def _next_code(secret: str) -> str:
+    """The app's next code, which Kratos takes already; the one that set the app up has counted."""
+    return _totp_code(secret, time.time() + 30)
 
 
 async def test_a_passkey_is_added_shown_to_its_holder_and_signs_them_in(world: _World) -> None:
@@ -274,9 +347,6 @@ async def test_a_used_ceremony_a_wrong_origin_and_an_unknown_passkey_read_alike(
 async def test_kratos_itself_refuses_a_passkey_shown_on_another_site(
     world: _World, kratos_urls: tuple[str, str],
 ) -> None:
-    from nora.domain.managed import OutcomeStatus
-    from nora.infra.ory import KratosProofClient
-
     _, browser = await world.person()
     device = await _add_passkey(browser)
     client = KratosProofClient(world.http, *kratos_urls)
@@ -444,7 +514,7 @@ async def test_a_second_factor_is_set_up_proves_again_once_per_code_and_goes(
     assert await fresh.do("remove_proof", **remove) == (
         403, needs("second_factor"))
     refused = (403, {"error": "refused"})
-    code = _totp_code(secret, time.time())
+    code = _next_code(secret)
     proof = {"kind": "second_factor", "code": code}
     wrong = f"{(int(code) + 1) % 10**6:06d}"
     assert await fresh.step("proof", **{**proof, "code": wrong}) == refused
@@ -461,12 +531,178 @@ async def test_a_second_factor_is_set_up_proves_again_once_per_code_and_goes(
 async def test_guessing_a_second_factor_ends_even_with_the_right_code(world: _World) -> None:
     name, browser = await world.person()
     secret = await _add_second_factor(browser)
-    right = _totp_code(secret, time.time())
+    right = _next_code(secret)
     asking = await world.by_code(name)
     for guess in range(5):
         wrong = f"{(int(right) + 1 + guess) % 10**6:06d}"
         assert (await asking.step("proof", kind="second_factor", code=wrong))[0] == 403
     assert (await asking.step("proof", kind="second_factor", code=right))[0] == 403
+
+
+async def test_the_code_that_sets_the_app_up_is_no_proof_on_top_of_that(world: _World) -> None:
+    name, browser = await world.person()
+    _, opened = await browser.step("new-proof", kind="second_factor")
+    code = _totp_code(str(opened["secret"]), time.time())
+    _, body = await browser.do("add_proof", subject=opened["ceremony"], code=code)
+    assert body["outcome"] == "complete"
+    assert await (await world.by_code(name)).step(
+        "proof", kind="second_factor", code=code) == (403, {"error": "refused"})
+
+
+async def test_a_try_counts_and_a_code_is_used_up_only_once_kratos_answered(
+    world: _World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name, browser = await world.person()
+    secret = await _add_second_factor(browser)
+    asking, shown = await world.by_code(name), {
+        "kind": "second_factor", "code": _next_code(secret)}
+    with monkeypatch.context() as away:
+        async def _away(*_: Any) -> Outcome:
+            return unavailable("down")
+
+        away.setattr(KratosProofClient, "prove_totp", _away)
+        for _ in range(6):  # more than the tries there are
+            assert (await asking.step("proof", **shown))[0] == 503
+    assert (await asking.step("proof", **shown))[0] == 200
+
+
+async def test_an_administrator_without_a_strong_proof_is_sent_to_the_host_for_every_act(
+    world: _World,
+) -> None:
+    name, browser = await world.person()
+    _, opened = await browser.step("new-proof", kind="passkey")
+    await world.allow(name)
+    at_host = (403, {**needs(), "reason": "set_up_at_host"})
+    assert await browser.step("new-proof", kind="passkey") == at_host
+    assert await browser.step("proof", kind="code", challenge_id="any", code="123456") == at_host
+    assert await browser.do(
+        "add_proof", subject=opened["ceremony"],
+        credential=PasskeyDevice(ORIGIN).create(opened["options"])) == at_host
+    assert await browser.do("turn_on_social_reading") == at_host
+    assert await browser.proofs() == []
+
+
+async def test_one_answer_opens_one_session_however_often_it_comes_at_once(world: _World) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser)
+    before = await world.sessions(name)
+    _, opened = await browser.step("passkey")
+    shown = {"ceremony": opened["ceremony"], "credential": device.get(opened["options"])}
+    answers = await asyncio.gather(*(
+        world.stranger().step("passkey-session", **shown) for _ in range(8)))
+    assert sorted(status for status, _ in answers) == [200] + [401] * 7
+    assert await world.sessions(name) == before + 1
+
+
+async def test_a_new_passkey_whose_device_did_not_check_its_owner_is_refused(
+    world: _World,
+) -> None:
+    _, browser = await world.person()
+    _, opened = await browser.step("new-proof", kind="passkey")
+    device = PasskeyDevice(ORIGIN, verifies=False)
+    _, body = await browser.do(
+        "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]))
+    assert (body["outcome"], body["payload"]["reason"]) == ("rejected", "proof_refused")
+    assert await browser.proofs() == []
+
+
+async def test_removing_a_proof_ends_every_other_session_of_the_person(world: _World) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser)
+    await _sign_in(world.stranger(), device)
+    await _prove(browser, device)
+    (held,) = await browser.proofs()
+    assert await world.sessions(name) == 2
+    _, body = await browser.do("remove_proof", subject=held["id"])
+    assert body["outcome"] == "complete"
+    assert await world.sessions(name) == 1 and await browser.proofs() == []
+
+
+async def test_a_proof_goes_with_the_account_it_came_through_and_so_does_what_it_let_in(
+    world: _World,
+) -> None:
+    name, _ = await world.person()
+    second = await world.second_account(name)
+    first = await _add_passkey(await world.through(name), label="first")
+    opened = world.stranger()
+    await _sign_in(opened, first)
+    let_in = await _add_passkey(opened, label="let in by the first")
+    other = await world.through(name, second)
+    await _prove(other, first)
+    kept = await _add_passkey(other, label="through the other account")
+    outcome = await world.unlink(name)
+    assert (outcome.status, outcome.detail) == (OutcomeStatus.COMPLETE, "")
+    for gone in (first, let_in):
+        assert (await _sign_in(world.stranger(), gone))[0] == 401
+    left = world.stranger()
+    assert (await _sign_in(left, kept))[0] == 200
+    (shown,) = await left.proofs()
+    assert shown["label"] == "through the other account"
+
+
+async def test_a_passkey_of_an_unlinked_account_is_refused_before_kratos_has_heard_of_it(
+    world: _World, kratos_urls: tuple[str, str],
+) -> None:
+    name, _ = await world.person()
+    await world.second_account(name)
+    device = await _add_passkey(await world.through(name))
+    client = world.services.proofs.client  # type: ignore[union-attr]
+    object.__setattr__(client, "admin_url", NOWHERE)
+    assert (await world.unlink(name)).status is OutcomeStatus.INCOMPLETE
+    object.__setattr__(client, "admin_url", kratos_urls[1])
+    assert (await _sign_in(world.stranger(), device))[0] == 401
+    (finished,) = await world.services.reconcile()
+    assert finished.outcome == "complete"
+    _, found = await client.proofs(name)
+    assert found is not None and found.passkeys == ()
+
+
+async def test_an_administrators_last_proof_outlives_the_account_and_still_signs_in(
+    world: _World,
+) -> None:
+    name, _ = await world.person()
+    await world.second_account(name)
+    device = await _add_passkey(await world.through(name))
+    await world.allow(name)
+    outcome = await world.unlink(name)
+    left = world.stranger()
+    assert (await _sign_in(left, device))[0] == 200
+    (held,) = await left.proofs()
+    assert outcome.detail == f"last_proof_stays:{held['id']}"
+    another = await _add_passkey(left)  # so the page can advise another, and to remove this one
+    _, body = await left.do("remove_proof", subject=held["id"])
+    assert body["outcome"] == "complete"
+    assert (await _sign_in(world.stranger(), another))[0] == 200
+
+
+async def test_what_a_linked_identity_set_up_is_shown_opens_nothing_and_rules_a_code_out(
+    world: _World,
+) -> None:
+    former, before = await world.person()
+    device = await _add_passkey(before)
+    name, browser = await world.person()
+    await world.bindings.consolidate(survivor=name, former=former)
+    await world.services.registry.set_state(external_id=former, active=False)
+    (shown,) = await browser.proofs()
+    assert (shown["removable"], shown["reason"]) == (False, "former_identity")
+    assert (await _sign_in(world.stranger(), device))[0] == 401
+    at_host = (403, {**needs(), "reason": "set_up_at_host"})
+    assert await browser.step("new-proof", kind="passkey") == at_host
+
+
+async def test_changing_proofs_never_holds_the_lock_that_sign_in_shares(
+    world: _World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, browser = await world.person()
+
+    def _taken() -> Any:
+        raise AssertionError("the shared lock was taken")
+
+    monkeypatch.setattr(world.bindings, "mutation", _taken)
+    await _prove(browser, await _add_passkey(browser))
+    (held,) = await browser.proofs()
+    _, body = await browser.do("remove_proof", subject=held["id"])
+    assert body["outcome"] == "complete"
 
 
 async def test_a_step_of_the_signed_in_takes_only_the_browsers_own_session(
@@ -484,8 +720,6 @@ async def test_a_step_of_the_signed_in_takes_only_the_browsers_own_session(
 
 
 async def test_a_suspended_persons_passkey_reads_as_an_unknown_one(world: _World) -> None:
-    from nora.domain.managed import PersonLifecycle
-
     name, browser = await world.person()
     device = await _add_passkey(browser)
     # Nora's own record alone: Kratos still thinks the identity active and opens a session.

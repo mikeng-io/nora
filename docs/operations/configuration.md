@@ -209,8 +209,9 @@ refusal names the setting.
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 
-It holds at most `pool_size + 7` database connections: the requests' pool, four
-for recording that a sign-in code was asked for, and one each for the change
+It holds at most `pool_size + 10` database connections: the requests' pool, four
+for recording that a sign-in code was asked for, three for the locks of people whose
+passkeys or choices are being changed, and one each for the change
 stream's listener, readiness and the lock an account change holds. It runs no migration: it
 is ready only while its database's schema is not behind its image, and Kratos
 (admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer

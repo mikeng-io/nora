@@ -14,6 +14,8 @@ from nora.domain.authentication import OpenedSession
 from nora.domain.managed import Outcome
 
 ProofKind = Literal["passkey", "second_factor"]
+#: In place of an account: the proof stands on its own and goes with no unlink.
+ALONE = "alone"
 #: Where the authenticator's flags stand in its signed data, and the one that says it checked
 #: its owner by a face, a finger or a PIN rather than by a touch.
 _FLAGS_AT, _OWNER_CHECKED = 32, 0x04
@@ -22,12 +24,16 @@ _FLAGS_AT, _OWNER_CHECKED = 32, 0x04
 @dataclass(frozen=True)
 class HeldProof:
     """One strong proof a person has set up. `label` is their own word for it, else what holds
-    it where its maker says."""
+    it where its maker says; `account` is the one it was added through, None when unknown.
+    `holder` is the identity that has it, and `usable` whether that one is active."""
 
     id: str
     kind: ProofKind
     label: str | None
     added_at: datetime
+    account: str | None = None
+    holder: str = ""
+    usable: bool = True
 
 
 @dataclass(frozen=True)
@@ -45,8 +51,15 @@ class ProofAuthority(Protocol):
     """Who holds the credentials and checks what a device answered (Ory Kratos). A refusal is
     denied and applied nothing; `incomplete` is a change that may have been applied."""
 
-    async def held(self, person_id: str) -> tuple[Outcome, tuple[HeldProof, ...] | None]:
-        """Every strong proof the person has set up, oldest first."""
+    async def held(self, external_id: str) -> tuple[Outcome, tuple[HeldProof, ...] | None]:
+        """Every strong proof one identity has set up, oldest first. Denied when the service
+        never had it."""
+        ...
+
+    async def passkey_of(
+        self, external_id: str, credential: str,
+    ) -> tuple[Outcome, HeldProof | None]:
+        """The passkey that answered, by its WebAuthn id."""
         ...
 
     async def open_sign_in(self) -> tuple[Outcome, ProofCeremony | None]:
@@ -71,8 +84,12 @@ class ProofAuthority(Protocol):
         """Finish a ceremony with what a device created, or with a code its app shows."""
         ...
 
-    async def name(self, person_id: str, proof_id: str, label: str) -> Outcome:
-        """Keep the person's own word for a proof they hold, for as long as they hold it."""
+    async def describe(
+        self, external_id: str, proof_id: str, *, label: str | None = None,
+        account: str | None = None,
+    ) -> Outcome:
+        """Keep what Nora knows of a proof beside it, for as long as it is held. What is None
+        stays as it is."""
         ...
 
     async def remove(self, person_id: str, proof_id: str) -> Outcome: ...
@@ -92,6 +109,46 @@ def owner_checked(authenticator_data: str) -> bool:
     except (binascii.Error, ValueError):
         return False
     return len(raw) > _FLAGS_AT and bool(raw[_FLAGS_AT] & _OWNER_CHECKED)
+
+
+def owner_checked_at_creation(attestation: str) -> bool:
+    """The same of a new passkey: Nora takes only answers whose device checked its owner, so one
+    that never does could never be used."""
+    try:
+        raw = base64.urlsafe_b64decode(attestation + "=" * (-len(attestation) % 4))
+        found, _ = _cbor(raw, 0)
+    except (binascii.Error, ValueError, IndexError):
+        return False
+    signed = found.get("authData") if isinstance(found, dict) else None
+    return isinstance(signed, bytes) and len(signed) > _FLAGS_AT and bool(
+        signed[_FLAGS_AT] & _OWNER_CHECKED)
+
+
+def _cbor(raw: bytes, at: int, depth: int = 0) -> tuple[Any, int]:
+    """One CBOR value and where it ends, of the kinds an attestation holds (RFC 8949)."""
+    major, size, at = raw[at] >> 5, raw[at] & 31, at + 1
+    if size > 27 or depth > 8:
+        raise ValueError("not an attestation")
+    if size > 23:
+        width = 1 << (size - 24)
+        size, at = int.from_bytes(raw[at:at + width], "big"), at + width
+    if major in (0, 1, 7):
+        return size, at
+    if major in (2, 3):
+        end = at + size
+        if end > len(raw):
+            raise ValueError("cut short")
+        return raw[at:end] if major == 2 else raw[at:end].decode(), end
+    if major == 6:
+        return _cbor(raw, at, depth + 1)
+    parts: list[Any] = []
+    for _ in range(size * (major - 3)):
+        part, at = _cbor(raw, at, depth + 1)
+        parts.append(part)
+    if major == 4:
+        return parts, at
+    keys = [key if isinstance(key, (int, str)) else repr(key) for key in parts[::2]]
+    return dict(zip(keys, parts[1::2], strict=True)), at
 
 
 def options_for(options: Mapping[str, Any], *, origin: str) -> dict[str, Any] | None:

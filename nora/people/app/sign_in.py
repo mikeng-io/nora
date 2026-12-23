@@ -22,12 +22,11 @@ from nora.domain.managed import (
 )
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import CODE_ISSUER, VerifiedAccountCode
+from nora.people.app.authentication import SESSION_ISSUER as SESSION_ISSUER
 from nora.people.app.authentication import AccountSessions
 from nora.people.domain.sessions import SessionOpener, SignInCodes
 
 log = logging.getLogger("nora.people.sign_in")
-
-SESSION_ISSUER = "kratos"
 
 _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
     "signal": "signal_code",

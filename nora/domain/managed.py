@@ -158,6 +158,11 @@ def room_scope_id(platform: str, conversation_id: str) -> str:
     return f"{platform}/{conversation_id}"
 
 
+def social_choice_id(person_id: str) -> str:
+    """The journal entry saying that somebody turned their social reading on themselves."""
+    return f"social-choice:{person_id}"
+
+
 def split_room_scope_id(scope_id: str) -> tuple[str, str]:
     """The inverse of `room_scope_id` — refuses a room id that does not carry
     its platform half rather than guessing one."""

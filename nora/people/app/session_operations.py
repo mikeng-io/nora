@@ -44,7 +44,8 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _STEP = "kratos"
 
 ManagementRejection = Literal[
-    "no_such_session", "operation_conflict", "no_such_proof", "last_proof", "proof_refused"]
+    "no_such_session", "operation_conflict", "no_such_proof", "last_proof", "proof_refused",
+    "former_identity"]
 _REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
     ManagementRejection)}
 

@@ -154,7 +154,9 @@ opt-out recorded on either applies after linking. A missing or malformed
 preference is unavailable to the reader, and a changed preference stops later
 input from reaching a model. Only the holder may clear their preference: they turn it off or
 on under You, on with [fresh proof](../web/sign-in.md#fresh-proof), and nobody else is told.
-On is written under every identity they hold, since any one that is off keeps them off.
+On is written under every identity they hold, since any one that is off keeps them off. A
+retired identity the store confirms it never held has no preference of its own: once the
+holder has turned it on themselves, their choice decides.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
 the same way. Its holder may turn it off from any room by asking Nora, and turns it on again with

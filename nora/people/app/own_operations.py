@@ -1,7 +1,8 @@
 """One journaled `management` change of the caller's own, whatever it changes.
 
-It runs under the managed store's lock: Kratos writes an identity whole, so two changes of one
-person at once could undo each other, and a rule that counts what is left counts what stays.
+It runs under that person's lock: Kratos writes an identity whole, so two changes of one person
+at once could undo each other, and a rule that counts what is left counts what stays. The lock
+that code sign-in shares is not held: this asks Kratos many times.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ async def submit_own(
     )
     attempted = False
     try:
-        async with bindings.mutation():
+        async with bindings.person_lock(actor):
             recorded = await bindings.operation(pending.operation_id)
             if recorded is not None:
                 if recorded.kind != kind or dict(recorded.snapshot) != dict(pending.snapshot):

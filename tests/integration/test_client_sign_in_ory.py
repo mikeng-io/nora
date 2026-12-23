@@ -34,6 +34,7 @@ from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority
 from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.managed_ory import _docker, hydra_service, kratos_service
 from tests.integration.test_person_caller_ory import (
     _create_identity_with_password,
@@ -162,7 +163,7 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=PORTAL, issuer=HydraClient(http, hydra.admin_url),
                     issuer_url=hydra.public_url, resource_url=server,
-                    fresh_proof_seconds=fresh_seconds)
+                    fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
             runners = [await serve(door(300), port, host="127.0.0.1"),
                        await serve(door(5.001), stale_port, host="127.0.0.1")]
@@ -238,8 +239,9 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
         assert (await alpha.post("decision", decision, origin=None))[0] == 403
         assert (await alpha.post("decision", decision, origin="https://evil.example"))[0] == 403
         assert (await alpha.post("decision", {**decision, "client_id": "another"}))[0] == 403
+        # This door takes no codes, so it names none.
         assert await world.stale.post("decision", decision) == (
-            403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
+            403, {"error": "fresh_proof_required", "step": "sign_in", "steps": []})
         status, approved = await alpha.post("decision", decision)
         assert status == 200, approved
         async with world.http.get(approved["redirect_to"], allow_redirects=False) as done:

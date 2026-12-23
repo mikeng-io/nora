@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
+from nora.access import SocialPreferenceUnavailableError
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.identity import Identifier
@@ -34,9 +38,21 @@ OFF, ON = "turn_off_social_reading", "turn_on_social_reading"
 
 
 class _Registry(FakeIdentityRegistry):
-    """The shared fake that stops answering a write after `writes_left` of them."""
+    """The shared fake that stops answering a write after `writes_left` of them, and never
+    answers for an id in `unasked`."""
 
     writes_left: int | None = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.unasked: set[str] = set()
+
+    async def identity_traits(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, Mapping[str, Any] | None]:
+        if external_id in self.unasked:
+            return unavailable_outcome(), None
+        return await super().identity_traits(external_id=external_id)
 
     async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
         if self.writes_left == 0:
@@ -91,7 +107,8 @@ async def _world(aiohttp_client: Any, *, proved: timedelta = timedelta(0)) -> _W
     world.client = await aiohttp_client(build_public_door(
         routes=public_routes(bindings=world.bindings, sessions=world.sessions, social=social),
         operations=public_operations(bindings=world.bindings, sessions=world.sessions,
-                                     social=social, fresh_proof_seconds=300),
+                                     social=social, statements=world.services.statements,
+                                     fresh_proof_seconds=300),
         metrics=Metrics(), bindings=world.bindings, sessions=world.sessions))
     return world
 
@@ -134,6 +151,28 @@ async def test_on_that_stopped_part_way_is_uncertain_and_the_person_still_off(
     world.registry.writes_left = 1
     assert await world.do(ON) == (503, "uncertain")
     assert (await world.shown())["state"] == "off"
+
+
+async def test_an_id_the_registry_never_held_leaves_the_choice_to_what_the_person_chose(
+    aiohttp_client: Any,
+) -> None:
+    world = await _world(aiohttp_client)
+    world.bindings.aliases["ada-imported"] = "ada"
+    assert await world.shown() is None  # nothing chosen by herself: as before
+    assert await world.do(ON) == (200, "complete")
+    assert (await world.shown())["state"] == "on"
+    assert await world.do(OFF) == (200, "complete")
+    assert (await world.shown())["state"] == "off"
+
+
+async def test_an_id_that_could_not_be_asked_keeps_the_choice_unknown(aiohttp_client: Any) -> None:
+    world = await _world(aiohttp_client)
+    world.bindings.aliases["ada-imported"] = "ada"
+    assert await world.do(ON) == (200, "complete")
+    world.registry.unasked.add("ada-imported")
+    assert await world.shown() is None
+    with pytest.raises(SocialPreferenceUnavailableError):
+        await world.services.access.social_off("ada")
 
 
 async def test_an_off_that_did_not_reach_the_store_is_applied_when_sent_again(

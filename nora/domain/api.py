@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 T = TypeVar("T")
 
@@ -127,15 +127,18 @@ class ProofWay(StrEnum):
 @dataclass(frozen=True)
 class MissingProof:
     """The fresh proof an act still needs: every way that would do for this person is in
-    `steps`; `step` says only whether it must be one they set up."""
+    `steps`; `step` says only whether it must be one they set up. `set_up_at_host`: no way
+    would do until whoever runs Nora has set a strong proof up with them."""
 
     step: FreshProofStep
     steps: tuple[ProofWay, ...]
+    reason: Literal["set_up_at_host"] | None = None
 
     def refusal(self) -> dict[str, Any]:
         """The body every refusal for want of fresh proof has."""
         return {"error": "fresh_proof_required", "step": self.step.value,
-                "steps": [way.value for way in self.steps]}
+                "steps": [way.value for way in self.steps],
+                **({} if self.reason is None else {"reason": self.reason})}
 
 
 class ReadOutcome(StrEnum):

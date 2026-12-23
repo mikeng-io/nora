@@ -52,6 +52,7 @@ from nora.people.app.managed_ops import (
     _person_authority,
     _step_done,
 )
+from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
@@ -59,7 +60,6 @@ log = logging.getLogger("nora.people.managed")
 _PUBLISH_KIND = "publish_link"
 _PUBLISH_STEPS = ("consolidate", "kratos", "publish", "readback")
 _UNLINK_KIND = "unlink_account"
-_UNLINK_STEPS = ("binding", "sessions", "readback")
 _OWNERSHIP_KINDS = frozenset({_PUBLISH_KIND, _UNLINK_KIND})
 
 
@@ -96,7 +96,9 @@ class LinkPublicationService:
         authority: AuthorityService,
         registry: IdentityRegistry,
         links: LinkRequestStore,
+        proofs: UnlinkedProofs | None = None,
     ) -> None:
+        self._proofs = proofs
         self._bindings = bindings
         self._statements = statements
         self._authority = authority
@@ -492,9 +494,11 @@ class LinkPublicationService:
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume only recorded publish and unlink steps. Session and authority journals have
-        separate owners."""
+        separate owners. The last step of an unlink is taken outside the lock."""
         async with self._bindings.mutation():
-            return await self._reconcile()
+            finished = await self._reconcile()
+        return finished if self._proofs is None else (
+            *finished, *await self._proofs.finish_left())
 
     async def _reconcile(self) -> tuple[OperationRecord, ...]:
         finished: list[OperationRecord] = []
@@ -550,7 +554,8 @@ class LinkPublicationService:
         return await self._publish(record, link, plan, _utcnow())
 
     async def _resume_unlink(self, record: OperationRecord) -> Outcome:
-        """A journaled unlink replays: binding -> sessions -> binding-absent read-back."""
+        """A journaled unlink replays: binding -> sessions -> binding-absent read-back; the
+        proofs are left to `finish_left`."""
         snapshot = dict(record.snapshot)
         ident = _ident_from(snapshot["account"])
         person = await self._bindings.canonical_person(
@@ -566,10 +571,7 @@ class LinkPublicationService:
         if outcome.status is not OutcomeStatus.COMPLETE:
             await _finish(self._bindings, record, OperationJournalState.INCOMPLETE,
                           outcome.status.value, outcome.detail)
-            return outcome
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
-        return complete()
+        return outcome
 
     async def _sessions_dropped(self, person_id: str) -> Outcome:
         """Require the registry's positive session-revocation read-back."""

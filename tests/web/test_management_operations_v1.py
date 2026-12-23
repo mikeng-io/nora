@@ -28,6 +28,7 @@ from nora.domain.managed import (
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PORTAL_ORIGIN = "https://portal.example"
@@ -137,7 +138,8 @@ async def _door(
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions),
         operations=public_operations(
-            bindings=bindings, sessions=sessions, fresh_proof_seconds=300),
+            bindings=bindings, sessions=sessions,
+            statements=FakeStatementRecord(), fresh_proof_seconds=300),
         metrics=metrics if metrics is not None else Metrics(),
         bindings=bindings,
         sessions=sessions,

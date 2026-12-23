@@ -236,7 +236,7 @@ ORY_OWN_RECORDS = {
         "KratosPublicClient.logout request": 1,
     },
     "infra/ory/kratos_proofs.py": {
-        "KratosProofClient.proofs request": 1, "KratosProofClient.set_labels request": 1,
+        "KratosProofClient.proofs request": 1, "KratosProofClient.set_notes request": 1,
         "KratosProofClient.remove_totp request": 1, "KratosProofClient._begin request": 1,
         "KratosProofClient._submit request": 1,
     },

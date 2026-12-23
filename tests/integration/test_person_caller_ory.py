@@ -29,6 +29,7 @@ from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority, KratosSessionOpener
 from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.managed_ory import _docker, kratos_service
 
 pytestmark = pytest.mark.integration
@@ -373,7 +374,8 @@ async def test_a_person_ends_another_of_their_sessions_and_then_the_one_they_use
             door = build_public_door(
                 routes=public_routes(bindings=bindings, sessions=authority),
                 operations=public_operations(
-                    bindings=bindings, sessions=authority, fresh_proof_seconds=300),
+                    bindings=bindings, sessions=authority,
+                    statements=FakeStatementRecord(), fresh_proof_seconds=300),
                 metrics=Metrics(),
                 bindings=bindings,
                 sessions=authority,

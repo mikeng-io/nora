@@ -150,7 +150,7 @@ async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> No
                         **common, subject_claims=reader.read, screen=lambda _text: None,
                     ),
                     operations=public_operations(
-                        **common, claims=reader, fresh_proof_seconds=300,
+                        **common, claims=reader, statements=statements, fresh_proof_seconds=300,
                         memory_operations=memory_wire.memory_intake(
                             engine, _registration(also=("alice", "bob"))),
                     ),
@@ -241,7 +241,8 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
                 routes=public_routes(bindings=bindings, sessions=sessions),
                 operations=public_operations(
                     topology=topology, authority=authority, bindings=bindings,
-                    sessions=sessions, fresh_proof_seconds=WINDOW.total_seconds(),
+                    sessions=sessions, statements=statements,
+                    fresh_proof_seconds=WINDOW.total_seconds(),
                     claims=memory_wire.subject_claims(engine),
                     memory_operations=memory_wire.memory_intake(
                         engine, _registration(also=(name,))),

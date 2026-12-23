@@ -8,10 +8,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from types import MappingProxyType
 from uuid import UUID
 
 from nora.domain.api import Caller, OperationAnswer, OperationOutcome
-from nora.domain.managed import OutcomeStatus
+from nora.domain.managed import (
+    OperationJournalState,
+    OperationRecord,
+    OutcomeStatus,
+    social_choice_id,
+)
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.session_operations import ManagementOperation
@@ -63,10 +69,16 @@ class SocialChoiceOperations:
                 return OperationOutcome.UNAVAILABLE, None
             for external_id in ids if on else ids[:1]:
                 written = await self._registry.set_social(external_id=external_id, enabled=on)
+                if external_id != ids[0] and written.status is OutcomeStatus.DENIED:
+                    continue  # a former id the registry never held keeps no choice
                 if written.status is not OutcomeStatus.COMPLETE:
                     # Off may be sent again; on may have been the last id that kept them off.
                     return (OperationOutcome.UNCERTAIN if on
                             else OperationOutcome.UNAVAILABLE), None
+            if on:  # what they chose themselves decides for an id nobody holds a record of
+                await self._bindings.record_operation(OperationRecord(
+                    social_choice_id(ids[0]), kind, OperationJournalState.COMPLETE,
+                    MappingProxyType({})))
             if await self.own(person_id) is not on:
                 return OperationOutcome.UNCERTAIN, None
             return OperationOutcome.COMPLETE, None

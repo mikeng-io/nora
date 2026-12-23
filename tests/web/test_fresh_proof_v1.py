@@ -31,6 +31,7 @@ from nora.domain.api import (
 )
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute, build_contract_document, build_door
 
 OPERATIONS = "/v1/management/operations"
@@ -158,7 +159,8 @@ def test_every_management_kind_needs_fresh_proof_but_those_that_only_take_away(
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     doc = build_contract_document(
         (), operations=public_operations(
-            bindings=bindings, sessions=sessions, fresh_proof_seconds=300))
+            bindings=bindings, sessions=sessions, statements=FakeStatementRecord(),
+            fresh_proof_seconds=300))
     submit = doc["paths"][OPERATIONS]["post"]
     exempt = set(submit["x-nora-operation-kinds"]) - set(submit["x-nora-fresh-proof"])
     assert exempt == {"end_session", "turn_off_recognition", "turn_off_social_reading"}

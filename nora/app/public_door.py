@@ -54,7 +54,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
@@ -201,7 +201,8 @@ async def _own_shared(
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
             recognition_erasers=recognition_erasers(),
-            lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
+            lock_engine=_beside(
+                cfg, database_url, "nora_public_door_lock", 1 + PERSON_LOCKS, owned),
         )
     except ValueError:
         raise PublicDoorError(
@@ -345,8 +346,8 @@ def _parts(
             running=cfg.media.recognition.enabled),
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
-            shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
-            admin_key=admin_key, codes=sign_in is not None, engine=engine),
+            shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None,
+            engine=engine),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
@@ -390,8 +391,9 @@ def public_door(parts: DoorParts) -> web.Application:
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
-        bindings=managed.bindings, sessions=parts.sessions,
-        fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
+        bindings=managed.bindings, sessions=parts.sessions, statements=managed.statements,
+        codes=parts.sign_in is not None, fresh_proof_seconds=parts.fresh_proof_seconds,
+        portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit,
         # Every Nora runs the turns of the portal rooms her policy makes, and it makes them
         # only with a primary unit: without one, a message is unavailable.

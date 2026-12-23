@@ -23,8 +23,8 @@ from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
 # Kratos answers these faults of what the device sent as its own (500), so only its words tell.
 _DEVICE_REFUSED = ("Unable to create WebAuthn credential", "Expected WebAuthN")
-#: Where an identity's admin metadata keeps its holder's own words for their proofs.
-_LABELS = "proof_labels"
+#: Where an identity's admin metadata keeps what Nora knows of each proof.
+_NOTES = "proofs"
 _REFUSED = dict.fromkeys((400, 401, 403, 404, 410), HttpStatus.DENIED)
 
 
@@ -39,19 +39,22 @@ class KratosPasskey:
 
 @dataclass(frozen=True)
 class KratosProofs:
-    """The passkeys and the second factor one identity has set up, and its admin metadata,
-    which keeps the holder's words for them."""
+    """The passkeys and the second factor one identity has set up, whether it is active, and
+    its admin metadata, which keeps what Nora knows of them."""
 
     kratos_identity_id: str
+    active: bool
     passkeys: tuple[KratosPasskey, ...]
     totp_added_at: datetime | None
     metadata_admin: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
-    def labels(self) -> dict[str, str]:
-        kept = self.metadata_admin.get(_LABELS)
-        return {key: word for key, word in kept.items() if isinstance(word, str)} if isinstance(
-            kept, Mapping) else {}
+    def notes(self) -> dict[str, dict[str, str]]:
+        """What Nora wrote beside each proof, by its id."""
+        kept = self.metadata_admin.get(_NOTES)
+        return {key: {name: word for name, word in note.items() if isinstance(word, str)}
+                for key, note in kept.items() if isinstance(note, Mapping)} if isinstance(
+                    kept, Mapping) else {}
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,8 @@ def _parse_proofs(body: Any, external_id: str) -> KratosProofs | None:
     metadata = body.get("metadata_admin")
     if metadata is not None and not isinstance(metadata, dict):
         return None
-    return KratosProofs(identity, tuple(passkeys), totp_added, metadata or {})
+    return KratosProofs(identity, body.get("state") == "active", tuple(passkeys), totp_added,
+                        metadata or {})
 
 
 def _public_key(attributes: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -185,9 +189,11 @@ class KratosProofClient:
         proofs = _parse_proofs(result.body, external_id)
         return (unavailable("malformed-body"), None) if proofs is None else (complete(), proofs)
 
-    async def set_labels(self, found: KratosProofs, labels: Mapping[str, str]) -> Outcome:
-        """Keep the holder's words beside what else the metadata of `found` says."""
-        metadata = {**found.metadata_admin, _LABELS: dict(labels)}
+    async def set_notes(
+        self, found: KratosProofs, notes: Mapping[str, Mapping[str, str]],
+    ) -> Outcome:
+        """Keep these beside what else the metadata of `found` says."""
+        metadata = {**found.metadata_admin, _NOTES: {key: dict(n) for key, n in notes.items()}}
         result = await request(
             self.session, "PATCH",
             _path(self.admin_url, "admin", "identities", found.kratos_identity_id),
@@ -198,7 +204,7 @@ class KratosProofClient:
         if result.status is HttpStatus.ABSENT:
             return denied("absent")
         kept = result.body.get("metadata_admin") if isinstance(result.body, dict) else None
-        return complete() if kept == metadata else unavailable(result.detail or "labels-mismatch")
+        return complete() if kept == metadata else unavailable(result.detail or "notes-mismatch")
 
     async def remove_totp(self, kratos_identity_id: str) -> Outcome:
         """`DELETE /admin/identities/{id}/credentials/totp`; the caller reads back."""

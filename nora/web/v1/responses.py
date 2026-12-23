@@ -18,6 +18,13 @@ FRESH_PROOF_PROPERTIES: dict[str, Any] = {
         "that would do for this person. Nothing was recorded, so the same request, its id "
         "included, is sent again after it.",
     },
+    "reason": {
+        "type": "string", "enum": ["set_up_at_host"],
+        "description": "With `fresh_proof_required` and no `steps`: this person must show a "
+        "passkey or a second factor and has none that works, because they hold a management "
+        "action, or because it belongs to a former identity. A code never stands in for one, so "
+        "whoever runs Nora has to set one up with them at the host first.",
+    },
 }
 
 NO_STORE = {"Cache-Control": "no-store"}

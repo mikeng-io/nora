@@ -21,6 +21,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
+    social_choice_id,
     split_room_scope_id,
 )
 from nora.domain.managed_ports import (
@@ -616,11 +617,15 @@ class IdentityAccess:
         return (canonical, *await self._bindings.former_persons(canonical))
 
     async def _opted_out(self, ids: tuple[str, ...]) -> bool:
-        """Refuse social reads when any retained identity opts out or cannot answer."""
+        """Refuse social reads when any retained identity opts out or cannot answer. A former id
+        the registry never held keeps no preference, so the person's own recorded on decides."""
         for external_id in ids:
             outcome, traits = await self._registry.identity_traits(
                 external_id=external_id
             )
+            if (external_id != ids[0] and outcome.status is OutcomeStatus.DENIED
+                    and await self._bindings.operation(social_choice_id(ids[0])) is not None):
+                continue
             if outcome.status is not OutcomeStatus.COMPLETE or traits is None:
                 raise SocialPreferenceUnavailableError(
                     f"preference read for {external_id!r}: {outcome.status.value}"

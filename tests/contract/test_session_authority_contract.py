@@ -14,6 +14,7 @@ from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.people import KratosSessionAuthority, SessionAuthority
+from nora.people.domain.sessions import StrongProofs
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
@@ -196,6 +197,8 @@ async def test_a_suspended_holder_is_refused(world: _World) -> None:
     await world.suspend(ada)
     outcome, session = await world.authority.whoami(token)
     assert outcome.status is OutcomeStatus.DENIED and session is None
+    _, second = await world.authority.strong_proofs(external_id=ada)
+    assert second == StrongProofs(frozenset(), active=False)
 
 
 async def test_an_authority_out_of_reach_is_unavailable_never_a_refusal(world: _World) -> None:
@@ -216,14 +219,15 @@ async def test_a_session_dates_each_proof_and_a_second_factor_shows_once_set_up(
     await world.admit(ada)
     token, _ = await world.sign_in(ada)
     outcome, second = await world.authority.strong_proofs(external_id=ada)
-    assert outcome.status is OutcomeStatus.COMPLETE and second == frozenset()
+    assert outcome.status is OutcomeStatus.COMPLETE and second == StrongProofs(frozenset(), True)
     _, session = await world.authority.whoami(token)
     assert session is not None and [p.second_factor for p in session.proofs] == [False]
     assert abs(datetime.now(UTC) - session.proofs[0].completed_at) < timedelta(minutes=1)
 
     await world.set_up_second_factor(ada, token)
     outcome, second = await world.authority.strong_proofs(external_id=ada)
-    assert outcome.status is OutcomeStatus.COMPLETE and second == {"second_factor"}
+    assert outcome.status is OutcomeStatus.COMPLETE and (
+        second == StrongProofs(frozenset({"second_factor"}), True))
     _, held = await world.authority.list_sessions(external_id=ada)
     assert held is not None and [p.second_factor for p in held[0].proofs] == [False, True]
 
@@ -241,6 +245,7 @@ async def test_a_person_signed_in_by_code_on_the_deploy_config_has_no_second_fac
         authority = KratosSessionAuthority(
             public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
         outcome, second = await authority.strong_proofs(external_id=ada)
-        assert outcome.status is OutcomeStatus.COMPLETE and second == frozenset()
+        assert outcome.status is OutcomeStatus.COMPLETE and (
+            second == StrongProofs(frozenset(), True))
         _, session = await authority.whoami(token)
         assert session is not None and [p.second_factor for p in session.proofs] == [False]

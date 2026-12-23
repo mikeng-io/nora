@@ -114,7 +114,13 @@ with `aal=aal2`, to prove a second factor; `GET /self-service/settings/api` and
 `include_credential=passkey`, and a second factor is removed with
 `DELETE /admin/identities/{id}/credentials/totp`. Kratos answers 500 when a new passkey
 does not check out, so Nora reads its reason to tell that from a fault. A person's own word
-for a proof is kept in the identity's `metadata_admin.proof_labels`, by Nora's id for the proof.
+for a proof and the account it was added through are kept in the identity's
+`metadata_admin.proofs`, by Nora's id for the proof.
+
+Signing in with a code, and every change of a proof, need Kratos's recovery turned on with
+codes: Nora opens the session through Kratos's admin recovery code. An installation whose
+Kratos has `selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
+opens none, and Nora answers that sign-in is unavailable.
 
 An installation offers passkeys only once its Kratos is given these settings, as
 `deploy/ory/kratos/kratos.dev.yaml` shows. The released `ory-kratos` config has none of

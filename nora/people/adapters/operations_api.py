@@ -47,6 +47,7 @@ from nora.people.app.social_choice import (
     SocialChoiceOperations,
 )
 from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "uncertain"]
@@ -171,17 +172,21 @@ def management_operations_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    statements: StatementRecord,
     fresh_proof_window: timedelta,
+    codes: bool = True,
     recognition: RecognitionOperations | None = None,
     social: SocialChoiceOperations | None = None,
     proofs: OwnProofs | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `social` or `proofs` its two kinds answer unavailable."""
+    Without `recognition`, `social` or `proofs` its two kinds answer unavailable. `codes` is
+    whether the door takes a sign-in code."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
-        bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
+        bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
+        codes=codes, clock=clock,
     )
 
     async def _own(

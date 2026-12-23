@@ -150,7 +150,8 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
             primary_unit=lambda: UNIT, transcript=SqlTranscriptHistory(engine),
         ),
         operations=public_operations(
-            **common, fresh_proof_seconds=300, memory_operations=memory_intake(
+            **common, statements=statements, fresh_proof_seconds=300,
+            memory_operations=memory_intake(
                 engine, _registration()), claims=reader,
             portal_lines=lines, direct_access=access,
             primary_unit=lambda: world_box[0].unit[0], portal_answered=answered,

@@ -39,6 +39,7 @@ from nora.people import (
 )
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 
 PERSON = "person-recog-a"
 OTHER = "person-recog-b"
@@ -170,7 +171,8 @@ async def test_off_without_an_eraser_wired_is_unavailable(engine: AsyncEngine) -
 
 async def test_the_route_without_recognition_answers_unavailable() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
     body = route.kinds[1].request_type.model_validate(
         {"id": uuid4(), "kind": "turn_off_recognition"})
 
@@ -243,7 +245,8 @@ async def test_an_on_left_open_is_never_applied_again(engine: AsyncEngine) -> No
 
 async def test_on_needs_fresh_proof_and_off_does_not() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
 
     proof = {spec.kind: spec.fresh_proof for spec in route.kinds}
 
@@ -271,7 +274,8 @@ async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
 async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -> None:
     bindings = SqlBindingStore(engine)
     route = management_operations_route(
-        bindings=bindings, sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW,
+        bindings=bindings, sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW,
         recognition=_ops(engine, bindings))
     operation_id = uuid4()
     body = route.kinds[1].request_type.model_validate(

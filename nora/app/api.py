@@ -194,6 +194,7 @@ def build_public_door(
     issuer_url: str | None = None,
     resource_url: str | None = None,
     fresh_proof_seconds: float | None = None,
+    statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
@@ -207,8 +208,9 @@ def build_public_door(
         raise ValueError("issuer_url and resource_url must not be empty")
     if issuer is not None and portal_origin is None:
         raise ValueError("the issuer's hand-offs need a configured portal_origin")
-    if (issuer is None) != (fresh_proof_seconds is None):
-        raise ValueError("issuer and fresh_proof_seconds go together")
+    if (issuer is None) != (fresh_proof_seconds is None) or (
+            issuer is not None and statements is None):
+        raise ValueError("issuer, fresh_proof_seconds and statements go together")
     stream = (changes,) if changes is not None else ()
     for declared in (*routes, *operations, *blobs, *stream):
         if CallerKind.PERSON not in declared.callers:
@@ -259,11 +261,12 @@ def build_public_door(
 
     app.on_response_prepare.append(_no_store)
     if (issuer is not None and issuer_url and resource_url and portal_origin
-            and fresh_proof_seconds is not None):
+            and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
-            fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
-                                   window=timedelta(seconds=fresh_proof_seconds)))
+            fresh_proof=FreshProof(
+                bindings=bindings, sessions=sessions, statements=statements,
+                window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app
@@ -483,7 +486,9 @@ def public_operations(
     claims: ClaimActing | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
+    statements: StatementRecord | None = None,
     fresh_proof_seconds: float | None = None,
+    codes: bool = True,
     portal_lines: PortalLines | None = None,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
@@ -494,15 +499,16 @@ def public_operations(
     recognition: RecognitionOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves, gathered from its owners. People's routes
-    and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
+    `statements` that say who manages and whether the door takes `codes`; a portal message is
+    unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
-        if bindings is None or sessions is None or fresh_proof_seconds is None:
-            raise ValueError("bindings, sessions and fresh_proof_seconds go together")
+        if (bindings is None or sessions is None or statements is None
+                or fresh_proof_seconds is None):
+            raise ValueError("bindings, sessions, statements and fresh_proof_seconds go together")
         routes.append(management_operations_route(
-            bindings=bindings, sessions=sessions,
+            bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             social=social, proofs=proofs,
         ))
@@ -516,12 +522,14 @@ def public_operations(
         if any(dep is not None for dep in intake):
             if memory_operations is None or claims is None:
                 raise ValueError("memory_operations and claims must be provided together")
-            if bindings is None or sessions is None or fresh_proof_seconds is None:
-                raise ValueError("intake needs bindings, sessions and fresh_proof_seconds")
+            if (bindings is None or sessions is None or statements is None
+                    or fresh_proof_seconds is None):
+                raise ValueError(
+                    "intake needs bindings, sessions, statements and fresh_proof_seconds")
             # Memory does not import people: its forget is handed people's fresh-proof check.
             fresh_proof = FreshProof(
-                bindings=bindings, sessions=sessions,
-                window=timedelta(seconds=fresh_proof_seconds),
+                bindings=bindings, sessions=sessions, statements=statements,
+                window=timedelta(seconds=fresh_proof_seconds), codes=codes,
             )
             routes.append(
                 intake_operations_route(
