@@ -135,7 +135,8 @@ def _make__held_media(deps):
         try:
             if tool == "image_create":
                 reach = await room_sightings(
-                    store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
+                    store, platform=deps.room.platform, conversation_id=conversation_id,
+                    now_ms=now_ms(), window=_media_window,
                 )
                 truncated = reach.truncated
                 matches = {sha: sighting.media_type

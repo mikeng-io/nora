@@ -1,5 +1,5 @@
-"""Who is told that a person's direct lines changed, asked of access in one question for change
-notices and for notices to devices."""
+"""Who may use a direct room, and whose direct lines a person may be told of, each asked in one
+question, for change notices and for notices to devices."""
 
 from __future__ import annotations
 
@@ -12,6 +12,15 @@ from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
 
 log = logging.getLogger("nora.conversation.audience")
+
+
+async def holds_direct(access: DirectAccess, unit: str, person_id: str) -> bool:
+    """Whether the person is allowed `direct` on `unit` now. Raises when that cannot be told."""
+    found = await access.check(
+        scope=Scope(ScopeKind.UNIT, unit), person_id=person_id, permit="direct")
+    if found.verdict not in (Verdict.ALLOWED, Verdict.DENIED):
+        raise LookupError("direct could not be asked")
+    return found.verdict is Verdict.ALLOWED
 
 
 class DirectChangeAudience:

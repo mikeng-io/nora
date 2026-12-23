@@ -62,7 +62,7 @@ of several owners; a collection is never shared by two.
 | | `activity` | none | people |
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
-| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
@@ -119,9 +119,10 @@ document](conventions.md#versions) holds each one's shape.
   the authored skills, the same for every person signed in, and with a unit the skills she learned
   there that this person may see.
 - *Installations* has one item, the same for every person signed in: what this installation
-  offers and allows, such as the zone its days are in and how far back the map goes. What is
-  switched off is empty. It names no setting, host or version, and never says whether a
-  credential is there. Ways to sign in are read before anybody is signed in, so they are a
+  offers and allows, such as the zone its days are in, how far back the map goes and what
+  may be [sent in](../web/chat.md#pictures-files-and-voice). What is switched off is empty.
+  It names no setting, host or version, and never says whether a credential is there. Ways to
+  sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
@@ -167,6 +168,9 @@ where it lands, never from the operation.
 - **One way in, not one handler.** The door establishes the caller and hands the
   operation to the area that owns its kind. That area recognises a repeat, records it and
   carries it out; `intake` keeps [no record of its own](conventions.md#operations).
+- **Files go before the message.** Their bytes are sent to `files`, and the `message`
+  operation names them by key ([pictures, files and
+  voice](../web/chat.md#pictures-files-and-voice)).
 - A bridge and a collector use the same contract. An event may also reach it over the
   durable queue; the route changes how surely it arrives, never what it means.
 - What another system sent is translated into Nora's own typed event before it is

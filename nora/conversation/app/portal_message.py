@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
-from nora.conversation.app.direct_transcript import TextScreen, shown_text
+from nora.conversation.app.direct_transcript import TextScreen, shown_files, shown_text
 from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.conversation.domain.portal_message import (
+    AttachedFile,
+    FilesTaken,
     LineReference,
     PortalLine,
     PortalLines,
     PortalMessageRecord,
+    SentFiles,
+    UnknownFileError,
+    files_envelope,
     line_envelope,
     row_id_of,
 )
@@ -31,6 +37,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
+from nora.domain.media import MediaBlob, MediaRef, SentFile, label_for, render_placeholder
 from nora.domain.models import NormalizedMessage, Quote
 from nora.domain.prompt import contains_source_span
 
@@ -51,13 +58,37 @@ class _NotHers(Exception):  # noqa: N818 — becomes the one `rejected` answer
 
 
 def _asked(text: str, reply_to: tuple[str, str | None] | None,
-           about: AboutReference | None) -> str:
-    """The digest of what a `message` asks: its text and its references as sent."""
+           about: AboutReference | None, attachments: tuple[AttachedFile, ...] = ()) -> str:
+    """The digest of what a `message` asks: its text, its references and its files as sent."""
     asked: dict[str, object] = {"text": text, "reply_to": None if reply_to is None else {
         "message_id": reply_to[0], "part": reply_to[1]}}
     if about is not None:  # absent, so that a line from before it repeats as the same record
         asked["about"] = {"kind": about.kind, "id": about.id}
+    if attachments:  # one without files keeps the digest it had before a message could carry any
+        asked["attachments"] = [
+            {"key": str(f.key), "name": f.name, "voice": f.voice} for f in attachments]
     return operation_digest(asked)
+
+
+def _with_files(
+    message: NormalizedMessage, attachments: tuple[AttachedFile, ...],
+    held: Mapping[UUID, SentFile],
+) -> NormalizedMessage:
+    """The line with its files, those Nora may not have as a bare mark."""
+    kept, refs, reads, marks = [], [], [], []
+    for f in attachments:
+        sent = replace(held[f.key].kept, filename=f.name)
+        read = held[f.key].read or MediaBlob("", sent.media_type, 0)
+        ref = MediaRef(platform_id=read.sha256, media_type=read.media_type, size=read.size,
+                       voice_note=f.voice and read.media_type.startswith("audio/"))
+        kept.append(sent)
+        marks.append(render_placeholder(label_for(ref), read.handle))
+        if read.sha256:
+            refs.append(ref)
+            reads.append(replace(read, filename=f.name))
+    return replace(message, body=" ".join(filter(None, (message.body, *marks))),
+                   raw={**message.raw, **files_envelope(message.body, tuple(kept))},
+                   media=tuple(refs), media_blobs=tuple(reads))
 
 
 def _parse_uuid(raw: str) -> UUID | None:
@@ -81,8 +112,10 @@ class PortalMessages:
         clock: Callable[[], datetime] = _now_utc,
         transcript: TranscriptRows | None = None,
         screen: TextScreen | None = None,
+        files: SentFiles | None = None,
     ) -> None:
         self._lines = lines
+        self._files = files
         # Her lines by id and what the API shows of them; a reference without both is unavailable.
         self._transcript = transcript
         self._screen = screen
@@ -101,10 +134,10 @@ class PortalMessages:
         )
 
     def _repeat(self, line: PortalLine, operation_id: UUID, text: str, asked: str,
-                observed_at: datetime, refers: bool = False) -> Answer:
-        """Same digest, same record; a line before digests compares its text, takes no reference."""
+                observed_at: datetime, only_text: bool = True) -> Answer:
+        """Same digest, same record; a line before digests compares its text and held no more."""
         same = line.digest == asked if line.digest is not None else (
-            not refers and line.body == text)
+            only_text and line.body == text)
         if not same:
             return self._answer(OperationOutcome.REJECTED, observed_at)
         return self._answer(OperationOutcome.COMPLETE, observed_at, PortalMessageRecord(
@@ -136,26 +169,41 @@ class PortalMessages:
             owners, frozenset({row_id}), as_of_ms=int(observed_at.timestamp() * 1000))
         hit = next((h for h in hits if h.row.id == row_id and h.row.is_nora), None)
         said = shown_text(hit, self._screen) if hit is not None else None
-        if hit is None or not said:
+        # A line of hers may be a picture and no words.
+        if hit is None or said is None or not (said or shown_files(hit, self._screen)):
             raise _NotHers
         kept = part if part is not None and contains_source_span(part, said) else None
         return Quote(author_id=hit.row.sender_id, text="", quoted_ts=hit.row.ts,
                      row_id=row_id, part=kept)
 
+    async def _held(
+        self, owners: frozenset[str], keys: frozenset[UUID],
+    ) -> Mapping[UUID, SentFile]:
+        """The sender's own uploads by key; `UnknownFileError` when one is not theirs to send."""
+        if self._files is None:
+            raise LookupError("uploads unwired")
+        held = await self._files.find(owners, keys)
+        if not keys <= held.keys():
+            raise UnknownFileError
+        return held
+
     async def take(self, *, actor: str, operation_id: UUID, text: str,
                    reply_to: tuple[str, str | None] | None = None,
-                   about: AboutReference | None = None) -> Answer:
-        """Record `text` as `actor`'s line in their portal room, with its owed turn; `reply_to`
-        is a `message_id` and a picked part, as the request gave them. `about` is kept as sent,
-        so its answer tells nothing of whether it exists: it resolves as the turn runs."""
+                   about: AboutReference | None = None,
+                   attachments: tuple[AttachedFile, ...] = ()) -> Answer:
+        """Record `text` as `actor`'s line in their portal room, with its owed turn. `reply_to` is
+        a `message_id` and a picked part, as the request gave them, and `attachments` files the
+        actor uploaded, which go with this line alone. `about` is kept as sent, so its answer tells
+        nothing of whether it exists: it resolves as the turn runs."""
         observed_at = self._clock()
-        asked = _asked(text, reply_to, about)
-        refers = reply_to is not None or about is not None
+        asked = _asked(text, reply_to, about, attachments)
+        keys = frozenset(f.key for f in attachments)
+        only_text = reply_to is None and about is None and not attachments
         row_id = row_id_of(reply_to[0]) if reply_to is not None else None
         try:
             owners = await self._owners(actor)
             if (line := await self._lines.find(owners, operation_id)) is not None:
-                return self._repeat(line, operation_id, text, asked, observed_at, refers)
+                return self._repeat(line, operation_id, text, asked, observed_at, only_text)
             refused, unit = await self._admitted(actor)
             if refused is not None:
                 return self._answer(refused, observed_at)
@@ -163,7 +211,8 @@ class PortalMessages:
                 raise _NotHers
             quote = None if row_id is None or reply_to is None else await self._reference(
                 owners, row_id, reply_to[1], observed_at)
-        except _NotHers:
+            held = await self._held(owners, keys) if keys else {}
+        except (_NotHers, UnknownFileError):
             return self._answer(OperationOutcome.REJECTED, observed_at)
         except Exception as exc:  # noqa: BLE001 — fail closed; never log the person or the text
             log.error("portal message refused: error=%s", type(exc).__name__)
@@ -175,29 +224,35 @@ class PortalMessages:
                               else LineReference(quote.row_id, quote.part), about),
             message_id=str(operation_id), admitted_unit=unit, quote=quote, about=about,
         )
+        if attachments:
+            message = _with_files(message, attachments, held)
         try:
-            recorded = await self._lines.record(message, person_id=actor)
+            recorded = await self._lines.record(
+                message, person_id=actor, files=FilesTaken(owners, keys) if keys else None)
         except Exception as exc:  # noqa: BLE001 — a race on the id, or a write that failed
             log.warning("portal message write failed: error=%s", type(exc).__name__)
             return await self._after_failed_write(
-                owners, operation_id, text, asked, observed_at, refers)
+                owners, operation_id, text, asked, observed_at, only_text,
+                gone=isinstance(exc, UnknownFileError))
         return self._answer(OperationOutcome.COMPLETE, observed_at, PortalMessageRecord(
             id=operation_id, message_id=str(recorded),
             recorded_at=datetime.fromtimestamp(message.timestamp / 1000, tz=UTC)))
 
     async def _after_failed_write(
         self, owners: frozenset[str], operation_id: UUID, text: str, asked: str,
-        observed_at: datetime, refers: bool,
+        observed_at: datetime, only_text: bool, *, gone: bool,
     ) -> Answer:
         """Read again: a line found is the one a concurrent send wrote, or this one committed."""
+        # With none, a file `gone` meanwhile went with another message or its time ran out.
         try:
             line = await self._lines.find(owners, operation_id)
         except Exception as exc:  # noqa: BLE001 — whether it committed is unknown
             log.error("portal message read-back failed: error=%s", type(exc).__name__)
             return self._answer(OperationOutcome.UNCERTAIN, observed_at)
         if line is None:
-            return self._answer(OperationOutcome.UNAVAILABLE, observed_at)
-        return self._repeat(line, operation_id, text, asked, observed_at, refers)
+            return self._answer(OperationOutcome.REJECTED if gone
+                                else OperationOutcome.UNAVAILABLE, observed_at)
+        return self._repeat(line, operation_id, text, asked, observed_at, only_text)
 
     async def get(self, actor: str, *, operation_id: str) -> Read[PortalMessageRecord]:
         """Read back one of `actor`'s own messages, also one a former id of theirs sent; asks

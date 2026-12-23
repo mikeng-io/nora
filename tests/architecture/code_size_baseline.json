@@ -258,11 +258,6 @@
    "SqlStimulusStore.view": 124
   }
  },
- "nora/ingest/stages/media.py": {
-  "functions": {
-   "run": 137
-  }
- },
  "nora/obs/metric_specs.py": {
   "file_lines": 1515
  },

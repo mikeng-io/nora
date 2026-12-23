@@ -421,6 +421,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -730,6 +731,7 @@ ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
+ADD CONSTRAINT pk_file_uploads PRIMARY KEY (person_id, key);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
@@ -1018,6 +1020,7 @@ ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
 ALTER TABLE ONLY public.fetched_pages
+ALTER TABLE ONLY public.file_uploads
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
 ALTER TABLE ONLY public.forget_request
@@ -1819,6 +1822,10 @@ CONSTRAINT ck_fetched_pages_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_fetched_pages_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_fetched_pages_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_fetched_pages_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((blob_key IS NOT NULL) AND (provenance IS NOT NULL))))
+CONSTRAINT ck_file_uploads_held CHECK (((media_type IS NULL) = (size IS NULL))),
+CONSTRAINT ck_file_uploads_measures CHECK (((width IS NULL) = (height IS NULL))),
+CONSTRAINT ck_file_uploads_read CHECK (((read_sha256 IS NULL) = (read_size IS NULL))),
+CONSTRAINT ck_file_uploads_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_forget_request_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_forget_request_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_forget_request_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2572,6 +2579,7 @@ CREATE INDEX idx_face_reference_unit_person ON public.face_reference USING btree
 CREATE INDEX idx_fact_disputed ON public.fact USING btree (unit) WHERE (disputed_at IS NOT NULL);
 CREATE INDEX idx_fact_premise_premise_fact_id ON public.fact_premise USING btree (premise_fact_id);
 CREATE INDEX idx_fact_standing ON public.fact USING btree (unit, subject_id) WHERE (superseded_at IS NULL);
+CREATE INDEX idx_file_uploads_sha256 ON public.file_uploads USING btree (sha256);
 CREATE INDEX idx_forget_request_targets ON public.forget_request USING gin (targets);
 CREATE INDEX idx_graph_aggregate_revocation_build ON public.graph_aggregate_revocation USING btree (build_id);
 CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btree (unit, room, queued_at) WHERE (batched IS FALSE);
@@ -2832,6 +2840,7 @@ CREATE TABLE public.fact_candidate (
 CREATE TABLE public.fact_entity (
 CREATE TABLE public.fact_premise (
 CREATE TABLE public.fetched_pages (
+CREATE TABLE public.file_uploads (
 CREATE TABLE public.forget_request (
 CREATE TABLE public.geocode_cache (
 CREATE TABLE public.graph_aggregate_revocation (
@@ -4605,6 +4614,7 @@ basis text NOT NULL,
 batched boolean DEFAULT false CONSTRAINT graph_arrival_batched_not_null NOT NULL
 battery double precision,
 begin_event text NOT NULL,
+begun_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 blob_key text NOT NULL,
 blob_key text,
 blob_key text,
@@ -5279,6 +5289,7 @@ head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
 heard timestamp with time zone,
+height integer,
 hidden_at bigint,
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
 historical boolean DEFAULT false NOT NULL
@@ -5529,6 +5540,7 @@ items_posted integer,
 jsonb_build_array(p_unit, p_id)::text, 781507
 key text NOT NULL,
 key text NOT NULL,
+key uuid NOT NULL,
 key_kind text NOT NULL,
 key_value text NOT NULL
 keys jsonb;
@@ -5774,6 +5786,7 @@ media_type text DEFAULT ''::text NOT NULL,
 media_type text DEFAULT ''::text NOT NULL,
 media_type text NOT NULL,
 media_type text NOT NULL,
+media_type text,
 member_names jsonb,
 members jsonb,
 members text[] NOT NULL,
@@ -6311,6 +6324,7 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -6428,6 +6442,8 @@ reactions_ab integer,
 reactions_ba integer,
 read_id uuid,
 read_id uuid,
+read_sha256 text,
+read_size bigint,
 reading text NOT NULL,
 reading_digest text NOT NULL,
 reason text CONSTRAINT graph_refusal_reason_not_null NOT NULL,
@@ -7099,6 +7115,7 @@ sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
+sha256 text NOT NULL,
 sha256 text,
 shape text,
 shortcode text NOT NULL,
@@ -7108,6 +7125,7 @@ situation jsonb NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint NOT NULL,
+size bigint,
 size integer DEFAULT 0 NOT NULL,
 size_bytes bigint NOT NULL,
 size_bytes bigint NOT NULL,
@@ -7800,6 +7818,7 @@ warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
 why text NOT NULL,
 why text NOT NULL,
+width integer,
 window_end timestamp with time zone,
 window_fix_ids integer[] DEFAULT '{}'::integer[] NOT NULL,
 wire_state text NOT NULL,

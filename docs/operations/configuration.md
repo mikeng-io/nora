@@ -531,14 +531,17 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
 
 What the role needs, and nothing else:
 
-- `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on
-  what is in it. Without `ListBucket` the start is refused, and a file that is missing could
-  not be told from one that is refused.
+- `s3:ListBucket` and `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`,
+  `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on what is in it. Without
+  `ListBucket` the start is refused, and a file that is missing could not be told from one that
+  is refused. The two about multipart uploads clear what was left of a file that never came
+  whole; without them that step fails, is told in the log, and the rest of the cleaning goes on.
 - The condition `aws:ResourceAccount` with your account's number on each of them, so that a
   bucket of the same name in somebody else's account is never used.
 
-The public door only reads, so its own role can be `s3:ListBucket` and `s3:GetObject` alone.
-Give nobody else the right to write or delete, and keep these roles away from anything that runs
+The public door reads files and takes in what people send in the portal, so its own role needs
+only `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:AbortMultipartUpload`; it deletes
+nothing. Give nobody else the right to write or delete, and keep these roles away from anything that runs
 code you do not trust.
 
 What the bucket needs:

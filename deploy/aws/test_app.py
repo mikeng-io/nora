@@ -72,15 +72,19 @@ def test_the_bucket_and_its_rule_stay_when_the_stack_is_deleted(template, kind):
     assert (made["DeletionPolicy"], made["UpdateReplacePolicy"]) == ("Retain", "Retain")
 
 
-@pytest.mark.parametrize(("policy", "on_a_file"), [
-    ("FilesWrite", ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]),
-    ("FilesRead", "s3:GetObject"),
+@pytest.mark.parametrize(("policy", "on_the_bucket", "on_a_file"), [
+    ("FilesWrite", ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
+     ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"]),
+    ("FilesDoor", "s3:ListBucket",
+     ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]),
 ])
-def test_a_policy_grants_what_the_guide_names_here_only(template, policy, on_a_file):
+def test_a_policy_grants_what_the_guide_names_here_only(
+    template, policy, on_the_bucket, on_a_file,
+):
     here = {"StringEquals": {"aws:ResourceAccount": {"Ref": "AWS::AccountId"}}}
     made = _only(template, "AWS::IAM::ManagedPolicy", policy)
     assert made["Properties"]["PolicyDocument"]["Statement"] == [
-        {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": BUCKET_ARN, "Condition": here},
+        {"Effect": "Allow", "Action": on_the_bucket, "Resource": BUCKET_ARN, "Condition": here},
         {"Effect": "Allow", "Action": on_a_file, "Resource": IN_THE_BUCKET, "Condition": here}]
 
 
@@ -88,9 +92,9 @@ def test_the_outputs_are_the_config_and_each_policy(template):
     outputs = {name: output["Value"] for name, output in template["Outputs"].items()}
     policies = {name: made for name, made in template["Resources"].items()
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
-    assert set(outputs) == {"ConfigToml", "WritePolicy", "ReadPolicy"}
+    assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
-    for output, starts in (("WritePolicy", "FilesWrite"), ("ReadPolicy", "FilesRead")):
+    for output, starts in (("WritePolicy", "FilesWrite"), ("DoorPolicy", "FilesDoor")):
         assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)

@@ -337,15 +337,15 @@ class RecordStore(Protocol):
     ) -> list[TranscriptRow]: ...
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Visible non-Nora media in the caller's room since the cutoff, newest first, independent
-        of the transcript window. Bound rows and folds by as_of_ms. Raise on read failure."""
+        """Visible non-Nora media in this platform's room since the cutoff, newest first, beyond
+        the transcript window too. Bound rows and folds by as_of_ms. Raise on read failure."""
         ...
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Apply media_rows visibility and replay bounds to shared file links."""

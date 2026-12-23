@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.lineage import PORTAL
 from nora.domain.media import SOCIAL_MEDIA_SOURCE
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -24,6 +25,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS, KEPT
 from nora.infra.sql.schema_group_music import MUSIC_SOUNDS
 
 __all__ = ["BLOB_KEY_COLUMNS", "NOT_BLOB_KEYS", "held_elsewhere"]
@@ -49,6 +51,11 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # A song on a group's list, or one another unit still plays.
     ("music_sounds", "blob_key"),
     ("music_sounds", "sha256"),
+    # A file somebody uploaded and may still send, and Nora's copy of it.
+    ("file_uploads", "sha256"),
+    ("file_uploads", "read_sha256"),
+    # The files of a person's portal line as they sent them.
+    ("messages", "raw_json"),
 })
 
 _COVERAGE = "sources, times and a conclusion; no media"
@@ -308,7 +315,10 @@ async def held_elsewhere(
     if gone:
         others = others.where(sa.tuple_(i.c.network, i.c.item_id).not_in(gone))
     held = sa.or_(
-        sa.exists().where(MESSAGES.c.media_json.contains(k)),
+        # Of a portal line's own record, its files: JSON escapes the quotation marks in its words.
+        sa.exists().where(sa.or_(MESSAGES.c.media_json.contains(k), sa.and_(
+            MESSAGES.c.platform == PORTAL,
+            MESSAGES.c.raw_json.contains('"sha256": "' + k + '"')))),
         sa.exists().where(STICKER_INDEX.c.sha256 == k),
         sa.exists().where(sa.or_(
             text(ev.c.request).contains(k), text(ev.c.result).contains(k),
@@ -319,6 +329,8 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
+        sa.exists().where(sa.or_(FILE_UPLOADS.c.sha256 == k, FILE_UPLOADS.c.read_sha256 == k),
+                          FILE_UPLOADS.c.begun_at > sa.func.clock_timestamp() - KEPT),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
         sa.exists().where(
             MEDIA_OBJECTS.c.sha256 == k, MEDIA_OBJECTS.c.source != SOCIAL_MEDIA_SOURCE,

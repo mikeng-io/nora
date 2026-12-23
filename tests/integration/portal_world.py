@@ -23,6 +23,7 @@ from nora.app.portal_turns import PortalTurns
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.lineage import PORTAL
+from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.audit import SqlRecordStore
@@ -34,15 +35,21 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.ingest.comprehension import MediaComprehension
+from nora.ingest.pipeline import IngestPipeline
+from nora.ingest.policy import TriggerTextPolicy
+from nora.media.wire import portal_custody
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActEnvelope
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.portal import PortalSurface
 from nora.policy import Conversation, Policy
-from nora.testing import FakeAgentRunner
+from nora.testing import FakeAgentRunner, FakeMediaInterpreter, FakeTranscriber
 from tests.builders import load_example_config, override_config
 from tests.fakes import SinkSender
 from tests.offline_pipeline import build_offline_pipeline
@@ -147,6 +154,15 @@ async def build_world(clean_pg_url: str, tmp_path: Path) -> World:
 
 
 @dataclass
+class Custody:
+    """What reads the files of a portal line: the bytes, and scripted ears and eyes."""
+
+    blobs: Any
+    transcriber: FakeTranscriber = field(default_factory=FakeTranscriber)
+    eyes: FakeMediaInterpreter = field(default_factory=FakeMediaInterpreter)
+
+
+@dataclass
 class Process:
     runner: WorkRunner
     model: Echo
@@ -169,9 +185,10 @@ class Process:
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
             access: Any = None, lines: SqlTranscriptHistory | None = None,
-            asked_about: Any = None) -> Process:
-    """One Nora process: its own slots and pipeline over the world's database; `lines` is its
-    reader of the portal room's lines, `asked_about` of what a message was asked about."""
+            asked_about: Any = None, custody: Custody | None = None) -> Process:
+    """One Nora process: its own slots and pipeline over the world's database; `lines` is its reader
+    of the portal room's lines, `asked_about` of what a message was asked about, `custody` what it
+    holds and reads files with."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -181,14 +198,28 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     registry = ToolRegistry(
         display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
         mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))})
+    media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=lines or SqlTranscriptHistory(world.engine), asked_about=asked_about)
+        portal_lines=lines or SqlTranscriptHistory(world.engine), asked_about=asked_about,
+        media_join=MediaJoin(
+            store=media, screen=lambda _: None, metrics=metrics) if media else None)
+    ingest = IngestPipeline(
+        audit=store, policy=TriggerTextPolicy(world.cfg.engagement.trigger.text),
+        allowlist=world.policy, access=access, metrics=metrics, spawn=background.spawn,
+        blobs=custody and custody.blobs, media_store=media,
+        transcriber=custody and custody.transcriber,
+        comprehension=MediaComprehension(
+            blobs=custody.blobs, store=media, interpreter=custody.eyes, metrics=metrics,
+            spawn=background.spawn, owed=SqlOwedReadings(world.engine))
+        if custody and media else None)
     runner = WorkRunner(
-        store=bridge, redis=None, ingest=None, engagement=engagement,
+        store=bridge, redis=None, ingest=ingest, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
-        adapters={sink.platform: sink, PORTAL: PortalSurface(record_step=bridge.record_step)},
+        adapters={sink.platform: sink, PORTAL: PortalSurface(
+            hold_files=portal_custody(world.engine, blobs=custody and custody.blobs),
+            record_step=bridge.record_step)},
         metrics=metrics,
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),

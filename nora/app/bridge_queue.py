@@ -465,6 +465,8 @@ class WorkRunner:
                     await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
                     return
                 try:
+                    if work.platform == PORTAL:
+                        await self._portal.read_files(self, work)
                     if not await self._db_locks.lock_alive(key):
                         raise RuntimeError("speaking lock lost before turn")
                     await self._run_turn(work, key)

@@ -64,6 +64,8 @@ RULE_TESTS = {
     "R-162": "test_it_turns_off_the_sender_under_every_id_and_nobody_else",
     "R-163": "test_it_refuses_where_people_sign_in_and_for_an_unknown_person",
     "R-167": "test_the_last_who_may_delegate_in_a_unit_cannot_be_taken_away",
+    "R-168": "test_a_key_somebody_else_sent_is_an_unknown_key",
+    "R-169": "test_a_picture_is_sent_read_by_nora_and_given_back_whole",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

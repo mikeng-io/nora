@@ -18,7 +18,20 @@ from nora.conversation.domain.direct_transcript import (
     ShownAnswer,
     TranscriptRows,
 )
-from nora.conversation.domain.portal_message import answered_turn, read_envelope
+from nora.conversation.domain.line_files import (
+    FileKind,
+    encode_file_key,
+    file_id,
+    kinds_of,
+    line_digest,
+    shown_type,
+)
+from nora.conversation.domain.portal_message import (
+    answered_turn,
+    files_kept,
+    read_envelope,
+    said_with_files,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -36,7 +49,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
-from nora.domain.media import blobs_from_media_json
+from nora.domain.media import MediaBlob, blobs_from_media_json, without_media_markers
 from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
 from nora.domain.transcript_history import RecordHit
@@ -59,10 +72,18 @@ TextScreen = Callable[[str], str | None]
 
 @dataclass(frozen=True)
 class Attachment:
-    """A file held for a line: its content key and type, never its bytes or its name."""
+    """A file held for a line: the key its bytes are read by, never the bytes, and what is shown
+    of it. The name is as its sender gave it, None when it has none that may be shown."""
 
+    id: str
     key: str
+    sha256: str
     media_type: str
+    kind: FileKind
+    name: str | None
+    size: int
+    width: int | None = None
+    height: int | None = None
 
 
 @dataclass(frozen=True)
@@ -106,8 +127,41 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
     # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
     if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
         return None
-    text = mask_coordinates(row.body) if row.body else ""
+    # A file is shown as a file, not by the mark the record keeps of it among the words.
+    said = said_with_files(row.raw_json) if hit.platform == PORTAL else None
+    body = without_media_markers(row.body, (
+        blob.sha256 for blob in blobs_from_media_json(row.media_json))) if said is None else said
+    text = mask_coordinates(body) if body else ""
     return None if text and screen(text) else text
+
+
+def _files(hit: RecordHit) -> tuple[MediaBlob, ...]:
+    # A person's portal line keeps them as they were sent; what Nora has of them may be a copy.
+    kept = files_kept(hit.row.raw_json) if hit.platform == PORTAL else None
+    return blobs_from_media_json(hit.row.media_json) if kept is None else kept
+
+
+def _unnamed(hit: RecordHit) -> bool:
+    """Whether a line has files that cannot be listed, because it is registered nowhere."""
+    return line_digest(hit.graph_id) is None and bool(_files(hit))
+
+
+def shown_files(hit: RecordHit, screen: TextScreen) -> tuple[Attachment, ...]:
+    """What the API shows of a shown line's files, in the order they were sent."""
+    row, line, files = hit.row, line_digest(hit.graph_id), _files(hit)
+    if line is None:
+        return ()
+    kinds = kinds_of(row.body or "")
+    return tuple(
+        Attachment(
+            id=file_id(line, position), key=encode_file_key(line, position, blob.sha256),
+            sha256=blob.sha256, media_type=shown_type(blob.media_type),
+            kind=kinds(blob), size=blob.size, width=blob.width, height=blob.height,
+            name=None if not blob.filename or screen(blob.filename)
+            else mask_coordinates(blob.filename),
+        )
+        for position, blob in enumerate(files, start=1)
+    )
 
 
 def _kept(part: str | None, said: str | None) -> str | None:
@@ -211,10 +265,7 @@ class DirectTranscriptReads:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
-        attachments = tuple(
-            Attachment(key=blob.sha256, media_type=blob.media_type)
-            for blob in blobs_from_media_json(row.media_json)
-        )
+        attachments = shown_files(hit, self._screen)
         if not text and not attachments:
             return None
         return ShownMessage(
@@ -281,7 +332,8 @@ class DirectTranscriptReads:
                         since_ms=min(said[row_id] for row_id in ended) - _CLOCK_SLACK_MS)
                     # A line no longer shown answers nothing: `answered` would tell of it.
                     answering = frozenset(
-                        turn for h in hers if shown_text(h, self._screen)
+                        turn for h in hers if (text := shown_text(h, self._screen)) is not None
+                        and (text or shown_files(h, self._screen))
                         and (turn := answered_turn(h.row.raw_json)) is not None)
                 turns = found
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
@@ -295,8 +347,9 @@ class DirectTranscriptReads:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
         """The next `limit` lines older than `cursor`, each as it is now. The page is incomplete
-        while a line the viewer wrote has no recorded owner, the read also while their portal
-        lines' answers, or the names of what they were asked about, cannot be read."""
+        while a line the viewer wrote has no recorded owner or its files cannot be named, and the
+        read also while their portal lines' answers, or the names of what they were asked about,
+        cannot be read."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
@@ -325,17 +378,18 @@ class DirectTranscriptReads:
             about, named = await self._about(viewer, taken)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
+            missing = unowned or any(_unnamed(h) for h in taken)
             return Page(
                 items=tuple(s for h in taken
                             if (s := self._shown(h, replies, answers, about)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
-                complete=not unowned,
-            ), unowned, (*(() if answered else (_ANSWERS,)), *(() if named else (_ABOUT,)))
+                complete=not missing,
+            ), missing, (*(() if answered else (_ANSWERS,)), *(() if named else (_ABOUT,)))
 
         try:
-            payload, unowned, failed = await asyncio.wait_for(
+            payload, missing, failed = await asyncio.wait_for(
                 _work(), timeout=self._read_timeout)
         except _NotVisible:
             return Read(
@@ -351,5 +405,5 @@ class DirectTranscriptReads:
         return Read(
             outcome=ReadOutcome.OK, payload=payload, observed_at=observed_at,
             source=_SOURCE, scope=_SELF_SCOPE, failed_sources=failed,
-            complete=not failed and not unowned,
+            complete=not failed and not missing,
         )

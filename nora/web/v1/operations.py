@@ -36,7 +36,13 @@ from nora.domain.api import (
     ReadRequest,
 )
 
-from .body import CALLER_KEY, COOKIE_AUTH_KEY, SIGN_IN_MAX_BODY_BYTES, read_bounded_body
+from .body import (
+    CALLER_KEY,
+    PERSON_PARAMETER,
+    SIGN_IN_MAX_BODY_BYTES,
+    read_bounded_body,
+    refused_sender,
+)
 from .envelope import (
     ReadEnvelope,
     ReadSourcePayload,
@@ -56,17 +62,6 @@ OperationKindName = Annotated[str, WithJsonSchema({"type": "string", _KIND_MARK:
 """A `contract.kind` name; the contract document closes it to the kinds its door serves."""
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_PERSON_HEADER = "Nora-Person"
-_PERSON_PARAMETER: dict[str, Any] = {
-    "name": _PERSON_HEADER,
-    "in": "header",
-    "required": False,
-    "description": (
-        "The person the client acts for. The operation is refused when somebody else is "
-        "signed in. It never sets the actor."
-    ),
-    "schema": {"type": "string"},
-}
 _REF_TEMPLATE = "#/components/schemas/{model}"
 _UNIDENTIFIED: dict[str, Any] = {
     "type": "object",
@@ -424,12 +419,8 @@ def _make_submit_view(
         caller: Caller = request[CALLER_KEY]
         if caller.kind not in path_callers:
             return web.json_response({"error": "not_found"}, status=404)
-        if request.get(COOKIE_AUTH_KEY, False):
-            origins = request.headers.getall("Origin", [])
-            if portal_origin is None or len(origins) != 1 or origins[0] != portal_origin:
-                return web.json_response({"error": "forbidden"}, status=403)
-        if any(named != caller.person_id for named in request.headers.getall(_PERSON_HEADER, [])):
-            return web.json_response({"error": "different_person"}, status=403)
+        if (refused := refused_sender(request, caller, portal_origin)) is not None:
+            return refused
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
         raw = await read_bounded_body(request, limit=body_limit)
@@ -449,17 +440,17 @@ def _make_submit_view(
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
-            refused = None
+            settled = None
             if kind in needs_fresh_proof and owner.fresh_proof is not None:
                 ask_first = needs_fresh_proof[kind]
-                refused = None if ask_first is None else await ask_first(op_request)
-                missing = None if refused is not None else await owner.fresh_proof(caller)
+                settled = None if ask_first is None else await ask_first(op_request)
+                missing = None if settled is not None else await owner.fresh_proof(caller)
                 if missing is not None:
                     if record_operation is not None:
                         record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
                     return web.json_response(missing.refusal(), status=403)
-            if refused is not None:
-                answer = refused
+            if settled is not None:
+                answer = settled
             elif len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
@@ -613,7 +604,7 @@ def add_operation_paths(
                 "x-nora-operation-kinds": [spec.kind for _, spec in kinds],
                 "x-nora-fresh-proof": [spec.kind for _, spec in kinds if spec.fresh_proof],
                 "x-nora-outcomes": list(OPERATION_OUTCOMES),
-                "parameters": [_PERSON_PARAMETER],
+                "parameters": [PERSON_PARAMETER],
                 "requestBody": {
                     "required": True,
                     "content": {"application/json": {"schema": body_schema}},

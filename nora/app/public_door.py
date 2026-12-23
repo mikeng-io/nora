@@ -25,12 +25,12 @@ from nora.app.api import (
     build_public_door,
     live_changes,
     location_unit_for,
-    public_blobs,
     public_operations,
     public_routes,
     recognition,
 )
 from nora.app.audience import AudienceHistory, RecordingCircles
+from nora.app.blobs_api import public_blobs
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_notifications import (
     device_notifications,
@@ -47,9 +47,11 @@ from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
     DeviceNotifications,
+    LineFileReads,
     LookedAt,
     SqlOwedTurns,
     SqlPortalLines,
+    holds_direct,
 )
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
@@ -108,6 +110,8 @@ Close = Callable[[], Awaitable[None]]
 SEARCH_THREADS = 4
 FILE_THREADS = 8
 CHECK_THREADS = 4
+#: How many parts of files people send in are stored at once.
+UPLOAD_THREADS = 4
 #: How long any of them waits for a thread before it is unavailable, in seconds.
 LONGEST_WAIT = 10.0
 
@@ -177,6 +181,8 @@ class DoorParts:
     issuer: Issuer | None = None
     url: str | None = None
     issuer_url: str | None = None
+    #: What people send in (`nora.media`'s `DoorUploads`).
+    uploads: Any = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -291,11 +297,11 @@ def _sign_in(
 
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
-    """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
+    """The RustFS media store, or None, so files' bytes are unavailable, and none is taken in."""
     rustfs = cfg.media.rustfs
     if not cfg.media.enabled or not rustfs.enabled:
         # A folder store's first read recovers files it finds set aside, which is a write.
-        log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
+        log.warning("public door: files' bytes unavailable, it keeps them only in RustFS")
         return None
     from nora.app.file_store import files_client, media_cipher
     from nora.infra.blobs.rustfs import RustfsBlobStore
@@ -303,7 +309,7 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     try:
         cipher = media_cipher(cfg)
         # A connection for every thread, so a check never takes a piece's.
-        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS)
+        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS + UPLOAD_THREADS)
     except StartupError as exc:
         if rustfs.region:
             # None of it is asked for again, so files would stay away for good.
@@ -316,9 +322,10 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
 
     files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
     checks = BlockingPool("door-checks", threads=CHECK_THREADS, longest_wait=LONGEST_WAIT)
-    owned += (_close, files.aclose, checks.aclose)
+    takes = BlockingPool("door-uploads", threads=UPLOAD_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose, checks.aclose, takes.aclose)
     return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run,
-                           run_check=checks.run)
+                           run_check=checks.run, run_take=takes.run)
 
 
 def _parts(
@@ -326,7 +333,7 @@ def _parts(
     owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "music", "people")}
+             for name in ("documents", "location", "media", "memory", "music", "people")}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
     page_faults = page_fault_sender(cfg)
@@ -353,6 +360,15 @@ def _parts(
     issuer = wires["people"].issuer(ory, shared.session)
     doctrine = shared.doctrine
     positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
+
+    async def _may_send(person_id: str) -> bool:
+        unit = policy.registry.primary_unit()
+        if unit is None:
+            raise LookupError("no unit answers a portal message")
+        return await holds_direct(access, unquote(unit.key), person_id)
+
+    uploads = wires["media"].uploads(
+        engine, blobs=shared.blobs, may_send=_may_send, max_bytes=cfg.media.max_bytes)
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
@@ -382,7 +398,8 @@ def _parts(
             records=SqlRecordStore(
                 engine, metrics=shared.metrics, mention_persons=access.resolve_ref,
                 direct_owner=access.direct_owner, registration=registration),
-            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
+            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)),
+            take_files=uploads.take),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
@@ -421,6 +438,7 @@ def _parts(
         page_faults=page_faults,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
+        uploads=uploads,
         owned=tuple(owned),
     )
 
@@ -473,10 +491,14 @@ def public_door(parts: DoorParts) -> web.Application:
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
+        sent_files=parts.uploads and parts.uploads.sent,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music)
+                         music=parts.music, uploads=parts.uploads,
+                         line_files=LineFileReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs))
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph, people=parts.people.audiences,

@@ -9,13 +9,13 @@ import itertools
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from nora.domain.blobs import CheckedBlob, HeldBlob
+from nora.domain.blobs import BlobBrokenError, CheckedBlob, HeldBlob
 from nora.domain.browser_tasks import BrowserTab
 from nora.domain.compute import (
     ComputeJob,
@@ -362,7 +362,7 @@ class FakeRecordStore:
         )
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         if self.fail_on_recent:
@@ -371,7 +371,8 @@ class FakeRecordStore:
             return []
         matching = [
             r for r in self.rows
-            if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
+            if (r["platform"], r["conversation_id"]) == (platform, conversation_id)
+            and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r["media_json"] is not None
             and r["id"] not in self.hidden_ids
@@ -380,7 +381,7 @@ class FakeRecordStore:
         return [self._transcript_row(r, as_of_ms=as_of_ms) for r in matching[:limit]]
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Mirrors `SqlRecordStore.external_file_rows`, hidden rows excluded;
@@ -391,7 +392,8 @@ class FakeRecordStore:
             return []
         matching = [
             r for r in self.rows
-            if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
+            if (r["platform"], r["conversation_id"]) == (platform, conversation_id)
+            and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r.get("external_files_json") is not None
             and r["id"] not in self.hidden_ids
@@ -786,6 +788,13 @@ class FakeBlobStore:
         self.blobs.setdefault(key, data)
         self.put_at[key] = self._clock()
         return key
+
+    async def take(self, *, sha256: str, pieces: AsyncIterator[bytes]) -> int:
+        data = b"".join([piece async for piece in pieces])
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise BlobBrokenError
+        await self.put(data=data)
+        return len(data)
 
     async def get(self, *, key: str) -> bytes | None:
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):

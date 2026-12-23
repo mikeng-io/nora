@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from nora.conversation import ATTACHMENTS_MAX
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -27,6 +28,16 @@ if TYPE_CHECKING:
 _DAY_SECONDS = 86_400
 
 
+class Uploads(BaseModel):
+    """What may be sent to Nora with a message."""
+
+    size: int = Field(description="The most bytes one file may have.")
+    count: int = Field(description="The most files one message may carry.")
+    media_types: list[str] | None = Field(description="The types taken; null for every type.")
+    voice_seconds: int | None = Field(
+        description="The longest a voice note may be; null when only its size counts.")
+
+
 class InstallationItem(BaseModel):
     """What a person's client needs to know of the Nora it speaks with. What is switched off is
     null. No setting's name, host, version or credential's presence belongs in it."""
@@ -39,15 +50,18 @@ class InstallationItem(BaseModel):
     notification_key: str | None = Field(
         description="What a browser registers for, as its `applicationServerKey`, to be told that "
         "Nora wrote: base64url without padding. Null while devices are not told.")
+    uploads: Uploads | None = Field(description="Null while no files are taken in.")
 
 
 def installation_item(cfg: Config) -> InstallationItem:
     """What the settings say this installation offers."""
-    presence, notifications = cfg.presence, cfg.api.notifications
+    presence, notifications, media = cfg.presence, cfg.api.notifications, cfg.media
     return InstallationItem(
         id="installation", timezone=cfg.cognition.timezone,
         map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None,
-        notification_key=notifications.public_key if notifications.enabled else None)
+        notification_key=notifications.public_key if notifications.enabled else None,
+        uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
+                        voice_seconds=None) if media.enabled and media.rustfs.enabled else None)
 
 
 def _now_utc() -> datetime:

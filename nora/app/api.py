@@ -5,7 +5,6 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -19,9 +18,7 @@ from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
-    computer_exports_blob_route,
     computer_exports_route,
-    is_export_blob_key,
 )
 from nora.conversation import (
     DeviceNotifications,
@@ -30,6 +27,7 @@ from nora.conversation import (
     LookedAt,
     OwedTurns,
     PortalLines,
+    SentFiles,
     TranscriptRows,
     bridge_event_operations_route,
     message_operations_route,
@@ -39,12 +37,10 @@ from nora.conversation import (
 )
 from nora.documents import (
     DocumentChangeAudience,
-    documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
-from nora.domain.blobs import CheckedBlobs
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
@@ -71,7 +67,7 @@ from nora.memory import (
     intake_operations_route,
     threads_route,
 )
-from nora.music import DoorMusic, music_blob_route, music_operations_route, music_routes
+from nora.music import DoorMusic, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -120,7 +116,6 @@ from nora.people import (
 )
 from nora.policy import Policy
 from nora.web.v1 import (
-    BlobPayload,
     BlobRoute,
     ChangeHub,
     ChangesRoute,
@@ -594,11 +589,12 @@ def public_operations(
     grants: GrantOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
-    issuer: Issuer | None = None,
+    issuer: Issuer | None = None, sent_files: SentFiles | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
     `statements` that say who manages and whether the door takes `codes`; a portal message is
-    unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    unavailable until `portal_answered`, a reply without `transcript` and `screen` too, and one
+    with files without `sent_files`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if (bindings is None or sessions is None or statements is None
@@ -653,7 +649,7 @@ def public_operations(
             raise ValueError("portal_lines, direct_access and primary_unit go together")
         routes.append(message_operations_route(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
-            answered=portal_answered, transcript=transcript, screen=screen,
+            answered=portal_answered, transcript=transcript, screen=screen, files=sent_files,
         ))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
@@ -714,50 +710,6 @@ def live_changes(
     )
     return ChangesRoute(hub=hub, start=listener.start, stop=listener.close,
                         looked_at=looked_at)
-
-
-def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `files` blob route for two owners, chosen by key shape; each checks access."""
-
-    async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        owner = exports if is_export_blob_key(key) else documents
-        return await owner.handler(caller, key)
-
-    return replace(
-        documents,
-        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
-        handler=_get,
-    )
-
-
-def public_blobs(
-    *,
-    bindings: BindingStore,
-    documents: DocumentStore | None = None,
-    topology: TopologySource | None = None,
-    authority: AuthorityService | None = None,
-    blobs: CheckedBlobs | None = None,
-    exports: ComputerExportStore | None = None,
-    music: DoorMusic | None = None,
-) -> tuple[BlobRoute, ...]:
-    """Every blob route the public door serves, gathered from its owners."""
-    sounds = (music_blob_route(music.reads),) if music is not None else ()
-    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
-        return sounds
-    if documents is None or topology is None or authority is None:
-        raise ValueError("documents, topology and authority must be provided together")
-    named_rooms = functools.partial(
-        named_viewable_rooms, topology=topology, authority=authority,
-    )
-    route = documents_blob_route(
-        store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
-    )
-    if exports is not None:
-        route = _documents_blobs(
-            route,
-            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
-        )
-    return (route, *sounds)
 
 
 async def open_private_door(

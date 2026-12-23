@@ -92,7 +92,7 @@
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
-| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
 | design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |

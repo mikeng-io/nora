@@ -8,6 +8,7 @@ from nora.conversation.adapters.bridge_event import ENVELOPE_MAX_BYTES as ENVELO
 from nora.conversation.adapters.bridge_event import (
     bridge_event_operations_route as bridge_event_operations_route,
 )
+from nora.conversation.adapters.line_files import line_files_blob_route as line_files_blob_route
 from nora.conversation.adapters.notified_devices import SqlNotifiedDevices as SqlNotifiedDevices
 from nora.conversation.adapters.notified_devices import SqlOpenPortals as SqlOpenPortals
 from nora.conversation.adapters.notified_devices_api import (
@@ -25,14 +26,19 @@ from nora.conversation.adapters.web_push import WebPush as WebPush
 from nora.conversation.app.asked_about import about_names as about_names
 from nora.conversation.app.asked_about import about_reader as about_reader
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
+from nora.conversation.app.audience import holds_direct as holds_direct
 from nora.conversation.app.device_notices import DeviceNotices as DeviceNotices
 from nora.conversation.app.device_notices import DeviceSweep as DeviceSweep
+from nora.conversation.app.line_files import LineFileReads as LineFileReads
 from nora.conversation.app.notified_devices import DeviceNotifications as DeviceNotifications
 from nora.conversation.app.open_portals import LookedAt as LookedAt
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
+from nora.conversation.domain.line_files import is_line_file_key as is_line_file_key
+from nora.conversation.domain.portal_message import ATTACHMENTS_MAX as ATTACHMENTS_MAX
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
+from nora.conversation.domain.portal_message import SentFiles as SentFiles
 
 
 def __getattr__(name: str) -> Any:

@@ -3,6 +3,7 @@
 from .api_shapes import PersonRef as PersonRef
 from .api_shapes import RoomRef as RoomRef
 from .blobs import BlobPayload as BlobPayload
+from .blobs import BlobRef as BlobRef
 from .blobs import BlobRoute as BlobRoute
 from .body import CALLER_KEY as CALLER_KEY
 from .body import COOKIE_AUTH_KEY as COOKIE_AUTH_KEY
@@ -43,3 +44,4 @@ from .routes import SignInStep as SignInStep
 from .routes import SignInStepResult as SignInStepResult
 from .routes import SubCollectionRoute as SubCollectionRoute
 from .routes import TraceId as TraceId
+from .uploads import BlobUpload as BlobUpload

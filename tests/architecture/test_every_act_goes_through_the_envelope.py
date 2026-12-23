@@ -420,6 +420,11 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
+ # Nora's own custody: whose an unsent file is, and the bytes no row names any more.
+ 'media/adapters/file_uploads.py': {'SqlFileUploads.forget sa.delete FILE_UPLOADS': 1,
+                                    'take_files sa.delete FILE_UPLOADS': 1},
+ 'media/app/file_uploads.py': {'_put_named blobs.put': 1,
+                               'LapsedFiles._let_go self._blobs.delete': 1},
  'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},
  'media/adapters/tools/fetch.py': {'_media_fetch__answer c.video_readings.put': 1},
  # A recorded receipt retires the derived ready members it now covers.
@@ -501,7 +506,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'subject/sandbox_index.py': {'_apply_index_image sa.delete GRAPH_SEARCH': 1,
                                'index_sandbox cache.put cache_key': 1},
  'testing/fakes.py': {'FakeSandboxRuntime.edit self.put': 1,
-                      'FakeSandboxRuntime.write_text self.put': 1},
+                      'FakeSandboxRuntime.write_text self.put': 1,
+                      'FakeBlobStore.take self.put': 1},
  'testing/signal_daemon.py': {'FakeSignalDaemon.emit self._events.put event': 1},
  'web/otp.py': {'register_otp_routes.request_code otp.request': 1},
  'app/composition_onboarding.py': {"_signal_bridge_fetch.fetch session.post f'{endpoint.base_url}/v1/reads'": 1},

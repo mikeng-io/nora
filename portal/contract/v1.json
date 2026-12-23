@@ -100,6 +100,96 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "Attached": {
+    "additionalProperties": false,
+    "description": "A file sent with a message, by the key it was put under at `PUT /v1/files/blobs/{key}`.\n`voice` says it was spoken into the client as a voice note, not picked as a file.",
+    "properties": {
+     "key": {
+      "format": "uuid",
+      "title": "Key",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "voice": {
+      "default": false,
+      "title": "Voice",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "Attached",
+    "type": "object"
+   },
+   "BlobRef": {
+    "description": "The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type\nand size, and how large a picture is as it is seen.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Height"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "BlobRef",
+    "type": "object"
+   },
    "ChangeItem": {
     "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
     "properties": {
@@ -1697,13 +1787,25 @@
       "description": "The IANA name of the zone that Nora's days are in.",
       "title": "Timezone",
       "type": "string"
+     },
+     "uploads": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Uploads"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while no files are taken in."
      }
     },
     "required": [
      "id",
      "timezone",
      "map_seconds",
-     "notification_key"
+     "notification_key",
+     "uploads"
     ],
     "title": "InstallationItem",
     "type": "object"
@@ -2350,20 +2452,51 @@
     "type": "object"
    },
    "MessageAttachment": {
-    "description": "A file held for a line, by content key; the bytes are the `media` contract's.",
+    "description": "A file held for a line. Its bytes are read at `GET /v1/files/blobs/{key}`, by whoever the\nline is shown to and nobody else, as the type they prove to be.",
     "properties": {
-     "key": {
-      "title": "Key",
+     "blob": {
+      "$ref": "#/components/schemas/BlobRef"
+     },
+     "id": {
+      "title": "Id",
       "type": "string"
      },
-     "media_type": {
-      "title": "Media Type",
+     "kind": {
+      "description": "`voice` was spoken as a voice note; a `file` is only ever a download.",
+      "enum": [
+       "image",
+       "video",
+       "audio",
+       "voice",
+       "file"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it; null when it has none that may be shown.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
       "type": "string"
      }
     },
     "required": [
-     "key",
-     "media_type"
+     "id",
+     "kind",
+     "sent_at",
+     "blob"
     ],
     "title": "MessageAttachment",
     "type": "object"
@@ -6761,6 +6894,56 @@
     "title": "TripPoint",
     "type": "object"
    },
+   "Uploads": {
+    "description": "What may be sent to Nora with a message.",
+    "properties": {
+     "count": {
+      "description": "The most files one message may carry.",
+      "title": "Count",
+      "type": "integer"
+     },
+     "media_types": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The types taken; null for every type.",
+      "title": "Media Types"
+     },
+     "size": {
+      "description": "The most bytes one file may have.",
+      "title": "Size",
+      "type": "integer"
+     },
+     "voice_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The longest a voice note may be; null when only its size counts.",
+      "title": "Voice Seconds"
+     }
+    },
+    "required": [
+     "size",
+     "count",
+     "media_types",
+     "voice_seconds"
+    ],
+    "title": "Uploads",
+    "type": "object"
+   },
    "access_changes.list": {
     "properties": {
      "from": {
@@ -7987,6 +8170,62 @@
      "collection",
      "words"
     ],
+    "type": "object"
+   },
+   "file_uploads.envelope": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BlobRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[BlobRef]",
     "type": "object"
    },
    "health.item": {
@@ -9462,7 +9701,7 @@
    },
    "message_operations.message": {
     "additionalProperties": false,
-    "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
+    "description": "Typed request body for `message`: what the signed-in person says to Nora, with files or\nwithout. The room, the sender and the time are Nora's to stamp, never the request's.",
     "properties": {
      "about": {
       "anyOf": [
@@ -9474,6 +9713,15 @@
        }
       ],
       "default": null
+     },
+     "attachments": {
+      "description": "The files it carries, in the order they are shown. A file goes with one message; a key that names none of the sender's own is rejected.",
+      "items": {
+       "$ref": "#/components/schemas/Attached"
+      },
+      "maxItems": 10,
+      "title": "Attachments",
+      "type": "array"
      },
      "id": {
       "format": "uuid",
@@ -9497,6 +9745,7 @@
       "default": null
      },
      "text": {
+      "description": "Empty only when the message carries a file.",
       "title": "Text",
       "type": "string"
      }
@@ -12811,6 +13060,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -12841,7 +13096,31 @@
          "type": "string"
         }
        },
+       "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/avif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "image/gif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/heic": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -12860,6 +13139,12 @@
         }
        },
        "image/svg+xml": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/tiff": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -12890,6 +13175,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -12962,6 +13253,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -12992,7 +13289,31 @@
          "type": "string"
         }
        },
+       "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/avif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "image/gif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/heic": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -13011,6 +13332,12 @@
         }
        },
        "image/svg+xml": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/tiff": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -13041,6 +13368,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -13188,6 +13521,202 @@
     "x-nora-contract": "files",
     "x-nora-kind": "blob",
     "x-nora-name": "document_blobs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   },
+   "put": {
+    "description": "An upload that is cut off gets no answer and holds nothing; there is no going on from the middle. Send the whole file again under the same key. That is also what to do when an answer was lost: a file already held answers 200 at once, with what it said the first time.",
+    "operationId": "put_file_uploads",
+    "parameters": [
+     {
+      "description": "Made by the client: a new UUID for each file picked. It is what a message names the file by, and it means nothing to anybody else.",
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The SHA-256 of the whole file, worked out by the client before it sends: `sha-256=:base64:` (RFC 9530).",
+      "in": "header",
+      "name": "Content-Digest",
+      "required": true,
+      "schema": {
+       "pattern": "^sha-256=:([A-Za-z0-9+/]{43}=):$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "format": "binary",
+        "type": "string"
+       }
+      }
+     },
+     "description": "The bytes. Their type is told from them, never from a header.",
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file_uploads.envelope"
+        }
+       }
+      },
+      "description": "The file is held under the key."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request, or `digest_mismatch`: other bytes came than the digest names."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or `different_person` when `Nora-Person` names somebody else."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file_uploads.envelope"
+        }
+       }
+      },
+      "description": "The caller may not send a file here (outcome is nothing_found)."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`key_taken`: the caller's key already names another file."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`payload_too_large`: larger than this Nora takes."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/file_uploads.envelope"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "blobs",
+    "x-nora-contract": "files",
+    "x-nora-kind": "upload",
+    "x-nora-name": "file_uploads",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

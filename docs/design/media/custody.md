@@ -36,7 +36,8 @@ as it is for words.
   video from a spreadsheet.
 - A **filename is sender text of unbounded shape**: it may hold a number, an
   identifier or an instruction. It is recorded beside the hash and never
-  rendered.
+  rendered to a model. A reader who may open the file is shown it, screened as
+  the words around it are.
 - Custody produces a type and a key and puts no bytes in a prompt. Learning
   what an item shows is a [reading](comprehension.md).
 
@@ -61,6 +62,34 @@ nothing having arrived.
 Bytes come from the platform adapter's own fetch, never from mounting the
 platform's store into Nora: she stays out of the account's identity keys
 ([platform](../platform/README.md)).
+
+## Sent in through the portal
+
+In the portal no platform holds a file before Nora does, so the bytes come first and the
+message that names them after.
+
+- A file is **taken in as it comes**, a piece at a time, up to one ceiling, with the hash
+  its sender promised. It is held whole or not at all: cut short, too large or other than
+  promised, it leaves nothing.
+- Its **type is told from its bytes**, never from its name or from what its sender says.
+  What a browser would run, a page or a drawing with a script, is a file of no type, and
+  is only ever saved.
+- It waits, recorded as its sender's, for the message that takes it. **What no message
+  takes within a day is let go**, unless something else names the same bytes. Whatever is
+  stored is recorded first, her own pictures for the portal too, so nothing is ever held
+  that the cleaning would not find; a step of it that fails leaves the others done.
+- **A photo is kept as it was taken**, with the place its camera wrote into it, for its
+  sender alone: they see it and save it, and nobody else is given it. Nora has a **copy
+  written again from the pixels**, without any of that. It is made once, as the photo comes
+  in, and is a file of its own with a hash of its own; everything she does, from reading it
+  to sending it on or putting it into a document of that room, is done with the copy, and no
+  handle of hers names the original.
+- A moving picture keeps its movement in the copy. **A picture no copy can be made of is one
+  she does not have**, as an attachment that never arrived: a photo in a format the library
+  cannot write, one that is damaged, or one too large to hold uncompressed.
+- **A video keeps its place.** What a camera writes into a video is not taken out, neither
+  here nor when one comes from a platform.
+- Nothing that comes from a platform changes by this: it is read as it is stored.
 
 ## The store
 

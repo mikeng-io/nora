@@ -7,8 +7,8 @@ CloudFormation template that asks for nothing. Its stack makes:
 - **a private S3 bucket**, set up as [Files in Amazon S3](../../docs/operations/configuration.md#files-in-amazon-s3)
   asks, which also explains why. AWS chooses its name.
 - **two sets of rights** (IAM policies) on that bucket: one for Nora, which reads, writes and
-  deletes, and one that only reads, for her public door. It makes no role: attach them to the ones
-  your machine has.
+  deletes, and one for her public door, which reads and writes but deletes nothing. It makes no
+  role: attach them to the ones your machine has.
 
 ## What it costs
 
@@ -34,7 +34,7 @@ That needs no AWS account. Then deploy it in one of two ways:
 
 The stack's outputs say what is left to do:
 
-1. Attach `WritePolicy` to the role Nora runs as, and `ReadPolicy` to the public door's role if it
+1. Attach `WritePolicy` to the role Nora runs as, and `DoorPolicy` to the public door's role if it
    has its own.
 2. Put the four lines of `ConfigToml` into `config.toml`, in place of any `[media.rustfs]` table
    that is there. [The guide](../../docs/operations/configuration.md#files-in-amazon-s3) shows them,

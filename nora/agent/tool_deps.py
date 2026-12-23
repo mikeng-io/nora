@@ -501,6 +501,7 @@ class ToolDeps:
         found = await resolve_file_code(
             self.store,
             code=hex_code,
+            platform=self.room.platform,
             conversation_id=self.bound_conversation_id,
             now_ms=self._now_ms(),
         )

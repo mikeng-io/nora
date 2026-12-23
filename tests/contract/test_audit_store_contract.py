@@ -134,15 +134,15 @@ async def test_media_rows_reach_past_the_recent_window_newest_first(store):
     await store.append(message=_with_media(ts=35, sha="05" * 32), is_nora=True)
     assert [r.ts for r in await store.recent(conversation_id="g1", limit=3)] == [42, 43, 44]
 
-    rows = await store.media_rows(conversation_id="g1", since_ts=20, limit=10)
+    rows = await store.media_rows(**G1, since_ts=20, limit=10)
     assert [r.ts for r in rows] == [30, 20]
     assert all(r.media_json for r in rows)
-    assert [r.ts for r in await store.media_rows(conversation_id="g1", since_ts=0, limit=2)] \
-        == [30, 20]
-    assert await store.media_rows(conversation_id="g1", since_ts=0, limit=0) == []
-    assert await store.media_rows(conversation_id="nope", since_ts=0, limit=5) == []
+    assert [r.ts for r in await store.media_rows(**G1, since_ts=0, limit=2)] == [30, 20]
+    assert await store.media_rows(**G1, since_ts=0, limit=0) == []
+    assert await store.media_rows(**{**G1, "conversation_id": "x"}, since_ts=0, limit=5) == []
 
 
+G1 = {"platform": "signal", "conversation_id": "g1"}
 _FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
 
 
@@ -165,12 +165,12 @@ async def test_file_links_are_stored_beside_the_row_and_read_back(store):
 
     recent = await store.recent(conversation_id="g1", limit=10)
     assert [r.external_files_json for r in recent][:2] == [expected, None]
-    rows = await store.external_file_rows(conversation_id="g1", since_ts=0, limit=10)
+    rows = await store.external_file_rows(**G1, since_ts=0, limit=10)
     assert [r.ts for r in rows] == [30, 10]
     assert rows[1].external_files_json == expected
     assert [r.ts for r in await store.external_file_rows(
-        conversation_id="g1", since_ts=20, limit=10)] == [30]
-    assert await store.external_file_rows(conversation_id="g1", since_ts=0, limit=0) == []
+        **G1, since_ts=20, limit=10)] == [30]
+    assert await store.external_file_rows(**G1, since_ts=0, limit=0) == []
 
 
 async def test_recent_is_scoped_to_the_conversation(store):

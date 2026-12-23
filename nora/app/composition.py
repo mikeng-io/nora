@@ -280,6 +280,7 @@ class Dependencies:
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
     area_loops: tuple[Any, ...] = ()
+    lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
 
@@ -898,16 +899,14 @@ async def _compose_dependencies(
         access=access,
         allowlist=allowlist,
         cfg=cfg,
-        engagement=engagement,
-        engine=engine,
-        ingest=ingest,
-        metrics=metrics,
+        engagement=engagement, engine=engine,
+        ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
         persons=persons,
         registry=registry,
         slots=slots,
-        owner=owner, audit=audit,
+        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
@@ -1032,6 +1031,7 @@ async def _compose_dependencies(
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension,
         area_loops=area_loops(cfg, engine, access, allowlist, _stores_managed, metrics, blobs),
+        lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

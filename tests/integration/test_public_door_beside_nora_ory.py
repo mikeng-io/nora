@@ -4,6 +4,8 @@ The door records; Nora sends and answers. Generated placeholders throughout."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import logging
 import re
 import sys
@@ -20,7 +22,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import BRIDGE_WORK, OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
+from nora.infra.sql.schema import BRIDGE_WORK, MEDIA_OBJECTS, OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
+from tests.conftest import RUSTFS_TEST_PASSWORD, RUSTFS_TEST_USER
 from tests.integration.door_beside_nora_world import (
     ROOMS,
     ROOT,
@@ -35,6 +38,7 @@ from tests.integration.door_beside_nora_world import (
 )
 from tests.integration.portal_world import Echo
 from tests.integration.public_door_world import ory
+from tests.integration.test_portal_files import CAMERA, photo
 
 pytestmark = pytest.mark.integration
 
@@ -98,6 +102,44 @@ async def test_a_person_signs_in_at_the_door_and_is_answered_there_by_nora(
         assert said == [("person", "Fixture?"), ("nora", "reply-to-Fixture?")]
         assert nora.model.invocations == 1
     await _answered_once(world, "Fixture?")
+
+
+async def test_a_picture_goes_from_the_door_to_nora_through_the_one_store(
+    beside: Any, ory: Any, rustfs_container: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in {"MEDIA_ENCRYPTION_KEY": base64.b64encode(bytes(range(32))).decode(),
+                        "RUSTFS_KEY_TEST": RUSTFS_TEST_USER,
+                        "RUSTFS_SECRET_TEST": RUSTFS_TEST_PASSWORD}.items():
+        monkeypatch.setenv(name, value)
+    world = beside(rustfs={
+        "enabled": True, "bucket": f"beside-{uuid.uuid4().hex[:8]}",
+        "endpoint": f"http://{rustfs_container.get_container_host_ip()}:"
+                    f"{rustfs_container.get_exposed_port(9000)}",
+        "access_key_env": "RUSTFS_KEY_TEST", "secret_key_env": "RUSTFS_SECRET_TEST"})
+    data = photo()
+    sha256, key = hashlib.sha256(data), str(uuid.uuid4())
+    async with world.nora() as nora, world.door() as door:
+        person = await seed_person(nora.app.deps.managed_services, ory.kratos_admin)
+        token = await world.sign_in(door, person)
+        async with door.http.put(f"{door.base}/v1/files/blobs/{key}", data=data, headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Digest": f"sha-256=:{base64.b64encode(sha256.digest()).decode()}:",
+        }) as resp:
+            assert resp.status == 200, await resp.text()
+        status, sent = await door.say(
+            token, "Fixture look", attachments=[{"key": key, "name": "fixture.jpg"}])
+        assert (status, sent["outcome"]) == (200, "complete"), sent
+        await world.answered(door, token)
+        [(copy, source)] = [
+            (row["sha256"], row["source"]) for row in await world.rows(MEDIA_OBJECTS)]
+        assert f"[image {copy[:6]}" in nora.model.shown[0]["prompt"]
+        hers = await nora.app.deps.blobs.get(key=copy)
+        [shown] = (await door.portal(token))[0]["attachments"]
+        async with door.http.get(f"{door.base}/v1/files/blobs/{shown['blob']['key']}", headers={
+                "Authorization": f"Bearer {token}"}) as resp:
+            assert (resp.status, await resp.read()) == (200, data)
+        assert CAMERA in data and hers and CAMERA not in hers
+        assert source == "inbound" and copy != sha256.hexdigest()
 
 
 @pytest.mark.parametrize("stops", ["the door", "nora"])

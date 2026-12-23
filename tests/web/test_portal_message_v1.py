@@ -388,10 +388,25 @@ async def test_four_thousand_four_byte_characters_pass(world: World) -> None:
     assert status == 200 and body["outcome"] == "complete", body
 
 
+async def test_ten_files_with_the_longest_names_and_words_are_not_too_large(world: World) -> None:
+    status, body = await send(
+        world, text="\U0001f600" * 4000, attachments=_files(10, name="\U0001f600" * 255))
+
+    assert (status, body["outcome"]) == (503, "unavailable"), body  # this door takes no files
+
+
+def _files(count: int, name: str = "a.jpg") -> list[dict[str, Any]]:
+    return [{"key": str(uuid4()), "name": name} for _ in range(count)]
+
+
 @pytest.mark.parametrize("extra", [
     {"text": "\U0001f600" * 4001}, {"text": "   "}, {"text": "a\x00b"},
     {"sender": OTHER}, {"room": "portal:fixture-room"}, {"platform": "signal"},
     {"unit": UNIT}, {"time": "2026-12-22T00:00:00Z"},
+    {"text": "", "attachments": []}, {"attachments": _files(11)}, {"attachments": _files(1) * 2},
+    {"attachments": [{"key": "../secret", "name": "a.jpg"}]},
+    {"attachments": [{"key": str(uuid4()), "name": "a" * 256}]},
+    {"attachments": [{"key": str(uuid4()), "name": "a.jpg", "media_type": "image/png"}]},
 ])
 async def test_too_long_blank_or_an_unknown_field_is_refused(
     world: World, extra: dict[str, Any],
@@ -406,7 +421,7 @@ async def test_only_the_intake_path_takes_the_larger_body(world: World) -> None:
     big = {"id": str(uuid4()), "kind": "noop", "pad": "x" * 5000}
     other = await world.client.post("/v1/management/operations", json=big, headers=headers())
     huge = await world.client.post(
-        PATH, json={**big, "kind": "message", "pad": "x" * 41_000}, headers=headers())
+        PATH, json={**big, "kind": "message", "pad": "x" * 58_000}, headers=headers())
 
     assert other.status == 413 and huge.status == 413
 
