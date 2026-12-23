@@ -226,6 +226,8 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
+- **Passkeys.** They are offered while the deployment's Kratos has them switched on for
+  `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
   runner answers it. Every Nora runs these turns; no setting turns them off. They
   need a primary unit in the policy, and without one a message is unavailable and

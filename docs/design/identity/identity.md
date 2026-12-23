@@ -152,7 +152,9 @@ The social opt-out is a consent decision. It is set explicitly at registration
 and read across the identity and every retired identity it absorbed, so an
 opt-out recorded on either applies after linking. A missing or malformed
 preference is unavailable to the reader, and a changed preference stops later
-input from reaching a model. Only the holder may clear their preference.
+input from reaching a model. Only the holder may clear their preference: they turn it off or
+on under You, on with [fresh proof](../web/sign-in.md#fresh-proof), and nobody else is told.
+On is written under every identity they hold, since any one that is off keeps them off.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
 the same way. Its holder may turn it off from any room by asking Nora, and turns it on again with

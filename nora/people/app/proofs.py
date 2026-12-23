@@ -114,8 +114,7 @@ class OwnProofs:
     async def _kept(
         self, found: tuple[Outcome, OpenedSession | None], *, person_id: str | None = None,
     ) -> tuple[Outcome, OpenedSession | None]:
-        """The session, once it is proved to be an active person's, and `person_id`'s when
-        given; ended otherwise."""
+        """The session if it is an active person's, `person_id`'s when given; else ended."""
         outcome, opened = found
         if opened is None:
             return outcome, None
@@ -278,9 +277,8 @@ class OwnProofs:
             apply=_apply, bindings=self._bindings, observed_at=self._clock())
 
     async def _manages(self, person_id: str) -> bool | None:
-        """Whether any management action is allowed to the person on Nora's own record, under
-        any id of theirs; None when that cannot be read. One denied elsewhere or not published
-        yet counts too, because it may be in force the moment after."""
+        """Whether the record allows any id of theirs a management action; None when unread."""
+        # One denied elsewhere or not published yet counts: it may be in force the moment after.
         try:
             ids = await self._bindings.identity_ids(person_id)
             # ponytail: reads every statement, as each publish does; by person when it shows.

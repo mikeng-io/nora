@@ -416,6 +416,16 @@ async def test_the_ways_are_the_installations_and_the_same_for_everybody(world: 
     assert await browser.step("ways") == offered
 
 
+async def test_choosing_about_social_reading_leaves_the_passkey_in_place(world: _World) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser)
+    registry = KratosIdentityRegistry(world.admin)
+    await registry.set_social(external_id=name, enabled=False)
+    _, traits = await registry.identity_traits(external_id=name)
+    assert traits is not None and traits["social"] is False
+    assert (await _sign_in(world.stranger(), device))[0] == 200
+
+
 async def test_with_kratos_away_nothing_is_offered_refused_or_shown_as_none(
     kratos_urls: tuple[str, str],
 ) -> None:

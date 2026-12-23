@@ -32,11 +32,12 @@ from nora.memory.wire import SightingErasure
 from nora.people import (
     IdentityItem,
     RecognitionOperations,
+    SocialChoiceOperations,
     SqlRecognitionChoice,
     identities_route,
     management_operations_route,
 )
-from nora.testing.managed import FakeBindingStore
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 
 PERSON = "person-recog-a"
@@ -289,7 +290,13 @@ async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -
 
 async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
                     item: str | None = PERSON) -> Any:
-    route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition)
+    async def _on(_person: str) -> bool:
+        return False
+
+    bindings = SqlBindingStore(engine)
+    social = SocialChoiceOperations(
+        bindings=bindings, registry=FakeIdentityRegistry(), social_off=_on)
+    route = identities_route(bindings=bindings, recognition=recognition, social=social)
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 

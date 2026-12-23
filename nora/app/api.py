@@ -196,10 +196,9 @@ def build_public_door(
     fresh_proof_seconds: float | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
-    """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable, and by
-    `proofs`), and with an
-    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
+    of `sign_in` (or each unavailable) and `proofs` bound to `portal_origin`, and with an `issuer`
+    its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
