@@ -13,6 +13,7 @@ from nora.domain.media import HANDLE_CHARS
 from nora.domain.video import VideoReference, VideoRequest
 from nora.media.adapters.tools.create import (
     _make__held_media,
+    _UnreadableReferenceError,
 )
 from nora.media.adapters.tools.shared import _VIDEO_REF_KINDS, _VIDEO_REF_WORDS
 from nora.obs.logging import current_tag_id
@@ -176,7 +177,16 @@ async def _video_create__resolve_references(c):
                 },
             )
         c.marker = _handle_hex(c.code)
-        c.held = await c._held_media(c.marker, c.tool) if len(c.marker) >= HANDLE_CHARS else None
+        try:
+            c.held = (await c._held_media(c.marker, c.tool)
+                      if len(c.marker) >= HANDLE_CHARS else None)
+        except _UnreadableReferenceError:
+            _record(c.metrics, c.tool, "unavailable", reason="reference_unread")
+            return True, None, {
+                "status": "unavailable",
+                "note": "I couldn't check that photo, clip or voice note just now, so I can't say "
+                        "whether I have it. Nothing was started.",
+            }
         if c.held is None:
             _record(c.metrics, c.tool, "nothing_found", reason="reference_not_held")
             return (
