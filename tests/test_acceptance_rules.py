@@ -77,6 +77,7 @@ RULE_TESTS = {
     "R-178": "test_the_later_word_stands_over_learning_and_naming",
     "R-179": "test_nobody_else_can_tell_a_confirmed_name_from_a_recognised_one",
     "R-180": "test_no_answer_tells_whether_an_unnamed_face_is_known",
+    "R-187": "test_a_direct_rooms_file_is_its_holders_alone",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

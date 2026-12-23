@@ -32,6 +32,7 @@ from nora.app.api import (
 from nora.app.audience import AudienceHistory, RecordingCircles
 from nora.app.blobs_api import public_blobs
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_attachments import door_attachments
 from nora.app.composition_gallery import door_gallery
 from nora.app.composition_notifications import (
     device_notifications,
@@ -200,6 +201,8 @@ class DoorParts:
     uploads: Any = None
     #: The gallery, given the portal's member access.
     gallery: Callable[[Any], Any] | None = None
+    #: The files people sent, given the same and the reads of a direct line's files.
+    attachments: Callable[[Any, LineFileReads], Any] | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -398,8 +401,7 @@ def _parts(
 
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
-        kratos_public=kratos_public,
-        sign_in=sign_in,
+        kratos_public=kratos_public, sign_in=sign_in,
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -466,6 +468,7 @@ def _parts(
         uploads=uploads,
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, _thread_graph,
                              functools.partial(_beside, cfg, database_url, owned=owned)),
+        attachments=door_attachments(engine, shared, policy, screen),
         owned=tuple(owned),
     )
 
@@ -497,6 +500,9 @@ def public_door(parts: DoorParts) -> web.Application:
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
     gallery = None if parts.gallery is None else parts.gallery(viewer_access)
+    line_files = LineFileReads(access=access, primary_unit=unit, rows=parts.transcript,
+                               screen=parts.screen, blobs=parts.shared.blobs)
+    attachments = parts.attachments and parts.attachments(viewer_access, line_files)
     label = functools.partial(room_label, parts.policy)
     own_room = functools.partial(primary_room, parts.policy)
     offers = OfferReads(
@@ -515,7 +521,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        gallery=gallery,
+        gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
@@ -547,9 +553,7 @@ def public_door(parts: DoorParts) -> web.Application:
                          card_pictures=CardPictureReads(
                              access=access, primary_unit=unit, rows=parts.transcript,
                              screen=parts.screen, blobs=parts.shared.blobs),
-                         line_files=LineFileReads(
-                             access=access, primary_unit=unit, rows=parts.transcript,
-                             screen=parts.screen, blobs=parts.shared.blobs))
+                         line_files=line_files, attachments=attachments)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph, gallery=gallery,

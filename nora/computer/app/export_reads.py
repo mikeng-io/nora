@@ -30,7 +30,7 @@ from nora.domain.blobs import PIECE_BYTES, CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import (
     ComputerExport,
     ComputerExportStore,
-    download_name,
+    file_names,
     is_artifact_id,
     is_inline,
     sniff_export_head,
@@ -74,6 +74,7 @@ class ExportFile:
     blob: CheckedBlob
     filename: str
     inline: bool
+    name: str
 
 
 def _now_utc() -> datetime:
@@ -187,11 +188,20 @@ class ExportReads:
         self._types: OrderedDict[tuple[str, str], str | None] = OrderedDict()
         self._typing = asyncio.Lock()
 
-    async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
+    async def _rooms(self, viewer: str, room: str | None = None) -> frozenset[RoomKey]:
+        """The rooms that name the viewer now, or those of them whose opaque id is `room`."""
         result = await self._named_rooms(viewer)
         if isinstance(result, CheckResult):
             raise _Unsettled
-        return result
+        if room is None:
+            return result
+        if self._primary_room is None:
+            raise _Unsettled
+        chosen = frozenset(
+            key for key in result if NamedRoom.of(key, None, self._primary_room).id == room)
+        if not chosen:
+            raise _NotVisible
+        return chosen
 
     async def _answer(self, source: str, work: Callable[[], Awaitable[T]]) -> Read[T]:
         """Run one read and answer it: anything that could not be settled is `unavailable`."""
@@ -244,19 +254,20 @@ class ExportReads:
         return ExportView(export, NamedRoom.of(room, self._room_label, self._primary_room))
 
     async def list_exports(
-        self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,
+        self, viewer: str, *, room: str | None = None, cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ExportView]]:
         place = _decode_place(cursor) if cursor is not None else None
 
         async def _work() -> Page[ExportView]:
-            before = await self._rooms(viewer)
+            before = await self._rooms(viewer, room)
             as_of = place.as_of if place else self._clock()
             rows = await self._store.page_shared(
                 rooms=before, limit=limit + 1, as_of=as_of,
                 after=(place.created_at, place.export_id) if place else None,
             )
             page, has_more = rows[:limit], len(rows) > limit
-            rooms = await self._rooms(viewer)
+            rooms = await self._rooms(viewer, room)
             kept = tuple(e for e in page if _room_of(e) in rooms)
             # The cursor names the page's last row; it may only name a row this answer releases.
             if not rooms <= before or (has_more and (not kept or kept[-1] != page[-1])):
@@ -330,9 +341,10 @@ class ExportReads:
                     blob, found.path)
                 if media_type is None:  # a page is never served, whatever its row says
                     return None
+                filename, name = file_names(found.title, found.path)
                 return ExportFile(
                     media_type=media_type, blob=blob,
-                    filename=download_name(found), inline=is_inline(media_type),
+                    filename=filename, inline=is_inline(media_type), name=name,
                 )
 
             return (await self._opened(viewer, ref, _load))[0]

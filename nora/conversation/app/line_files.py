@@ -4,8 +4,7 @@ holder of the room the line was said in, and as whole as the line itself is stil
 from __future__ import annotations
 
 import logging
-import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -15,22 +14,23 @@ from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptR
 from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
-from nora.domain.computer_exports import is_inline, sniff_export_head
+from nora.domain.computer_exports import file_names, is_inline, sniff_export_head
 
 log = logging.getLogger("nora.conversation.line_files")
 
 _SOURCE = "conversation.blobs"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
-_NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 @dataclass(frozen=True)
 class LineFile:
-    """One checked file, as the type the line lists it as, and whether a browser may show it."""
+    """One checked file, as the type the line lists it as, the names it is saved under, a plain
+    one and its own, and whether a browser may show it."""
 
     media_type: str
     blob: CheckedBlob
     filename: str
+    name: str
     inline: bool
 
 
@@ -39,11 +39,6 @@ def _shows(head: bytes, listed: str) -> bool:
     proved = sniff_export_head(head)
     return is_inline(listed) and (proved == listed or (
         proved in ("video/webm", "video/mp4") and listed == proved.replace("video/", "audio/")))
-
-
-def _saved_as(name: str | None) -> str:
-    """A plain ASCII name to save it under; the real one is in the line."""
-    return _NOT_IN_A_NAME.sub("_", name or "")[-120:].strip("._-") or "file"
 
 
 def _now_utc() -> datetime:
@@ -93,6 +88,19 @@ class LineFileReads:
                 return files[position - 1].media_type, files[position - 1].name
         raise _NotVisible
 
+    async def keys(self, viewer: str, lines: Collection[int]) -> Mapping[int, tuple[str, ...]]:
+        """The key of each file of the direct lines among `lines` that the viewer is shown now, by
+        row, in the order they were sent. A line they are not shown is absent. Raises when that
+        cannot be told."""
+        try:
+            owners = await self._owners(viewer)
+        except _NotVisible:
+            return {}
+        hits = await self._rows.direct_lines(
+            owners, frozenset(lines), as_of_ms=int(self._clock().timestamp() * 1000), portal=None)
+        return {hit.row.id: tuple(file.key for file in shown_files(hit, self._screen))
+                for hit in hits if shown_text(hit, self._screen) is not None}
+
     async def _open(self, viewer: str, token: str) -> LineFile:
         key = decode_file_key(token)
         if key is None:
@@ -105,7 +113,8 @@ class LineFileReads:
             raise _NotVisible  # the store answered: its bytes were let go
         # Asked again: checking a large file takes time in which access or the line may go.
         listed, name = await self._listed(viewer, key)
-        return LineFile(listed, blob, _saved_as(name), _shows(blob.head, listed))
+        return LineFile(listed, blob, *file_names(name or "", name or ""),
+                        _shows(blob.head, listed))
 
     async def open(self, viewer: str, token: str) -> Read[LineFile]:
         """The file `token` names; nothing found for a line of anybody else's."""

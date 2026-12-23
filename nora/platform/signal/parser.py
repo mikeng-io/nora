@@ -537,7 +537,7 @@ def parse_observations(
                  target_author_id=source)
 
         expires = data.get("expiresInSeconds")
-        view_once = data.get("isViewOnce") is True
+        view_once = data.get("viewOnce") is True
         if (isinstance(expires, int) and not isinstance(expires, bool)
                 and expires > 0) or view_once:
             _obs(object_kind="message_metadata",

@@ -36,7 +36,7 @@ from nora.domain.api import Scope as ApiScope
 from nora.domain.api import ScopeKind as ApiScopeKind
 from nora.domain.authentication import PersonSession
 from nora.domain.documents import RevisionIn, handle_of
-from nora.domain.identity import Identifier
+from nora.domain.identity import Identifier, room_handle
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -46,6 +46,7 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.rollup import room_key
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeBlobStore, FakeDocumentStore
@@ -150,6 +151,11 @@ async def _register(
     )
 
 
+def room_ref(platform: str, conversation_id: str) -> str:
+    """A room's opaque id, as the reads of rooms give it."""
+    return room_handle(room_key(platform, conversation_id))
+
+
 async def _setup_world(
     *,
     blob_store: Any = "default",
@@ -193,6 +199,7 @@ async def _setup_world(
             topology=topology,
             authority=authority,
             room_label=lambda p, c: labels.get((p, c), ""),
+            primary_room=lambda _platform, own: own,
             exports=exports,
         ),
         blobs=public_blobs(

@@ -62,7 +62,8 @@ of several owners; a collection is never shared by two.
 | | `activity` | none | people |
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
-| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| | `attachments`, the [files people sent](../media/custody.md#files-people-sent) in rooms | none | media |
+| | `media`, the pictures and videos, with the `marks` on a picture as its sub-collection, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
@@ -82,6 +83,8 @@ document](conventions.md#versions) holds each one's shape.
 
 - A bridge reads the projection for its own account and nothing else in `management`. Without
   one it captures nothing, as [admission](../platform/README.md#inbound) requires.
+- Attachments, exports and documents are read for one room by its id in `management`. A room the
+  caller may not view answers as one that does not exist.
 - A lesson is read by the operator under the [operator
   authority](../cognition/query-engine.md#authority), one unit at a time, with the revision a
   correction must name.

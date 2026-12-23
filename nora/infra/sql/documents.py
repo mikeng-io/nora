@@ -589,9 +589,13 @@ class SqlDocumentStore:
         after: DocumentCursor | None = None,
         state: ListedState = "active",
         query: str = "",
+        within: frozenset[RoomKey] | None = None,
     ) -> VisibleSlice:
         listed = "archived" if state == "archived" else "active"
         where = sa.and_(_visible(person_id, rooms), _state() == listed)
+        if within is not None:
+            where = sa.and_(
+                where, sa.tuple_(_D.platform, _D.conversation_id).in_(sorted(within)))
         needle = normalize_query(query)
         if needle:
             where = sa.and_(where, _matches(needle))
