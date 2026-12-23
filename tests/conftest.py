@@ -135,8 +135,12 @@ def anyio_backend():
 
 @pytest.fixture
 def registered_trace_providers(monkeypatch, request):
-    """Capture providers at registration and shut them down even on assertion failure."""
-    from opentelemetry import trace
+    """Capture providers at registration and shut them down even on assertion failure, with all
+    else a start of tracing sets for the process: the propagator and the instrumented libraries."""
+    from opentelemetry import propagate, trace
+    from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
+    from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
+    from opentelemetry.instrumentation.redis import RedisInstrumentor
 
     providers = []
 
@@ -144,6 +148,14 @@ def registered_trace_providers(monkeypatch, request):
         request.addfinalizer(provider.shutdown)
         providers.append(provider)
 
+    def undo():
+        propagate.set_global_textmap(propagator)
+        for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor()):
+            if used.is_instrumented_by_opentelemetry:
+                used.uninstrument()
+
+    propagator = propagate.get_global_textmap()
+    request.addfinalizer(undo)
     monkeypatch.setattr(trace, "set_tracer_provider", register)
     return providers
 
