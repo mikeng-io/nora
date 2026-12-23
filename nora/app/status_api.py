@@ -7,14 +7,14 @@ Neither read asks a bridge, a collector or another process anything. The private
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from nora.app.source_health import STEADY_READING_INTERVAL_MS
+from nora.app.source_health import MESSAGES, STEADY_READING_INTERVAL_MS
 from nora.domain.activity import POLL_SECONDS as ACTIVITY_POLL_SECONDS
 from nora.domain.api import (
     Caller,
@@ -37,6 +37,7 @@ from nora.domain.source_health import (
     PartState,
     RecordedPart,
 )
+from nora.platform.registry import bridge_platforms
 from nora.web.v1 import CollectionRoute, SubCollectionRoute
 
 if TYPE_CHECKING:
@@ -58,17 +59,18 @@ _POSITIONS_BACKOFF_MS = 3_600_000
 MAX_STRETCHES = 500
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
-#: Runs a read for a caller who manages something here, and asks again before releasing it;
-#: complete with None is a caller who manages nothing (`nora.people.read_while_managing`).
-WhileManaging = Callable[
-    [Caller, Callable[[], Awaitable[Any]]], Awaitable[tuple[Outcome, Any | None]]]
+#: Runs a read that is told whether the caller manages something here, and asks again before
+#: releasing what a manager is shown (`nora.people.read_by_management`).
+ByManagement = Callable[
+    [Caller, Callable[[bool], Awaitable[Any]]], Awaitable[tuple[Outcome, Any | None]]]
 
 
 class HealthHistory(Protocol):
     """The record's reads; either raises when the store cannot be read."""
 
     async def present(
-        self, parts: Sequence[RecordedPart], *, now_ms: int) -> dict[str, PartNow]: ...
+        self, parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
+    ) -> dict[str, PartNow]: ...
 
     async def past(
         self, part: RecordedPart, *, since_ms: int, now_ms: int, limit: int) -> PartPast: ...
@@ -90,16 +92,21 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
     on = {name for name, platform in cfg.platforms if platform.enabled}
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
-    parts = [RecordedPart(f"platform.{name}", (HealthTrack(name),), silence, silence)
-             for name in on]
+    parts = [RecordedPart(f"platform.{name}", (HealthTrack(name),), silence, silence,
+                          everyone="state_and_since") for name in on]
+    if bridge_platforms(cfg.platforms):
+        parts.append(RecordedPart(
+            "messages", (HealthTrack(MESSAGES, STATUS_SCOPE),), silence, silence,
+            everyone="state_and_since"))
     presence = cfg.presence
     if presence.enabled:
         silence = _silence(max(presence.cadence_seconds, presence.cadence_still_seconds))
         parts.append(RecordedPart(
             "positions",
             tuple(HealthTrack("presence", circle) for circle in presence.managed_circle_ids),
-            silence, silence + _POSITIONS_BACKOFF_MS))
-    # Discord is read wherever its platform is on, Steam where `[online]` is.
+            silence, silence + _POSITIONS_BACKOFF_MS, everyone="state"))
+    # Discord is read wherever its platform is on, Steam where `[online]` is. Not for everyone: a
+    # fault shows only while somebody linked an account there, and so tells of them.
     activity = [name for name, read in (("discord", "discord" in on), ("steam", cfg.online.enabled))
                 if read]
     if activity:
@@ -111,15 +118,19 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
 
 
 class RecordedHealthPart(BaseModel):
-    """One part of Nora as she last recorded it. No account, person, room or error text."""
+    """One part of Nora as she last recorded it. No account, person, room or error text. A caller
+    who holds no management action is shown its `id` and `state`, and of some parts `since`; the
+    rest is null."""
 
-    id: str = Field(description="`platform.<name>`, `positions` or `activity`.")
+    id: str = Field(
+        description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
+        "not whether her model answers), `positions` or `activity`.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")
     since: datetime | None = Field(
         description="When this state began. Null while the part is `ok`, without a record, and "
-        "when it began more than a day ago: `interruptions` then tells since when.")
+        "when it began more than a day ago: `interruptions` then tells a manager since when.")
     last_event_at: datetime | None = Field(description="Not recorded yet: always null.")
     recorded_since: datetime | None = Field(
         description="The part's first record. Nothing is claimed of the time before it.")
@@ -151,9 +162,11 @@ def _at(ms: int | None) -> datetime | None:
     return None if ms is None else _EPOCH + timedelta(milliseconds=ms)
 
 
-def _item(part_id: str, now: PartNow) -> RecordedHealthPart:
+def _item(part: RecordedPart, now: PartNow, *, manages: bool) -> RecordedHealthPart:
+    if not manages:
+        now = PartNow(now.state, since_ms=now.since_ms)
     return RecordedHealthPart(
-        id=part_id, state=now.state, reason=now.reason, since=_at(now.since_ms),
+        id=part.id, state=now.state, reason=now.reason, since=_at(now.since_ms),
         last_event_at=None, recorded_since=_at(now.recorded_since_ms),
     )
 
@@ -163,26 +176,37 @@ def _now_utc() -> datetime:
 
 
 def recorded_health_route(
-    *, health: RecordedHealth, while_managing: WhileManaging,
+    *, health: RecordedHealth, by_management: ByManagement,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[RecordedHealthPart]:
     """Declare `system` `health` for people, with each part's `interruptions`. Every caller who
-    holds a management action anywhere gets the same answer; anyone else finds nothing."""
+    holds a management action anywhere gets the same answer, and everyone else the same lesser one
+    (docs/design/web/status.md#who-sees-what)."""
 
-    def _asked(request: ReadRequest) -> RecordedPart | None:
-        return next((part for part in health.parts if part.id == request.item_id), None)
+    def _shown(manages: bool) -> tuple[RecordedPart, ...]:
+        return tuple(part for part in health.parts if manages or part.everyone != "nothing")
+
+    async def _present(
+        parts: tuple[RecordedPart, ...], manages: bool, at: datetime,
+    ) -> dict[str, PartNow]:
+        state_only = () if manages else tuple(p.id for p in parts if p.everyone == "state")
+        return await health.history.present(parts, now_ms=_ms(at), state_only=state_only)
+
+    def _asked(request: ReadRequest, manages: bool) -> RecordedPart | None:
+        return next((part for part in _shown(manages) if part.id == request.item_id), None)
 
     async def _released(
-        request: ReadRequest, observed_at: datetime, read: Callable[[], Awaitable[Read[T]]],
+        request: ReadRequest, observed_at: datetime, read: Callable[[bool], Awaitable[Read[T]]],
     ) -> Read[T]:
         try:
-            outcome, found = await while_managing(request.caller, read)
+            outcome, found = await by_management(request.caller, read)
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
             log.error("health read unavailable: %s", type(exc).__name__)
             return _unavailable(observed_at)
-        if outcome.status is not OutcomeStatus.COMPLETE:
+        if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable(observed_at)
-        return found if found is not None else _nothing(observed_at, _SELF_SCOPE)
+        released: Read[T] = found
+        return released
 
     def _unavailable(observed_at: datetime) -> Read[Any]:
         return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
@@ -199,32 +223,33 @@ def recorded_health_route(
     async def _list(request: ReadRequest) -> Read[Page[RecordedHealthPart]]:
         observed_at = clock()
 
-        async def _read() -> Read[Page[RecordedHealthPart]]:
-            found = await health.history.present(health.parts, now_ms=_ms(observed_at))
-            return _ok(observed_at, Page(
-                items=tuple(_item(part.id, found[part.id]) for part in health.parts), order="id"))
+        async def _read(manages: bool) -> Read[Page[RecordedHealthPart]]:
+            parts = _shown(manages)
+            found = await _present(parts, manages, observed_at)
+            return _ok(observed_at, Page(items=tuple(
+                _item(part, found[part.id], manages=manages) for part in parts), order="id"))
 
         return await _released(request, observed_at, _read)
 
     async def _get(request: ReadRequest) -> Read[RecordedHealthPart]:
         observed_at = clock()
-        part = _asked(request)
 
-        async def _read() -> Read[RecordedHealthPart]:
-            if part is None:
+        async def _read(manages: bool) -> Read[RecordedHealthPart]:
+            if (part := _asked(request, manages)) is None:
                 return _nothing(observed_at)
-            found = await health.history.present((part,), now_ms=_ms(observed_at))
-            return _ok(observed_at, _item(part.id, found[part.id]))
+            found = await _present((part,), manages, observed_at)
+            return _ok(observed_at, _item(part, found[part.id], manages=manages))
 
         return await _released(request, observed_at, _read)
 
     async def _interruptions(request: ReadRequest) -> Read[Page[InterruptionItem]]:
         observed_at = clock()
-        part = _asked(request)
         since = request.params.since
 
-        async def _read() -> Read[Page[InterruptionItem]]:
-            if part is None:
+        async def _read(manages: bool) -> Read[Page[InterruptionItem]]:
+            if not manages:
+                return _nothing(observed_at, _SELF_SCOPE)
+            if (part := _asked(request, manages)) is None:
                 return _nothing(observed_at)
             past = await health.history.past(
                 part, since_ms=0 if since is None else _ms(since), now_ms=_ms(observed_at),
@@ -244,8 +269,9 @@ def recorded_health_route(
         contract=ContractName.SYSTEM, collection="health", stable_name="health",
         item_type=RecordedHealthPart, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get,
-        description="Each part of Nora that is switched on, from her own record, for whoever "
-        "holds a management action anywhere in the installation; the same for each of them.",
+        description="Each part of Nora that is switched on, from her own record, for everyone "
+        "signed in; `interruptions` and every field only for whoever holds a management action "
+        "anywhere in the installation.",
         sub_collection=SubCollectionRoute(
             name="interruptions", stable_name="health_interruptions",
             item_type=InterruptionItem, list_handler=_interruptions,

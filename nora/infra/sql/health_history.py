@@ -5,7 +5,7 @@ together, and equal neighbours are one stretch. It takes no lock and never reads
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, cast, get_args
 
 import sqlalchemy as sa
@@ -44,19 +44,25 @@ def _of(h: Any, track: HealthTrack, now_ms: int) -> sa.ColumnElement[bool]:
                    h.outcome != "cleared")
 
 
-def _begun(parts: Sequence[RecordedPart], *, now_ms: int) -> Any:
-    """When each part was first recorded."""
+def _begun(
+    parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
+) -> Any:
+    """When each part was first recorded; nobody looks for one of `state_only`."""
     h = SOURCE_HEALTH.c
     firsts = sa.union_all(*(sa.select(
         sa.literal(part.id).label("part"),
-        sa.select(h.at_ms).where(_of(h, track, now_ms)).order_by(h.at_ms).limit(1)
+        sa.cast(sa.null(), sa.BigInteger).label("at_ms") if part.id in state_only
+        else sa.select(h.at_ms).where(_of(h, track, now_ms)).order_by(h.at_ms).limit(1)
         .scalar_subquery().label("at_ms"),
     ) for part in parts for track in part.tracks)).subquery().c
     return sa.select(firsts.part, sa.func.min(firsts.at_ms).label("first_ms")).group_by(
         firsts.part).subquery()
 
 
-def _readings(parts: Sequence[RecordedPart], *, start_ms: int, now_ms: int) -> Any:
+def _readings(
+    parts: Sequence[RecordedPart], *, start_ms: int, now_ms: int,
+    state_only: Collection[str] = (),
+) -> Any:
     """Every track's readings after `start_ms`, and the one that says how it was entered."""
     # Each track is named by value, so the planner knows how many rows of the index it asks for.
     h = SOURCE_HEALTH.c
@@ -68,8 +74,12 @@ def _readings(parts: Sequence[RecordedPart], *, start_ms: int, now_ms: int) -> A
             sa.literal(part.stands_ms, sa.BigInteger).label("stands_ms"),
             h.at_ms, h.id, h.outcome,
         ).where(_of(h, track, now_ms))
-        entering = mine.where(h.at_ms <= start_ms).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
-        selects += [sa.select(entering.subquery()), mine.where(h.at_ms > start_ms)]
+        newest = mine.order_by(h.at_ms.desc(), h.id.desc()).limit(1)
+        if part.id in state_only:
+            selects.append(sa.select(newest.subquery()))
+        else:
+            entering = newest.where(h.at_ms <= start_ms)
+            selects += [sa.select(entering.subquery()), mine.where(h.at_ms > start_ms)]
     return sa.union_all(*selects).subquery()
 
 
@@ -159,21 +169,28 @@ class SqlHealthHistory:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def present(self, parts: Sequence[RecordedPart], *, now_ms: int) -> dict[str, PartNow]:
-        """Each part's present state; one without a record is unknown since nobody knows when."""
+    async def present(
+        self, parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
+    ) -> dict[str, PartNow]:
+        """Each part's present state; one without a record is unknown since nobody knows when. Of
+        those in `state_only` nothing else is told, and one reading of each track is read however
+        many there are: the time an answer takes would tell how often positions are read."""
         if not parts:
             return {}
         start = now_ms - LOOK_BACK_MS
         found = _stretches(_pieces(
-            _readings(parts, start_ms=start, now_ms=now_ms), start_ms=start, now_ms=now_ms))
+            _readings(parts, start_ms=start, now_ms=now_ms, state_only=state_only),
+            start_ms=start, now_ms=now_ms))
         latest = sa.select(found).ext(distinct_on(found.c.part)).order_by(
             found.c.part, found.c.at_ms.desc()).subquery()
-        known = _begun(parts, now_ms=now_ms)
+        known = _begun(parts, now_ms=now_ms, state_only=state_only)
         told = sa.select(known, latest.c.rank, latest.c.reason, latest.c.at_ms).select_from(
             known.outerjoin(latest, latest.c.part == known.c.part))
         async with self._engine.connect() as conn:
             rows = {row.part: row for row in (await conn.execute(told)).all()}
-        return {part.id: _now(rows.get(part.id), start) for part in parts}
+        told_now = {part.id: _now(rows.get(part.id), start) for part in parts}
+        return {part: PartNow(now.state) if part in state_only else now
+                for part, now in told_now.items()}
 
     async def past(
         self, part: RecordedPart, *, since_ms: int, now_ms: int, limit: int,
