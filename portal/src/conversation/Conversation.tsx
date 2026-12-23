@@ -103,7 +103,10 @@ function Hers({ text }: { text: string }) {
   return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}><Linked text={text} /></div>;
 }
 const Files = ({ data }: { data: number }) => <div className="bub soft" data-aui-quote-selectable="false">{tn("talk.files", data)}</div>;
-const Attached = ({ data }: { data: NonNullable<PortalLine["card"]> }) => <CardView {...data} />;
+function Attached({ data }: { data: NonNullable<PortalLine["card"]> }) {
+  const message = useAuiState((s) => s.message.id);
+  return <CardView {...data} message={message} />;
+}
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
 function Answered({ text, messageId }: { text: string; messageId: string }) {
