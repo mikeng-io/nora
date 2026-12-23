@@ -322,3 +322,53 @@ test("what was forgotten does not come back with the page while the beliefs cann
   await act(async () => root!.render(<QueryClientProvider client={client}><YouPage /></QueryClientProvider>));
   expect(slips()).toEqual([RUN.text]);
 });
+
+test("a try that was carried out unheard leaves the belief and what was said of it, though Nora hides it by then", async () => {
+  const { held, sent, client } = await open(off, [silence, asks, done], [TEA, RUN]);
+  held.beliefs = [RUN];
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(client.isFetching({ queryKey: ["claims"] })).toBe(0));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  expect(slip(TEA.text!).querySelector("[role=alert]")?.textContent).toContain("Nora did not answer");
+  // Leaving the window that asks for proof is no answer either.
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(button("close")).toBeDefined());
+  await press(button("close"));
+  await sees(() => expect(inSlip(TEA.text!, "Forget it")?.disabled).toBe(false));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([RUN.text]));
+  expect(new Set(sent.map((s) => s.id)).size).toBe(1);
+});
+
+test("the keyboard waits for the window that asked for proof, and goes on to the next group where a group is gone", async () => {
+  const GUESS = belief("guess", "You prefer mornings.", 12, { part: "guess", reasoning: "abduced" });
+  const { held } = await open(off, [done], [TEA, GUESS]);
+  const asked = document.createElement("dialog");
+  asked.open = true;
+  document.body.append(asked);
+  held.beliefs = [GUESS];
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([GUESS.text]));
+  expect(document.activeElement).toBe(document.body);
+  asked.dispatchEvent(new Event("close"));
+  await sees(() => expect(document.activeElement).toBe(inSlip(GUESS.text!, "Why?")));
+  asked.remove();
+});
+
+test("what the conversation was asked about goes with the belief that is forgotten", async () => {
+  const { talk } = await import("../conversation/state");
+  const { held } = await open(off, [done, done], [TEA, RUN]);
+  talk.about.set({ kind: "row", id: "tea", label: TEA.text! });
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "Forget"));
+  await press(inSlip(RUN.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([TEA.text]));
+  expect(talk.about.get()?.id).toBe("tea");
+  held.beliefs = [];
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(talk.about.get()).toBeNull());
+});

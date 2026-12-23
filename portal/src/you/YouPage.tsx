@@ -3,13 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
 import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
-import { askAbout } from "../conversation/state";
+import { askAbout, talk } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -64,23 +65,28 @@ export function YouPage() {
 type Claims = Schemas["claims.list"];
 /** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
 const without = (id: string) => (said?: Claims): Claims | undefined => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((c) => c.id !== id) } } : said;
-/** The list with what its person called wrong on this visit, each where it stood, so that it can still be forgotten. */
-function withWrong(said: Claims, wrong: ReadonlyMap<string, Claim>): Claims {
-  if (!wrong.size) return said;
-  const items = [...(said.payload?.items ?? []).filter((c) => !wrong.has(c.id)), ...wrong.values()].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
+/** What stays on the page for this visit though Nora hides it: called wrong, so that it can still be forgotten, or spoken about without an answer, so that it can be tried again. */
+type Kept = ReadonlyMap<string, { claim: Claim; wrong: boolean }>;
+/** The list with what is kept, each where it stood. */
+function withKept(said: Claims, kept: Kept): Claims {
+  if (!kept.size) return said;
+  const items = [...(said.payload?.items ?? []).filter((c) => !kept.has(c.id)), ...[...kept.values()].map((k) => k.claim)].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
   return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
+}
+
+/** Gives the keyboard a place where what it was on is gone. The window that asked for proof takes it along, so that one closes first. */
+function settle(next: HTMLElement | null | undefined) {
+  const give = () => { if (document.activeElement === document.body) next?.focus({ preventScroll: true }); };
+  const window = document.querySelector("dialog[open]");
+  if (window) window.addEventListener("close", () => setTimeout(give), { once: true });
+  else give();
 }
 
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
-  const [wrong, setWrong] = useState<ReadonlyMap<string, Claim>>(new Map());
-  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withWrong(said, wrong), [wrong]) });
-  const mark = (claim: Claim, kind: "dispute" | "forget") => setWrong((was) => {
-    const now = new Map(was);
-    if (kind === "dispute") now.set(claim.id, claim);
-    else now.delete(claim.id);
-    return now;
-  });
+  const [kept, setKept] = useState<Kept>(new Map());
+  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
+  const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
       {named && <p className="tag">{named}</p>}
@@ -93,7 +99,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
             <ul className="slips">{held.map((c) => (
-              <Belief key={c.id} claim={c} wrong={wrong.has(c.id)} onDone={(kind) => mark(c, kind)} />
+              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong) => keep(c, wrong)} />
             ))}</ul>
           </section>
         );
@@ -103,30 +109,34 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
 }
 
 /** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
-function Belief({ claim, wrong, onDone }: { claim: Claim; wrong: boolean; onDone: (kind: "dispute" | "forget") => void }) {
+function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null) => void }) {
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useAct();
   const client = useQueryClient(), slip = useRef<HTMLLIElement>(null), last = useRef<HTMLButtonElement>(null);
-  /** The try that got no answer may have been carried out, so the next one is the same operation. */
+  /** A try that got no answer may have been carried out, so the next one is the same operation. */
   const unheard = useRef<{ dispute?: string; forget?: string }>({});
   const tell = async (kind: "dispute" | "forget") => {
-    const id = (unheard.current[kind] ??= crypto.randomUUID());
+    const id = unheard.current[kind] ?? crypto.randomUUID();
+    let answer = "unavailable";
     const done = await act(async (person) => {
       const told = await withProof(() => acted(api.POST("/v1/intake/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind, unit: claim.unit, subject: claim.id } })));
-      if (told.outcome !== "unavailable") delete unheard.current[kind];
+      answer = told.outcome;
       return told;
     });
+    if (answer === "unavailable") unheard.current[kind] = id;
+    else if (answer === "complete" || answer === "rejected") delete unheard.current[kind];
     if (done) {
-      // The button that was pressed goes, so the keyboard moves to what is next to it.
-      const next = kind === "dispute" ? last.current : (slip.current?.nextElementSibling ?? slip.current?.previousElementSibling)?.querySelector<HTMLElement>("[aria-expanded]");
-      if (document.activeElement === document.body || slip.current?.contains(document.activeElement)) next?.focus({ preventScroll: true });
-      onDone(kind);
+      const slips = [...document.querySelectorAll(".slip")], at = slips.indexOf(slip.current!);
+      const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
       // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
       client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
+      flushSync(() => keep(kind === "dispute" ? true : null));
+      settle(next);
+      if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
-    }
+    } else keep(unheard.current[kind] || wrong ? wrong : null);
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
