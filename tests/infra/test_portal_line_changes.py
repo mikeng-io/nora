@@ -444,8 +444,12 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     assert isinstance(audiences[ContractName.GRAPH], DirectChangeAudience)
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
-    # Every door tells a person of their own references: that asks nobody, and tells nobody else.
-    assert set(alone.hub.audiences) == {ContractName.FILES, ChangeFeed.REFERENCES}
+    assert set(alone.hub.audiences) == {ContractName.FILES}
+    # Own references ask nobody, so they would keep a stream open: only a gallery brings them.
+    nobody: Any = None
+    gallery = live_changes(database_url="postgresql+asyncpg://x/y", topology=nobody,
+                           authority=nobody, gallery=object())
+    assert set(gallery.hub.audiences) == {ContractName.FILES, ChangeFeed.REFERENCES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]
