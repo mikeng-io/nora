@@ -59,21 +59,19 @@ afterEach(async () => {
 });
 
 const YOURS = ["What Nora believes about you", "Your choices", "Your accounts", "Your devices", "Your passkeys", "Your apps"];
-const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(14).fill("What happened before");
+const HERS = ["What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
 type Say = { late: string[][]; nothing: string[]; unread: string[] };
 /** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
-    page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads,)/,
+    page: "threads", draw: () => <ThreadsPage />,
     whole: { late: [["Threads"]], nothing: ["Nothing is going on that Nora holds open."], unread: ["Threads"] },
-    parts: { late: [], nothing: [], unread: Array(6).fill("What you can answer here") },
   },
   {
-    page: "thread", draw: () => <ThreadPage id="thread-dinner" />, main: /^thread,/,
+    page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
     whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
-    parts: { late: [], nothing: [], unread: ["What you can answer here"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,
@@ -82,12 +80,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["Threads", "Your rooms"] },
+    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Your rooms"] },
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
     whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "Documents", "Files", "People"] },
+    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -140,7 +138,7 @@ async function rounds() {
   return all;
 }
 test.each(PAGES)("$page: what is still to come, what is nothing and what cannot be read each look like it", async ({ draw, whole, main, parts }) => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   jump.set(true);
   const start = async (how: (typeof ANSWERS)[number]) => { demo.answers.set(how); await show(draw); await pass(100); }, end = () => act(async () => root.unmount());
   await start("late");
@@ -290,7 +288,7 @@ test("without the sample, a read that no route serves says so", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.doctrine.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  await expect((q.lessons.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

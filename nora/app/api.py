@@ -319,6 +319,7 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
     location_unit: Callable[[str, str], str | None] | None = None,
@@ -354,7 +355,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if exports is not None:
@@ -366,7 +367,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
@@ -404,8 +405,7 @@ def public_routes(
                 viewer_access=functools.partial(
                     viewer_scopes, topology=topology, authority=authority,
                 ),
-                screen=screen,
-                room_label=room_label,
+                screen=screen, room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
@@ -423,7 +423,7 @@ def public_routes(
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         routes += _member_graph_routes(
             graph=thread_graph(access), access=access, bindings=bindings, screen=screen,
-            room_label=room_label, herself=herself)
+            room_label=room_label, primary_room=primary_room, herself=herself)
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
@@ -435,11 +435,14 @@ def public_routes(
 
 def _member_graph_routes(
     *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
-    room_label: Callable[[str, str], str] | None, herself: Herself | None,
+    room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None, herself: Herself | None,
 ) -> list[CollectionRoute[Any]]:
     """What is read of the graph under the member authority, the skills Nora learned included."""
     routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
-                    room_label=room_label) for route in (threads_route, holdings_route)]
+                    room_label=room_label) for route in (
+                        functools.partial(threads_route, primary_room=primary_room),
+                        holdings_route)]
     if herself is not None:
         routes += herself_routes(herself, LearnedSkillReads(
             graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)

@@ -284,6 +284,29 @@ jobs:
       - run: go test ./...
         working-directory: ${{ matrix.module }}
 
+  aws:
+    needs: classify
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['aws']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    defaults:
+      run:
+        working-directory: deploy/aws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.4'
+          python-version: '3.12'
+          enable-cache: false
+      - name: Write the template and test it
+        run: uv run --locked pytest
+
   dependency-review:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
@@ -691,7 +714,7 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' && 5 ||
           github.event_name == 'push' && 3 || 1 }}
     if: ${{ always() && inputs.level != 'named' }}
-    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, aws, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     permissions:
       contents: read

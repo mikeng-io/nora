@@ -34,7 +34,7 @@ from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
-from nora.app.documents_service import room_label
+from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
@@ -369,7 +369,8 @@ def public_door(parts: DoorParts) -> web.Application:
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
-        room_label=functools.partial(room_label, parts.policy), presence=parts.presence,
+        room_label=functools.partial(room_label, parts.policy),
+        primary_room=functools.partial(primary_room, parts.policy), presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy),
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,

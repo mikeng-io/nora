@@ -2,6 +2,8 @@ import { inLanguage, t } from "./i18n";
 import { now as clockNow } from "./now";
 
 const DAY = 86_400_000;
+/** The day before the month, as everywhere else in the portal. */
+const BRITISH = (l: string) => (l === "en" ? "en-GB" : l);
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -9,7 +11,8 @@ function startOfDay(d: Date): number {
 
 const hm = inLanguage((l) => new Intl.DateTimeFormat(l, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
 const weekday = inLanguage((l) => new Intl.DateTimeFormat(l, { weekday: "short" }));
-const dayMonth = inLanguage((l) => new Intl.DateTimeFormat(l, { day: "numeric", month: "short" }));
+const dayMonth = inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "short" }));
+const dayMonthYear = inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "short", year: "numeric" }));
 const relative = inLanguage((l) => new Intl.RelativeTimeFormat(l, { numeric: "auto" }));
 
 /** When something happens or happened, as short as the distance from now allows. */
@@ -54,7 +57,13 @@ export function dayLabel(ms: number, now = clockNow()): string {
   return Math.abs(days) < 7 ? dayName().format(ms) : dayMonth().format(ms);
 }
 
-const BRITISH = (l: string) => (l === "en" ? "en-GB" : l);
+/** A day that a list is parted by: today and yesterday by those words, and with its year when it is not this one. */
+export function dayHeading(ms: number, now = clockNow()): string {
+  const days = Math.round((startOfDay(new Date(ms)) - startOfDay(now)) / DAY);
+  if (days === 0 || days === -1) return relative().format(days, "day").replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+  return new Date(ms).getFullYear() === now.getFullYear() || Math.abs(days) < 7 ? dayLabel(ms, now) : dayMonthYear().format(ms);
+}
+
 const wholeDay = (more: Intl.DateTimeFormatOptions) => inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "long", timeZone: "UTC", ...more }));
 const written = { near: wholeDay({}), far: wholeDay({ year: "numeric" }), nearLong: wholeDay({ weekday: "long" }), farLong: wholeDay({ weekday: "long", year: "numeric" }) };
 

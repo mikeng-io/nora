@@ -21,7 +21,7 @@ export type Knot = {
 /** A strip of the ground: what one person did, what Nora did, or, without anyone, everything else. */
 export type Lane = { by: string | null; z: number };
 /** Somebody a row names, and the place of their colour. */
-export type Who = { id: string; name: string; place: number };
+export type Who = { id: string; name: string | null; place: number };
 export type Graph = {
   /** The moment its days count from, in ms, and the day it was last read. */
   zero: number; present: number;

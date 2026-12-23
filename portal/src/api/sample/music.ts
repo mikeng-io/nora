@@ -19,28 +19,28 @@ const added = (i: number, added_by: Song["added_by"], id = `song-${i}`): Song =>
 let held = { ...silent(Date.now()), now: { song: added(0, theo), at: 0, as_of: Date.now(), paused: false }, next: [added(1, mei), added(2, ravi)], before: [added(4, you), added(5, mei)] };
 
 type List = Schemas["MusicListItem"];
-type Asked = { id: string; kind: string; unit: string; song?: string; entry?: string; device?: string; playing?: string | null; at?: number };
+type Asked = { id: string; kind: string; unit: string; subject?: string; entry?: string | null; playing?: string | null; played_seconds?: number };
 /** What the last device to play here began. */
 let begun = "";
 
-const entry = ({ id, track, title, by, seconds, added_by }: Song) => ({ id, song: track, title, by, seconds, picture: pictureFor(track), added_by });
+const entry = ({ id, track, title, by, seconds, added_by }: Song) => ({ id, song: track, title, artist: by, seconds, picture: pictureFor(track), added_by });
 function list(unit: string): List {
   const { turn, now, next, player } = view(held, Date.now());
-  return { unit, revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
+  return { unit, revision: turn, now: now && { song: entry(now.song), played_seconds: now.at, paused: now.paused }, next: next.map(entry), player };
 }
 
 /** The same thing by the rules' own names. */
-function asked({ id, kind, song, entry: at_ = "", device = "", playing, at = 0 }: Asked): Do | null {
-  const on = playing == null ? undefined : playing === begun ? held.player?.device : "gone";
+function asked({ id, kind, subject = "", entry, playing, played_seconds: at = 0 }: Asked): Do | null {
+  const by = (one: string | null | undefined) => (one == null ? undefined : one === begun ? held.player?.device : "gone"), on = by(playing);
   switch (kind) {
-    case "add": { const one = SONGS.find((s) => s.track === song); return one ? { do: "add", id, found: found(one) } : null; }
-    case "go_past": return { do: "past", song: at_ };
+    case "add": { const one = SONGS.find((s) => s.track === subject); return one ? { do: "add", id, found: found(one) } : null; }
+    case "go_past": return { do: "past", song: subject };
     case "pause": case "resume": return { do: kind, device: on };
-    case "put_next": return { do: "sooner", song: at_ };
-    case "remove": return { do: "remove", song: at_ };
-    case "play_on": begun = id; return { do: "play_here", device };
-    case "stop_on": return { do: "stop_here", device };
-    case "report": return on && { do: "heard", device: on, song: at_, at } || null;
+    case "put_next": return { do: "sooner", song: subject };
+    case "remove": return { do: "remove", song: subject };
+    case "play_on": begun = id; return { do: "play_here", device: subject };
+    case "stop_on": return { do: "stop_here", device: subject };
+    case "report": { const device = by(subject); return device ? { do: "heard", device, song: entry ?? "", at } : null; }
     default: return null;
   }
 }
@@ -48,7 +48,7 @@ function asked({ id, kind, song, entry: at_ = "", device = "", playing, at = 0 }
 /** One of these songs has no picture, as happens. */
 const PICTURES: Partial<Record<string, Picture>> = { "sample-0": "harbour", "sample-1": "street", "sample-2": "peak", "sample-4": "ridge", "sample-5": "trees" };
 const pictureFor = (track: string) => PICTURES[track] ?? "none";
-const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: pictureFor(s.track), id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
+const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: pictureFor(s.track), id: s.track, title: s.title, artist: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
 
 export const sampleMusic = {
   lists: (unit: string) => ok(page([list(unit)])),

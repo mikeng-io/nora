@@ -3,6 +3,7 @@ import { ArrowUpToLine, Check, Plus, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
+import { composing } from "../shell/keys";
 import { ReadNotice } from "../threads/ReadNotice";
 import { music, type Song } from "./data";
 import { carry } from "./motion";
@@ -11,9 +12,6 @@ import { Cover, length, noted } from "./Song";
 export const SEARCH = "music-search";
 export const NEXT = "music-next";
 export type AddSong = (song: string, first?: boolean) => Promise<boolean>;
-
-/** A key that belongs to the characters being composed, as Chinese is, and not to the page. Safari says so only by its number. */
-const composing = (e: { isComposing: boolean; keyCode: number }) => e.isComposing || e.keyCode === 229;
 
 /** The words somebody typed, stronger where they stand in a title. */
 function Found({ text, words }: { text: string; words: string }) {
@@ -117,7 +115,7 @@ function Row({ song, at, words, busy, done, mark, add }: { song: Song; at: numbe
   return (
     <li ref={row} className={done ? "song done" : "song"} style={{ "--i": Math.min(at, 10) } as React.CSSProperties}>
       <Cover song={song} free />
-      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.by)}</span></div>
+      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.artist)}</span></div>
       {busy && <button className="ib" aria-disabled={done} onClick={() => void take(true)} aria-label={t("music.sooner", { title: song.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
       <button className="ib take" aria-disabled={done} onClick={() => void take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: song.title })} title={t(done ? "music.added" : "music.addShort")}>
         {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}
