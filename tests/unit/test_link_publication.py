@@ -249,21 +249,18 @@ async def test_commit_publishes_alias_consolidation_and_normalized_authority():
 
 async def test_observe_binds_real_owners_and_revisions():
     _store, statements, _g, _t, _r, _l, authority, svc = await _linked_world()
-    observation = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
+    observation = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert observation.owners[LinkSide.INITIATING] == PERSON_A
     assert observation.owners[LinkSide.RECEIVING] == PERSON_B
     assert set(observation.revisions) == {"identity", "ownership", "authority"}
     unnamed = await svc.observe(initiating=ACCT_I, receiving=ACCT_R)
     assert unnamed == observation and observation.surviving_person == PERSON_A
-    refused = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
+    refused = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
     assert refused.detail == "link-refused"
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
-    moved = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
+    moved = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert moved.revisions["authority"] != observation.revisions["authority"]
 
 

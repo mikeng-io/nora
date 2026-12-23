@@ -35,6 +35,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import primary_room, room_label
+from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -135,6 +136,7 @@ class DoorParts:
     recognition: RecognitionOperations
     links: PortalLinks
     recorded_health: RecordedHealth
+    installation: InstallationItem
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -343,6 +345,7 @@ def _parts(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
+        installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -382,6 +385,7 @@ def public_door(parts: DoorParts) -> web.Application:
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, links=parts.links,
+        installation=parts.installation,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,

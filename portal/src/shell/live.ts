@@ -16,7 +16,7 @@ const READS: Record<Topic, string[][]> = {
   positions: [["positions"], ["health"]],
   people: [["looks"]],
   music: [["music"], ["music-songs"]],
-  map: [["map-week"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
+  map: [["map"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
 };
 
 /** Reads again whatever a change notice makes stale; what is on screen stays until it answers. */

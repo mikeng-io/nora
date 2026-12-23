@@ -64,6 +64,8 @@ format, none is stored, and there is no second renderer on the server.
   written.
 - **What a reader does to a document stays with them.** A tick, an opened entry or a chosen
   stop changes nothing for anyone else and never reaches Nora.
+- **What is being read stays.** When a document changes under its reader, the page says so and shows
+  the new text when they ask. One they may no longer read goes at once.
 - **A long document never makes its reader wait.** What is costly to draw, a map, a diagram or a chart,
   is drawn as the reader comes near it, or one at a time while they do nothing, and the words
   around it never wait for it.

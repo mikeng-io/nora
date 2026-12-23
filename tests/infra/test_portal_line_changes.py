@@ -338,6 +338,11 @@ async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool 
             conn, work.id, generation=work.generation - stale, state=state)
 
 
+async def _step(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> bool:
+    return await SqlBridgeStore(scenario.engine).record_step(
+        work.id, work.generation - stale, "looking")
+
+
 async def _put_back(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> None:
     await SqlBridgeStore(scenario.engine).repark_work(
         work.id, generation=work.generation - stale, seconds=0)
@@ -374,8 +379,12 @@ async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -
     await told()
     work = await _claim(scenario, OTHER)
     await told()
-    assert work is not None and await _end(scenario, work, "done")
+    assert work is not None and await _step(scenario, work)
     await told()
+    assert await _end(scenario, work, "done")
+    await told()
+    assert not await _step(scenario, work)  # too late: nothing is written and nobody told
+    assert await live.quiet(ada, ben) == []
     assert not ada_task.done()
 
 
@@ -390,9 +399,11 @@ async def test_other_work_a_refused_fence_and_an_empty_claim_tell_nobody(live: L
         again = await _claim(scenario, OTHER, platform)
         assert again is not None and await _lease_passes(scenario, again) == 1
         last = await _claim(scenario, OTHER, platform)
+        assert last is not None and await _step(scenario, last)
         assert last is not None and await _end(scenario, last, "done")
     assert not await _end(scenario, portal, "done", stale=True)
     await _put_back(scenario, portal, stale=True)
+    assert not await _step(scenario, portal, stale=True)
     assert await _claim(scenario, OTHER) is None
 
     assert await live.quiet(ada) == []
