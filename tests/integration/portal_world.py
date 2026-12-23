@@ -187,7 +187,8 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     runner = WorkRunner(
         store=bridge, redis=None, ingest=None, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
-        adapters={sink.platform: sink, PORTAL: PortalSurface()}, metrics=metrics,
+        adapters={sink.platform: sink, PORTAL: PortalSurface(record_step=bridge.record_step)},
+        metrics=metrics,
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),
         portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts,

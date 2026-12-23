@@ -1,24 +1,38 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
+import type { MouseEvent } from "react";
 import { t, type MessageKey } from "../i18n";
+
+const PARTS: Record<"privacy" | "terms", [MessageKey, MessageKey][]> = {
+  privacy: (["keeps", "held", "where", "faces", "who", "leaves", "forget", "device"] as const).map((k) => [`privacy.${k}`, `privacy.${k}Text`]),
+  terms: [["terms.h1", "terms.p1"], ["terms.h2", "terms.p2"], ["terms.h3", "terms.p3"]],
+};
 
 /** Fixed text anyone can read without signing in. */
 export function Legal({ page }: { page: "privacy" | "terms" }) {
-  const parts: [MessageKey, MessageKey][] =
-    page === "privacy"
-      ? [["privacy.h1", "privacy.p1"], ["privacy.h2", "privacy.p2"], ["privacy.h3", "privacy.p3"], ["privacy.h4", "privacy.p4"]]
-      : [["terms.h1", "terms.p1"], ["terms.h2", "terms.p2"], ["terms.h3", "terms.p3"]];
+  const { history } = useRouter();
+  /** Back to where the text was opened from, such as a sign-in that still knows where somebody was going. */
+  const back = (e: MouseEvent) => {
+    if (!history.canGoBack() || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    history.back();
+  };
   return (
-    <div className="prose">
-      <Link to="/sign-in" className="back" style={{ justifySelf: "start" }}><ChevronLeft className="i" aria-hidden="true" />Nora</Link>
+    <main className="prose">
+      <Link to="/" className="back" style={{ justifySelf: "start" }} onClick={back}><ChevronLeft className="i" aria-hidden="true" />Nora</Link>
       <h1>{t(page === "privacy" ? "legal.privacy" : "legal.terms")}</h1>
-      <p className="small soft">{t("legal.draft")}</p>
-      {parts.map(([h, p]) => (
+      <p className="note">{t("legal.draft")}</p>
+      {PARTS[page].map(([h, p]) => (
         <section key={h}>
           <h2>{t(h)}</h2>
           <p>{t(p)}</p>
         </section>
       ))}
-    </div>
+    </main>
   );
+}
+
+/** The ways to both texts, at the foot of a page. */
+export function LegalLinks() {
+  return <p className="small soft legal"><Link to="/privacy">{t("legal.privacy")}</Link> · <Link to="/terms">{t("legal.terms")}</Link></p>;
 }
