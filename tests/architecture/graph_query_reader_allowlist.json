@@ -5304,12 +5304,14 @@
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_available",
-    "fingerprint": "1492637f9e13a1eb200a",
+    "fingerprint": "8e4c70aa56715e662e84",
     "count": 1,
-    "owner": "ecfc7e8e0b9d00c795cd",
+    "owner": "8a98cfde3bced87858f6",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Lists due occurrences of open, visible intentions without a proactive claim or with a released one, less a repeating look that has told its person; returns scheduling keys, the delivery room and who is owed."
+    "replaces": "1492637f9e13a1eb200a",
+    "replacement_reason": "Also says whether a reflection began the same visible intention, for the spending limit.",
+    "proof": "Lists due occurrences of open, visible intentions without a proactive claim or with a released one, less a repeating look that has told its person; returns scheduling keys, the delivery room, who is owed and whether a reflection began it."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

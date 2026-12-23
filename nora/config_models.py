@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nora.agent.bedrock_models import ADDRESS_SCHEME
 
@@ -51,6 +52,74 @@ class ModelRoute(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     provider: str = ""
     model: str = ""
+
+
+class ModelPriceConfig(BaseModel):
+    """US dollars for one million tokens. A model that runs at home is written as three zeros."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    input: Decimal = Field(ge=0)
+    cached_input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+
+
+class ModelSpendingConfig(BaseModel):
+    """`[model_spending]`: the most a UTC calendar month's model calls may cost, unset for none."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    monthly_limit_usd: Decimal | None = Field(default=None, gt=0)
+    background_share: Decimal = Field(default=Decimal("0.8"), gt=0, le=1)
+    prices: dict[str, ModelPriceConfig] = {}
+
+
+def configured_models(cfg: Any) -> dict[str, str]:
+    """Every model a switched-on feature calls, each with the first setting that names it."""
+    media, llm, embedder = cfg.media, cfg.llm.model, cfg.memory.index
+    routes = [
+        ("tag", llm, "[llm] model", True),
+        ("proactive", llm, "[model_routes.proactive]", True),
+        ("summons", llm, "[model_routes.summons]", cfg.social.instagram.summons.enabled),
+        ("dreamer", cfg.dreamer_model(), "[dreamer] model", True),
+        ("lesson_check", cfg.judge.model, "[judge] model", True),
+        ("subagent", cfg.dreamer_model(), "[model_routes.subagent]", cfg.subagent.enabled),
+        ("browse", cfg.computer.browse.model, "[computer.browse] model",
+         cfg.computer.enabled and cfg.computer.browse.enabled),
+        ("reaction", cfg.reaction.model or llm, "[reaction] model", cfg.reaction.enabled),
+        ("vision", media.vision_model, "[media] vision_model", media.enabled),
+        ("vision", media.comprehension_text_model, "[media] comprehension_text_model",
+         media.enabled and bool(media.comprehension_text_model)),
+    ]
+    found = [(cfg.endpoint(purpose, model)[2], where)
+             for purpose, model, where, used in routes if used]
+    for modality in ("image", "audio", "video"):
+        describer = media.describer_for(modality)
+        if media.enabled and describer is not None and describer.enabled and describer.model:
+            routed = describer.provider == "omniroute" and "vision" in cfg.model_routes
+            found.append((
+                cfg.endpoint("vision", describer.model)[2] if routed else describer.model,
+                f"[media.describe.{modality}] model"))
+    if embedder.embed:
+        found.append((embedder.embedder_model, "[memory.index] embedder_model"))
+    return dict(reversed(found))
+
+
+def check_model_prices(cfg: Any) -> None:
+    """With a spending limit set, refuse a model or feature whose cost it could not count."""
+    spending = cfg.model_spending
+    if spending.monthly_limit_usd is None:
+        return
+    for model, where in configured_models(cfg).items():
+        if model not in spending.prices:
+            raise ValueError(
+                f'[model_spending] monthly_limit_usd needs a price for {model!r} ({where}): add '
+                f'[model_spending.prices."{model}"], with zeros if it runs at home')
+    for enabled, section in ((cfg.image_gen.enabled, "image_gen"),
+                             (cfg.video_gen.enabled, "video_gen"),
+                             (cfg.speech.tts.enabled, "speech.tts")):
+        if enabled:
+            raise ValueError(
+                f"[model_spending] monthly_limit_usd cannot count what [{section}] costs: set "
+                f"[{section}] enabled = false, or remove the limit")
 
 
 def check_bedrock_purposes(cfg: Any) -> None:

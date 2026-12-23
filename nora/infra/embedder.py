@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import math
 import time
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from typing import Any, NamedTuple
 import aiohttp
 
 from nora.domain.embedder_input import FORMAT_VERSION, image_prompt, text_prompt
+from nora.domain.model_spending import ModelSpending, SpendingRefusedError
 
 __all__ = [
     "DIMENSIONS",
@@ -166,8 +168,11 @@ class LlamaEmbedder:
         query_model_file: str | None = None,
         query_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        spending: ModelSpending | None = None, model: str = "",
     ) -> None:
         self._base = base_url.rstrip("/")
+        # `model` is the configured id, by which a spending limit finds the price.
+        self._spending, self._model = spending, model
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._marker: str | None = None
         self._query_model_file = query_model_file
@@ -263,6 +268,13 @@ class LlamaEmbedder:
         return self._marker
 
     async def _embed(self, content: dict[str, Any]) -> list[float]:
+        if self._spending is not None:
+            try:
+                # This server reports no usage, so a priced call stays at its largest cost.
+                await self._spending.admit(model=self._model, output_ceiling=0,
+                                           input_bytes=len(json.dumps(content).encode()))
+            except SpendingRefusedError as exc:
+                raise EmbedderUnavailableError(str(exc)) from exc
         resp = await self._call("POST", "/embedding", {"content": content})
         row = resp[0] if isinstance(resp, list) and resp else resp
         if not isinstance(row, dict) or "embedding" not in row:

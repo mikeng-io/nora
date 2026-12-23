@@ -53,6 +53,7 @@ from nora.domain.standing import (
     WORKING_SET_CEILING_ITEMS,
 )
 from nora.infra.sql.metadata import METADATA as METADATA
+from nora.infra.sql.model_spending import MODEL_SPENDING as MODEL_SPENDING
 from nora.infra.sql.schema_documents import (
     DOCUMENT_OPERATION as DOCUMENT_OPERATION,
 )

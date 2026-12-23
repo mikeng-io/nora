@@ -24,6 +24,7 @@ from nora.domain.identity import PlatformIdentity
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.model_spending import background_work
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, RosterSource
 from nora.domain.quote_window import QuoteWindow
@@ -350,14 +351,15 @@ class ProactiveFire:
                     raise LookupError("Due intention or trigger is unavailable in this scope")
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
-                ok, _, reason, _, trace = await invoke.run(
-                    runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
-                    guard=handle.guard, tool_call_log=handle.tool_call_log,
-                    reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
-                    tag_message=prompt, limits=surface.limits(agent.limits),
-                    ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
-                    audience=PROACTIVE,
-                )
+                with background_work(claim.due.own_idea):
+                    ok, _, reason, _, trace = await invoke.run(
+                        runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
+                        guard=handle.guard, tool_call_log=handle.tool_call_log,
+                        reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
+                        tag_message=prompt, limits=surface.limits(agent.limits),
+                        ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
+                        audience=PROACTIVE,
+                    )
                 await record_pass_failure(timed_out=trace.outcome == "timeout")
                 if handle.deliverer.delivered:
                     agent.metrics.inc("nora_proactive_spoke_total", platform=platform)

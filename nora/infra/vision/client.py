@@ -17,6 +17,7 @@ import httpx
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from nora.domain.media import parse_media_type
+from nora.domain.run_budget import RunBudgetError
 from nora.domain.turn_deadline import seconds_left
 
 log = logging.getLogger("nora.vision")
@@ -370,7 +371,7 @@ class VisionClient:
         for attempt in range(2):
             try:
                 return await self._create(block, prompt, model, provider)
-            except ValueError as exc:  # deterministic wiring gap — retrying
+            except (ValueError, RunBudgetError) as exc:  # a wiring gap or a refusal: retrying
                 last_exc = exc          # cannot heal it (a direct lane with no
                 log.warning("vision attempt %d failed: %s", attempt + 1, exc)
                 break

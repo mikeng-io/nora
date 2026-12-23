@@ -28,6 +28,7 @@ import sqlalchemy as sa
 
 from nora.app.social_perception import SocialPerception
 from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject
+from nora.domain.model_spending import in_background
 from nora.domain.ports import MediaDescription
 from nora.domain.social_stream import SocialItem
 from nora.infra.sql.engine import create_sql_engine
@@ -216,6 +217,19 @@ async def test_an_item_is_perceived_once_and_told_what_it_is(world) -> None:
     posted = (world.clock.now - timedelta(days=1, hours=1)).astimezone(HK)
     assert f"posted {posted:%Y-%m-%d %H:%M}" in context
     assert world.metrics.get("nora_perception_total", source="social", outcome="ok") == 1
+
+
+async def test_reading_the_social_stream_spends_as_background(world) -> None:
+    class Witness(FakeMediaInterpreter):
+        async def describe(self, **kwargs: Any) -> MediaDescription:
+            background.append(in_background())
+            return await super().describe(**kwargs)
+
+    background: list[bool] = []
+    world.interpreter = Witness("friends at dinner")
+    await world.seed("s1")
+    await world.perception().tick()
+    assert background == [True] and not in_background()
 
 
 async def test_a_frame_whose_bytes_expired_unread_is_failed_as_expired_with_no_call(world) -> None:

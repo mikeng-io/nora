@@ -19,6 +19,8 @@ CENSUS = {
     "app/subagent_wiring.py": {"build_subagent_backend": 1},
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},
+    # The prices a spending limit needs: these enumerate the routes and dispatch nothing.
+    "config_models.py": {"configured_models": 2},
     "media/wire.py": {"describers": 2},
     # The census itself: its two `endpoint` calls enumerate the routes, they dispatch nothing.
     "subject/model_gateway.py": {"subject_model_names": 2},

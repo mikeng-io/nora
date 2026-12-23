@@ -266,6 +266,49 @@ start:
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
   the conversation runs on Nova.
 
+## A monthly limit on model costs
+
+`[model_spending] monthly_limit_usd` is the most the model calls of one calendar
+month may cost, counted in UTC. Without it nothing is counted. With it, every
+model a switched-on feature calls needs a price, and Nora names the first one
+that has none and does not start:
+
+```toml
+[model_spending]
+monthly_limit_usd = 100
+background_share = 0.8
+
+[model_spending.prices."global.amazon.nova-2-lite-v1:0"]
+input = 0.30          # US dollars for one million tokens
+cached_input = 0.03
+output = 2.50
+```
+
+The prices here are examples: take them from the provider's own price list. A
+model that runs at home is written as three zeros, and is then neither counted
+nor refused.
+
+- **Before a call** its largest possible cost is added: every byte of the
+  request as one input token, and its whole output ceiling. The usage in the
+  answer then replaces it. A killed call, a timeout, a broken stream or an answer
+  without usage stays at the largest cost. A call the provider itself refused
+  (HTTP 4xx), or that could not connect, costs nothing. A picture or a video holds
+  far more than it will cost until its answer arrives.
+- **At `background_share`** reflection, reviews, sub-agents, reading social posts,
+  filling the search index and what a reflection planned by itself stop.
+  Conversation and reminders go on until the limit.
+- **At the limit**, or when the count cannot be reached, no paid call starts. A
+  higher limit counts from the next call after a restart; otherwise the next
+  month does.
+- **What tells the operator:** one log line at the share and one at the limit,
+  `nora_model_spending_limit_ratio` (1 is the limit) and
+  `nora_model_calls_refused_total` by reason.
+
+The limit does not cover search, maps and other services billed by request. It
+cannot count making pictures, video or speech, so it does not start together with
+`[image_gen]`, `[video_gen]` or `[speech.tts]`. The count belongs to the
+database's name: a copy under another name starts at zero.
+
 ## Video reads and message reactions
 
 Video reads default to 30-second windows, at most 30 windows (15 minutes), in

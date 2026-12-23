@@ -8,6 +8,8 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.composition_skills import skill_catalogue_source
 from nora.domain.learned_skills import LearnedSkillSource
+from nora.domain.model_spending import ModelPrice, ModelSpending
+from nora.infra.sql.model_spending import SqlModelSpending
 from nora.skills.catalogue import SkillCatalogueSource
 
 """Model-lane wiring steps: clients, runners and limits."""
@@ -22,13 +24,26 @@ class LaneWiring:
     tier: Any
 
 
-def lane(cfg: Any)-> LaneWiring:
+def model_spending(cfg: Any, engine: Any, metrics: Any) -> ModelSpending | None:
+    """The month's spending limit every model client asks, or None when none is set."""
+    settings = cfg.model_spending
+    if settings.monthly_limit_usd is None:
+        return None
+    return ModelSpending(
+        SqlModelSpending(engine), limit=settings.monthly_limit_usd,
+        background_share=settings.background_share, metrics=metrics,
+        prices={model: ModelPrice(price.input, price.cached_input, price.output)
+                for model, price in settings.prices.items()},
+    )
+
+
+def lane(cfg: Any, spending: ModelSpending | None = None)-> LaneWiring:
 
 
     tier = cfg.llm
     url, api_key, _ = cfg.endpoint("tag")
     client = factory.connect(
-        address=url, api_key=api_key, timeout_seconds=tier.timeout_seconds)
+        address=url, api_key=api_key, timeout_seconds=tier.timeout_seconds, spending=spending)
     routed_clients: dict[str, factory.ModelConnection] = {}
     extra_model_clients: list[factory.ModelConnection] = []
 
@@ -41,7 +56,8 @@ def lane(cfg: Any)-> LaneWiring:
         name = route.provider if route and route.provider else cfg.llm.provider
         if name not in routed_clients:
             routed_clients[name] = factory.connect(
-                address=url, api_key=key, timeout_seconds=tier.timeout_seconds)
+                address=url, api_key=key, timeout_seconds=tier.timeout_seconds,
+                spending=spending)
             extra_model_clients.append(routed_clients[name])
         return routed_clients[name]
 

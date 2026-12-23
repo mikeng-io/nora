@@ -24,6 +24,7 @@ from strands.tools.executors._executor import ToolExecutor
 from strands.types.exceptions import MaxTokensReachedException
 
 from ..domain.errors import PartialReplyError
+from ..domain.model_spending import ModelSpending
 from ..skills.catalogue import SkillCatalogue
 from .bedrock import BedrockConnection
 from .bedrock_models import ADDRESS_SCHEME
@@ -55,6 +56,7 @@ RETRY_BACKOFF_FRACTION = 0.25
 
 def create_client(
     *, base_url: str, api_key: str, http_client: DefaultAsyncHttpxClient | None = None,
+    spending: ModelSpending | None = None,
 ) -> AsyncOpenAI:
     """Allow transports to add headers the SDK omits. Reserve eval budget before each request so
     refusal prevents dispatch, then reconcile actual usage."""
@@ -62,15 +64,18 @@ def create_client(
         raise RuntimeError("api_key is empty — refusing to start")
     client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
     from nora.agent.run_budget_transport import gate_client
-    return gate_client(client)
+    return gate_client(client, spending)
 
 
-def connect(*, address: str, api_key: str, timeout_seconds: float) -> ModelConnection:
+def connect(
+    *, address: str, api_key: str, timeout_seconds: float, spending: ModelSpending | None = None,
+) -> ModelConnection:
     """The client for one configured address (`ProviderConfig.address`)."""
     region = address.removeprefix(ADDRESS_SCHEME)
     if region != address:
-        return BedrockConnection(region=region, timeout_seconds=timeout_seconds)
-    return create_client(base_url=address, api_key=api_key)
+        return BedrockConnection(
+            region=region, timeout_seconds=timeout_seconds, spending=spending)
+    return create_client(base_url=address, api_key=api_key, spending=spending)
 
 
 def create_model_provider(

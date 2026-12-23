@@ -8,6 +8,7 @@ from typing import Any
 
 from strands.models.openai import OpenAIModel
 
+from nora.domain.model_spending import ModelSpending
 from nora.domain.prompt import undash as undash
 
 from .eval_span import capture_active
@@ -33,10 +34,13 @@ def _clean(value: Any) -> Any:
 class DashFreeOpenAIModel(OpenAIModel):
     """`OpenAIModel` whose request carries no em dash in any text it sends."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, spending: ModelSpending | None = None, **kwargs: Any,
+    ) -> None:
         from .telemetry import protect_strands_telemetry
 
         protect_strands_telemetry()
+        self._spending = spending
         super().__init__(*args, **kwargs)
 
     def format_request(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -74,7 +78,7 @@ class DashFreeOpenAIModel(OpenAIModel):
     @asynccontextmanager
     async def _get_client(self):
         async with super()._get_client() as client:
-            yield gate_client(client)
+            yield gate_client(client, self._spending)
 
     async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
         from .telemetry import (

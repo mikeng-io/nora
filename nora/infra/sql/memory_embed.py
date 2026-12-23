@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.memory_index import EmbedOutcome, nothing_to_embed
+from nora.domain.model_spending import background_work
 from nora.infra.embedder import (
     EmbedderRejectedError,
     EmbedderUnavailableError,
@@ -89,7 +90,8 @@ class MemoryEmbedWorker:
             )
         tried = 0
         for item in picked:
-            outcome = await self._one(item)
+            with background_work():
+                outcome = await self._one(item)
             if outcome is None:
                 continue
             tried += 1

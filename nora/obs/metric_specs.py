@@ -137,6 +137,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_tags_total", "Tags detected and accepted for handling.", ("platform",),
     ),
+    _CounterSpec("nora_model_calls_refused_total",
+                 "Model calls [model_spending] refused, by reason.", ("reason",)),
     _CounterSpec("nora_tags_debounced_total", "Tags dropped by the debounce window."),
     _CounterSpec(
         "nora_tags_queued_total",
@@ -1180,6 +1182,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
 )
 
 _GAUGES: tuple[_GaugeSpec, ...] = (
+    _GaugeSpec("nora_model_spending_limit_ratio",
+               "This UTC month's model costs, calls in flight at their largest, over the limit."),
     # Restore timestamps at registration so restarts preserve alert state. Omit lanes
     # without keepalive.
     _GaugeSpec(

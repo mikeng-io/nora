@@ -12,6 +12,7 @@ from openai import AsyncOpenAI
 
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.config import Config
+from nora.domain.model_spending import ModelSpending
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
@@ -91,7 +92,9 @@ def _direct_lane_key_env(cfg: Config, provider: str) -> str:
     return _DIRECT_LANES[provider].default_key_env
 
 
-def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
+def _direct_describer_clients(
+    cfg: Config, spending: ModelSpending | None = None,
+) -> dict[str, AsyncOpenAI]:
     """Provider → its direct client, for every lane some live describer selects."""
     from nora.agent.factory import create_client
     from nora.infra.vision.client import opencode_go_http_client
@@ -114,6 +117,7 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
             base_url=lane.base_url,
             api_key=api_key,
             http_client=opencode_go_http_client() if lane.session_header else None,
+            spending=spending,
         )
     for name in sorted(set(_describe_providers(cfg).values()) & set(cfg.providers)):
         endpoint = cfg.providers[name]
@@ -129,6 +133,7 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
             base_url=endpoint.base_url,
             api_key=api_key,
             http_client=(opencode_go_http_client() if name == "opencode-go" else None),
+            spending=spending,
         )
     return clients
 

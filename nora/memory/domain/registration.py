@@ -227,6 +227,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "memory_node": "legacy",
     "memory_operation": "operational",
     "memory_projection_queue": "legacy",
+    "model_spending": "operational",
     "music_lists": "operational",
     "music_operations": "operational",
     "music_queue": "operational",

@@ -5,6 +5,7 @@ protocol; this adds what the chat-completions path guarantees. A model keeps the
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from strands.models.bedrock import BedrockModel
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
+from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 
 from .bedrock_models import ModelChoiceError, ModelFacts, facts_for
@@ -41,15 +43,19 @@ class BedrockCallError(RuntimeError):
 
 
 class _Call:
-    """One model call: when it is over, and what its HTTP attempts owe the run budget. It stands
-    in for the SDK's cancel signal, which is how the sending thread reaches it."""
+    """One model call: when it is over, and what its HTTP attempts owe the run budget and the
+    month's spending. It stands in for the SDK's cancel signal, which is how the sending thread
+    reaches it."""
 
-    def __init__(self, outer: threading.Event | None) -> None:
+    def __init__(self, outer: threading.Event | None, *, model_id: str,
+                 spending: ModelSpending | None) -> None:
         self._outer = outer
         self._over = threading.Event()
         self._loop = asyncio.get_running_loop()
         self._budget: RunBudget | None = active_run_budget.get()
         self._reservation: int | None = None
+        self._model_id, self._spending = model_id, spending
+        self._held: Held | None = None
 
     def is_set(self) -> bool:
         return self._over.is_set() or (self._outer is not None and self._outer.is_set())
@@ -58,20 +64,28 @@ class _Call:
         """Runs in the sending thread, once per HTTP attempt; raising stops the attempt."""
         if self.is_set():
             raise CallEndedError("the model call ended before its request was sent")
-        if self._budget is not None:
+        if self._budget is not None or self._spending is not None:
             # The budget is not thread-safe, so its arithmetic stays on the event loop.
             asyncio.run_coroutine_threadsafe(
-                self._admit(self._budget, body), self._loop,
+                self._admit(body), self._loop,
             ).result(ADMISSION_TIMEOUT_SECONDS)
 
-    async def _admit(self, budget: RunBudget, body: bytes) -> None:
+    async def _admit(self, body: bytes) -> None:
         if self.is_set():
             raise CallEndedError("the model call ended before its request was admitted")
         self._charge_unfinished()
         ceiling = (json.loads(body).get("inferenceConfig") or {}).get("maxTokens")
-        if type(ceiling) is not int or ceiling <= 0:
-            raise budget._fail("run budget: request declares no valid output ceiling")
-        self._reservation = budget.admit(input_bytes=len(body), declared_output_tokens=ceiling)
+        ceiling = ceiling if type(ceiling) is int and ceiling > 0 else None
+        if (budget := self._budget) is not None:
+            if ceiling is None:
+                raise budget._fail("run budget: request declares no valid output ceiling")
+            self._reservation = budget.admit(
+                input_bytes=len(body), declared_output_tokens=ceiling)
+        if self._spending is not None:
+            self._held = await self._spending.admit(
+                model=self._model_id, input_bytes=len(body), output_ceiling=ceiling)
+            if self.is_set():
+                raise CallEndedError("the model call ended while its request was admitted")
 
     async def next_event(self, events: AsyncGenerator[Any, None]) -> Any:
         """The next stream event, or None at the end, inside the run budget's deadline."""
@@ -82,6 +96,21 @@ class _Call:
             return await asyncio.wait_for(anext(events, None), left)
         except TimeoutError:
             raise self._budget._fail("run budget: deadline during stream") from None
+
+    async def settle_spending(self, usage: Mapping[str, Any]) -> None:
+        """The month's count, from AWS's own usage: it reports cached tokens apart."""
+        held, self._held = self._held, None
+        if self._spending is not None and held is not None:
+            await self._spending.settle(
+                held, input_tokens=_whole_input(usage)["inputTokens"],
+                output_tokens=usage["outputTokens"],
+                cached_tokens=usage.get("cacheReadInputTokens") or 0)
+
+    async def turned_away(self) -> None:
+        """AWS refused the request itself, so no model ran."""
+        held, self._held = self._held, None
+        if self._spending is not None and held is not None:
+            await self._spending.give_back(held)
 
     def settle(self, usage: Mapping[str, Any]) -> None:
         if self._budget is None or self._reservation is None:
@@ -111,7 +140,7 @@ class _Call:
 _CALL: ContextVar[_Call | None] = ContextVar("bedrock_call", default=None)
 
 
-def _guard_dispatch(request: Any, **_: Any) -> None:
+def _guard_dispatch(request: Any, *, spending: ModelSpending | None, **_: Any) -> None:
     """botocore's last step before the network: once per HTTP attempt, on its final body."""
     call = _CALL.get()
     if call is not None:
@@ -119,6 +148,8 @@ def _guard_dispatch(request: Any, **_: Any) -> None:
     elif (budget := active_run_budget.get()) is not None:
         # Nothing sent on this client may go uncounted, whoever sends it.
         raise budget._fail("run budget: a Bedrock request outside a model call")
+    elif spending is not None:
+        raise SpendingRefusedError("model spending: a Bedrock request outside a model call")
 
 
 def _whole_input(usage: Mapping[str, Any]) -> dict[str, Any]:
@@ -187,11 +218,11 @@ class ConverseModel(BedrockModel):
     """A `BedrockModel` under Nora's guarantees, holding one tag's mutable tool choice."""
 
     def __init__(self, *, client: Any, facts: ModelFacts, model_id: str,
-                 params: dict[str, Any]) -> None:
+                 params: dict[str, Any], spending: ModelSpending | None = None) -> None:
         from .telemetry import protect_strands_telemetry
 
         protect_strands_telemetry()
-        self._facts = facts
+        self._facts, self._model_id, self._spending = facts, model_id, spending
         self._params: dict[str, Any] = {}
         shared: Any = _SharedClient(client)
         super().__init__(boto_session=shared, model_id=model_id)
@@ -241,7 +272,7 @@ class ConverseModel(BedrockModel):
                      system_prompt: str | None = None, *,
                      cancel_signal: threading.Event | None = None,
                      **kwargs: Any) -> AsyncGenerator[Any, None]:
-        call: Any = _Call(cancel_signal)
+        call: Any = _Call(cancel_signal, model_id=self._model_id, spending=self._spending)
         started = False
         failure: Exception | None = None
         try:
@@ -251,6 +282,7 @@ class ConverseModel(BedrockModel):
                 while (event := await call.next_event(events)) is not None:
                     started = True
                     if usage := event.get("metadata", {}).get("usage"):
+                        await call.settle_spending(usage)
                         usage = _whole_input(usage)
                         event = {"metadata": {**event["metadata"], "usage": usage}}
                         call.settle(usage)
@@ -261,6 +293,8 @@ class ConverseModel(BedrockModel):
             failure = exc
         except Exception as exc:  # noqa: BLE001 — whatever it is, its text may hold the sign-in
             failure = _safe_error(exc, started=started)
+            if not started and 400 <= (getattr(failure, "status_code", None) or 0) < 500:
+                await call.turned_away()
         finally:
             call.finish()
         # Raised out here so the original is not chained: a log prints the whole chain.
@@ -276,7 +310,8 @@ class ConverseModel(BedrockModel):
 class BedrockConnection:
     """One Region's client, shared by every model built on it."""
 
-    def __init__(self, *, region: str, timeout_seconds: float) -> None:
+    def __init__(self, *, region: str, timeout_seconds: float,
+                 spending: ModelSpending | None = None) -> None:
         failed, signed_in = "", bool(os.environ.get("AWS_BEARER_TOKEN_BEDROCK"))
         try:
             core = botocore.session.get_session()
@@ -298,11 +333,13 @@ class BedrockConnection:
                 f"no AWS sign-in found for the bedrock-converse provider{failed}: give this "
                 "process a role, a profile or AWS's own environment variables")
         self.region = region
-        self.client.meta.events.register("before-send.bedrock-runtime", _guard_dispatch)
+        self._spending = spending
+        self.client.meta.events.register(
+            "before-send.bedrock-runtime", functools.partial(_guard_dispatch, spending=spending))
 
     def model(self, *, model_id: str, params: dict[str, Any]) -> ConverseModel:
         return ConverseModel(client=self.client, facts=facts_for(model_id, self.region),
-                             model_id=model_id, params=params)
+                             model_id=model_id, params=params, spending=self._spending)
 
     @property
     def chat(self) -> Any:

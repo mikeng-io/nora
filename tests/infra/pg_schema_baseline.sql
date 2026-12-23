@@ -412,6 +412,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -731,6 +732,7 @@ ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_i
 ADD CONSTRAINT pk_managed_scoped_name PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
+ADD CONSTRAINT pk_model_spending PRIMARY KEY (database_name, month);
 ADD CONSTRAINT pk_music_operations PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_work PRIMARY KEY (kind, subject);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
@@ -1115,6 +1117,7 @@ ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
+ALTER TABLE ONLY public.model_spending
 ALTER TABLE ONLY public.music_lists
 ALTER TABLE ONLY public.music_operations
 ALTER TABLE ONLY public.music_queue
@@ -1933,6 +1936,7 @@ CONSTRAINT ck_messages_graph_inferred_detail CHECK (((basis = 'inferred'::text) 
 CONSTRAINT ck_messages_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_messages_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_messages_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_model_spending_usd CHECK ((usd >= (0)::numeric))
 CONSTRAINT ck_music_lists_report CHECK ((((report_id IS NULL) = (report_actor IS NULL)) AND ((report_id IS NULL) = (report_number IS NULL)) AND ((report_id IS NULL) = (report_digest IS NULL)) AND ((report_id IS NULL) = (report_recorded_at IS NULL)))),
 CONSTRAINT ck_music_lists_revision CHECK ((revision >= 0)),
 CONSTRAINT ck_music_lists_unit CHECK ((length(unit) > 0))
@@ -2821,6 +2825,7 @@ CREATE TABLE public.message_delete (
 CREATE TABLE public.message_edit (
 CREATE TABLE public.message_reaction (
 CREATE TABLE public.messages (
+CREATE TABLE public.model_spending (
 CREATE TABLE public.music_lists (
 CREATE TABLE public.music_operations (
 CREATE TABLE public.music_queue (
@@ -4832,6 +4837,7 @@ current_build bigint;
 cursor text,
 cut_cooldown integer DEFAULT 0 NOT NULL,
 d.id || ' revision ' || r.revision,
+database_name text NOT NULL,
 date_moves integer DEFAULT 0 NOT NULL,
 deadline timestamp with time zone,
 deadline_at timestamp with time zone,
@@ -5756,6 +5762,7 @@ model text,
 model_calls integer NOT NULL,
 model_id text,
 model_route text,
+month date NOT NULL,
 name text CONSTRAINT entity_name_not_null NOT NULL,
 name text NOT NULL,
 name text,
@@ -7476,6 +7483,7 @@ url text NOT NULL,
 url text NOT NULL,
 url text NOT NULL,
 url text,
+usd numeric NOT NULL,
 valid_from bigint NOT NULL,
 valid_from bigint,
 valid_from timestamp with time zone,

@@ -15,6 +15,8 @@ from strands.models.openai import OpenAIModel
 from strands.types.exceptions import MaxTokensReachedException
 from strands.types.traces import AttributeValue as StrandsAttributeValue
 
+from nora.domain.model_spending import ModelSpending
+
 from .factory import MAX_TOKENS_NOTICE_INFIX, MAX_TOKENS_NOTICE_PREFIX
 from .punctuation import DashFreeOpenAIModel
 from .replay_capture import hooks as replay_hooks
@@ -49,7 +51,7 @@ def build_structured_model(
     *, base_url: str, api_key: str, model_id: str, max_tokens: int,
     temperature: float, reasoning_effort: str = "none",
     tool_choice: str = FIRST_CALL, default_headers: dict[str, str] | None = None,
-    http_client: Any = None,
+    http_client: Any = None, spending: ModelSpending | None = None,
 ) -> OpenAIModel:
     """Provide client arguments because the structured model owns its transport."""
     client_args: dict[str, Any] = {"api_key": api_key, "base_url": base_url,
@@ -58,6 +60,7 @@ def build_structured_model(
         client_args["http_client"] = http_client
     return DashFreeOpenAIModel(
         client_args=client_args,
+        spending=spending,
         model_id=model_id,
         params={
             "max_tokens": max_tokens,

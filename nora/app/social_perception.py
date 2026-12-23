@@ -12,6 +12,7 @@ from datetime import UTC, datetime, tzinfo
 from typing import Protocol
 
 from nora.domain.media import MediaBlob, MediaObject
+from nora.domain.model_spending import background_work
 from nora.domain.ports import MediaObjectStore
 from nora.domain.social_stream import (
     MAX_PERCEPTION_ATTEMPTS,
@@ -133,8 +134,9 @@ class SocialPerception:
             )
             # Both before the item is recorded and raised, so the pass that looks at it has the
             # names; naming never raises and ends within its own time.
-            reads, faces = await asyncio.gather(
-                self._read_all(comprehension, item, objs, context), self._faces(item))
+            with background_work():
+                reads, faces = await asyncio.gather(
+                    self._read_all(comprehension, item, objs, context), self._faces(item))
             calls = await self._spent(reads, objs, item.media)
             outcome, reason = self._outcome(reads, item.failures)
             await self._settle(item, units, outcome, calls, now, reason, faces)

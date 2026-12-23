@@ -41,7 +41,7 @@ class ReactionsWiring:
     reaction_picker: Any
 
 
-def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
+def reactions(cfg, content_checks, doctrine_store, metrics, spending=None) -> ReactionsWiring:
     giphy_client = None
     if giphy_key := cfg.credentials.get("GIPHY_API_KEY"):
         from nora.infra.giphy import GiphyClient
@@ -64,6 +64,7 @@ def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
                     source="[reaction] reasoning_effort",
                 ),
                 agent_name="reaction",
+                spending=spending,
             ),
             prompts=doctrine_store,
             gifs=giphy_client,

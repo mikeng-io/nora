@@ -113,11 +113,12 @@ def describers(
     model_client_for,
     route_model,
     tier,
+    spending=None,
 ) -> DescribersWiring:
     # Pair the blob store with vision over shared OmniRoute. A disabled or unkeyed store is None.
     media_descriptions = SqlMediaDescriptionStore(engine, metrics=metrics)
     # A describer with a direct provider uses its own client; OmniRoute drops video_url blocks.
-    direct_clients = _direct_describer_clients(cfg)
+    direct_clients = _direct_describer_clients(cfg, spending)
     if extra_model_clients is not None:
         # Describer lanes create AsyncOpenAI clients outside the model lane;
         # folded into its list they close with it — otherwise nothing ever did.

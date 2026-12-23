@@ -22,6 +22,8 @@ class DueIntention:
     origin_room: str | None
     owed_to: str
     source: str = "clock"
+    #: Written by a reflection and by nobody before it. Unknown counts as asked for.
+    own_idea: bool = False
 
     @property
     def witness(self) -> ConditionWitness | None:

@@ -8,6 +8,7 @@ from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.domain.live import LiveSet
 from nora.domain.memory_index import QueryEmbedder
+from nora.domain.model_spending import ModelSpending
 from nora.domain.ports import PageFetcher
 from nora.domain.time_text import ZONE
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, LlamaEmbedder, fingerprint, model_file
@@ -252,12 +253,12 @@ def retrieval(
 def configured_graph_context(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
     embed: bool, embedder_url: str, embedder_model: str,
-    metrics: Metrics | None = None,
+    metrics: Metrics | None = None, spending: ModelSpending | None = None,
 ) -> tuple[PassAssembler, GraphReadTools]:
     """Share the configured query embedder between live prefetch and read tools."""
     embedder = LlamaEmbedder(
         embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
-        query_model_file=model_file(embedder_model),
+        query_model_file=model_file(embedder_model), spending=spending, model=embedder_model,
     ) if embed else None
     model = fingerprint(embedder_model) if embed else None
     return (

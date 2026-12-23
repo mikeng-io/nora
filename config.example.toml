@@ -89,6 +89,19 @@ turns = 20
 total_tokens = 1024000
 output_tokens = 12000
 
+# The most one calendar month (UTC) of model calls may cost; without a limit nothing is counted.
+# Reflection, reviews, sub-agents and Nora's own ideas stop at background_share of it.
+
+# [model_spending]
+# monthly_limit_usd = 100
+# background_share = 0.8
+
+# US dollars for one million tokens, for every model configured above and below; without one of
+# them Nora does not start. A model that runs at home is written as three zeros.
+
+# [model_spending.prices]
+# "ollamacloud/deepseek-v4-flash:0731" = { input = 0.30, cached_input = 0.03, output = 1.20 }
+
 [engagement]
 policy = "trigger_text"
 

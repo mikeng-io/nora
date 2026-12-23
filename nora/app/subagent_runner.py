@@ -22,6 +22,7 @@ from nora.agent.skill_tool import offered_tool_names
 from nora.agent.subagent_progress import SubagentProgress
 from nora.agent.subagent_tools import SKILLS_TOOL, SubagentToolsError, SubagentToolSource
 from nora.domain.errors import PartialReplyError
+from nora.domain.model_spending import background_work
 from nora.domain.ports import LaunchRequest
 from nora.domain.reasoning_strip import dreamer_path
 from nora.domain.stimuli import LIMIT_STOP_REASONS
@@ -248,7 +249,7 @@ class SubagentRunner:
             trace_attributes=dict(trace), retry=self._retry,
         )
         budget = self._budget
-        with turn_deadline(budget.timeout_seconds):
+        with turn_deadline(budget.timeout_seconds), background_work():
             return await factory.invoke(
                 agent, prompt, invocation_state={},
                 limits=factory.build_limits(

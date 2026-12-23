@@ -95,14 +95,15 @@ class BedrockWire:
     """Answers each HTTP attempt with the next reply: events, `(status, code, message)` (the
     message is optional), or an exception."""
 
-    def __init__(self, *replies: Any, region: str = REGION) -> None:
+    def __init__(self, *replies: Any, region: str = REGION, spending: Any = None) -> None:
         self.replies = list(replies)
         self.requests: list[dict[str, Any]] = []
         self.headers: list[dict[str, str]] = []
         self.sizes: list[int] = []
         self.bodies: list[_Raw] = []
         self.arrived = threading.Event()
-        self.connection = BedrockConnection(region=region, timeout_seconds=30.0)
+        self.connection = BedrockConnection(
+            region=region, timeout_seconds=30.0, spending=spending)
         # Registered after the connection's own guard, so a refused attempt never arrives here.
         self.connection.client.meta.events.register("before-send.bedrock-runtime", self._answer)
 

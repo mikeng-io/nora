@@ -8,6 +8,7 @@ from nora.app.composition_helpers import _music_channel_of, _reasoning_effort
 from nora.app.raw_clients import _AgentCompletionClient, _NormaliseOnly
 from nora.app.voice_events import VoiceEventConsumer
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.model_spending import ModelSpending
 from nora.domain.ports import DiscordPresenceSource, Speaker, VoicePresenceSource
 from nora.infra.music import YtDlpSource
 from nora.infra.sql.music_queue import SqlMusicQueueStore
@@ -125,7 +126,9 @@ class SpeakerWiring:
     speaker: Any
 
 
-def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> SpeakerWiring:
+def speaker(
+    cfg, doctrine_store, metrics, *, cloud_credentials: Any = None, spending=None,
+) -> SpeakerWiring:
 
     speaker: Speaker | None = None
     if cfg.speech.tts.enabled:
@@ -177,7 +180,7 @@ def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> S
                     emotion=cfg.speech.tts.emotion or None,
                     text_normalization=cfg.speech.tts.text_normalization,
                     pronunciation=tuple(cfg.speech.tts.pronunciation),
-                    formatter=_speech_formatter(cfg, doctrine_store, metrics),
+                    formatter=_speech_formatter(cfg, doctrine_store, metrics, spending),
                 )
             else:
                 log.warning(
@@ -315,6 +318,7 @@ def _speech_formatter(
     cfg: Any,
     prompts: DoctrineStore,
     metrics: Metrics,
+    spending: ModelSpending | None = None,
 ) -> SpeechTextFormatter | None:
     """`[speech.tts.format]`'s formatter, or None."""
     fmt = cfg.speech.tts.format
@@ -339,6 +343,7 @@ def _speech_formatter(
                 source="[speech.tts.format] reasoning_effort",
             ),
             agent_name="speech-format",
+            spending=spending,
         ),
         prompts=prompts,
         metrics=metrics,

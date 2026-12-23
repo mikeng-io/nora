@@ -31,7 +31,14 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
-from nora.config_models import BEDROCK, ModelRoute, ProviderConfig, check_bedrock_purposes
+from nora.config_models import (
+    BEDROCK,
+    ModelRoute,
+    ModelSpendingConfig,
+    ProviderConfig,
+    check_bedrock_purposes,
+    check_model_prices,
+)
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -1856,6 +1863,7 @@ class Config(BaseModel):
                 if self.providers[describer.provider].api == BEDROCK:
                     raise ValueError("a media provider must be openai-chat-completions")
         check_bedrock_purposes(self)
+        check_model_prices(self)
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -1938,6 +1946,7 @@ class Config(BaseModel):
     # Platforms with `mode = "bridge"` read `redis_url_env`.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
     llm: LLMConfig
+    model_spending: ModelSpendingConfig = ModelSpendingConfig()
     memory: MemoryConfig = MemoryConfig()
     store: StoreConfig
     media: MediaConfig = MediaConfig()

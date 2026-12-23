@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from ..domain.model_spending import background_work
 from ..domain.models import TranscriptRow
 from ..domain.ports import (
     RosterSource,
@@ -346,7 +347,7 @@ class DreamerRuntime:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + budget.timeout_seconds
         try:
-            with turn_deadline(budget.timeout_seconds):
+            with turn_deadline(budget.timeout_seconds), background_work():
                 # `asyncio.timeout` raises TimeoutError only after the
                 # deadline callback fired; an external task.cancel()
                 # propagates as CancelledError.

@@ -343,10 +343,10 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
     for symbol, fingerprint, owner, proof in (
-        ("_available", "1492637f9e13a1eb200a", "ecfc7e8e0b9d00c795cd",
+        ("_available", "8e4c70aa56715e662e84", "8a98cfde3bced87858f6",
          "Lists due occurrences of open, visible intentions without a proactive claim or "
          "with a released one, less a repeating look that has told its person; returns "
-         "scheduling keys, the delivery room and who is owed."),
+         "scheduling keys, the delivery room, who is owed and whether a reflection began it."),
         ("_look_told", "3cd93622edb77cb29cd9", "cd5ed95e679b26da2994",
          "Tests whether a repeating look has a fulfilling delivery of its own whose latest "
          "outcome is done, by exact unit and intention; returns one yes or no to the due "

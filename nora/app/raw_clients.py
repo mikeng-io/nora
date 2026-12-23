@@ -20,6 +20,7 @@ from nora.agent.telemetry import (
     use_model_span,
 )
 from nora.agent.telemetry import timed as telemetry_timed
+from nora.domain.model_spending import ModelSpending
 from nora.domain.speech_markup import normalise as normalise_for_speech
 
 """Raw chat-completions model clients used by ports above the agent."""
@@ -117,6 +118,7 @@ class _AgentCompletionClient:
         max_tokens: int,
         temperature: float,
         agent_name: str,
+        spending: ModelSpending | None,
     ) -> None:
         self._model_id = model
         self._timeout_seconds = timeout_seconds
@@ -128,6 +130,7 @@ class _AgentCompletionClient:
             max_tokens=max_tokens,
             temperature=temperature,
             reasoning_effort=str(reasoning_effort),
+            spending=spending,
         )
 
     @property

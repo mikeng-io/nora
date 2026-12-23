@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.model_spending import in_background
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql import memory_index
 from nora.infra.sql.audit import SqlRecordStore
@@ -136,6 +137,21 @@ async def _indexed(engine: AsyncEngine) -> dict[str, str]:
         return dict((await conn.execute(sa.select(
             GRAPH_SEARCH.c.graph_id, GRAPH_SEARCH.c.text,
         ).where(GRAPH_SEARCH.c.unit == _UNIT))).all())
+
+
+async def test_filling_the_search_index_spends_as_background(engine, llama) -> None:
+    class Witness(LlamaEmbedder):
+        async def embed_document(self, text: str):
+            background.append(in_background())
+            return await super().embed_document(text)
+
+    background: list[bool] = []
+    _, url = llama
+    await _message(engine)
+    filling = worker(engine, url)
+    filling._embedder = Witness(url)
+    assert await filling.run_once() > 0
+    assert background and all(background) and not in_background()
 
 
 async def test_message_claim_and_entity_are_lexically_searchable_on_write(engine) -> None:

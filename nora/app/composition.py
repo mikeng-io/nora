@@ -35,7 +35,7 @@ from nora.app.composition_fire import (
     compute_poller,
     path,
 )
-from nora.app.composition_models import build_runner, lane, runners, source
+from nora.app.composition_models import build_runner, lane, model_spending, runners, source
 from nora.app.composition_onboarding import onboarding
 from nora.app.composition_pipelines import (
     build_dispatcher,
@@ -334,6 +334,7 @@ async def _compose_dependencies(
         allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
         semantic_clock=None if clock is wall_clock else clock, record=boot_config is not None)
     engine = _stores_backend.database.engine
+    spending = model_spending(cfg, engine, metrics)
     await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
@@ -433,7 +434,8 @@ async def _compose_dependencies(
     from nora.infra.google.cloud_auth import shared_google_cloud_credentials
     _cloud_creds = shared_google_cloud_credentials(cfg)
     _voice_speaker = _voice_wire.speaker(
-        cfg=cfg, doctrine_store=doctrine_store, metrics=metrics, cloud_credentials=_cloud_creds)
+        cfg=cfg, doctrine_store=doctrine_store, metrics=metrics, cloud_credentials=_cloud_creds,
+        spending=spending)
     speaker = _voice_speaker.speaker
     _voice_rooms = _voice_wire.rooms(
         _discord_bridge=_discord_bridge, allowlist=allowlist, music_manager=music_manager,
@@ -517,7 +519,7 @@ async def _compose_dependencies(
     blobs = _media_sources.blobs
     owner.own_blobs(blobs)
     media_sources = _media_sources.media_sources
-    _models_lane = lane(cfg=cfg)
+    _models_lane = lane(cfg=cfg, spending=spending)
     client = _models_lane.client
     extra_model_clients = _models_lane.extra_model_clients
     owner.own_client(client)
@@ -557,7 +559,7 @@ async def _compose_dependencies(
         metrics=metrics,
         model_client_for=model_client_for,
         route_model=route_model,
-        tier=tier,
+        tier=tier, spending=spending,
     )
     comprehension = _media_describers.comprehension
     media_descriptions = _media_describers.media_descriptions
@@ -620,7 +622,8 @@ async def _compose_dependencies(
     mcp_tool_groups = _agent_mcp.mcp_tool_groups
     version_manifest = _agent_mcp.version_manifest
     _conversation_reactions = _conversation_wire.reactions(
-        cfg=cfg, content_checks=content_checks, doctrine_store=doctrine_store, metrics=metrics
+        cfg=cfg, content_checks=content_checks, doctrine_store=doctrine_store, metrics=metrics,
+        spending=spending,
     )
     giphy_client = _conversation_reactions.giphy_client
     reaction_picker = _conversation_reactions.reaction_picker
@@ -651,7 +654,7 @@ async def _compose_dependencies(
     )
     subagent_desk = _agent_desk.subagent_desk
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
-        engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics,
+        engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics, spending=spending,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
     revisions = engine.get_execution_options()["item_registration"].revisions
     graph_admission = build_graph_admission(
@@ -1029,7 +1032,8 @@ async def _compose_dependencies(
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),
         memory_embed=(
             MemoryEmbedWorker(
-                engine, LlamaEmbedder(cfg.memory.index.embedder_url),
+                engine, LlamaEmbedder(cfg.memory.index.embedder_url, spending=spending,
+                                      model=cfg.memory.index.embedder_model),
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,

@@ -13,6 +13,7 @@ from typing import Any, Self
 import httpx
 import httpx2
 
+from nora.domain.model_spending import Held, ModelSpending
 from nora.domain.run_budget import (
     RunBudget,
     RunBudgetError,
@@ -187,7 +188,7 @@ class _BoundedStream:
 
 
 class _CapturedStream:
-    def __init__(self, response: Any, attempt: WireAttempt) -> None:
+    def __init__(self, response: Any, attempt: WireAttempt | _ChargedStream) -> None:
         self.inner = response.stream
         self.iterator = aiter(self.inner)
         self.attempt = attempt
@@ -241,16 +242,97 @@ class _CapturedStream:
         self.attempt.finish(bytes(self.body), complete=self.done)
 
 
-async def _dispatch(inner: Any, request: Any) -> Any:
-    if not capture_active():
+def _spent_tokens(body: bytes) -> dict[str, Any] | None:
+    """The usage an answer reports: a stream's last `data:` line holding one, or the JSON body's."""
+    lines = [line[len(b"data:"):] for line in body.splitlines() if line.startswith(b"data:")]
+    for raw in reversed(lines or [body]):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            continue
+        usage = parsed.get("usage") if isinstance(parsed, dict) else None
+        if isinstance(usage, dict):
+            details = usage.get("prompt_tokens_details")
+            cached = details.get("cached_tokens") if isinstance(details, dict) else None
+            return {"input_tokens": usage.get("prompt_tokens"),
+                    "output_tokens": usage.get("completion_tokens"), "cached_tokens": cached or 0}
+    return None
+
+
+class _ChargedStream:
+    """Passes an answer on and, once it ended or was closed, settles its cost from its usage."""
+
+    def __init__(self, response: Any, spending: ModelSpending, held: Held) -> None:
+        self._spending, self._held = spending, held
+        self._body: bytes | None = None
+        self._settled = False
+        self._read = _CapturedStream(response, self)
+
+    @property
+    def finished(self) -> bool:
+        return self._body is not None
+
+    def finish(self, body: bytes = b"", **_: Any) -> None:
+        self._body = body
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self._read:
+            yield chunk
+        await self._settle()
+
+    async def aclose(self) -> None:
+        try:
+            await self._read.aclose()
+        finally:
+            await self._settle()
+
+    async def _settle(self) -> None:
+        if self._settled or self._body is None:
+            return
+        self._settled = True
+        if (tokens := _spent_tokens(self._body)) is not None:
+            await self._spending.settle(self._held, **tokens)
+
+
+async def _send(inner: Any, request: Any, spending: ModelSpending | None) -> Any:
+    """Send one attempt, first admitted by the month's spending limit when there is one."""
+    if spending is None:
+        return await inner.handle_async_request(request)
+    raw = await request.aread()
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    held = await spending.admit(
+        model=body.get("model"), input_bytes=len(raw), output_ceiling=_declared_ceiling(body))
+    if held is None:
+        return await inner.handle_async_request(request)
+    try:
         response = await inner.handle_async_request(request)
+    except (httpx.ConnectError, httpx2.ConnectError):
+        await spending.give_back(held)
+        raise
+    if 400 <= response.status_code < 500:
+        await spending.give_back(held)
+    elif hasattr(response, "_content"):
+        if (tokens := _spent_tokens(response.content)) is not None:
+            await spending.settle(held, **tokens)
+    else:
+        response.stream = _as_stream(response, _ChargedStream(response, spending, held))
+    return response
+
+
+async def _dispatch(inner: Any, request: Any, spending: ModelSpending | None) -> Any:
+    if not capture_active():
+        response = await _send(inner, request, spending)
         record_served_headers(response)
         return response
     body = await request.aread()
     with model_attempt() if current_attempt() is None else nullcontext():
         attempt = WireAttempt(request, body)
     try:
-        response = await inner.handle_async_request(request)
+        response = await _send(inner, request, spending)
     except BaseException as exc:
         attempt.finish(error=exc)
         raise
@@ -258,14 +340,16 @@ async def _dispatch(inner: Any, request: Any) -> Any:
     if hasattr(response, "_content"):
         attempt.finish(response.content)
     else:
-        captured = _CapturedStream(response, attempt)
-        base = _async_stream_base(response)
-        stream = type("_Captured", (base,), {
-            "__aiter__": lambda _: captured.__aiter__(),
-            "aclose": lambda _: captured.aclose(),
-        })
-        response.stream = stream()
+        response.stream = _as_stream(response, _CapturedStream(response, attempt))
     return response
+
+
+def _as_stream(response: Any, source: _CapturedStream | _ChargedStream) -> Any:
+    """`source` as the stream type of the library the response came from."""
+    return type("_Observed", (_async_stream_base(response),), {
+        "__aiter__": lambda _: source.__aiter__(),
+        "aclose": lambda _: source.aclose(),
+    })()
 
 
 def _async_stream_base(response: Any) -> type:
@@ -275,11 +359,11 @@ def _async_stream_base(response: Any) -> type:
 
 
 class _CaptureTransport:
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
+    def __init__(self, inner: Any, spending: ModelSpending | None = None) -> None:
+        self._inner, self._spending = inner, spending
 
     async def handle_async_request(self, request: Any) -> Any:
-        return await _dispatch(self._inner, request)
+        return await _dispatch(self._inner, request, self._spending)
 
     async def aclose(self) -> None:
         await self._inner.aclose()
@@ -305,8 +389,10 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
     measured on the FINAL wire body; usage reconciled from the real
     response, with a reservation charge for interrupted attempts."""
 
-    def __init__(self, inner: Any, budget: RunBudget) -> None:
-        self._inner, self._budget = inner, budget
+    def __init__(
+        self, inner: Any, budget: RunBudget, spending: ModelSpending | None = None,
+    ) -> None:
+        self._inner, self._budget, self._spending = inner, budget, spending
 
     async def handle_async_request(self, request: Any) -> Any:
         budget = self._budget
@@ -333,9 +419,9 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
         try:
             if left is not None:
                 response = await asyncio.wait_for(
-                    _dispatch(self._inner, request), left)
+                    _dispatch(self._inner, request, self._spending), left)
             else:
-                response = await _dispatch(self._inner, request)
+                response = await _dispatch(self._inner, request, self._spending)
         except BaseException:
             budget.charge_indeterminate(reservation)
             budget.release(reservation)
@@ -446,27 +532,27 @@ injected_transport_client: ContextVar[Any] = ContextVar(
     "injected_transport_client", default=None)
 
 
-def _wrap(inner: Any, budget: RunBudget | None) -> Any:
-    if isinstance(inner, _BoundedTransport):
-        if inner._budget is budget:
+def _wrap(inner: Any, budget: RunBudget | None, spending: ModelSpending | None = None) -> Any:
+    """One wrapper per transport. A spending limit it already asks stays when none is given."""
+    if isinstance(inner, _BoundedTransport | _CaptureTransport):
+        spending = spending or inner._spending
+        if getattr(inner, "_budget", None) is budget and inner._spending is spending:
             return inner
         inner = inner._inner
-    if budget is None:
-        if isinstance(inner, _CaptureTransport):
-            return inner
-        wrapper = (_Httpx2CaptureTransport if isinstance(inner, httpx2.AsyncBaseTransport)
-                   else _HttpxCaptureTransport)
-        return wrapper(inner)
-    if isinstance(inner, _CaptureTransport):
-        inner = inner._inner
-    return _BoundedTransport(inner, budget)
+    if budget is not None:
+        return _BoundedTransport(inner, budget, spending)
+    wrapper = (_Httpx2CaptureTransport if isinstance(inner, httpx2.AsyncBaseTransport)
+               else _HttpxCaptureTransport)
+    return wrapper(inner, spending)
 
 
-def _wrap_transports(client: Any, budget: RunBudget | None) -> None:
-    client._transport = _wrap(client._transport, budget)
+def _wrap_transports(
+    client: Any, budget: RunBudget | None, spending: ModelSpending | None = None,
+) -> None:
+    client._transport = _wrap(client._transport, budget, spending)
     for pattern, transport in client._mounts.items():
         if transport is not None:
-            client._mounts[pattern] = _wrap(transport, budget)
+            client._mounts[pattern] = _wrap(transport, budget, spending)
 
 
 def bounded_http_client(existing: Any = None) -> Any:
@@ -500,22 +586,24 @@ async def gated_create(budget: RunBudget, create: Any,
     return await create(*args, **kwargs)
 
 
-def gate_client(client: Any) -> Any:
-    """Wrap every HTTP attempt and disable SDK retries so one call costs one attempt. Refuse clients
-    whose transport cannot be reached."""
+def gate_client(client: Any, spending: ModelSpending | None = None) -> Any:
+    """Wrap every HTTP attempt in the run budget and the month's spending limit. A run budget also
+    disables SDK retries so one call costs one attempt. Refuse clients whose transport cannot be
+    reached."""
     budget = active_run_budget.get()
     inner_client = getattr(client, "_client", None)
     if inner_client is None or getattr(inner_client, "_transport", None) is None:
-        if budget is None:
+        if budget is None and spending is None:
             return client
         raise RunBudgetError(
             "run budget: client transport unreachable — refusing "
             "to leave an SDK client ungated")
-    if budget is None and isinstance(inner_client._transport, _BoundedTransport):
+    if (budget is None and spending is None
+            and isinstance(inner_client._transport, _BoundedTransport)):
         return client
     already_bounded = (budget is not None
                        and getattr(inner_client._transport, "_budget", None) is budget)
-    _wrap_transports(inner_client, budget)
+    _wrap_transports(inner_client, budget, spending)
     if budget is None or already_bounded:
         return client
     client.max_retries = 0
