@@ -155,6 +155,7 @@ def test_the_discord_file_changes_only_what_the_installed_kratos_needs(
     assert (provider["client_id"], provider["client_secret"]) == tuple(client.values())
     assert provider["pkce"] == "force"
     assert settings["SELFSERVICE_FLOWS_REGISTRATION_ENABLED"] == "false"
+    assert settings["SQA_OPT_OUT"] == "true"
 
 
 def _policy_mounts(model: dict) -> list[dict]:

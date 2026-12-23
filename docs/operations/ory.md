@@ -207,6 +207,7 @@ none of this.
 | `selfservice.methods.oidc.config.base_redirect_uri` | must be `[api.public] portal_origin`; otherwise Nora offers no sign-in |
 | the provider's `id: discord` | Nora names each account `discord:<user id>` in Kratos |
 | the provider's `pkce: force` | Kratos uses no proof key at Discord by itself; without one Nora offers no sign-in. It also makes the return address one for all providers. |
+| `sqa.opt_out: true` | with a way out, Kratos would send Ory data about its use |
 | `log.level: warning` | at `info` Kratos writes the address the browser is sent to, its `state` included |
 
 When Kratos has no such provider, or a setting above is not as it must be, the step answers
@@ -224,8 +225,8 @@ It keeps the `oidc` credential of every identity equal to the binding store's ac
 JSON Patch of `/credentials/oidc`, under the store's lock because Kratos writes an identity
 whole. An account that ended is taken away before it is given to somebody else. An identity
 without an `external_id` that holds an account Nora has since admitted is somebody who
-registered at Kratos: it is deleted when the account is handed over. One with an
-`external_id` never is.
+registered at Kratos: it is deleted when the account is handed over, with everything on it
+(other ways in, traits and sessions), and the door warns. One with an `external_id` never is.
 
 To switch it off, empty `sign_in_providers`, take the file from `compose.d/` and apply again;
 do it before `deploy_ory` is switched off. The credentials stay in Kratos and sign nobody in

@@ -63,7 +63,7 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
 - **It is a first way in, as a sign-in code is.** Signing in with it again is
   [fresh proof](#fresh-proof) for a person without a second factor or a passkey, and never for
   one who has either.
-- A sign-in that is refused or cut off leaves no session behind.
+- A sign-in that is refused or cut off leaves no session anybody holds.
 
 A platform can be a way in only if its sign-in names an account by its
 [permanent identifier](../identity/identity.md#identifiers). Telegram's names it by another

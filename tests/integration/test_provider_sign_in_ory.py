@@ -492,7 +492,7 @@ async def test_an_identity_nora_did_not_admit_is_refused_and_keeps_no_session(
 
 
 async def test_a_stranger_makes_way_for_the_person_nora_admits_with_that_account(
-    world: _World,
+    world: _World, caplog: pytest.LogCaptureFixture,
 ) -> None:
     account, admitted = _account(), _account()
     in_the_way, untouched = await world.stranger(account), await world.stranger(_account())
@@ -501,6 +501,9 @@ async def test_a_stranger_makes_way_for_the_person_nora_admits_with_that_account
     assert (await world.as_account(account))[0] == 200 and await world.who() == name
     assert [(await world.admin.get_identity(identity))[1] is None
             for identity in (in_the_way, untouched)] == [True, False]
+    [said] = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert said == ("removed an identity Nora never made: it held an account of somebody she "
+                    "admitted")
 
     # Somebody Nora admitted is never removed, whoever asks for their account.
     refused = await world.client.remove_stranger("discord", admitted)

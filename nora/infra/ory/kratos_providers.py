@@ -7,6 +7,7 @@ No code, state, token or account enters a log, error, metric or trace.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ from nora.domain.authentication import (
 from nora.domain.managed import Outcome, complete, denied, unavailable
 from nora.infra.ory.http import HttpResult, HttpStatus, request
 from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
+
+log = logging.getLogger("nora.infra.ory.kratos_providers")
 
 # Kratos tells these refusals from its own faults only by their words.
 _CLOSED = "Registration is not allowed because it was disabled."
@@ -244,5 +247,10 @@ class KratosProviderClient:
         removed = await request(
             self.session, "DELETE", _path(self.admin_url, "admin", "identities", holder[1]),
             api_key=self.api_key, timeout_seconds=self.timeout_seconds,
-            expected={204: HttpStatus.OK, 404: HttpStatus.OK})
-        return complete() if removed.status is HttpStatus.OK else unavailable(removed.detail)
+            expected={204: HttpStatus.OK, 404: HttpStatus.ABSENT})
+        if removed.status is HttpStatus.OK:
+            log.warning("removed an identity Nora never made: it held an account of somebody she "
+                        "admitted")
+        elif removed.status is not HttpStatus.ABSENT:
+            return unavailable(removed.detail)
+        return complete()

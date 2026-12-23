@@ -8,6 +8,8 @@ services:
     environment:
       # At `info` Kratos writes the provider's address, its `state` included.
       LOG_LEVEL: warning
+      # With a way out, Kratos would send Ory data about its use.
+      SQA_OPT_OUT: "true"
       # Kratos's own default lets anybody in.
       SELFSERVICE_FLOWS_REGISTRATION_ENABLED: "false"
       SELFSERVICE_METHODS_OIDC_ENABLED: "true"
