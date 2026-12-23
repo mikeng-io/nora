@@ -2,7 +2,7 @@ import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPop
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
@@ -49,6 +49,16 @@ function Picked({ about }: { about: AskedAbout }) {
   const name = { thread: thread.data?.payload?.text, document: paper.data?.payload?.title, row: row.data?.payload?.text, person: null, place: null }[kind];
   return <About about={{ kind, id, label: label || name || "" }} />;
 }
+
+/** Past the last name the arrow keys come to what asks again for the others. The box keeps its words and its list meanwhile. */
+function toAgain(e: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowDown: "nextElementSibling", ArrowUp: "previousElementSibling" }[e.key] as "nextElementSibling" | undefined;
+  const again = document.querySelector<HTMLElement>(".points .note button:not(:disabled)");
+  if (!step || !again || e.nativeEvent.isComposing || again.closest(".points")!.querySelector("[data-highlighted]")?.[step]?.matches("button")) return;
+  e.preventDefault();
+  again.focus();
+}
+const toBox = () => document.getElementById("say")?.focus({ preventScroll: true });
 
 /** Types an @ where the cursor is, for a hand that has none on its keys. */
 function point() {
@@ -99,7 +109,7 @@ export function Composer() {
             <AtSign className="i" aria-hidden="true" />
           </button>
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
-          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
+          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onKeyDown={(e) => { toAgain(e); if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
           <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />
@@ -153,7 +163,7 @@ function Pointing({ idle }: { /** Closes the list while there is nothing in it t
         })}
           <InSight />
           {/* What is found already does not stand as if it were all. */}
-          {error ? <ReadNotice error={error} what={t("read.names")} />
+          {error ? <div onClick={toBox} onKeyDown={(e) => { if (/^(Arrow(Up|Down)|Escape)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); toBox(); } }}><ReadNotice error={error} what={t("read.names")} /></div>
             : waits ? (items.length ? <p className="small soft">{t("read.coming", { what: t("read.names") })}</p> : <Waiting what={t("read.names")} many={1} />)
             : partly ? <p className="small soft">{t("read.partly")}</p>
             : !items.length && <p className="small soft">{t("talk.pointNone")}</p>}
