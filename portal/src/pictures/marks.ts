@@ -32,7 +32,7 @@ export function wrote(client: QueryClient, me: Person, picture: string, mark: st
     m.id === mark ? [{ ...m, state: "confirmed" as const, person: me }] : m.person?.id !== me.id ? [m] : m.box ? [{ ...m, state: "unnamed" as const, person: null }] : []) } } : was);
   if (mark !== null) return;
   const without = <T extends { id: string; people: Person[] }>(i: T): T => (i.id === picture ? { ...i, people: i.people.filter((p) => p.id !== me.id) } : i);
-  // Where only their own are asked for, it does not belong any more.
+  // Where only their own are asked for, it does not belong any more. Every list holds whose it is at the same place of its key.
   const list = (l: List, theirs: boolean): List => (l.payload ? { ...l, payload: { ...l.payload, items: theirs ? l.payload.items.filter((i) => i.id !== picture) : l.payload.items.map(without) } } : l);
   for (const [key, was] of client.getQueriesData<List | One | { pages: List[]; pageParams: unknown[] }>({ queryKey: ["pictures"] })) {
     if (!was || key[1] === "marks") continue;

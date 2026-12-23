@@ -15,7 +15,7 @@ let opened: [id: string, on: string | undefined] | null = null;
 /** The newest few pictures, of everybody or of one person, and the way to all of them. Where there are none nothing is said. */
 export function Strip({ person }: { person?: string }) {
   const units = unitsOf(useQuery(q.rooms).data?.payload?.items ?? []);
-  const reads = useQueries({ queries: units.map(({ id: unit }) => ({ queryKey: ["pictures", unit, "newest", person ?? ""], queryFn: () => read(api.GET("/v1/files/media", { params: { query: { unit, limit: 4, ...(person && { person }) } } })) })) });
+  const reads = useQueries({ queries: units.map(({ id: unit }) => ({ queryKey: ["pictures", unit, person ?? "", "newest"], queryFn: () => read(api.GET("/v1/files/media", { params: { query: { unit, limit: 4, ...(person && { person }) } } })) })) });
   const all = reads.flatMap((r, n) => (r.data?.payload?.items ?? []).map((item) => ({ item, unit: units[n]!.id }))).sort((a, b) => b.item.shared_at.localeCompare(a.item.shared_at)).slice(0, 4);
   const on = useRouter().history.location.state.__TSR_key, row = useRef<HTMLUListElement>(null), again = opened && opened[1] === on ? all.findIndex(({ item }) => item.id === opened![0]) : -1;
   useEffect(() => { if (again < 0) return; opened = null; row.current?.querySelectorAll("a")[again]?.focus(); }, [again]);

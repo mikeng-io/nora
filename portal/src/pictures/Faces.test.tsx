@@ -14,6 +14,7 @@ import { Control } from "../you/Control";
 import { choosingOf, type Choosing } from "./data";
 import { shownMarks, type Mark } from "./marks";
 import PicturesPage from "./PicturesPage";
+import { Strip } from "./Strip";
 
 let box: HTMLElement, root: Root | undefined, client: QueryClient, router: ReturnType<typeof createRouter>, own = 0;
 const MAYBE = "photo-7-0", YOURS = "photo-3-1", GONE = { outcome: "unavailable", when: "w", payload: null };
@@ -23,7 +24,8 @@ async function open(address: string) {
   const top = createRootRoute({ staticData: { called: "Nora" } });
   const wall = createRoute({ getParentRoute: () => top, path: "/pictures", staticData: { called: "Nora" }, validateSearch: choosingOf, component: function Wall() { return <><Live /><PicturesPage search={wall.useSearch() as Choosing} /></>; } });
   const you = createRoute({ getParentRoute: () => top, path: "/you", staticData: { called: "Nora" }, component: () => <><Live /><Control /></> });
-  router = createRouter({ routeTree: top.addChildren([wall, you]), history: createMemoryHistory({ initialEntries: [address] }) }) as never;
+  const own = createRoute({ getParentRoute: () => top, path: "/own", staticData: { called: "Nora" }, component: () => <Strip person={people.you.id} /> });
+  router = createRouter({ routeTree: top.addChildren([wall, you, own]), history: createMemoryHistory({ initialEntries: [address] }) }) as never;
   client = newCache();
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
   await read();
@@ -244,6 +246,11 @@ test("after a no nothing is said of faces, unless one was found; a not me that c
   await act(async () => void client.invalidateQueries({ queryKey: ["pictures", "marks"] }));
   await read();
   expect(quiet()).toBe(true);
+  // One that failed was a look all the same.
+  answers("GET", MARKS, () => GONE);
+  await act(async () => void client.invalidateQueries({ queryKey: ["pictures", "marks"] }));
+  await read();
+  expect(quiet()).toBe(false);
   await act(async () => root!.unmount());
   sampleState.recognition = { state: "on", since: null };
   await open(`/pictures?open=${YOURS}`);
@@ -259,4 +266,17 @@ test("under one's own pictures one that was refused goes, also where nothing can
   for (const path of [ONE, MARKS, LIST]) answers("GET", path, () => GONE);
   await press("Not me");
   expect([hangs(), said()!.includes(t("face.saidNo"))]).toEqual([false, true]);
+});
+
+test("the strip on one's own page lets go of a refused picture too, also where nothing can be read right after", async () => {
+  await open("/own");
+  const hangs = () => all(".strip a").some((a) => a.getAttribute("href")!.includes(YOURS));
+  expect(hangs()).toBe(true);
+  await act(async () => void (await router.navigate({ to: "/pictures", search: { open: YOURS } } as never)));
+  await read();
+  for (const path of [ONE, MARKS, LIST]) answers("GET", path, () => GONE);
+  await press("Not me");
+  await act(async () => void (await router.navigate({ to: "/own" } as never)));
+  await read();
+  expect([all(".strip a").length > 0, hangs()]).toEqual([true, false]);
 });
