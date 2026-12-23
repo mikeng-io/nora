@@ -14,6 +14,8 @@ Hydra's own addresses, which are not passed on. Opening the portal to anybody is
 
 ## Run it on this machine
 
+It needs Docker Engine 28 or later, for the isolated network [below](#what-is-kept-apart).
+
 Build the app against Nora. Without `VITE_NORA_DATA=api` the build shows invented people:
 
 ```bash
@@ -46,6 +48,15 @@ only forwards bytes.
   of that is open to the relay.
 - **What joins `inside` is within the file server's reach.** Put nothing there but the door.
 
+## How many it lets in
+
+The relay holds **at most 400 connections; further callers wait** until one is free. An open page keeps one
+for live changes and takes a few more while it loads. Without that bound, or with the kernel's own
+buffers, a few hundred callers use up a container's processes or memory, it restarts, and everybody is cut off.
+The number, the buffers and both containers' limits belong together: raise one and measure all again, with
+callers who start a large download and read nothing. Somebody who holds all 400 still keeps others
+waiting; it is for the tunnel in front to stop one caller from taking so many.
+
 ## What to know before changing it
 
 - **`/v1/` never answers with a page**, also when the door is away: that is a 502.
@@ -59,11 +70,11 @@ only forwards bytes.
 - **The door's answers keep the door's own headers**, which are stricter for a person's files.
 - **Requests are not logged**, and a fault is logged without the request, because addresses name people
   and rooms by their ids.
-- **The door is not told a caller's address.** Anyone can write `X-Forwarded-For`, `Forwarded`,
+- **The door sees the relay's address, never the caller's.** Anyone can write `X-Forwarded-For`, `Forwarded`,
   `CF-Connecting-IP` and the like, so they are dropped, and Caddy names what it saw itself: the relay, and
-  `http`. The door reads none of them today. A door that must know the caller behind a tunnel needs Caddy
-  to trust the relay (`trusted_proxies`) and to keep the one header the tunnel sets, and then nothing but
-  the tunnel may reach the port.
+  `http`. The door reads none of them today. If it ever must know the caller behind a tunnel, Caddy has
+  to trust the relay (`trusted_proxies`) and keep the one header the tunnel sets, and nothing but the
+  tunnel may reach the port.
 
 `tests/infra/test_portal_files_server.py` starts the containers and holds all of this but the policy's
 fit to the pages.

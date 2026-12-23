@@ -25,8 +25,8 @@ services:
     tmpfs: ["/data:uid=65532,gid=65532,mode=0700,size=1m"]  # Caddy's own notes; nothing in it matters
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 128
-    mem_limit: 256m
+    pids_limit: 512
+    mem_limit: 512m
     healthcheck:
       # The files alone: whether the door answers is the door's own readiness.
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
@@ -46,7 +46,11 @@ services:
     restart: unless-stopped
     networks: [inside, outside]
     ports: ["127.0.0.1:3401:8080"]
-    command: ["TCP-LISTEN:8080,fork,reuseaddr", "TCP:portal:8080"]
+    # One process for each connection, and a restart cuts everybody off. So at most 400, below
+    # `pids_limit` here and in `portal`, and buffers that 400 callers who read nothing still fit.
+    command:
+      - TCP-LISTEN:8080,fork,reuseaddr,backlog=256,max-children=400,rcvbuf=65536,sndbuf=65536
+      - TCP:portal:8080,rcvbuf=65536,sndbuf=65536
     depends_on:
       portal: {condition: service_healthy}
     user: "65532:65532"
@@ -54,7 +58,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 512
-    mem_limit: 128m
+    mem_limit: 384m
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}

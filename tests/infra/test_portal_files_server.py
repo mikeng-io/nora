@@ -163,7 +163,20 @@ def test_the_portal_is_off_and_apart_from_the_rest_of_nora():
     assert "portal" not in root["services"] and alone["name"] == "nora-portal"
     assert server["networks"] == ["inside"] and "ports" not in server
     assert all(port.startswith("127.0.0.1:") for port in relay["ports"])
+    assert alone["networks"]["inside"] == {"internal": True, "driver_opts": {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"}}
     assert (COMPOSE.parent / server["volumes"][0].split(":")[0]).samefile(CONFIG)
+
+
+def test_the_relay_lets_in_fewer_callers_than_either_container_has_room_for():
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    listen, onward = services["portal-relay"]["command"]
+    given = dict(option.partition("=")[::2] for option in listen.split(",")[1:])
+    callers = int(given["max-children"])
+    assert {"rcvbuf=65536", "sndbuf=65536"} <= set(listen.split(",")) & set(onward.split(","))
+    for name, room in (("portal", 1.0), ("portal-relay", 0.7)):  # MB for each caller
+        assert callers + 50 < services[name]["pids_limit"], name
+        assert callers * room < int(services[name]["mem_limit"].removesuffix("m")), name
 
 
 def test_the_file_servers_network_leads_to_the_host_by_no_address(portal):
