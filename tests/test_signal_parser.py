@@ -1,7 +1,7 @@
 import pytest
 
 from nora.domain.models import EditTarget
-from nora.platform.signal.parser import parse_event
+from nora.platform.signal.parser import parse_event, parse_observations
 
 OWN = "+85290000100"
 
@@ -639,3 +639,13 @@ def test_a_touch_naming_no_target_is_dropped():
     assert parse_event(envelope(message=None, remoteDelete={}), OWN) is None
     assert parse_event(envelope(message=None, reaction={
         "emoji": "", "targetSentTimestamp": 1600}), OWN) is None
+
+
+def test_a_picture_to_be_seen_once_says_so():
+    """signal-cli's JsonDataMessage names the field `viewOnce`."""
+    parsed = parse_observations(envelope(viewOnce=True), own_account=OWN, account_key="acct")
+    assert parsed is not None
+    (seen,) = parsed.observations
+    assert seen.object_kind == "message_metadata"
+    assert seen.payload.view_once is True
+    assert parse_observations(envelope(viewOnce=False), own_account=OWN, account_key="acct") is None
