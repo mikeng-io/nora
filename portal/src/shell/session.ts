@@ -7,6 +7,7 @@ import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
+import { undone } from "../gate/returned";
 import { group } from "../threads/group";
 import { hush } from "./push";
 import { attempt, store } from "./store";
@@ -80,6 +81,8 @@ export function recall() {
 /** It may be somebody else by now, so the page is nobody's until she says. */
 export function askAgain() {
   seen = said();
+  // What one person wanted to do is never told to the next.
+  undone.set(false);
   become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 }
 

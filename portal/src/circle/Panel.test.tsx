@@ -582,6 +582,26 @@ test("where the room an event was for goes, it is never asked in another by itse
   expect([said.length, said[0]!.includes("Flat 12")]).toEqual([1, true]);
 });
 
+test("rooms of one name are told apart by server, platform or group, in the choice and in what Nora is told", async () => {
+  const page = await load(), said: string[] = [];
+  await hearing(said);
+  const place = (id: string, kind: string, name: string, parent: string | null) => ({ id, kind, name, parent, actions: ["manage_grants"], origin: "declared", platform: "discord", listing: null, settings: null });
+  await roomsAre(page, ([first]) => [["r1", "u1", "Trips", "discord"], ["r2", "u1", "Trips", "discord"], ["r3", "u2", "Trips", "signal"], ["r4", "u3", "Trips", "discord"], ["r5", "u3", "Cooks", "discord"], ["r6", "u4", "Trips", "discord"], ["r7", "u4", "Runners", "discord"]]
+    .map(([id, unit, name, platform]) => ({ ...first!, id: id!, unit: unit!, name: name!, platform })));
+  await answering(page, /^\/v1\/management\/resources$/, () => listOf([place("s1", "space", "Crag club", null), place("s2", "space", "Book club", null), place("r1", "room", "Trips", "s1"), place("r2", "room", "Trips", "s2")]));
+  await show(page);
+  await says("Theo");
+  await pinned(page, "event", await nowhere());
+  const room = () => box.querySelector<HTMLSelectElement>("#add-room")!;
+  await vi.waitFor(() => act(async () => expect([...room().options].map((o) => o.text)).toEqual(["Trips in Crag club", "Trips in Book club", "Trips in Signal", "Trips, in the group with Cooks", "Cooks", "Trips, in the group with Runners", "Runners"])), 5_000);
+  await type("#add-name", "Picnic");
+  await act(async () => { room().value = "r2"; room().dispatchEvent(new Event("change", { bubbles: true })); });
+  if (box.querySelector("#add-where")) await type("#add-where", "the old reservoir");
+  await press(button("Tell Nora"));
+  await says("Nora has it");
+  expect(said[0]).toContain(", for Trips in Book club.");
+});
+
 test("two rooms of one name share no place that only one of them keeps", async () => {
   const page = await load(), { samplePlace } = await sample();
   await roomsAre(page, (all) => all.map((r) => ({ ...r, name: "Flat 12" })));
