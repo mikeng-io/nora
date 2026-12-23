@@ -289,8 +289,7 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes, identities=identities,
-        reports=reports,
+        changes=changes, identities=identities, reports=reports,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
