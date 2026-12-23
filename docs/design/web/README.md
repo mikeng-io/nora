@@ -60,6 +60,20 @@ download, a PDF among it, because one may hold a script. One that expired, was t
 The privacy and terms pages are fixed text that anyone
 can read without signing in.
 
+**Nora's own page is about somebody, and is no catalogue.** It shows, in this order, how she is and
+what she does next for the one who looks; what she can do, in the few groups that people think in;
+what she learned with the people here, under the rooms of the group she learned it in; what was written for her;
+and the ways on to You and Status. One thread runs through all of it, from her rosette to those ways.
+What she learned is told large, by when she does it, with a knot on the thread for each time it rests on.
+A group and a skill that comes with Nora have the portal's own words. What a group is made of, and a
+plugin's skill, are told in the words Nora serves, never by the name the code has for them. Nobody
+reads her [doctrine](../agent/doctrine.md) here.
+
+What she can do and what she learned are read apart, and each says for itself that it cannot be read or
+that there is more than could be shown. What she learned is let go of with the rest of the graph when
+less of it may be seen. No [notice](../api/conventions.md#live-changes) tells that she learned something
+new, so a page that stays open reads it again now and then.
+
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are
 found from a thread, a room, a search or her message.
