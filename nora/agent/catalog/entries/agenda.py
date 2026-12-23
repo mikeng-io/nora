@@ -6,6 +6,7 @@ TOOLS = {
     "graph_commit": NativeTool(
         8,
         tool_class="graph",
+        for_people="Notes what she means to do, so that it is followed up.",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",

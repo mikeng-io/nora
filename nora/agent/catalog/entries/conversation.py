@@ -15,6 +15,7 @@ TOOLS = {
     "transcript_search": NativeTool(
         8,
         tool_class="look",
+        for_people="Searches what was said in the room.",
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -27,6 +28,7 @@ TOOLS = {
     "transcript_read": NativeTool(
         8,
         tool_class="look",
+        for_people="Reads back earlier messages.",
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -39,6 +41,7 @@ TOOLS = {
     "room_list": NativeTool(
         4,
         tool_class="look",
+        for_people="Lists the rooms she is in.",
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -51,6 +54,7 @@ TOOLS = {
     "poll_list": NativeTool(
         2,
         tool_class="look",
+        for_people="Lists the polls held in the room.",
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -63,6 +67,7 @@ TOOLS = {
     "poll_read": NativeTool(
         4,
         tool_class="look",
+        for_people="Reads how a poll stands.",
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -75,6 +80,7 @@ TOOLS = {
     "poll_create": NativeTool(
         2,
         tool_class="noticed",
+        for_people="Starts a poll in the room.",
         room_disclosed=True,
         terminal=True,
         side_effect_state="unknown",
@@ -86,6 +92,7 @@ TOOLS = {
     "poll_vote": NativeTool(
         2,
         tool_class="noticed",
+        for_people="Votes in a poll when somebody asks her to.",
         room_disclosed=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -96,6 +103,7 @@ TOOLS = {
     "observation_query": NativeTool(
         2,
         tool_class="look",
+        for_people="Looks up what changed in the room, such as its name, its members or its pins.",
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -108,6 +116,7 @@ TOOLS = {
     "message_send": NativeTool(
         6,
         tool_class="noticed",
+        for_people="Sends a message, which is the only way she speaks in a chat.",
         room_disclosed=True,
         terminal=True,
         side_effect_state="unknown",
@@ -119,6 +128,7 @@ TOOLS = {
     "gif_search": NativeTool(
         2,
         tool_class="look",
+        for_people="Finds a GIF to answer with.",
         room_disclosed=True,
         outside=True,
         read_only=True,

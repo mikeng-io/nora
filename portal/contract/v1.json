@@ -2910,6 +2910,84 @@
     "title": "PagePayload[StatementItem]",
     "type": "object"
    },
+   "PagePayload_SystemSkill_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SystemSkill"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SystemSkill]",
+    "type": "object"
+   },
+   "PagePayload_SystemTool_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SystemTool"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SystemTool]",
+    "type": "object"
+   },
    "PagePayload_ThreadItem_": {
     "properties": {
      "complete": {
@@ -3676,6 +3754,116 @@
      "id"
     ],
     "title": "SubjectItem",
+    "type": "object"
+   },
+   "SystemSkill": {
+    "description": "One skill she can use: one written for her, or one she learned in a unit.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "authored",
+       "learned"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "learned_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When she wrote a learned skill as it now reads. Null for an authored one.",
+      "title": "Learned At"
+     },
+     "name": {
+      "description": "Unique in the answer.",
+      "title": "Name",
+      "type": "string"
+     },
+     "rests_on": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many times she did it and corrections she was given that a learned skill rests on. Null for an authored one.",
+      "title": "Rests On"
+     },
+     "standing": {
+      "anyOf": [
+       {
+        "enum": [
+         "new",
+         "holding",
+         "weakened"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How a learned skill has done since, counted only from what this person may see: `new` until it was put to use, `weakened` when it failed more often than it worked. Null for an authored one.",
+      "title": "Standing"
+     },
+     "when": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When it is used: one plain English sentence, or for a learned skill Nora's own words, in the language she wrote them in. Null when there is none to show.",
+      "title": "When"
+     }
+    },
+    "required": [
+     "name",
+     "kind",
+     "when",
+     "learned_at",
+     "rests_on",
+     "standing"
+    ],
+    "title": "SystemSkill",
+    "type": "object"
+   },
+   "SystemTool": {
+    "description": "One tool that is switched on. Never its instruction, its settings or its limits.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What it does, in one plain English sentence. Null when it has none.",
+      "title": "Description"
+     },
+     "name": {
+      "description": "Its own name, such as `web_search`: what the list orders by.",
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "description"
+    ],
+    "title": "SystemTool",
     "type": "object"
    },
    "ThreadClosed": {
@@ -7377,6 +7565,62 @@
     "title": "SignInSessionResponse",
     "type": "object"
    },
+   "skills.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SystemSkill_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SystemSkill]]",
+    "type": "object"
+   },
    "statements.list": {
     "properties": {
      "from": {
@@ -7673,6 +7917,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ThreadItem]]",
+    "type": "object"
+   },
+   "tools.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SystemTool_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SystemTool]]",
     "type": "object"
    }
   }
@@ -13707,6 +14007,209 @@
      "unavailable"
     ],
     "x-nora-parent": "health"
+   }
+  },
+  "/v1/system/skills": {
+   "get": {
+    "description": "The skills written for her, and with `unit` those she learned there and this person may see, whole and in one page. A unit that is not theirs is nothing found.",
+    "operationId": "list_skills",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Unit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/skills.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/skills.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "skills",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "skills",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/tools": {
+   "get": {
+    "description": "Every tool this installation's settings switch on, whole and in one page. Not listed: a tool that only a key switches on, and the tools of an outside tool server.",
+    "operationId": "list_tools",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/tools.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/tools.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "tools",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "tools",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
    }
   }
  }

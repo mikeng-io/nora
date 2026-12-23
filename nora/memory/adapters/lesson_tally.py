@@ -1,6 +1,6 @@
 """Rebuild a lesson or learned skill head's tally from the verdicts on its dependencies."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 
 import sqlalchemy as sa
@@ -126,26 +126,58 @@ async def rebuild_lesson_tally(
     await _write(conn, graph, lesson, verdicts, edges, at, down, loads)
 
 
+async def skill_tally_within(
+    conn: AsyncConnection, unit: str, skill: RowData, now: datetime,
+    admits: Callable[[sa.RowMapping], bool],
+) -> tuple[int, int]:
+    """A skill's support and contradiction from the verdicts and deeds `admits` alone, for a
+    reader who may not be told of the rest; the stored tally counts them all, unmarked."""
+    v = INTENTION_VERDICT.c
+    resting = resting_verdict_paths(unit, skill["id"])
+    rows = (await conn.execute(sa.select(
+        v.intention_id, v.ending, v.origin_room, v.lineage, v.exposure,
+    ).where(
+        v.unit == unit, v.ending.in_(("achieved", "leaked")), visible_to_reads(INTENTION_VERDICT),
+        v.intention_id.in_(sa.select(resting.c.intention_id)),
+    ))).mappings().all()
+    endings = {row["intention_id"]: row["ending"] for row in rows if admits(row)}
+    down = await _source_down(conn, unit, skill, resting, admits)
+    return _counts(endings, down, await loaded_answers(conn, unit, skill, resting, now, admits))
+
+
+def _counts(
+    endings: Mapping[str, str], down: set[str], loads: tuple[int, int],
+) -> tuple[int, int]:
+    """Support and contradiction from each resting intention's ending, the intentions that met an
+    unavailable tool, and the passes that only loaded the skill."""
+    support = sum(ending == "achieved" and id_ not in down for id_, ending in endings.items())
+    return support + loads[0], len(endings) - support + loads[1] + len(down - endings.keys())
+
+
 async def _source_down(
     conn: AsyncConnection, unit: str, skill: RowData, resting: sa.Subquery,
+    admits: Callable[[sa.RowMapping], bool] = lambda deed: True,
 ) -> set[str]:
     """Intentions resting on the skill whose deeds found one of its tools unavailable."""
     content = skill_content(skill["content"])
     if content is None:
         return set()
     d, o = GRAPH_DEED.c, NORA_PASS_OUTPUT.c
-    rows = await conn.execute(sa.select(d.intention_id, o.content).select_from(GRAPH_DEED.join(
+    rows = (await conn.execute(sa.select(
+        d.intention_id, o.content, d.origin_room, d.lineage, d.exposure,
+    ).select_from(GRAPH_DEED.join(
         NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
     )).where(
         d.unit == unit, d.state == "live", o.output_kind == "tool_call", o.state == "live",
         d.intention_id.in_(sa.select(resting.c.intention_id)), visible_to_reads(GRAPH_DEED),
         visible_to_reads(NORA_PASS_OUTPUT), ~deed_revoked(),
-    ))
+    ))).mappings()
     down: set[str] = set()
-    for intention, raw in rows:
-        call = parse_tool_call(raw)
-        if call and call.get("tool") in content.tools and call.get("status") == "unavailable":
-            down.add(intention)
+    for row in rows:
+        call = parse_tool_call(row["content"])
+        if (call and call.get("tool") in content.tools and call.get("status") == "unavailable"
+                and admits(row)):
+            down.add(row["intention_id"])
     return down
 
 
@@ -161,10 +193,8 @@ async def _write(
     down: set[str], loads: tuple[int, int],
 ) -> None:
     unit, claim_id = lesson["unit"], lesson["id"]
-    support = sum(row["ending"] == "achieved" and row["intention_id"] not in down
-                  for row in verdicts) + loads[0]
-    contradiction = (len(verdicts) - support + loads[0] + loads[1]
-                     + len(down - {row["intention_id"] for row in verdicts}))
+    support, contradiction = _counts(
+        {row["intention_id"]: row["ending"] for row in verdicts}, down, loads)
     row = LESSON_TALLY.c
     prior = (await conn.execute(sa.select(row.support, row.contradiction, row.asserted_at).where(
         row.unit == unit, row.claim_id == claim_id, visible_to_reads(LESSON_TALLY),

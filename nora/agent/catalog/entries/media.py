@@ -7,6 +7,7 @@ TOOLS = {
     "media_fetch": NativeTool(
         16,
         tool_class="look",
+        for_people="Looks at a picture or a video, or listens to a voice note.",
         outside=True,
         read_only=True,
         side_effect_state="none",
@@ -28,6 +29,7 @@ TOOLS = {
     "image_create": NativeTool(
         4,
         tool_class="noticed",
+        for_people="Draws a picture, or changes one.",
         outside=True,
         read_only=False,
         side_effect_state="unknown",
@@ -39,6 +41,7 @@ TOOLS = {
     "video_create": NativeTool(
         4,
         tool_class="delegation",
+        for_people="Makes a short video clip.",
         outside=True,
         read_only=False,
         side_effect_state="confirmed",
@@ -50,6 +53,7 @@ TOOLS = {
     "media_search": NativeTool(
         4,
         tool_class="look",
+        for_people="Finds a picture or a clip that was sent or made before.",
         as_of=True,
         read_only=True,
         side_effect_state="none",

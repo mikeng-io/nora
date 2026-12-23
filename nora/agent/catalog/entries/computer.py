@@ -7,6 +7,7 @@ TOOLS = {
     "file_fetch": NativeTool(
         8,
         tool_class="look",
+        for_people="Reads a file somebody shared a link to, such as a document or a spreadsheet.",
         outside=True,
         read_only=True,
         side_effect_state="none",
@@ -19,6 +20,7 @@ TOOLS = {
     "computer_run": NativeTool(
         24,
         tool_class="workspace",
+        for_people="Runs a program on a computer of her own.",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -28,6 +30,7 @@ TOOLS = {
     "computer_read": NativeTool(
         16,
         tool_class="workspace",
+        for_people="Reads a file on her computer.",
         same_from_any_room=True,
         read_only=True,
         side_effect_state="none",
@@ -39,6 +42,7 @@ TOOLS = {
     "computer_write": NativeTool(
         16,
         tool_class="workspace",
+        for_people="Writes a file on her computer.",
         side_effect_state="confirmed",
         idempotency="idempotent",
         retry="never",
@@ -48,6 +52,7 @@ TOOLS = {
     "computer_edit": NativeTool(
         16,
         tool_class="workspace",
+        for_people="Changes part of a file on her computer.",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -57,6 +62,7 @@ TOOLS = {
     "computer_export": NativeTool(
         6,
         tool_class="noticed",
+        for_people="Hands over a file she made on her computer.",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -66,6 +72,7 @@ TOOLS = {
     "computer_import": NativeTool(
         6,
         tool_class="workspace",
+        for_people="Copies a file that somebody sent or linked onto her computer.",
         outside=True,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -77,6 +84,7 @@ TOOLS = {
     "computer_session_list": NativeTool(
         4,
         tool_class="workspace",
+        for_people="Lists the work on her computer.",
         same_from_any_room=True,
         read_only=True,
         side_effect_state="none",
@@ -88,6 +96,7 @@ TOOLS = {
     "web_browse": NativeTool(
         4,
         tool_class="workspace",
+        for_people="Uses a web page that has to be clicked or searched before it shows anything.",
         read_only=False,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -99,6 +108,7 @@ TOOLS = {
     "computer_capture": NativeTool(
         4,
         tool_class="workspace",
+        for_people="Takes a picture of a page open on her computer.",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -108,6 +118,7 @@ TOOLS = {
     "computer_cancel": NativeTool(
         4,
         tool_class="delegation",
+        for_people="Stops a task on her computer.",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

@@ -13,6 +13,7 @@ from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.herself_api import Herself, herself_routes
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
@@ -49,6 +50,7 @@ from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
+    LearnedSkillReads,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
@@ -334,6 +336,7 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    herself: Herself | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -422,6 +425,9 @@ def public_routes(
         for route in (threads_route, holdings_route):
             routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
                                 screen=screen, room_label=room_label))
+        if herself is not None:
+            routes += herself_routes(herself, LearnedSkillReads(
+                graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,

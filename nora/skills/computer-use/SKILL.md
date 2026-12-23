@@ -5,6 +5,7 @@ description: >-
   bring files in and out. Load before multi-step computer work, page
   interaction or screenshots. Not for arithmetic, plain page text or creating
   images: math_run, web_fetch and image_create do those without it.
+for_people: When a task needs code, files or a browser on a computer of her own.
 tools: [computer_edit, computer_run, computer_write]
 ---
 

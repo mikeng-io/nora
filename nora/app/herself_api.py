@@ -1,0 +1,262 @@
+"""Route declarations for `system` `tools` and `skills`: what Nora can do and has learned to do, for
+everyone signed in (docs/design/agent/skills.md «What people read of her»).
+
+The public door holds nothing of a running Nora, so what is on is read from the settings and files
+both processes have. A tool only a key switches on, and a tool server's tools, are left out."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from nora.agent.catalog.entries import CORE_TOOL_NAMES, NATIVE_TOOLS
+from nora.agent.catalog.groups import COMPUTER_TOOLS, DOCUMENT_TOOLS, SUBAGENT_TOOLS, VIDEO_TOOLS
+from nora.agent.egress import LeakGuard
+from nora.agent.surface import MUSIC_TOOLS
+from nora.app.composition_skills import known_tools, skill_dirs
+from nora.doctrine.loader import AUDIENCES
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+    ScopeKind,
+)
+from nora.skills.loader import Skill, SkillStore
+from nora.web.v1 import CollectionRoute
+
+if TYPE_CHECKING:
+    from nora.config import Config
+    from nora.doctrine.loader import DoctrineStore
+    from nora.memory import ShownSkill
+
+log = logging.getLogger("nora.app.herself_api")
+
+_TOOLS, _SKILLS = "system.tools", "system.skills"
+_INSTALLATION = Scope(kind=ScopeKind.INSTALLATION)
+_SELF = Scope(kind=ScopeKind.SELF)
+
+#: A key alone switches this one on, and a credential's presence is told to nobody.
+ONLY_A_KEY = frozenset({"gif_search"})
+_SCOPED_COMPUTER = frozenset({"computer_capture", "computer_cancel"})
+
+#: What `[section] enabled` turns on. A tool in no row here is on in every installation.
+_SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
+    (DOCUMENT_TOOLS, lambda c: c.documents.enabled),
+    (COMPUTER_TOOLS, lambda c: c.computer.enabled),
+    (_SCOPED_COMPUTER, lambda c: c.computer.scoped.enabled),
+    (frozenset({"web_browse"}),
+     lambda c: c.computer.scoped.enabled and c.computer.browse.enabled),
+    (SUBAGENT_TOOLS | {"checkpoint_update"}, lambda c: c.subagent.enabled),
+    (VIDEO_TOOLS, lambda c: c.video_gen.enabled),
+    (frozenset({"image_create"}), lambda c: c.image_gen.enabled),
+    (frozenset({"media_fetch", "media_search"}), lambda c: c.media.enabled),
+    (frozenset({"recognition_cancel"}), lambda c: c.media.recognition.enabled),
+    (frozenset({"web_search", "web_fetch"}), lambda c: c.search.enabled),
+    (frozenset({"file_fetch"}), lambda c: c.external_files.enabled),
+    (frozenset({"route_search"}), lambda c: c.route.enabled),
+    (frozenset({"place_read"}), lambda c: c.route.enabled or c.presence.enabled),
+    (frozenset({"location_read", "location_query", "routine_read", "place_list"}),
+     lambda c: c.presence.enabled),
+    (frozenset({"activity_read", "activity_query"}),
+     lambda c: c.online.enabled or c.platforms.discord.enabled),
+    (frozenset({"social_fetch", "social_search", "social_read"}),
+     lambda c: c.social.enabled or c.social.instagram.enabled),
+    (frozenset({"social_engage"}), lambda c: _acts_socially(c) and c.social.actions.tier1_enabled),
+    (frozenset({"social_relation"}),
+     lambda c: _acts_socially(c) and c.social.actions.tier2_enabled),
+    (MUSIC_TOOLS, lambda c: c.api.public.enabled or (
+        c.music.enabled and c.platforms.discord.enabled)),
+    (frozenset({"tool_load"}), lambda c: c.llm.defer_tools),
+)
+
+
+def _acts_socially(cfg: Config) -> bool:
+    actions = cfg.social.actions
+    return actions.enabled and "instagram" in actions.enabled_networks
+
+
+def tools_switched_on(cfg: Config) -> dict[str, str]:
+    """Each tool the settings switch on, core's and each enabled plugin's, with its sentence for
+    people. A plugin that is not enabled contributes none."""
+    off = ONLY_A_KEY.union(*(names for names, on in _SWITCHES if not on(cfg)))
+    tools = {name: NATIVE_TOOLS[name].for_people for name in CORE_TOOL_NAMES - off}
+    for active in cfg.active_plugins:
+        tools.update({name: tool.for_people for name, tool in active.plugin.tools.items()})
+    return dict(sorted(tools.items()))
+
+
+#: One member's learned skills in one unit, as the memory area lets them be seen.
+LearnedShown = Callable[[str, str], Awaitable[Read[Page["ShownSkill"]]]]
+
+
+@dataclass(frozen=True)
+class Herself:
+    """What this installation switched on and wrote, and the reads and guards it is told under."""
+
+    tools: Mapping[str, str]
+    authored: tuple[Skill, ...]
+    doctrine: DoctrineStore
+    canary: str
+    #: Whether a unit's learned skills are listed at all (`[skills] learned_per_unit`).
+    learns: bool
+
+    @classmethod
+    def from_config(cls, cfg: Config, doctrine: DoctrineStore) -> Herself:
+        """Read once for the process; a malformed skill file is skipped, as her catalogue does."""
+        store = SkillStore(skill_dirs(cfg), strict=False, known_tools=known_tools(cfg))
+        return cls(tools=tools_switched_on(cfg), authored=store.available(), doctrine=doctrine,
+                   canary=cfg.doctrine.canary, learns=cfg.skills.learned_per_unit > 0)
+
+    def can_use(self, skill: Skill | ShownSkill) -> bool:
+        """Whether every tool the skill needs is on; she is not offered it otherwise."""
+        return set(skill.tools) <= self.tools.keys()
+
+    def wrote(self, name: str) -> bool:
+        """Whether an authored skill holds this name, which a learned one then cannot."""
+        return any(skill.name == name for skill in self.authored)
+
+    def screen(self) -> Callable[[str], str | None]:
+        """The words as they may be told: None for none, and for any that hold a line of the
+        doctrine, whichever audience it is written for, or its canary."""
+        guards = [LeakGuard(self.doctrine.get(applies_to=audience), self.canary)
+                  for audience in AUDIENCES]
+        return lambda text: (
+            text if text and not any(guard.check(text) for guard in guards) else None)
+
+
+class SystemTool(BaseModel):
+    """One tool that is switched on. Never its instruction, its settings or its limits."""
+
+    name: str = Field(description="Its own name, such as `web_search`: what the list orders by.")
+    description: str | None = Field(
+        description="What it does, in one plain English sentence. Null when it has none.")
+
+
+class SystemSkill(BaseModel):
+    """One skill she can use: one written for her, or one she learned in a unit."""
+
+    name: str = Field(description="Unique in the answer.")
+    kind: Literal["authored", "learned"]
+    when: str | None = Field(description=(
+        "When it is used: one plain English sentence, or for a learned skill Nora's own words, in "
+        "the language she wrote them in. Null when there is none to show."))
+    learned_at: datetime | None = Field(
+        description="When she wrote a learned skill as it now reads. Null for an authored one.")
+    rests_on: int | None = Field(description=(
+        "How many times she did it and corrections she was given that a learned skill rests on. "
+        "Null for an authored one."))
+    standing: Literal["new", "holding", "weakened"] | None = Field(description=(
+        "How a learned skill has done since, counted only from what this person may see: `new` "
+        "until it was put to use, `weakened` when it failed more often than it worked. Null for "
+        "an authored one."))
+
+
+class SkillsQuery(BaseModel):
+    """`unit` adds what she learned there; without it only the authored skills are listed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    unit: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("unit")
+    @classmethod
+    def _trimmed(cls, value: str | None) -> str | None:
+        if value is not None and (value != value.strip() or "\x00" in value):
+            raise ValueError("unit must be a trimmed non-blank identifier")
+        return value
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def _unavailable(source: str, observed_at: datetime, exc: Exception) -> Read[Any]:
+    log.error("%s unavailable: %s", source, type(exc).__name__)  # the text may quote a row
+    return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
+                source=source, scope=_INSTALLATION, failed_sources=(source,), complete=False)
+
+
+def system_tools_route(
+    *, herself: Herself, clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[SystemTool]:
+    """Declare `system` `tools`: the same answer for everyone signed in."""
+
+    async def _list(_request: ReadRequest) -> Read[Page[SystemTool]]:
+        observed_at = clock()
+        try:
+            told = herself.screen()
+            items = tuple(SystemTool(name=name, description=told(words))
+                          for name, words in herself.tools.items())
+        except Exception as exc:  # noqa: BLE001 — unscreened words are never sent
+            return _unavailable(_TOOLS, observed_at, exc)
+        return Read(outcome=ReadOutcome.OK, payload=Page(items=items, order="name"),
+                    observed_at=observed_at, source=_TOOLS, scope=_INSTALLATION)
+
+    return CollectionRoute(
+        contract=ContractName.SYSTEM, collection="tools", stable_name="tools",
+        item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        description="Every tool this installation's settings switch on, whole and in one page. Not "
+        "listed: a tool that only a key switches on, and the tools of an outside tool server.",
+    )
+
+
+def system_skills_route(
+    *, herself: Herself, learned: LearnedShown, clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[SystemSkill]:
+    """Declare `system` `skills`: the authored ones for everyone signed in, and with a unit the
+    ones learned there that this person may see. One needing a tool that is off is not listed, as
+    she cannot use it, and an authored name wins over a learned one."""
+
+    async def _list(request: ReadRequest) -> Read[Page[SystemSkill]]:
+        observed_at = clock()
+        unit = request.params.unit if isinstance(request.params, SkillsQuery) else None
+        try:
+            told = herself.screen()
+            items = [
+                SystemSkill(name=skill.name, kind="authored", when=told(skill.for_people),
+                            learned_at=None, rests_on=None, standing=None)
+                for skill in herself.authored if herself.can_use(skill)]
+            if unit is None:
+                return Read(outcome=ReadOutcome.OK, observed_at=observed_at, source=_SKILLS,
+                            payload=Page(items=tuple(items), order="kind,name"),
+                            scope=_INSTALLATION)
+            if request.caller.person_id is None:
+                raise TypeError("learned skills are read by a person")
+            found = await learned(request.caller.person_id, unit)
+        except Exception as exc:  # noqa: BLE001 — fail closed
+            return _unavailable(_SKILLS, observed_at, exc)
+        if found.payload is None:
+            return replace(found, payload=None)
+        items += [
+            SystemSkill(name=skill.name, kind="learned", when=told(skill.when),
+                        learned_at=skill.learned_at, rests_on=skill.rests_on,
+                        standing=skill.standing)
+            for skill in sorted(found.payload.items, key=lambda skill: skill.name)
+            if herself.learns and herself.can_use(skill) and not herself.wrote(skill.name)
+        ]
+        page = Page(items=tuple(items), order="kind,name", complete=found.payload.complete)
+        return Read(outcome=ReadOutcome.OK, payload=page, observed_at=observed_at,
+                    source=_SKILLS, scope=_SELF)
+
+    return CollectionRoute(
+        contract=ContractName.SYSTEM, collection="skills", stable_name="skills",
+        item_type=SystemSkill, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        query_type=SkillsQuery,
+        description="The skills written for her, and with `unit` those she learned there and this "
+        "person may see, whole and in one page. A unit that is not theirs is nothing found.",
+    )
+
+
+def herself_routes(herself: Herself, learned: LearnedShown) -> tuple[CollectionRoute[Any], ...]:
+    """What the door serves of Nora herself, beside her health."""
+    return (system_tools_route(herself=herself),
+            system_skills_route(herself=herself, learned=learned))

@@ -6,6 +6,7 @@ TOOLS = {
     "music_play": NativeTool(
         4,
         tool_class="noticed",
+        for_people="Plays a song for the group.",
         outside=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -17,6 +18,7 @@ TOOLS = {
     "music_cancel": NativeTool(
         4,
         tool_class="noticed",
+        for_people="Skips a song, or turns the music off.",
         hot_on=frozenset({"voice"}),
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -27,6 +29,7 @@ TOOLS = {
     "music_update": NativeTool(
         4,
         tool_class="noticed",
+        for_people="Changes which song comes next, or how loud the music is.",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -37,6 +40,7 @@ TOOLS = {
     "music_read": NativeTool(
         4,
         tool_class="look",
+        for_people="Tells what is playing and what comes next.",
         source_tier="confirmed",
         cacheable=True,
         read_only=True,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -199,11 +199,11 @@ async def skill_deeds(
 
 async def loaded_answers(
     conn: AsyncConnection, unit: str, skill: sa.RowMapping, resting: sa.Subquery,
-    now: datetime,
+    now: datetime, admits: Callable[[sa.RowMapping], bool] = lambda deed: True,
 ) -> tuple[int, int]:
     """Support (an answer that stood a day) and contradiction (one of its tools unavailable) from
     passes that loaded the skill since it was written; a reply counts for neither, and a pass whose
-    decision rests on the skill is graded by its verdict instead."""
+    decision rests on the skill is graded by its verdict instead. Only deeds `admits` count."""
     content = skill_content(skill["content"])
     if content is None:
         return 0, 0
@@ -214,6 +214,7 @@ async def loaded_answers(
     )
     rows = await conn.execute(sa.select(
         d.graph_id, d.pass_id, d.started_by, d.outcome, d.incomplete, d["items"], o.content,
+        d.origin_room, d.lineage, d.exposure,
     ).select_from(GRAPH_DEED.join(
         NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
     )).where(
@@ -229,7 +230,8 @@ async def loaded_answers(
         call = parse_tool_call(row.content)
         arguments = call.get("arguments") if call else None
         if (call and call.get("tool") == SKILLS_TOOL and is_ok(call.get("status"))
-                and isinstance(arguments, dict) and arguments.get("skill_name") == content.name):
+                and isinstance(arguments, dict) and arguments.get("skill_name") == content.name
+                and admits(row._mapping)):
             loaded[row.graph_id] = row
     items = {item for row in loaded.values() for item in row.items}
     down_items = {key for key, raw in (await conn.execute(sa.select(o.graph_id, o.content).where(

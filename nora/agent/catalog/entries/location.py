@@ -6,6 +6,7 @@ TOOLS = {
     "route_search": NativeTool(
         16,
         tool_class="look",
+        for_people="Finds how to get from one place to another and how long it takes.",
         room_disclosed=True,
         outside=True,
         time_shiftable=True,
@@ -21,6 +22,7 @@ TOOLS = {
     "location_read": NativeTool(
         16,
         tool_class="look",
+        for_people="Sees where somebody in the room who shares their location is now.",
         as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
@@ -34,6 +36,7 @@ TOOLS = {
     "place_read": NativeTool(
         8,
         tool_class="look",
+        for_people="Looks up a public place, such as its address and opening hours.",
         room_disclosed=True,
         outside=True,
         source_tier="confirmed",
@@ -48,6 +51,7 @@ TOOLS = {
     "place_list": NativeTool(
         2,
         tool_class="look",
+        for_people="Lists the places that people here have given a name.",
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -59,6 +63,7 @@ TOOLS = {
     "location_query": NativeTool(
         16,
         tool_class="look",
+        for_people="Looks back at where somebody in the room who shares their location has been.",
         time_shiftable=True,
         source_tier="confirmed",
         cacheable=False,
@@ -72,6 +77,7 @@ TOOLS = {
     "routine_read": NativeTool(
         16,
         tool_class="look",
+        for_people="Tells where somebody who shares their location usually is at a given hour.",
         time_shiftable=True,
         source_tier="confirmed",
         cacheable=False,

@@ -39,6 +39,9 @@ class NativeTool:
     per_pass: bool = False
     # Prefer the closest available source over open web results.
     source_tier: str | None = None
+    # What the tool does, in one plain sentence for the people she serves (`system` `tools`), never
+    # shown to the model. Empty leaves the tool listed by its name alone.
+    for_people: str = field(default="", kw_only=True)
     # Do not cache results whose disclosure depends on the room or person at call time.
     cacheable: bool = False
     # Background research may look but cannot act outside the turn.

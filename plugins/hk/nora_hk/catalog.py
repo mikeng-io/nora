@@ -8,6 +8,7 @@ TOOLS = {
     "transit_read": NativeTool(
         8,
         tool_class="look",
+        for_people="Checks when the next buses leave.",
         room_disclosed=True,
         outside=True,
         time_shiftable=False,
@@ -23,6 +24,7 @@ TOOLS = {
     "weather_read": NativeTool(
         4,
         tool_class="look",
+        for_people="Reads the weather, the forecast and any warnings.",
         room_disclosed=True,
         same_from_any_room=True,
         source_tier="confirmed",
@@ -37,6 +39,7 @@ TOOLS = {
     "parking_read": NativeTool(
         4,
         tool_class="look",
+        for_people="Checks how many spaces a car park has free.",
         room_disclosed=True,
         same_from_any_room=True,
         source_tier="confirmed",
@@ -51,6 +54,7 @@ TOOLS = {
     "parking_search": NativeTool(
         6,
         tool_class="look",
+        for_people="Finds the car parks nearest to a place.",
         room_disclosed=True,
         outside=True,
         source_tier="confirmed",
