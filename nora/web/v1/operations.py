@@ -687,11 +687,9 @@ def add_operation_paths(
 
 def close_operation_kind_names(schema: Any, operations: Sequence[OperationRoute]) -> Any:
     """`schema`, every `OperationKindName` in it closed in place to `operations`' kinds."""
-    if isinstance(schema, dict):
-        if schema.pop(_KIND_MARK, None):
-            schema["enum"] = sorted(
-                f"{route.contract.value}.{spec.kind}" for route in operations
-                for spec in route.kinds)
+    if isinstance(schema, dict) and schema.pop(_KIND_MARK, None):
+        schema["enum"] = sorted(
+            f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds)
     parts = schema.values() if isinstance(schema, dict) else schema
     if isinstance(schema, (dict, list)):
         for part in parts:
