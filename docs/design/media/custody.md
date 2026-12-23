@@ -132,9 +132,10 @@ downloaded in the portal, with its name, who sent it and when.
 - **It goes with its message.** A message that was removed, forgotten or expired, or a file
   revoked in the unit, has no file.
 - **What its sender meant to vanish is not among them**: the files of a message with a timer, or
-  of one that opens a single time, are neither listed nor sent, though the record holds them. The
-  message's own envelope says so. WhatsApp's from before its bridge passed this on do not, and
-  Telegram's never carry such a mark: their files stay listed.
+  of one that opens a single time, are not listed, nor sent from a shared room, though the record
+  holds them. The message's own envelope says so. WhatsApp's from before its bridge passed this on
+  do not, and Telegram's never carry such a mark: their files stay listed. The holder of a direct
+  room may still open such a file from the message itself.
 - **One its sender took off by editing the message is gone.** Only Discord lets an edit take a
   file away: there the newest edit's files are compared with the original's, and where the two
   cannot settle which were kept, none of them is shown and the list says it is not complete. An
