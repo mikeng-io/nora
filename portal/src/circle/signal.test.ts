@@ -1,9 +1,11 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { LngLat, MapEvent, MapPlace, Person } from "../api/proposed";
 import { known, knownTogether, weekOf, type Part } from "./data";
 import { placeAt, type Heard, type Staying, type Track } from "./movement";
-import { allPlaced, lostSince, placed, signal, whereAt, whereNow } from "./signal";
+import { DAYS } from "../api/queries";
+import { allPlaced, daysAgain, lostSince, placed, signal, whereAt, whereNow } from "./signal";
 import { legName, spanOf, told, whereabouts } from "./words";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
@@ -42,6 +44,7 @@ const heard = (s: number, more: Partial<Heard> = {}) => { const newest = one(s, 
 const nobody: Track = { person: person("p"), legs: [] };
 
 beforeEach(() => { clock.ms = NOW; heard(2990); });
+afterEach(() => void vi.useRealTimers());
 
 test("where someone is now and since when is told from their newest position, whatever the record of the day says", () => {
   const places = weekOf({ ...NONE, places: [kept("pier", [0.02, 0])] }, null);
@@ -182,16 +185,37 @@ test("a day that was read stays that day's once the next has begun", () => {
   expect([read.tracks(0).length, read.tracks(-1).length]).toEqual([0, 3]);
 });
 
+/** Who is together today, as far as when: each with the stay they are in now and where, and the stays that the record has of them. */
+const together = (people: Record<string, { now: Staying; at?: LngLat; had: [place: "home" | "away", from: number, to: number][] }>, met: Schemas["TimeTogether"][]) => weekOf(
+  { ...NONE, days: [{ ...recorded(), stays: Object.entries(people).flatMap(([id, { had }]) => had.map(([place, from, to]) => stay(id, place, from, to, place === "home" ? line[0] : line[1]))), trips: [], together: met }] },
+  Object.entries(people).map(([id, { now, at = line[0]! }]) => ({ person: person(id), newest: one(2990, { stay: now, place: at }) })),
+).day(0).together.map((g) => [g.people.map((p) => p.id).join(""), g.on, g.to]);
+const HOME = { since: at(0), place: "home", name: "home" };
+
 test("people are together until now where all of them are still in the stay that their record ends on", () => {
-  const HOME = { since: at(0), place: "home", name: "home" };
-  const now = (stays: Record<string, Staying>, ends: Record<string, number>, together: Schemas["TimeTogether"][]) => weekOf(
-    { ...NONE, days: [{ ...recorded(), stays: Object.entries(ends).map(([id, end]) => stay(id, "home", 0, end)), trips: [], together }] },
-    Object.entries(stays).map(([id, stay]) => ({ person: person(id), newest: one(2990, { stay }) })),
-  ).day(0).together.map((g) => [g.people.map((p) => p.id).join(""), g.on, g.to]);
-  expect(now({ p: HOME, o: HOME }, { p: 1200, o: 1800 }, [met(["p", "o"], 0, 1200)])).toEqual([["po", true, Infinity]]);
-  expect(now({ p: HOME, o: null }, { p: 1200, o: 1800 }, [met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)]]);
+  const [p, o]: ["home", number, number][][] = [[["home", 0, 1200]], [["home", 0, 1800]]];
+  expect(together({ p: { now: HOME, had: p! }, o: { now: HOME, had: o! } }, [met(["p", "o"], 0, 1200)])).toEqual([["po", true, Infinity]]);
+  expect(together({ p: { now: HOME, had: p! }, o: { now: null, had: o! } }, [met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)]]);
   // Somebody else came after twenty minutes: the two alone ended then, and the three go on.
-  expect(now({ p: HOME, o: HOME, r: { ...HOME, since: at(1200) } }, { p: 2400, o: 2400, r: 2400 }, [met(["p", "o", "r"], 1200, 2400), met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)], ["por", true, Infinity]]);
+  const long: ["home", number, number][] = [["home", 0, 2400]];
+  expect(together({ p: { now: HOME, had: long }, o: { now: HOME, had: long }, r: { now: { ...HOME, since: at(1200) }, had: [["home", 1200, 2400]] } }, [met(["p", "o", "r"], 1200, 2400), met(["p", "o"], 0, 1200)])).toEqual([["po", false, at(1200)], ["por", true, Infinity]]);
+});
+
+test("a meeting that is over stays over, whatever stays its people are in now and however little the record has of them", () => {
+  const cafe: ["home", number, number][] = [["home", 0, 1200]], over = [["po", false, at(1200)]], then = [met(["p", "o"], 0, 1200)], later = (name: string) => ({ since: at(2000), place: name, name });
+  // Each has gone somewhere else, of which the record has nothing yet.
+  expect(together({ p: { now: later("away"), at: line[1], had: cafe }, o: { now: later("gym"), at: [0.02, 0], had: cafe } }, then)).toEqual(over);
+  // One has gone, or has gone and come back, and the other stays, whether or not the record goes on for them.
+  for (const end of [1200, 2400]) for (const [name, at] of [["away", line[1]!], ["home", line[0]!]] as const) {
+    expect(together({ p: { now: HOME, had: [["home", 0, end]] }, o: { now: later(name), at, had: cafe } }, then)).toEqual(over);
+  }
+  // Both have gone on to one place: that is another meeting, told once the record has it.
+  const both = (more: ["away", number, number][]) => ({ now: later("away"), at: line[1]!, had: [...cafe, ...more] });
+  expect(together({ p: both([]), o: both([]) }, then)).toEqual(over);
+  expect(together({ p: both([["away", 2000, 2400]]), o: both([["away", 2000, 2600]]) }, [met(["p", "o"], 2000, 2400), ...then])).toEqual([...over, ["po", true, Infinity]]);
+  // Nor does one go on that the record of stays, which may not have been read, does not bear out, or whose people now stand at two places.
+  expect(together({ p: { now: HOME, had: [] }, o: { now: HOME, had: [] } }, then)).toEqual(over);
+  expect(together({ p: { now: HOME, had: cafe }, o: { now: HOME, at: line[1], had: [["away", 0, 1200]] } }, then)).toEqual(over);
 });
 
 test("a stay is not said to go on once somebody in it cannot be told of", () => {
@@ -212,4 +236,36 @@ test("people were together only as far as each one's positions reach", () => {
   last({ p: 1200, o: 900 });
   expect(seen()).toEqual([["po", at(900)]]);
   expect(knownTogether({ together: [{ ...together[0]!, from: at(-86_400), to: at(-80_000) }] })[0]!.people).toHaveLength(3);
+});
+
+test("changes that come faster than a day is read keep no read from ending, are read once a minute, and the last is not lost", async () => {
+  vi.useFakeTimers();
+  onlineManager.setOnline(true);
+  const client = new QueryClient(), today = [...DAYS, "2026-12-20"], again = daysAgain(client);
+  let [changed, begun, ended, cancelled] = [0, 0, 0, 0];
+  const LONG = 5_000;
+  const read = new QueryObserver(client, { queryKey: [...today, "stays"], staleTime: Infinity, queryFn: async ({ signal }) => { const had = changed; begun++; signal.addEventListener("abort", () => cancelled++); await new Promise((r) => setTimeout(r, LONG)); ended++; return had; } });
+  const off = read.subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect([begun, ended]).toEqual([1, 1]);
+  for (let i = 0; i < 20; i++) { changed++; again.read(today); await vi.advanceTimersByTimeAsync(1_000); }
+  expect([begun, ended, client.getQueryData([...today, "stays"])]).toEqual([2, 2, 1]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([begun, ended, client.getQueryData([...today, "stays"])]).toEqual([3, 3, 20]);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(begun).toBe(3);
+  // One that comes during the read that a page began by itself is read after it.
+  void client.refetchQueries({ queryKey: today });
+  changed++;
+  again.read(today);
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect([begun, ended]).toEqual([4, 4]);
+  changed++;
+  await vi.advanceTimersByTimeAsync(60_000 + LONG);
+  expect([begun, client.getQueryData([...today, "stays"])]).toEqual([5, 22]);
+  again.read(today);
+  again.end();
+  off();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect([begun, cancelled]).toEqual([5, 0]);
 });

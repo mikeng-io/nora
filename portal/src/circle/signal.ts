@@ -1,6 +1,6 @@
 // Where people are comes from the read of positions and nothing else. The record of a day says how it went,
 // and it is only followed up to what this read supports: past it, someone was last seen and is nowhere.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Schemas } from "../api/client";
 import type { LngLat, Person } from "../api/proposed";
@@ -83,15 +83,37 @@ export function useSignalRead() {
  */
 function useDaysAgain(data: Schemas["positions.list"] | undefined) {
   const client = useQueryClient(), was = useRef<[string, string] | null>(null);
+  const again = useMemo(() => daysAgain(client), [client]);
+  useEffect(() => again.end, [again]);
   useEffect(() => {
     if (!data) return;
     const items = (data.payload?.items ?? []).filter((p) => p.sharing === "sharing");
     const now: [string, string] = [items.map((p) => p.person.id).sort().join(), items.map((p) => p.position?.taken_at).join()];
     const [who, when] = was.current ?? now;
     was.current = now;
-    if (who !== now[0]) void client.invalidateQueries({ queryKey: DAYS });
-    else if (when !== now[1]) void client.invalidateQueries({ queryKey: [...DAYS, dateOf(0)] });
-  }, [data, client]);
+    if (who !== now[0]) again.read(DAYS);
+    else if (when !== now[1]) again.read([...DAYS, dateOf(0)]);
+  }, [data, again]);
+}
+
+/** Every line of the day comes with each read, and the record runs an hour behind anyway. */
+const GAP = 60_000;
+/** Reads days again: at once, and then no more than once in a while. What changes meanwhile waits for the next time and is never let go of. */
+export function daysAgain(client: QueryClient) {
+  let last = -Infinity, owed: string[] | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => { timer ??= setTimeout(go, Math.max(0, last + GAP / pace() - Date.now())); };
+  const go = () => {
+    const queryKey = owed!;
+    [timer, last] = [undefined, Date.now()];
+    // A read that is going on would be cancelled by another, and may have been answered before the change: it is left to end, and made once more later.
+    if (client.isFetching({ queryKey, type: "active" })) return soon();
+    owed = null;
+    void client.invalidateQueries({ queryKey });
+  };
+  return {
+    read(queryKey: string[]) { owed = owed === DAYS ? DAYS : queryKey; soon(); },
+    end() { clearTimeout(timer); timer = undefined; },
+  };
 }
 
 /** Whether too long has passed since a read answered, for whatever reason: with no network it fails without an error. */

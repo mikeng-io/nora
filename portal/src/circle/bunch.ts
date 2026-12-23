@@ -1,9 +1,6 @@
 import { store } from "../shell/store";
-import { knownTogether, type Day } from "./data";
+import { knownTogether, NEAR, type Day } from "./data";
 import { metres, type Live } from "./movement";
-
-/** Further apart than this, people recorded as together are drawn on their own. */
-const NEAR = 150;
 
 /**
  * Those who are together at the moment shown: recorded so, and drawn in one place. Being near each other is

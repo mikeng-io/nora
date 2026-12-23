@@ -49,6 +49,8 @@ const PARTS = { places: "whole", coming: "whole", failed: [] } satisfies Pick<We
 const NO_DAY: Day = { part: "waits", tracks: [], together: [] };
 /** How far from its point a place still goes, in metres, where it does not say so itself. */
 const REACH = 75;
+/** Further apart than this, in metres, nobody is at one place with another. */
+export const NEAR = 150;
 
 /**
  * Today with where somebody is now. The record ends at the last position it took in, so the stay that the newest
@@ -90,10 +92,14 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     if (now?.date !== date) {
       const tracks = sharers.map(({ person, newest }) => untilNow(read.tracks.find((tr) => tr.person.id === person.id) ?? { person, legs: [] }, newest));
       const there = new Map(tracks.flatMap((tr) => { const l = tr.legs.at(-1); return l?.on ? [[tr.person.id, l]] : []; }));
-      /** Up to when the record has somebody in the stay that goes on. */
-      const recorded = (id: string) => read.tracks.find((tr) => tr.person.id === id)?.legs.findLast((l) => l.kind === "stay" && l.from >= (there.get(id)?.from ?? Infinity))?.to ?? 0;
-      // It goes on if nothing but the end of the record ended it, such as somebody else who came.
-      const together = read.together.map((g) => (g.people.every((p) => there.has(p.id)) && g.to >= Math.min(...g.people.map((p) => recorded(p.id))) ? { ...g, to: Infinity, on: true } : g));
+      /** Up to when the record has somebody in the stay that they are in now. */
+      const recorded = (id: string, { from }: Leg) => read.tracks.find((tr) => tr.person.id === id)?.legs.findLast((l) => l.kind === "stay" && l.to > from)?.to ?? Infinity;
+      // They still are if the meeting reaches into the stay that each of them is in now, all at one place, and only the end of the record ended it, not somebody else who came.
+      const still = ({ people, to }: Met) => {
+        const legs = people.flatMap((p) => there.get(p.id) ?? []);
+        return legs.length === people.length && legs.every((l) => to > l.from && metres(l.at!, legs[0]!.at!) < NEAR) && to >= Math.min(...legs.map((l, i) => recorded(people[i]!.id, l)));
+      };
+      const together = read.together.map((g) => (still(g) ? { ...g, to: Infinity, on: true } : g));
       now = { date, day: { ...read, tracks, together } };
     }
     return now.day;

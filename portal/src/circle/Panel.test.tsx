@@ -494,15 +494,19 @@ test("today is read again once somebody is heard anew, a day gone by only when s
   await says("At Harbour Lane");
   await settled();
   const { asked } = byDate(page);
-  const read = async () => { await act(async () => new Promise((r) => setTimeout(r, 100))); return asked.splice(0).map((a) => (a.go(), a.date)).sort(); };
+  const read = async (many: number) => {
+    await act(async () => new Promise((r) => setTimeout(r, 100)));
+    await vi.waitFor(() => act(async () => expect(asked).toHaveLength(many)), 5_000);
+    return asked.splice(0).map((a) => (a.go(), a.date)).sort();
+  };
   const [yesterday, today] = [-1, 0].map((d) => Array(3).fill(page.moment.dateOf(d)));
   await positions(() => {});
-  expect(await read()).toEqual([]);
+  expect(await read(0)).toEqual([]);
   await positions((now) => { now.items[0]!.position!.taken_at = new Date().toISOString(); });
-  expect(await read()).toEqual(today);
+  expect(await read(3)).toEqual(today);
   await settled();
   await positions((now) => { Object.assign(now.items.find((p) => p.person.id === people.mei.id)!, { sharing: "not_sharing", position: null, place: null, since: null }); });
-  expect(await read()).toEqual([...yesterday!, ...today!]);
+  expect(await read(6)).toEqual([...yesterday!, ...today!]);
 });
 
 test("a day with nothing in it is told from one that cannot be read, and what has no name is not given one", async () => {
