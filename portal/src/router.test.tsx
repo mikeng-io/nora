@@ -86,6 +86,18 @@ test("the side of You that is open is in its address, and one that does not exis
   await vi.waitFor(() => act(async () => expect(at()).toEqual(["?view=control", "Yours to control"])));
 });
 
+test("the row about signing out leads to where one can", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  await act(async () => void (await router.navigate({ to: "/settings" })));
+  const row = () => [...box.querySelectorAll<HTMLElement>(".row1")].find((r) => r.textContent!.startsWith("Signing out"))?.querySelector("a");
+  await vi.waitFor(() => act(async () => expect(row()).toBeTruthy()), SLOW);
+  await act(async () => row()!.click());
+  await vi.waitFor(() => act(async () => {
+    const leave = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign out");
+    expect([router.state.location.searchStr, !!leave && !leave.closest("[hidden]")]).toEqual(["?view=control", true]);
+  }), SLOW);
+}, 60_000);
+
 // Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
 test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
