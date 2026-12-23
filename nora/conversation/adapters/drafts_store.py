@@ -3,7 +3,7 @@ draft and a send that race are settled by the row itself, and its notice commits
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.conversation.domain.drafts import (
+    KEPT_FOR,
     SEND_LOST_AFTER,
     SENDS_WITHIN,
     WAITS_FOR,
@@ -19,12 +20,25 @@ from nora.conversation.domain.drafts import (
     DraftRoom,
     NewDraft,
     StoredState,
+    same_words,
 )
 from nora.domain.changes import draft_change
 from nora.infra.sql.changes import publish
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_drafts import DRAFTS
 
 _D = DRAFTS.c
+
+
+def _stands() -> sa.ColumnElement[bool]:
+    """A waiting draft rests on the message that asked for it: without that, it is not there."""
+    # A message without a graph id is in no unit's memory, so nobody can ask to forget it there.
+    readable = sa.or_(MESSAGES.c.graph_id.is_(None), visible_to_reads(MESSAGES))
+    return sa.or_(
+        _D.state != "waiting", _D.message_id.is_(None),
+        sa.exists().where(MESSAGES.c.id == _D.message_id, visible_message_parent(), readable))
 
 
 def _draft(row: Any) -> Draft:
@@ -56,13 +70,13 @@ class SqlDrafts:
 
     async def _one(self, *where: sa.ColumnElement[bool]) -> Draft | None:
         async with self._engine.connect() as conn:
-            row = (await conn.execute(sa.select(DRAFTS).where(*where))).first()
+            row = (await conn.execute(sa.select(DRAFTS).where(*where, _stands()))).first()
         return None if row is None else _draft(row)
 
     async def page(
         self, askers: frozenset[str], *, before: tuple[datetime, UUID] | None, limit: int,
     ) -> tuple[Draft, ...]:
-        query = sa.select(DRAFTS).where(_D.asker.in_(sorted(askers)))
+        query = sa.select(DRAFTS).where(_D.asker.in_(sorted(askers)), _stands())
         if before is not None:
             query = query.where(sa.tuple_(_D.made_at, _D.id) < sa.tuple_(
                 sa.literal(before[0], _D.made_at.type), sa.literal(before[1], _D.id.type)))
@@ -77,16 +91,21 @@ class SqlDrafts:
         return await self._one(_D.asker.in_(sorted(askers)), _D.approval_id == approval_id)
 
     async def add(self, new: NewDraft, *, now: datetime) -> Draft:
-        """Store a draft. It replaces the one still waiting that the same person asked for in
-        the same place for the same room."""
+        """Store a draft. It replaces the one still waiting that the same person asked for the
+        same room, wherever they asked; made at once, they take turns and the last one waits."""
         room = {
             "asker": new.asker, "source_platform": new.source.platform,
             "source_conversation_id": new.source.conversation_id,
             "platform": new.room.platform, "conversation_id": new.room.conversation_id}
         async with self._engine.begin() as conn:
-            await _change(conn, _D.state == "waiting",
-                          *(_D[name] == value for name, value in room.items()),
-                          state="lapsed", reason="replaced", settled_at=now)
+            await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(
+                f"draft:{new.asker}:{new.room.platform}:{new.room.conversation_id}", 0))))
+            before = (_D.state == "waiting", _D.asker == new.asker,
+                      _D.platform == new.room.platform,
+                      _D.conversation_id == new.room.conversation_id)
+            await _change(conn, *before, _D.open_until <= now,
+                          state="lapsed", reason="expired", settled_at=now)
+            await _change(conn, *before, state="lapsed", reason="replaced", settled_at=now)
             row = (await conn.execute(sa.insert(DRAFTS).values(
                 id=uuid4(), said_as=new.said_as, body=new.text, message_id=new.message, made_at=now,
                 open_until=now + WAITS_FOR, **room).returning(DRAFTS))).one()
@@ -99,13 +118,46 @@ class SqlDrafts:
         async with self._engine.begin() as conn:
             taken = await _change(
                 conn, _D.id == draft_id, _D.asker.in_(sorted(askers)), _D.state == "waiting",
-                _D.open_until > now, state="approved", approval_id=approval_id, approved_at=now)
+                _D.open_until > now, _stands(),
+                state="approved", approval_id=approval_id, approved_at=now)
         return taken[0] if taken else None
 
-    async def owed(self, *, now: datetime, limit: int) -> tuple[Draft, ...]:
+    async def said(
+        self, askers: frozenset[str], platform: str, conversation_id: str, text: str, *,
+        now: datetime | None = None,
+    ) -> None:
+        """`text` went to a room for one of `askers` another way. Their draft of the same words
+        that has not left ends with it, so that they are not said twice."""
+        now = now or datetime.now(UTC)
+        here = (_D.asker.in_(sorted(askers)), _D.platform == platform,
+                _D.conversation_id == conversation_id)
+        async with self._engine.begin() as conn:
+            open_ = (await conn.execute(sa.select(_D.id, _D.body).where(
+                *here, _D.state.in_(("waiting", "approved"))).with_for_update())).all()
+            these = _D.id.in_([row.id for row in open_ if same_words(row.body, text)])
+            await _change(conn, these, _D.state == "waiting",
+                          state="lapsed", reason="said", settled_at=now)
+            await _change(conn, these, _D.state == "approved",
+                          state="sent", claimed_at=now, settled_at=now)
+
+    async def prune_all(self, *, now: datetime | None = None) -> int:
+        """Remove the drafts that ended longer than `KEPT_FOR` ago."""
+        ended = sa.func.coalesce(_D.settled_at, _D.claimed_at, _D.approved_at, _D.open_until)
+        return await self._remove(ended <= (now or datetime.now(UTC)) - KEPT_FOR)
+
+    async def _remove(self, *where: sa.ColumnElement[bool]) -> int:
+        async with self._engine.begin() as conn:
+            askers = list(await conn.scalars(
+                sa.delete(DRAFTS).where(*where).returning(_D.asker)))
+            for asker in sorted(set(askers)):
+                await publish(conn, draft_change(asker))
+        return len(askers)
+
+    async def owed(self, *, now: datetime) -> tuple[Draft, ...]:
         """The approved drafts to say, oldest first, once those that waited too long are ended:
-        one never claimed was not said, one claimed and never settled may have been. Ending one
-        tells its asker, as any change does."""
+        one never claimed was not said, one claimed and never settled may have been. One whose
+        asking is forgotten is removed. Each tells its asker, as any change does."""
+        await self._remove(_D.state == "waiting", ~_stands())
         async with self._engine.begin() as conn:
             await _change(conn, _D.state == "waiting", _D.open_until <= now,
                           state="lapsed", reason="expired", settled_at=now)
@@ -115,7 +167,7 @@ class SqlDrafts:
                           state="uncertain", settled_at=now)
             rows = (await conn.execute(
                 sa.select(DRAFTS).where(_D.state == "approved")
-                .order_by(_D.approved_at, _D.id).limit(limit))).all()
+                .order_by(_D.approved_at, _D.id))).all()
         return tuple(map(_draft, rows))
 
     async def claim(self, draft_id: UUID, *, now: datetime) -> bool:

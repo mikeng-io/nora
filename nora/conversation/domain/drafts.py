@@ -16,12 +16,15 @@ WAITS_FOR = timedelta(hours=24)
 SENDS_WITHIN = timedelta(minutes=10)
 #: After this long a send that never said how it ended is taken as uncertain.
 SEND_LOST_AFTER = timedelta(minutes=5)
+#: How long an ended draft stays to be read.
+KEPT_FOR = timedelta(days=30)
 
 #: `approved` is being sent; `uncertain` may have been said, and is never sent again.
 DraftState = Literal["waiting", "approved", "sent", "lapsed", "refused", "uncertain"]
-#: Why a draft lapsed (`expired`, `replaced` by a newer one) or was refused, with nothing sent:
-#: the asker may not speak there, a guard found words Nora may not say, or no room was reached.
-DraftReason = Literal["expired", "replaced", "not_allowed", "guard", "unreachable"]
+#: Why a draft lapsed (`expired`, `replaced` by a newer one, or its words were `said` there
+#: another way) or was refused, with nothing sent: the asker may not speak there, a guard found
+#: words Nora may not say, or no room was reached.
+DraftReason = Literal["expired", "replaced", "said", "not_allowed", "guard", "unreachable"]
 StoredState = Literal["waiting", "approved", "sending", "sent", "lapsed", "refused", "uncertain"]
 
 
@@ -64,8 +67,13 @@ class Draft:
     approved_at: datetime | None = None
     claimed_at: datetime | None = None
     settled_at: datetime | None = None
-    #: The asker's portal line it was asked for in.
+    #: The asker's message it was asked for in; one that is forgotten takes a waiting draft along.
     message: int | None = None
+
+
+def same_words(one: str, other: str) -> bool:
+    """Whether two texts say the same, apart from how they are spaced."""
+    return one.split() == other.split()
 
 
 def standing(draft: Draft, now: datetime) -> tuple[DraftState, DraftReason | None]:

@@ -17,7 +17,7 @@ DRAFTS = sa.Table(
     # Where it was asked, and the room it is for, each by platform and primary conversation id.
     sa.Column("source_platform", sa.Text, nullable=False),
     sa.Column("source_conversation_id", sa.Text, nullable=False),
-    # The portal line it was asked for in; empty where it was asked elsewhere.
+    # The asker's message it was asked for in; empty where none was recorded.
     sa.Column("message_id", sa.BigInteger),
     sa.Column("platform", sa.Text, nullable=False),
     sa.Column("conversation_id", sa.Text, nullable=False),
@@ -35,7 +35,7 @@ DRAFTS = sa.Table(
     sa.CheckConstraint("open_until > made_at", name="ck_drafts_open"),
     sa.CheckConstraint(
         "(state IN ('waiting', 'approved', 'sending', 'sent', 'uncertain') AND reason IS NULL) "
-        "OR (state = 'lapsed' AND reason IN ('expired', 'replaced')) "
+        "OR (state = 'lapsed' AND reason IN ('expired', 'replaced', 'said')) "
         "OR (state = 'refused' AND reason IN ('not_allowed', 'guard', 'unreachable'))",
         name="ck_drafts_state",
     ),
@@ -52,6 +52,9 @@ IDX_DRAFTS_ASKER = sa.Index(
 UQ_DRAFTS_APPROVAL = sa.Index(
     "uq_drafts_approval", DRAFTS.c.asker, DRAFTS.c.approval_id, unique=True,
     postgresql_where=DRAFTS.c.approval_id.isnot(None))
+UQ_DRAFTS_WAITING = sa.Index(
+    "uq_drafts_waiting", DRAFTS.c.asker, DRAFTS.c.platform, DRAFTS.c.conversation_id, unique=True,
+    postgresql_where=DRAFTS.c.state == "waiting")
 IDX_DRAFTS_OWED = sa.Index(
     "idx_drafts_owed", DRAFTS.c.approved_at,
     postgresql_where=DRAFTS.c.state.in_(("approved", "sending")))

@@ -27,30 +27,40 @@ export async function own(): Promise<Read<Me>> {
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name }, operator: sampled } };
 }
+
+/** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */
+const WATCHED = { retryOnMount: false } as const;
+/** A day that is looked at is read again now and then: today goes on, and an older one may be worked out anew. */
+const DAY = { ...WATCHED, refetchInterval: 5 * 60_000 } as const;
 
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
   people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
+  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => proposal(proposed.person(id)) }),
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
-  positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
+  positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")), ...WATCHED }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
-  documentSearch: (query: string) =>
-    queryOptions({
-      queryKey: ["documents", "search", query],
-      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+  /** Those that were put away, which no other list holds. */
+  archived: queryOptions({ queryKey: ["documents", "list", "archived"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { state: "archived", ...(cursor && { cursor }) } } }))) }),
+  documentSearch: (words: string, state: "active" | "archived") =>
+    infiniteQueryOptions({
+      queryKey: ["documents", "search", state, words],
+      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor, limit: 25, state } })),
+      initialPageParam: null as string | null,
+      getNextPageParam: (last) => last.payload?.next_cursor ?? null,
     }),
   document: (id: string) =>
     queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),
   revisions: (id: string) =>
     queryOptions({
       queryKey: ["documents", id, "revisions"],
-      queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id } } })),
+      queryFn: () => every((cursor) => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id }, query: cursor ? { cursor } : {} } }))),
     }),
   revision: (id: string, n: number) =>
     queryOptions({
@@ -59,8 +69,15 @@ export const q = {
     }),
 
   /** How those the viewer may see chose to be drawn. */
-  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
-  week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
+  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()) }),
+  /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
+  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: () => proposal(proposed.mapPlaces()), ...WATCHED }),
+  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
+  stays: (date: string) => queryOptions({ queryKey: ["map", "stays", date], queryFn: () => proposal(proposed.stays(date)), ...DAY }),
+  trips: (date: string) => queryOptions({ queryKey: ["map", "trips", date], queryFn: () => proposal(proposed.trips(date)), ...DAY }),
+  together: (date: string) => queryOptions({ queryKey: ["map", "together", date], queryFn: () => proposal(proposed.together(date)), ...DAY }),
+  rail: queryOptions({ queryKey: ["map", "rail"], queryFn: () => proposal(proposed.rail()), staleTime: Infinity, ...WATCHED }),
+  guess: queryOptions({ queryKey: ["map", "guess"], queryFn: () => proposal(proposed.guess()), ...WATCHED }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
   /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
@@ -77,12 +94,12 @@ export const q = {
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
-  nora: queryOptions({ queryKey: ["nora"], queryFn: () => proposal(proposed.nora()) }),
-  doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
   skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
   lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
-  files: queryOptions({ queryKey: ["files"], queryFn: () => proposal(proposed.files()) }),
+  /** What Nora made and sent, newest first. */
+  files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
+  file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
@@ -98,5 +115,7 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   }),
+  /** What was given to somebody and taken back within a place, newest first. */
+  managedChanges: (within: string, person: string) => queryOptions({ queryKey: ["managed", "changes", within, person], queryFn: () => proposal(proposed.managedChanges(within, person)) }),
   managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
 };

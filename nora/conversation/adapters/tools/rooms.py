@@ -53,7 +53,7 @@ from nora.domain.observations import (
 from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import PointerKind, ReadingRoom, remember_internal
+from nora.memory import PointerKind, ReadingRoom, remember_internal, remember_kept_here
 
 log = logging.getLogger("nora.tools")
 
@@ -476,6 +476,8 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
             marker = read.origin_marker(row)
             if marker or not may_disclose(row.exposure, location):
                 remember_internal(summary)
+            elif (direct := read.from_direct_room(row)) or row.exposure != "external":
+                remember_kept_here(summary, location=not direct)
             summary = f"{summary} ({marker}. Do not share)" if marker else summary
             return {**result, "part": part, "summary": summary}
     if profile.status == "ok":  # nothing cited is shown, so nothing is found

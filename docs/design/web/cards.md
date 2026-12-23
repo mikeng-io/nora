@@ -107,20 +107,34 @@ chose it.
 When someone asks Nora to tell a room something, she can show the words first. A
 draft is the exact text and the room it is for. Only the person who asked reads it.
 One asked for in the portal names the line that asked, so it is shown in its place.
+They see which room it is for, by name and network; a room without a name gets none.
 
 - Approving it is that person's instruction to send those words. The fire path
   delivers them unchanged, as a [relay](../identity/rooms.md#addressing-and-relay)
   attributed to the asker, after the guards run against the room as it then is.
 - No model runs between the approval and the send, so what was approved is what is
   said. Any change makes a new draft, and the one it replaces can no longer be
-  approved.
+  approved. One person has at most one draft waiting for a room, wherever they asked.
+- What Nora read to write the words is known only to the pass that wrote them. So
+  when the draft is made, the words are held against every row that pass read, by
+  what the room they go to may hear: nothing internal, nothing from a direct room,
+  and nothing of a location where the room has none. What the asker wrote in the
+  message that asked is theirs to pass on. Before they leave only what
+  the words show by themselves is asked again: doctrine, identifiers and the room.
+- Saying the same words there another way, as when the asker tells Nora in chat to
+  send them, ends the draft.
 - An approval is used once and lapses with its draft. A draft lapses when it was not
   approved in time. An approved one that could not leave soon after is reported as not
   sent: words are never said long after they were meant.
 - The asker's right to speak in the room is asked when they approve and again before
   the words leave.
-- A refusal by a guard is reported to the asker, never worked around. A send whose
-  outcome is not known is reported as that, and is not tried again.
+- A refusal by a guard is reported to the asker, never worked around. Once a send has
+  begun, only proof that nothing left makes it a refusal. Any other end is reported as
+  not known, and is not tried again.
+- A draft rests on the message that asked for it. Forgetting that message removes a
+  draft that still waits. One that has ended is kept for 30 days.
+- The card shows the words as the room hears them, with the asker's name, and what
+  became of them. One that may have arrived is never offered again.
 
 ## Why this shape
 

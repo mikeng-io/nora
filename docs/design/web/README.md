@@ -41,15 +41,23 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
-| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
+| **You** | your page in two views. The first is what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay). The second is yours to control: where she knows you, which is your accounts; how you get in, which is your signed-in devices, your passkeys and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
-to them are already in people's chats. The privacy and terms pages are fixed text that anyone
+to them are already in people's chats. Nora's links name a document by its
+[handle](../documents/lifecycle.md#links-and-reads); the page goes on to the one address every list
+uses, so what a reader ticks is kept once.
+
+**A file has a page of its own** in the frame: its name, what it is, how old it is, and a way to keep
+it. A picture, a sound and a film are shown there. What a browser could run is only ever given as a
+download, a PDF among it, because one may hold a script. One that expired, was taken away or is not for this person says so in the same words.
+
+The privacy and terms pages are fixed text that anyone
 can read without signing in.
 
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
@@ -73,9 +81,11 @@ among others: it has no route of its own, and a screen puts together what it rea
   under the member or subject authority, inside one unit.
 - **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
   answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
-  What cannot be read can be asked for again.
+  What cannot be read can be asked for again. A part that Nora has no route for is no fault: the
+  page says in one quiet line that it cannot be shown yet, and offers nothing.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
-  it once, and it ends in one of the closed outcomes.
+  it once, and it ends in one of the closed outcomes. Tried again after no answer it is the same
+  operation, and once it has ended the page reads again what it changed.
 - **Live, without a second read path.** An open portal is sent
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.
@@ -109,11 +119,15 @@ in: the portal translates nobody.
 
 ## What stays on the device
 
-The device keeps the app itself, what the person has typed but not sent, what they
-ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+The device keeps the app itself, what the person has typed but not sent, with
+which record it is about and which words of hers it answers but never what either says, what they
+ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
+is open beside the page, which line of hers they last looked at, by its id alone, and who was
+signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. One she would not take stays with its
+shown nor sent while anyone else is signed in. One that never left the device can be
+taken back; one that got no answer cannot, because she may have it. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 
@@ -122,7 +136,7 @@ that is open, never after a person, a room or a thread. A document alone is call
 because a saved print takes its name from there. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
-How the portal looks on that device is the device's and nobody's: its language, light or dark,
+**Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
 stays when they sign out.
 

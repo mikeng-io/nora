@@ -353,6 +353,8 @@ class App:
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
         if deps.drafts is not None and not self.driven:
             deps.background.spawn(deps.drafts.send_forever())
+            deps.background.spawn(runtime.prune_loop(
+                deps.drafts, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
 
     def _start_bridge(self) -> None:
         """Work on messages, its inspection and the record of whether it goes on: a task each."""

@@ -104,10 +104,10 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
         "reminders", "events", "proactive_screen", "room_event_shown",
         "participation_trigger", "relevance_gate",
     }
-    assert added | {"access", "managed_services", "managed_session"} <= fields
+    assert added | {"drafts", "access", "managed_services", "managed_session"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 74
+    assert len(fields) == 75
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests

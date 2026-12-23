@@ -27,6 +27,7 @@ from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
 from nora.conversation.domain.drafts import Draft as Draft
 from nora.conversation.domain.drafts import DraftReason as DraftReason
+from nora.conversation.domain.drafts import DraftRoom as DraftRoom
 from nora.conversation.domain.drafts import Drafts as Drafts
 from nora.conversation.domain.drafts import StoredState as StoredState
 from nora.conversation.domain.picks import Picks as Picks

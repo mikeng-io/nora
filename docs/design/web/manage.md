@@ -6,6 +6,7 @@ owns:
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/identity/administration.md, rel: uses}
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
@@ -64,6 +65,7 @@ statements.
 | part | shows |
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
+| **changes** | what was given and taken back in a place, newest first, and by whom where that is recorded |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 
 ## What can be changed
@@ -100,9 +102,17 @@ statements.
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.
 
-A new person and a new room are registered by asking Nora in a room, and the page says how. She
-keeps an account nobody registered as a [count, never a list](../identity/identity.md), and
-nothing at all of a room she was not given.
+- After every answer the page reads again what stands, whatever the answer was. While something is
+  not in force yet it goes on asking, until it is.
+- Where Nora refuses, the page says why: somebody else was first, nobody else could choose who looks
+  after it, or a proof that is missing. What she has begun and finishes by herself is not sent again.
+- Nobody gives themselves a management action, not even one they gave up a moment ago.
+- While nothing can be changed in the portal, the page says so once and draws no control.
+
+How a new person and a new room join is [administration](../identity/administration.md)'s to say; the
+page shows the words that Nora acts on, and only those the viewer may use. She keeps an account
+nobody registered as a [count, never a list](../identity/identity.md), and nothing at all of a room
+she was not given.
 
 ## What it never shows
 
@@ -111,8 +121,9 @@ nothing at all of a room she was not given.
 - That two accounts were linked, or a link that is waiting. That is between their holder and
   Nora ([linking](../identity/linking.md)).
 - A full phone number or handle of somebody else: an account is shown by its label.
-- What others changed or took back. An operation's record is
-  [read by whoever made it](../api/conventions.md#operations).
+- The record of an operation somebody else made: it is
+  [read by whoever made it](../api/conventions.md#operations). What was given and taken back is
+  read from the statements themselves, by whoever [may read them](../identity/access.md#reading-access).
 - Why somebody was suspended, what a person chose about social reading or recognition, and
   what was said in a room.
 
@@ -127,4 +138,5 @@ are not here: they belong to [the installation](../identity/access.md#scoped-aut
 - **No verdict, though it is what one would like to read.** A page that is sometimes wrong for
   reasons it may not name is worse than one that says exactly what stands.
 - **One person opened at a time.** Changing somebody's access is rare and has consequences, so
-  the controls come with one person and not with every cell.
+  the controls come with one person and not with every cell. What changed for them stands there
+  too, for it is looked up from the person it is about.

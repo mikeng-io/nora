@@ -21,6 +21,7 @@ from nora.conversation.domain.drafts import (
 )
 from nora.domain.api import (
     InvalidCursorError,
+    NamedRoom,
     OperationAnswer,
     OperationOutcome,
     Page,
@@ -31,8 +32,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict, room_scope_id
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
@@ -45,6 +45,8 @@ _SOURCE = "intake.approvals"
 _ORDER = "made_at desc,id desc"
 
 RoomLabel = Callable[[str, str], str]
+#: The id a room is registered under, given any of its ids.
+PrimaryRoom = Callable[[str, str], str]
 #: The draft is not one of the actor's or not there, waits no longer, or the operation's identity
 #: was used for another draft.
 ApprovalRejection = Literal["no_such_draft", "draft_not_waiting", "operation_conflict"]
@@ -74,7 +76,9 @@ class ShownDraft:
     state: DraftState
     reason: DraftReason | None
     text: str | None
-    room: tuple[str, str | None] | None
+    room: NamedRoom | None
+    #: The message it was asked for in, where that is a line of the asker's own portal room.
+    line: int | None
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,7 @@ class DraftReads:
     def __init__(
         self, *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess,
         screen: TextScreen, room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._drafts = drafts
@@ -138,6 +143,7 @@ class DraftReads:
         self._viewer_access = viewer_access
         self._screen = screen
         self._room_label = room_label
+        self._primary_room = primary_room
         self._clock = clock
 
     async def _shown(self, viewer: str, drafts: tuple[Draft, ...]) -> tuple[ShownDraft, ...]:
@@ -152,11 +158,11 @@ class DraftReads:
         for draft in drafts:
             state, reason = _standing(draft, now, self._screen)
             at = (draft.room.platform, draft.room.conversation_id)
-            name = self._room_label(*at) if self._room_label else ""
             shown.append(ShownDraft(
                 draft, state, reason, None if self._screen(draft.text) else draft.text,
-                (room_handle(room_key(*at)), name or None)
-                if at in reach.rooms else None))
+                NamedRoom.of(at, self._room_label, self._primary_room)
+                if at in reach.rooms else None,
+                draft.message if draft.source.platform == PORTAL else None))
         return tuple(shown)
 
     async def _askers(self, viewer: str) -> frozenset[str]:

@@ -1,8 +1,12 @@
-import { Bookmark, BriefcaseBusiness, ChevronLeft, Coffee, House, MapPin, Mountain, PartyPopper, Trophy, Utensils, Wrench, type LucideIcon } from "lucide-react";
+import { Bookmark, BriefcaseBusiness, ChevronLeft, Coffee, Flag, House, MapPin, Mountain, PartyPopper, Trophy, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MapEvent, MapPlace } from "../api/proposed";
 import { t } from "../i18n";
 import { showEveryone } from "./moment";
+
+/** How long a name and a note may be, as Nora takes them. */
+export const NAME = 80;
+export const NOTE = 300;
 
 const PLACE: Record<NonNullable<MapPlace["use"]>, LucideIcon> = { food: Utensils, coffee: Coffee, sport: Trophy, work: BriefcaseBusiness, outdoors: Mountain };
 const EVENT: Record<MapEvent["use"], LucideIcon> = { food: Utensils, sport: Trophy, repair: Wrench, gathering: PartyPopper };
@@ -13,7 +17,7 @@ export function PlaceIcon({ place }: { place: MapPlace }) {
   return <Icon className="i" aria-hidden="true" />;
 }
 export function EventIcon({ event }: { event: MapEvent }) {
-  const Icon = EVENT[event.use];
+  const Icon = EVENT[event.use] ?? Flag;
   return <Icon className="i" aria-hidden="true" />;
 }
 
@@ -43,7 +47,7 @@ export function Head({ mark, title, line, side }: { mark: ReactNode; title: stri
       </button>
       {mark}
       <div>
-        <h2>{title}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
         <div className="small soft swap" key={line}>{line}</div>
         {side && <div className="small soft">{side}</div>}
       </div>
