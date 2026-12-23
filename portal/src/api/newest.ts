@@ -26,7 +26,8 @@ export async function readNewest(client: QueryClient): Promise<void> {
     // A read that is going on may have been answered before the change, and would put its own answer over this one.
     if (client.isFetching(going)) await all();
     const held = client.getQueryData(queryKey);
-    if (!held || held.pages.length < 2 || !client.getQueryCache().findAll(going).length) return all();
+    // After a read that failed, no line that is held can be relied on.
+    if (!held || held.pages.length < 2 || client.getQueryState(queryKey)!.isInvalidated || !client.getQueryCache().findAll(going).length) return all();
     const page = await portalLines(null).catch(() => null);
     // What was let go of meanwhile does not come back with this answer.
     if (client.isFetching(going) || client.getQueryData(queryKey) !== held) continue;

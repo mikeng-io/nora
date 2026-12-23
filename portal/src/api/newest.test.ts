@@ -63,6 +63,16 @@ test("once it has come all is read again, so an older line that may no longer be
   expect(c.at(10)!.answer).toBe("answered");
 });
 
+test("after a read that failed the next notice reads all again, so no line stays that may no longer be seen", async () => {
+  rows = [...upTo(9), { n: 10, state: "working" }];
+  const c = await room(3), { q } = await import("./queries");
+  down = true;
+  await c.client.invalidateQueries({ queryKey: q.portalLines.queryKey });
+  [down, rows] = [false, rows.filter((l) => l.n !== 5)];
+  await c.notice();
+  expect([c.ids().includes(5), c.now().isError]).toEqual([false, false]);
+});
+
 test("where the newest page does not join on to what is held, all is read again and nothing is left out between them", async () => {
   rows = upTo(6);
   const c = await room(2);
