@@ -13,7 +13,8 @@ import pytest
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.changes import Change, copies_made, names_lost
 from nora.domain.managed import PersonLifecycle
-from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import ChangeListener, publish
+from nora.infra.sql.engine import listen_dsn
 from nora.memory import HoldingChangeAudience, PostChangeAudience, wire
 from tests.infra.gallery_world import (
     FAMILY,

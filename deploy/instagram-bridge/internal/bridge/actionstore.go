@@ -103,7 +103,8 @@ type ActionStore struct {
 func NewActionStore(ctx context.Context, dsn, platform, accountKey string) (*ActionStore, error) {
 	pool, err := pgxpool.New(ctx, canonicalDSN(dsn))
 	if err != nil {
-		return nil, err
+		// Fixed words, because the driver's own can quote the password as a port.
+		return nil, errors.New("the database address, or the sslrootcert file it names, cannot be read")
 	}
 	return &ActionStore{pool: pool, platform: platform, accountKey: accountKey}, nil
 }

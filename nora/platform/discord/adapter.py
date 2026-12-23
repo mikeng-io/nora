@@ -50,7 +50,7 @@ from .parser import (
     parse_discord_reaction,
 )
 from .react import DiscordReactor
-from .roster import held_member_rows
+from .roster import held_member_rows, live_client
 from .self_id import derive_identity
 from .send import DEFAULT_API_BASE, DiscordSender
 
@@ -275,6 +275,11 @@ class DiscordAdapter(DegradeLatch):
     def current_client(self) -> discord.Client | None:
         """Return None with no live connection attempt; a tool must read that as unavailable."""
         return self._current_client
+
+    def live_client(self) -> discord.Client | None:
+        """The client only while its gateway answers, for a read of what is so now."""
+        client: discord.Client | None = live_client(self._current_client, self._listener)
+        return client
 
     @property
     def command_acts(self) -> DiscordCommandActs | None:

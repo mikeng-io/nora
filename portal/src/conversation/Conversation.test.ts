@@ -26,7 +26,7 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
   const { writtenBy } = await import("./unsent");
   session.set({ ...session.get(), sure: true });
   writtenBy("a");
-  const router = createRouter({ routeTree: createRootRoute({ component: () => createElement(Conversation, { onClose: () => {} }) }), history: createMemoryHistory() });
+  const router = createRouter({ routeTree: createRootRoute({ staticData: { called: "Nora" }, component: () => createElement(Conversation, { onClose: () => {} }) }), history: createMemoryHistory() });
   const el = document.body.appendChild(document.createElement("div"));
   root = createRoot(el);
   await act(async () => { await router.load(); root!.render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(RouterProvider, { router: router as never }))); });

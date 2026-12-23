@@ -221,8 +221,8 @@ class PresenceCollector:
                 ),
                 timeout=HEALTH_WRITE_TIMEOUT_SECONDS,
             )
-        except Exception:
-            log.exception("presence poll health row not written")
+        except Exception as exc:  # noqa: BLE001 — counted below; its text may name the circle
+            log.error("presence poll health row not written: %s", type(exc).__name__)
             ok = False
         if not ok:
             self._count("nora_errors_total", stage="source_health")

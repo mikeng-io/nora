@@ -23,7 +23,7 @@ type Asked = { id: string; kind: string; unit: string; song?: string; entry?: st
 /** What the last device to play here began. */
 let begun = "";
 
-const entry = ({ id, track, title, by, seconds, added_by }: Song) => ({ id, song: track, title, by, seconds, added_by });
+const entry = ({ id, track, title, by, seconds, added_by }: Song) => ({ id, song: track, title, by, seconds, picture: pictureFor(track), added_by });
 function list(unit: string): List {
   const { turn, now, next, player } = view(held, Date.now());
   return { unit, revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
@@ -47,7 +47,8 @@ function asked({ id, kind, song, entry: at_ = "", device = "", playing, at = 0 }
 
 /** One of these songs has no picture, as happens. */
 const PICTURES: Partial<Record<string, Picture>> = { "sample-0": "harbour", "sample-1": "street", "sample-2": "peak", "sample-4": "ridge", "sample-5": "trees" };
-const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: PICTURES[s.track] ?? "none", id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
+const pictureFor = (track: string) => PICTURES[track] ?? "none";
+const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: pictureFor(s.track), id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
 
 export const sampleMusic = {
   lists: (unit: string) => ok(page([list(unit)])),

@@ -19,7 +19,7 @@ from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
 from nora.domain.managed import Verdict
 from nora.infra.life360 import Life360Client
-from nora.infra.sql import create_sql_engine, run_migrations
+from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -159,10 +159,13 @@ def build_collector(
         )
     if engine is None:
         try:
-            run_migrations(database_url)
+            engine = start_database(
+                database_url, migrate_at_start=cfg.store.migrate_at_start,
+                keep_connections=cfg.store.keep_connections)
+        except DatabaseRefusedError as exc:
+            raise PresenceStartupError(str(exc)) from None
         except Exception as exc:  # noqa: BLE001 — bounded startup error
             raise PresenceStartupError(f"migration failed ({type(exc).__name__})") from None
-        engine = create_sql_engine(database_url)
     registration = SqlItemRegistration(
         RegistrationScope(policy, persons, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, persons),
@@ -239,11 +242,14 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
         raise PresenceStartupError("presence database credential is unavailable")
     try:
         policy = load_policy(cfg.policy_file)
-        run_migrations(database_url)
+        engine = start_database(
+            database_url, migrate_at_start=cfg.store.migrate_at_start,
+            keep_connections=cfg.store.keep_connections)
+    except DatabaseRefusedError as exc:
+        raise PresenceStartupError(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 — startup errors must not echo private paths or SQL
         raise PresenceStartupError(
             f"managed presence setup failed ({type(exc).__name__})") from None
-    engine = create_sql_engine(database_url)
     try:
         async with ClientSession() as session:
             try:

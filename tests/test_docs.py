@@ -38,3 +38,12 @@ def test_the_runbook_covers_the_operator_scenarios():
     for topic in ("nora is silent", "rollback", "doctrine", "watchdog",
                   "silent failure rate", "restore"):
         assert topic in text
+
+
+def test_the_template_and_the_guide_name_each_database_setting(example_config_path: Path):
+    template = example_config_path.read_text()
+    guide = (ROOT / "docs/operations/configuration.md").read_text()
+    for setting in ("migrate_at_start", "keep_connections", "sslmode=verify-full", "sslrootcert"):
+        assert setting in template and setting in guide
+    for name in ("NORA_STORE_MIGRATE_AT_START", "NORA_STORE_KEEP_CONNECTIONS", "nora migrate"):
+        assert name in guide

@@ -6,10 +6,14 @@ a write by the SERVER — not by a caller keeping a promise.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
+from nora.app.bridge_queue import DbSpeakingLocks
+from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 
 
@@ -87,3 +91,102 @@ async def test_no_connection_compiles_a_query_before_running_it(clean_pg_url):
     finally:
         for engine in engines:
             await engine.dispose()
+
+
+_BY_NAME = sa.text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name")
+_END = sa.text("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
+               "WHERE application_name = :name")
+
+
+async def _open_connections(observer, name: str) -> int:
+    """What the server lists under `name`, asked again while a closed one is still leaving."""
+    async with asyncio.timeout(5):
+        while True:
+            async with observer.connect() as conn:
+                found = int(await conn.scalar(_BY_NAME, {"name": name}))
+            if not found:
+                return 0
+            if name.startswith("kept"):
+                return found
+
+
+async def test_an_engine_keeps_its_connections_when_nothing_is_said(clean_pg_url):
+    observer = create_sql_engine(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url, session_settings={"application_name": "kept_a"})
+    try:
+        pids = set()
+        for _ in range(2):
+            async with engine.connect() as conn:
+                pids.add(await conn.scalar(sa.text("SELECT pg_backend_pid()")))
+        assert len(pids) == 1
+        assert await _open_connections(observer, "kept_a") == 1
+        assert (engine.pool.size(), engine.pool._max_overflow) == (5, 10)
+    finally:
+        await engine.dispose()
+        await observer.dispose()
+
+
+async def test_connections_not_kept_leave_none_open_and_still_serve_parallel_work(clean_pg_url):
+    """Forty tasks at once finish within the pool's own limit of 15, and then none is open."""
+    observer = create_sql_engine(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url, keep_connections=False,
+                               session_settings={"application_name": "closed_a"})
+
+    async def work() -> int:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("SELECT pg_sleep(0.02)"))
+            return int(await conn.scalar(_BY_NAME, {"name": "closed_a"}))
+
+    try:
+        seen = await asyncio.gather(*(work() for _ in range(40)))
+        assert 1 < max(seen) <= 15
+        assert await _open_connections(observer, "closed_a") == 0
+    finally:
+        await engine.dispose()
+        await observer.dispose()
+
+
+async def test_a_connection_the_server_ended_does_not_fail_the_next_use(clean_pg_url):
+    """The kept engine is the control: it hands the ended connection out once, then recovers."""
+    observer = create_sql_engine(clean_pg_url, autocommit=True)
+    closed = create_sql_engine(clean_pg_url, keep_connections=False,
+                               session_settings={"application_name": "closed_b"})
+    kept = create_sql_engine(clean_pg_url, session_settings={"application_name": "kept_b"})
+
+    async def use(engine) -> int:
+        async with engine.connect() as conn:
+            return int(await conn.scalar(sa.text("SELECT 1")))
+
+    try:
+        for engine, name in ((closed, "closed_b"), (kept, "kept_b")):
+            assert await use(engine) == 1
+            async with observer.connect() as conn:
+                await conn.execute(_END, {"name": name})
+        assert await use(closed) == 1
+        with pytest.raises(DBAPIError):
+            await use(kept)
+        assert await use(kept) == 1
+    finally:
+        for engine in (closed, kept, observer):
+            await engine.dispose()
+
+
+async def test_a_lock_held_on_one_connection_holds_while_work_runs_on_others(clean_pg_url):
+    """The platform queue's speaking lock, with connections not kept, between two processes."""
+    engine = create_sql_engine(clean_pg_url, keep_connections=False)
+    other = create_sql_engine(clean_pg_url, keep_connections=False)
+    locks, peer = (DbSpeakingLocks(SqlBridgeStore(e)) for e in (engine, other))
+    key = ("signal", "generated-room")
+    try:
+        assert await locks.try_acquire(key)
+        for _ in range(3):
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("SELECT 1"))
+        assert await locks.lock_alive(key)
+        assert not await peer.try_acquire(key)
+        await locks.release(key)
+        assert await peer.try_acquire(key)
+        await peer.release(key)
+    finally:
+        await engine.dispose()
+        await other.dispose()
