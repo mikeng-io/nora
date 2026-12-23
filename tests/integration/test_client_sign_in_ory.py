@@ -15,8 +15,8 @@ import stat
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -49,6 +49,7 @@ from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.managed_ory import _docker, hydra_service, kratos_service
 from tests.integration.test_person_caller_ory import (
@@ -184,7 +185,7 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
                     routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
                     operations=public_operations(
                         bindings=bindings, sessions=sessions, issuer=issuer,
-                        fresh_proof_seconds=fresh_seconds),
+                        statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=PORTAL, issuer=issuer,
                     issuer_url=hydra.public_url, resource_url=server,
@@ -557,7 +558,7 @@ def _services(world: _World) -> ManagedServices:
     return ManagedServices(
         world.bindings, FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(rooms={}, units={}, workspaces={"synthetic-workspace"}),
-        world.registry, FakeLinkRequests())
+        world.registry, FakeLinkRequests(), proofs=FakeProofAuthority())
 
 
 async def _suspend_and_reinstate(world: _World) -> None:
@@ -625,6 +626,9 @@ async def test_two_accounts_are_linked_while_hydra_is_away_and_nobody_stays_held
         token, _ = await _signed_in(world)  # alpha's, who is merged into beta
         services = _services(world)
         links = services.links
+        people = world.bindings.people  # whoever was registered first stays
+        for year, name in enumerate(("person_beta", "person_alpha"), 2024):
+            people[name] = replace(people[name], registered_at=datetime(year, 1, 1, tzinfo=UTC))
         hers, his = (Identifier("discord", "user_id", f"d-{name}") for name in ("beta", "alpha"))
         with paused(world.hydra.container):
             link = await request_link(

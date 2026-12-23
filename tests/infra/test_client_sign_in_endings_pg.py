@@ -176,8 +176,9 @@ async def test_the_person_is_told_when_an_ending_commits(
             CHANGES_CHANNEL, lambda *args: heard.put_nowait(args[-1]))
         await store.revoke_binding(account=Identifier("signal", "uuid", "sig-alice"))
         await store.announce_client_sign_ins("bob")
-        told = [decode_change(await asyncio.wait_for(heard.get(), 15)) for _ in range(2)]
+        told = [decode_change(await asyncio.wait_for(heard.get(), 15)) for _ in range(3)]
     finally:
         await connection.close()
     assert told == [
-        management_notice("client-sign-ins", person=person) for person in ("alice", "bob")]
+        management_notice("accounts", "links", person="alice"),
+        *(management_notice("client-sign-ins", person=person) for person in ("alice", "bob"))]

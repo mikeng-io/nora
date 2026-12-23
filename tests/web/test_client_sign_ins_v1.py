@@ -29,6 +29,7 @@ from nora.obs.metrics import Metrics
 from nora.people import OwnChangeAudience
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings
 from tests.fakes import ManualClock
 
@@ -142,7 +143,7 @@ async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
     app = web.Application()
     app.router.add_route("*", "/{tail:.*}", hydra.answer)
     server = await aiohttp_server(app)
-    clock = ManualClock()
+    clock, statements = ManualClock(), FakeStatementRecord()
     hub = ChangeHub({ChangeFeed.OWN: OwnChangeAudience()}, STREAMS, clock)
     hub.listening(True)
     async with aiohttp.ClientSession() as http:
@@ -150,9 +151,11 @@ async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
         door = build_public_door(
             routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
             operations=public_operations(
-                bindings=bindings, sessions=sessions, fresh_proof_seconds=300, issuer=issuer),
+                bindings=bindings, sessions=sessions, statements=statements,
+                fresh_proof_seconds=300, issuer=issuer),
             metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=PORTAL,
             issuer=issuer, issuer_url=NORA, resource_url=NORA, fresh_proof_seconds=300,
+            statements=statements,
             changes=ChangesRoute(hub=hub, start=_nothing, stop=_nothing))
         yield _World(await aiohttp_client(door), hydra, bindings, sessions, hub, clock)
 
@@ -179,9 +182,10 @@ async def test_the_contract_closes_a_sign_ins_kinds_to_those_the_door_serves(
 ) -> None:
     _, contract = await world.get("/v1/contract", ALICE)
     item = contract["components"]["schemas"]["ClientSignInItem"]["properties"]["kinds"]
-    assert item["anyOf"][0]["items"] == {"type": "string", "enum": [
-        "management.end_session", "management.turn_off_recognition",
-        "management.turn_on_recognition"]}
+    served = contract["paths"][OPERATIONS]["post"]["x-nora-operation-kinds"]
+    assert {"end_session", "turn_off_recognition"} <= set(served)
+    assert item["anyOf"][0]["items"] == {
+        "type": "string", "enum": sorted(f"management.{kind}" for kind in served)}
 
 
 async def test_somebody_elses_client_sign_in_answers_as_one_that_does_not_exist(

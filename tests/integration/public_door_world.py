@@ -58,6 +58,7 @@ platform = "{ROOM[0]}"
 id = "{ROOM[1]}"
 unit = "{UNIT}"
 label = "Family"
+location = true
 persons = []
 """
 

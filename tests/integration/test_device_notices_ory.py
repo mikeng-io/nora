@@ -144,6 +144,8 @@ async def test_a_whole_nora_rings_for_her_line_and_forgets_whose_sessions_she_en
             shared=SimpleNamespace(managed=app.deps.managed_services)))
         cfg: Any = SimpleNamespace(identity=app.cfg.identity)
         await _person(process, http, cfg, person, str(uuid.uuid4()))
+        published = await app.deps.managed_services.authority.publish()
+        assert published.status.value == "complete", published
         sessions = KratosSessionAuthority(
             public=KratosPublicClient(http, ory.kratos_public),
             admin=KratosClient(http, ory.kratos_admin))
