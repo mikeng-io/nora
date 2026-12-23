@@ -41,7 +41,7 @@ curl -s http://127.0.0.1:9112/work -H 'Content-Type: application/json' \
 | `reflection` | the unit | one reflection, if one is owed |
 | `job_result` | the job | delivers finished jobs |
 | `sign_in_code` | the challenge | sends the codes that wait |
-| `sweep` | none | every kind once, for work whose nudge was lost |
+| `sweep` | none | every kind once, for work whose nudge was lost, then the [upkeep](#what-it-leaves-out) |
 
 ## What it answers
 
@@ -58,9 +58,20 @@ ended takes the work up.
 
 ## What it leaves out
 
-Computer, sub-agents, music, voice, presence and social reading are off. So is
-the upkeep the loops of `nora run` do: link notices, approved drafts, unread
-media, small copies of pictures, search embeddings, clean-up and identity
-reconciliation. A bridge hands its events over through
+Computer, sub-agents, music, voice, presence and social reading are off. A
+bridge hands its events over through
 [`intake`](exposure.md#entry-points-and-who-can-reach-them), on the private door
 this command opens as `nora run` does.
+
+A sweep also does one pass of the upkeep that nobody records as work: what the
+settings let end by its age or number, files no message took, old drafts, and
+with managed identity half-finished changes, link notices and the accounts
+people sign in with at another platform. A pass that fails is logged and
+counted, does not change the answer, and has its next turn at the next sweep.
+
+Nothing here does the rest of what the loops of `nora run` do: approved drafts,
+unread media, small copies of pictures and search embeddings.
+
+**Leave video and other jobs off.** At home a loop renews a finished job's lease
+while it is delivered. Here nothing does, so a delivery that takes more than a
+minute can be taken for lost by a second call, and a clip can be dropped.

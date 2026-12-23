@@ -409,10 +409,11 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "Decides when the named unit is next owed a wake from the pending read the claim itself "
         "makes, under the same visibility guard; returns one time.",
     ),
-    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.oldest_claim",
-         "42c03e7aae0ec7d7200e"): (
-        "3c63f4e293ac9ff94aaf",
-        "Reads when the named unit's oldest unsettled proactive claim was made; returns one time.",
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.open_claims",
+         "4e84dae9793226e3d086"): (
+        "4a28ac9d1a819f061d73",
+        "Reads the named unit's proactive claims that are held or were given back unfinished; "
+        "returns keys and times only.",
     ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.

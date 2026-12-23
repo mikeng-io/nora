@@ -19,6 +19,7 @@ from aiohttp import web
 from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
 from nora.app.startup import StartupError
+from nora.app.work_upkeep import Upkeep
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
 from nora.infra.sql.work_nudges import nudges_of
@@ -70,9 +71,10 @@ class LookFailedError(Exception):
 class WorkDoor:
     def __init__(
         self, deps: Any, nudges: WorkNudges, *, reminding: bool,
-        settle_seconds: float = SETTLE_SECONDS,
+        settle_seconds: float = SETTLE_SECONDS, upkeep: Callable[[], Awaitable[None]],
     ) -> None:
         self._deps, self._nudges, self._settle = deps, nudges, settle_seconds
+        self._upkeep = upkeep
         self._rooms = deps.bridge_runtime.runner
         reminders, jobs = deps.proactive_poller, deps.job_results.poller
         self._kinds = {
@@ -83,7 +85,7 @@ class WorkDoor:
         # What the settings leave off has no look here either: asked for, it is unavailable.
         if reminding:
             self._kinds[WorkKind.REMINDER] = _Kind(
-                lambda unit: reminders.poll(unit=unit), reminders.left)
+                reminders.look, reminders.left)
         if jobs is not None:
             self._kinds[WorkKind.JOB_RESULT] = _Kind(self._job_results, jobs.left)
         if deps.otp is not None:
@@ -110,8 +112,8 @@ class WorkDoor:
         return Answer("later", at)
 
     async def sweep(self) -> Answer:
-        """Ask once for everything recorded, whichever nudge was lost: the worst of the answers,
-        or the soonest `later`."""
+        """Ask once for everything recorded, whichever nudge was lost, then do the upkeep that is
+        no one's work: the worst of the answers, or the soonest `later`."""
         rooms = self._deps.bridge_runtime.store.nonterminal_work
         units = sorted({room.unit for room in self._deps.config_reload.policy.rooms()
                         if room.unit})
@@ -124,6 +126,7 @@ class WorkDoor:
         # Kinds in their declared order: a due time publishes the reminder that is looked for next.
         answers = [await self.work(kind, key) for kind in WorkKind if kind in self._kinds
                    for key in of.get(kind, units)]
+        await self._upkeep()
         if any(answer.state == "unavailable" for answer in answers):
             return Answer("unavailable")
         at = min((answer.at for answer in answers if answer.at is not None), default=None)
@@ -192,7 +195,8 @@ class WorkDoorProcess:
         self._token = cfg.credentials.get(OPERATOR_TOKEN_ENV, "")
         self.private: web.AppRunner | None = None
         self._door = WorkDoor(
-            deps, nudges_of(deps.bridge_runtime.store._engine), reminding=cfg.heartbeat.enabled)
+            deps, nudges_of(deps.bridge_runtime.store._engine), reminding=cfg.heartbeat.enabled,
+            upkeep=Upkeep(cfg, deps).run)
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
 

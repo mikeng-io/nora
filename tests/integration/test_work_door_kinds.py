@@ -86,6 +86,38 @@ async def test_a_due_reminder_is_published_and_said_once(make, model, by):
             assert world.bridge.said == ["generated reply"]
 
 
+async def test_a_reminder_that_failed_rests_as_at_home_whichever_process_is_asked_next(make, model):
+    world = make(llm={"base_url": model.url}, heartbeat={"enabled": True})
+    model.refuses = True
+    async with world.door() as door:
+        await _remind(door.deps.bridge_runtime.store, datetime.now(UTC) - timedelta(minutes=2))
+        await door.work("due_time", UNIT)
+        again = _at(await door.work("reminder", UNIT))
+        assert timedelta(seconds=55) < again - datetime.now(UTC) <= timedelta(seconds=60)
+        tried = len(model.calls)
+    model.refuses = False
+    async with world.door() as door:  # the next process, which remembers nothing
+        assert _at(await door.work("reminder", UNIT)) == again
+        assert (len(model.calls), world.bridge.said) == (tried, [])
+        await change(door.deps.bridge_runtime.store,
+                     "UPDATE graph_stimulus_claim SET settled = settled - interval '60 seconds'")
+        assert await door.work("reminder", UNIT) == {"state": "done"}
+        assert world.bridge.said == ["generated reply"]
+
+
+async def test_a_sweep_also_does_the_upkeep_and_an_ordinary_ask_does_not(make):
+    async with make(store={"prune_enabled": True, "max_per_conversation": 1}).door() as door:
+        store = door.deps.bridge_runtime.store
+        await record(store, message(41, "see you"), message(42, "all on Sunday"))
+        await door.work("room", KEY)
+        lines = sa.text("SELECT count(*) FROM messages")
+        async with store._engine.connect() as conn:
+            assert await conn.scalar(lines) == 2
+        assert (await door.ask({"kind": "sweep"}))[0] == 200
+        async with store._engine.connect() as conn:
+            assert await conn.scalar(lines) == 1
+
+
 async def test_a_due_time_ahead_is_answered_with_its_time(make):
     async with make().door() as door:
         due = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(hours=3)

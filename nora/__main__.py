@@ -29,6 +29,7 @@ from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_m
 from .app.startup import StartupError as StartupError
 from .app.work_door import PORT as WORK_DOOR_PORT
 from .app.work_door import WorkDoorProcess
+from .app.work_upkeep import keeps_horizons
 from .config import ConfigError
 from .infra.queue_message import unwrapped
 from .obs.bootstrap import start_tracing
@@ -233,8 +234,7 @@ class App:
         # Spawned, not awaited: it writes to the record store the ingest path audits through, and a
         # slow or failing backfill must not delay the adapters coming up.
         deps.background.spawn(self._adopt_pending())
-        horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
-        if self.cfg.store.prune_enabled or horizons:
+        if keeps_horizons(self.cfg):
             deps.background.spawn(runtime.prune_loop(
                 deps.audit, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
             ))

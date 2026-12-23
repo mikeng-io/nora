@@ -5405,15 +5405,15 @@
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "SqlProactiveClaims.oldest_claim",
-    "fingerprint": "42c03e7aae0ec7d7200e",
+    "symbol": "SqlProactiveClaims.open_claims",
+    "fingerprint": "4e84dae9793226e3d086",
     "count": 1,
-    "owner": "3c63f4e293ac9ff94aaf",
+    "owner": "4a28ac9d1a819f061d73",
     "tables": "graph_stimulus_claim",
     "guard": "excused",
     "excuse": "wake-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads when the named unit's oldest unsettled proactive claim was made; returns one time."
+    "proof": "Reads the named unit's proactive claims that are held or were given back unfinished; returns keys and times only."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

@@ -69,6 +69,7 @@ class Model:
 
     text: str = "generated reply"
     calls: list[dict[str, Any]] = field(default_factory=list)
+    refuses: bool = False
     called: asyncio.Event = field(default_factory=asyncio.Event)
     answers: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -85,6 +86,8 @@ class Model:
         self.calls.append(body)
         self.called.set()
         await self.answers.wait()
+        if self.refuses:
+            return web.json_response({"error": {"message": "generated"}}, status=400)
         may_speak = "message_send" in {t["function"]["name"] for t in body.get("tools") or ()}
         spoke = any(m["role"] == "tool" for m in body["messages"])
         said = {"index": 0, "id": f"call-{len(self.calls)}", "type": "function", "function": {
