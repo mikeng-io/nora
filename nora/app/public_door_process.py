@@ -29,8 +29,8 @@ from nora.app.public_door import (
 from nora.config import ConfigError, load
 from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import head_revision
+from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
+from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.persons import PersonsError
@@ -75,6 +75,10 @@ def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
         raise PublicDoorStartupError("the variable [store] database_url_env names is unset")
+    try:
+        database_address(database_url)
+    except DatabaseRefusedError as exc:
+        raise PublicDoorStartupError(str(exc)) from None
     return door, database_url
 
 
@@ -165,11 +169,23 @@ def health_gate(readiness: Readiness) -> Middleware:
 def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str, Probe]:
     """Readiness's questions; the database is asked on `probe_engine`, never the requests' pool."""
     managed = parts.shared.managed
+    usable = told = (head,)
 
     async def _schema() -> bool:
+        nonlocal usable, told
         async with probe_engine.connect() as conn:
             found = (await conn.execute(sa.text("SELECT version_num FROM alembic_version"))).all()
-        return [row[0] for row in found] == [head]
+        tips = tuple(row[0] for row in found)
+        if tips != usable:  # judged once: it reads the migration files, and warns of a newer one
+            try:
+                refuse_schema_behind(tips)
+            except DatabaseRefusedError as exc:
+                if tips != told:  # once for each schema found, however often the door asks
+                    log.warning("public door: %s", exc)
+                told = tips
+                raise
+            usable = tips
+        return True
 
     async def _kratos_admin() -> bool:
         state = await managed.registry.identity_state(external_id="readiness-probe")
@@ -242,6 +258,7 @@ class PublicDoorProcess:
         timeout = cfg.identity.managed.timeout_seconds
         engine = create_sql_engine(
             self._database_url, pool_size=door.pool_size,
+            keep_connections=cfg.store.keep_connections,
             pool_timeout=door.statement_timeout_seconds,
             session_settings={
                 "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
@@ -250,6 +267,7 @@ class PublicDoorProcess:
         )
         probe_engine = create_sql_engine(
             self._database_url, pool_size=1, pool_timeout=timeout,
+            keep_connections=cfg.store.keep_connections,
             session_settings={"statement_timeout": str(int(timeout * 1000)),
                               "application_name": "nora_public_door_ready"},
         )

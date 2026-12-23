@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -18,11 +18,16 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from nora.domain.graph_stimuli import EmissionPolicy
+from nora.infra.sql.engine import (
+    DatabaseRefusedError,
+    create_sql_engine,
+    create_sync_engine,
+    sync_url_for,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -59,19 +64,6 @@ MIGRATION_LOCK_DEADLINE_S = 600.0
 MIGRATION_LOCK_LOG_INTERVAL_S = 30.0
 
 
-def sync_url_for(url: str, *, session_settings: Mapping[str, str] | None = None) -> str:
-    """Derive the psycopg URL from the application URL so synchronous migrations and
-    asynchronous callers use the same database.
-    """
-    parsed = make_url(url)
-    if session_settings:
-        options = " ".join(f"-c {key}={value}" for key, value in session_settings.items())
-        parsed = parsed.update_query_dict({"options": options})
-    return parsed.set(drivername="postgresql+psycopg").render_as_string(
-        hide_password=False
-    )
-
-
 def alembic_config(url: str, *, serial_index_maintenance: bool = False) -> Config:
     cfg = Config()
     cfg.set_main_option("script_location", str(_MIGRATIONS))
@@ -86,7 +78,7 @@ def head_revision() -> str:
 
 
 def current_revision(url: str) -> str | None:
-    engine = create_engine(sync_url_for(url))
+    engine = create_sync_engine(url)
     try:
         with engine.connect() as conn:
             return MigrationContext.configure(conn).get_current_revision()
@@ -96,7 +88,7 @@ def current_revision(url: str) -> str | None:
 
 def current_heads(url: str) -> tuple[str, ...]:
     """Read all committed migration tips."""
-    engine = create_engine(sync_url_for(url))
+    engine = create_sync_engine(url)
     try:
         with engine.connect() as conn:
             return MigrationContext.configure(conn).get_current_heads()
@@ -121,7 +113,7 @@ class SourceRevisionMismatchError(RuntimeError):
 @contextlib.contextmanager
 def _migration_lock(url: str) -> Iterator[None]:
     """Hold the lock on a dedicated connection to leave caller transactions untouched."""
-    engine = create_engine(sync_url_for(url))
+    engine = create_sync_engine(url)
     try:
         with engine.connect() as conn:
             start = time.monotonic()
@@ -182,7 +174,7 @@ def _outwaiting_autovacuum(
     """Add the upgrade's deadlock_timeout when this role may set it; otherwise keep the server's."""
     if session_settings and "deadlock_timeout" in session_settings:
         return session_settings
-    engine = create_engine(sync_url_for(url, session_settings=session_settings))
+    engine = create_sync_engine(url, session_settings=session_settings)
     try:
         with engine.connect() as conn:
             allowed = conn.scalar(text("SELECT has_parameter_privilege('deadlock_timeout', 'SET')"))
@@ -202,6 +194,47 @@ def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = Non
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
         command.upgrade(alembic_config(sync_url), "head")
+
+
+def refuse_schema_behind(found: Sequence[str]) -> None:
+    """Refuse a schema whose tips are behind this build. One it does not know passes as newer,
+    because a deploy migrates first and the processes it has not replaced yet still serve."""
+    head = head_revision()
+    if tuple(found) == (head,):
+        return
+    at = ", ".join(found) or "no revision"
+    if not found or any(tip != head and revision_is_known(tip) for tip in found):
+        raise DatabaseRefusedError(f"the database schema is at {at} and this build needs {head}: "
+                                   "run `nora migrate`, then start again")
+    log.warning("the database schema is at %s, which this build does not know; taking it as a "
+                "newer one", at)
+
+
+def check_schema(url: str) -> None:
+    """Refuse a schema behind this build, only reading it."""
+    refuse_schema_behind(current_heads(url))
+
+
+def start_database(url: str, *, migrate_at_start: bool, keep_connections: bool) -> AsyncEngine:
+    """Bring the schema to head, or only check it, then open a starting process's engine."""
+    if migrate_at_start:
+        run_migrations(url)
+    else:
+        check_schema(url)
+    return create_sql_engine(url, keep_connections=keep_connections)
+
+
+def database_use_from_env(env: Mapping[str, str]) -> dict[str, bool]:
+    """The two settings of `start_database` for a bridge that reads no config.toml: `true` or
+    `false`; unset or empty is `true`, and any other word is refused."""
+    use = {}
+    for setting in ("migrate_at_start", "keep_connections"):
+        name = f"NORA_STORE_{setting.upper()}"
+        value = env.get(name) or "true"
+        if value not in ("true", "false"):
+            raise SystemExit(f"{name} must be true or false")
+        use[setting] = value == "true"
+    return use
 
 
 class OnlinePreparationBusyError(Exception):
@@ -347,7 +380,6 @@ def prepare_graph_query_schema(
     import asyncio
 
     from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
-    from nora.infra.sql.engine import create_sql_engine
     from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
     from nora.infra.sql.media_revocation_prepare import backfill_media_revocations
     from nora.infra.sql.migrations.search_room_key import ROOM_KEY_MISSING, backfill_room_key
@@ -411,7 +443,7 @@ def prepare_graph_query_schema(
 def _replace_search_room_indexes(url: str) -> None:
     from nora.infra.sql.migrations.search_room_key import replace_room_indexes
 
-    engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
+    engine = create_sync_engine(url, autocommit=True)
     try:
         with _migration_lock(url), engine.connect() as conn:
             replace_room_indexes(conn, lexical_time=True, vector_time=True)
@@ -420,7 +452,7 @@ def _replace_search_room_indexes(url: str) -> None:
 
 
 def _vacuum_search_room_key(url: str) -> None:
-    engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
+    engine = create_sync_engine(url, autocommit=True)
     try:
         with engine.connect() as conn:
             conn.exec_driver_sql("SET lock_timeout = '750ms'")
@@ -466,7 +498,6 @@ def prepare_claim_revocations(
     import asyncio
 
     from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
-    from nora.infra.sql.engine import create_sql_engine
 
     session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)

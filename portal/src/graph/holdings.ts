@@ -189,7 +189,10 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
       if (!batch.length) return;
       for (const k of batch) (wanted.delete(k), later.delete(k), asked.add(k));
       out++;
-      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
+      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {
+        // Given up because nobody looks, so whoever comes back still wants them: those that had words before are not asked for again by themselves.
+        if (!looked()) batch.forEach((k) => wanted.add(k));
+      }).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
   /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */

@@ -19,8 +19,8 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from nora.subject.circle import create_sql_engine
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import verify_saved_database_revision
@@ -79,7 +79,7 @@ async def save_checkpoint(
     generation = uuid4().hex
     staged = f"nora_eval_stage_{generation}"
     comment = json.dumps(asdict(checkpoint), sort_keys=True).replace("'", "''")
-    admin = create_async_engine(_url(source_url, "postgres"))
+    admin = create_sql_engine(_url(source_url, "postgres"))
     quote = admin.dialect.identifier_preparer.quote_identifier
     try:
         async with admin.connect() as conn:
@@ -113,7 +113,7 @@ async def save_checkpoint(
 
 async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
     """The named checkpoint's record; a missing or unreadable one is an evidence error."""
-    admin = create_async_engine(_url(source_url, "postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_sql_engine(_url(source_url, "postgres"), autocommit=True)
     try:
         async with admin.connect() as conn:
             row = (await conn.execute(sa.text(

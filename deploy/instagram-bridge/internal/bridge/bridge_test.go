@@ -1764,6 +1764,34 @@ func TestCanonicalDSNStripsDialect(t *testing.T) {
 	}
 }
 
+func TestAMalformedAddressIsRefusedWithoutRepeatingIt(t *testing.T) {
+	for _, dsn := range []string{
+		"postgresql+asyncpg://nora:hunter2",
+		"postgresql+asyncpg://nora:hunter2/db",
+		"postgresql+asyncpg://nora:hunter2@h:54x2/db",
+	} {
+		_, err := NewActionStore(context.Background(), dsn, "instagram", "a")
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("want a refusal in fixed words, got %v", err)
+		}
+	}
+}
+
+func TestCanonicalDSNKeepsTheServerCheck(t *testing.T) {
+	cfg, err := pgxpool.ParseConfig(canonicalDSN(
+		"postgresql+asyncpg://u:p@h/db?sslmode=verify-full"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := cfg.ConnConfig.TLSConfig
+	if check == nil || check.InsecureSkipVerify || check.ServerName != "h" {
+		t.Fatalf("the server must prove its certificate and name, got %+v", check)
+	}
+	if len(cfg.ConnConfig.Fallbacks) != 0 {
+		t.Fatal("no unencrypted attempt may follow a refused one")
+	}
+}
+
 // --- observation transitions: room / membership / admin ---------------------
 //
 // The room-revise, member-snapshot, admin-snapshot and member-leave routes all

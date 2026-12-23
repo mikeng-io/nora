@@ -25,6 +25,7 @@ from nora.domain.identity import listed_units
 from nora.domain.lineage import PORTAL, room_key, room_ref
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, room_hub_ref
 from nora.infra.sql.graph_revocations import visible_message_parent
@@ -379,12 +380,17 @@ class RegistrationScope:
         return person.person_id if person else None
 
     async def person_units(self, person: str) -> tuple[str, ...]:
+        """The person's units; none too when membership is unavailable, so a source is kept."""
+        return await self.known_person_units(person) or ()
+
+    async def known_person_units(self, person: str) -> tuple[str, ...] | None:
+        """The person's units, or None when membership could not be read."""
         if self._managed is not None:
             try:
                 return await self._managed.member_units(person)
-            except Exception:  # noqa: BLE001 — retain the source without unit placement
+            except Exception:  # noqa: BLE001 — unavailable is not «in no unit»
                 log.warning("graph registration membership unavailable")
-                return ()
+                return None
         return self._file_person_units(person)
 
     def _file_person_units(self, person: str) -> tuple[str, ...]:
@@ -420,7 +426,10 @@ class RegistrationScope:
             return None
 
     async def health_units(self, source: str, scope: str) -> tuple[str, ...]:
-        """The units admitted to a source now, or none when membership cannot say."""
+        """The units admitted to a source now, or none when membership cannot say. A reading for
+        the status read is no unit's evidence."""
+        if scope == STATUS_SCOPE:
+            return ()
         if source == "presence":
             placements = await self.circle_placements(scope)
             return tuple(unit for unit in placements or {} if unit is not None)

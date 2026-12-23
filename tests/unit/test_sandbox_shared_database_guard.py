@@ -84,11 +84,8 @@ def _created_name(sql: str) -> str:
 
 
 class _FakeEngine:
-    """One shared `calls`/`existing` per test, across every
-    `create_async_engine(...)` call `_blank_template`/
-    `close_private_blank_templates` makes — mirroring the real functions,
-    which open and dispose a fresh admin engine per statement group rather
-    than holding one open."""
+    """One shared `calls`/`existing` per test, across every `create_sql_engine(...)` call the
+    functions under test make: like them, each statement group opens and disposes its own."""
 
     # The real admin engine's dialect: the functions quote names with it.
     dialect = postgresql.dialect()
@@ -104,7 +101,7 @@ class _FakeEngine:
         return None
 
 
-def _fake_create_async_engine_factory(existing: set[str]):
+def _fake_create_sql_engine_factory(existing: set[str]):
     calls: list[tuple[str, dict]] = []
 
     def factory(url: str, **kwargs: object) -> _FakeEngine:
@@ -133,8 +130,8 @@ def _ddl_targets(calls: list[tuple[str, dict]]) -> list[str]:
 async def test_blank_template_first_creation_migrates_the_shared_name(monkeypatch):
     """Nothing depends on the template yet, so establishing it IS migrating
     the shared name — the one intentional exception."""
-    factory, calls = _fake_create_async_engine_factory(existing=set())
-    monkeypatch.setattr(sandbox, "create_async_engine", factory)
+    factory, calls = _fake_create_sql_engine_factory(existing=set())
+    monkeypatch.setattr(sandbox, "create_sql_engine", factory)
     migrated: list[str] = []
     monkeypatch.setattr(sandbox, "run_migrations", migrated.append)
     # Never reached on the "doesn't exist" branch, but must not blow up if
@@ -152,8 +149,8 @@ async def test_blank_template_first_creation_migrates_the_shared_name(monkeypatc
 async def test_blank_template_reuses_shared_when_already_at_local_head(monkeypatch):
     """Current == this process's head: reused AS IS, no `run_migrations`
     call at all — not even the old idempotent no-op."""
-    factory, calls = _fake_create_async_engine_factory(existing={"nora_eval_blank"})
-    monkeypatch.setattr(sandbox, "create_async_engine", factory)
+    factory, calls = _fake_create_sql_engine_factory(existing={"nora_eval_blank"})
+    monkeypatch.setattr(sandbox, "create_sql_engine", factory)
     migrated: list[str] = []
     monkeypatch.setattr(sandbox, "run_migrations", migrated.append)
     monkeypatch.setattr(sandbox, "current_revision", lambda url: "0064_x")
@@ -179,8 +176,8 @@ async def test_blank_template_never_migrates_the_shared_name_when_diverged(
     """THE HAZARD, pinned in both directions. A branch whose head differs
     from the shared template's — ahead or behind — must build and migrate a PRIVATE copy,
     and `run_migrations` must never be called with the shared blank's URL."""
-    factory, calls = _fake_create_async_engine_factory(existing={"nora_eval_blank"})
-    monkeypatch.setattr(sandbox, "create_async_engine", factory)
+    factory, calls = _fake_create_sql_engine_factory(existing={"nora_eval_blank"})
+    monkeypatch.setattr(sandbox, "create_sql_engine", factory)
     migrated: list[str] = []
     monkeypatch.setattr(sandbox, "run_migrations", migrated.append)
     monkeypatch.setattr(sandbox, "current_revision", lambda url: current)
@@ -204,8 +201,8 @@ async def test_blank_template_caches_the_private_copy_within_one_process(monkeyp
     """A second case in the SAME run must reuse the one private copy —
     never re-create or re-migrate it — the cost `_blank_template`'s own
     docstring says is worth paying once per run, not once per case."""
-    factory, calls = _fake_create_async_engine_factory(existing={"nora_eval_blank"})
-    monkeypatch.setattr(sandbox, "create_async_engine", factory)
+    factory, calls = _fake_create_sql_engine_factory(existing={"nora_eval_blank"})
+    monkeypatch.setattr(sandbox, "create_sql_engine", factory)
     migrated: list[str] = []
     monkeypatch.setattr(sandbox, "run_migrations", migrated.append)
     monkeypatch.setattr(sandbox, "current_revision", lambda url: "0064_x")
@@ -222,8 +219,8 @@ async def test_blank_template_caches_the_private_copy_within_one_process(monkeyp
 
 
 async def test_close_private_blank_templates_drops_only_the_private_name(monkeypatch):
-    factory, calls = _fake_create_async_engine_factory(existing={"nora_eval_blank"})
-    monkeypatch.setattr(sandbox, "create_async_engine", factory)
+    factory, calls = _fake_create_sql_engine_factory(existing={"nora_eval_blank"})
+    monkeypatch.setattr(sandbox, "create_sql_engine", factory)
     monkeypatch.setattr(sandbox, "run_migrations", lambda url: None)
     monkeypatch.setattr(sandbox, "current_revision", lambda url: "0064_x")
     monkeypatch.setattr(sandbox, "head_revision", lambda: "0065_y")
@@ -246,7 +243,7 @@ async def test_close_private_blank_templates_drops_only_the_private_name(monkeyp
 async def test_close_private_blank_templates_is_a_noop_when_nothing_diverged(monkeypatch):
     calls_made = []
     monkeypatch.setattr(
-        sandbox, "create_async_engine",
+        sandbox, "create_sql_engine",
         lambda *a, **k: calls_made.append((a, k)) or _FakeEngine([], set()),
     )
 
@@ -264,7 +261,7 @@ def test_shared_database_versions_is_a_pure_read(monkeypatch):
     """No engine is created at all — every value comes from
     `current_revision`/`_exists`, which is what makes this call safe to run
     twice (start and end of a run) with no side effect of its own."""
-    monkeypatch.setattr(sandbox, "create_async_engine", None)  # would blow up if touched
+    monkeypatch.setattr(sandbox, "create_sql_engine", None)  # would blow up if touched
     revisions = {SOURCE_URL: "0064_x", BLANK_URL: "0064_x"}
     monkeypatch.setattr(sandbox, "current_revision", lambda url: revisions[url])
     monkeypatch.setattr(sandbox, "_exists", lambda url: url in revisions)
@@ -476,7 +473,7 @@ async def test_sweep_drops_only_old_databases_with_no_active_connection(monkeypa
         candidates=[old_idle, old_active, young_idle, unparseable],
         active={old_active},
     )
-    monkeypatch.setattr(sandbox, "create_async_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(sandbox, "create_sql_engine", lambda *a, **k: engine)
 
     swept = await sandbox.sweep_stale_private_blank_templates(SOURCE_URL, now=now)
 
@@ -492,7 +489,7 @@ async def test_sweep_never_drops_a_database_with_a_live_connection_even_if_old(m
     now = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
     ancient_but_active = _stamped("live", at=now - timedelta(days=3))
     engine = _SweepEngine(candidates=[ancient_but_active], active={ancient_but_active})
-    monkeypatch.setattr(sandbox, "create_async_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(sandbox, "create_sql_engine", lambda *a, **k: engine)
 
     swept = await sandbox.sweep_stale_private_blank_templates(SOURCE_URL, now=now)
 
@@ -504,7 +501,7 @@ async def test_sweep_never_drops_a_database_too_young_even_if_idle(monkeypatch):
     now = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
     young_idle = _stamped("cccc", at=now - timedelta(minutes=1))
     engine = _SweepEngine(candidates=[young_idle], active=set())
-    monkeypatch.setattr(sandbox, "create_async_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(sandbox, "create_sql_engine", lambda *a, **k: engine)
 
     swept = await sandbox.sweep_stale_private_blank_templates(SOURCE_URL, now=now)
 
@@ -513,7 +510,7 @@ async def test_sweep_never_drops_a_database_too_young_even_if_idle(monkeypatch):
 
 async def test_sweep_is_a_noop_with_no_candidates(monkeypatch):
     engine = _SweepEngine(candidates=[], active=set())
-    monkeypatch.setattr(sandbox, "create_async_engine", lambda *a, **k: engine)
+    monkeypatch.setattr(sandbox, "create_sql_engine", lambda *a, **k: engine)
 
     swept = await sandbox.sweep_stale_private_blank_templates(SOURCE_URL)
 
