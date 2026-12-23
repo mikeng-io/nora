@@ -22,8 +22,18 @@ from .markdown import render_markdown
 log = logging.getLogger("nora.agent.relay")
 
 RELAY_METRIC = "nora_relay_total"
-#: The ends of a relay's turn that prove the room heard nothing; any other but `sent` is not known.
-_NOTHING_SAID = frozenset({"failed_policy", "silent"})
+#: The ends of a relay's turn that prove the room heard nothing: it never tried the platform, or
+#: it was not run. Any other but `sent` is not known.
+UNSENT = "failed_unsent"
+_NOTHING_SAID = frozenset({UNSENT, "failed_policy"})
+
+
+def failed_as(outcome: str, kind: str, deliverer: Any) -> str:
+    """How a turn that delivered nothing ended: a relay's that never tried the platform, as when
+    a guard refused its words, proves it. One cut off by its deadline proves nothing: its send may
+    still be under way."""
+    unsent = kind == "relay" and (deliverer is None or not deliverer.attempted)
+    return UNSENT if unsent and outcome != "failed_timeout" else outcome
 
 
 def _key(name: str) -> str:
