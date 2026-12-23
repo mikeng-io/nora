@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from nora.domain.asked_about import AboutReference
 from nora.domain.models import NormalizedMessage
 
 #: The most characters one message holds once trimmed.
@@ -37,12 +38,17 @@ class LineReference:
     part: str | None
 
 
-def line_envelope(digest: str, reference: LineReference | None) -> dict[str, Any]:
-    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and the
-    reference as it was kept."""
-    if reference is None:
-        return {"digest": digest}
-    return {"digest": digest, "reply_to": {"row_id": reference.row_id, "part": reference.part}}
+def line_envelope(
+    digest: str, reference: LineReference | None, about: AboutReference | None = None,
+) -> dict[str, Any]:
+    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and its
+    references as they were kept."""
+    kept: dict[str, Any] = {"digest": digest}
+    if reference is not None:
+        kept["reply_to"] = {"row_id": reference.row_id, "part": reference.part}
+    if about is not None:
+        kept["about"] = {"kind": about.kind, "id": about.id}
+    return kept
 
 
 def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | None]:
@@ -53,6 +59,13 @@ def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | Non
     reference = (LineReference(int(held["row_id"]), held.get("part"))
                  if isinstance(held, dict) else None)
     return (digest if isinstance(digest, str) else None), reference
+
+
+def read_about(raw_json: str | None) -> AboutReference | None:
+    """What a person's portal line was asked about, as it was sent; None when it names nothing."""
+    raw = json.loads(raw_json) if raw_json else {}
+    held = raw.get("about") if isinstance(raw, dict) else None
+    return AboutReference(held["kind"], held["id"]) if isinstance(held, dict) else None
 
 
 def answered_turn(raw_json: str | None) -> int | None:

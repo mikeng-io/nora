@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Literal
 
+from .asked_about import AboutReference, AskedAbout
 from .computer_context import ComputerView
 from .decision_log import DecisionRow
 from .documents_context import DocumentsView
@@ -136,6 +137,8 @@ class NormalizedMessage:
     thread: str = ""
     # None before admission, empty when admission found no enclosing unit.
     admitted_unit: str | None = field(default=None, compare=False, repr=False)
+    # Set only by the portal's intake: what the message was asked about, resolved as the turn runs.
+    about: AboutReference | None = None
     # The platform's own structured "everyone" tag, set by the parser and never read from the
     # body. It names nobody, so it stays out of `mentions`.
     tags_everyone: bool = False
@@ -527,5 +530,7 @@ class TagContext:
     # The line a portal message answers, read by its row id as the turn runs; None when it is
     # gone or could not be read. Beside the transcript, never in it.
     quoted: TranscriptRow | None = None
+    # What a portal message was asked about, read as the turn runs; None when it did not resolve.
+    asked_about: AskedAbout | None = None
 
 

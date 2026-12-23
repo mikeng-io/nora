@@ -21,6 +21,7 @@ from nora.conversation.domain.portal_message import (
     read_envelope,
 )
 from nora.domain.api import (
+    MAX_CURSOR_LENGTH,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -28,6 +29,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.asked_about import AboutKind, AboutReference
 from nora.domain.lineage import PORTAL
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.web.v1 import OperationKindSpec, OperationRoute
@@ -35,6 +37,9 @@ from nora.web.v1 import OperationKindSpec, OperationRoute
 #: Room for a text and a picked part of `MESSAGE_MAX_CHARS` four-byte characters each, and the
 #: rest of the body.
 MESSAGE_BODY_BYTES = 40_960
+
+#: The longest id a message may be asked about: a thread's address is a token like a cursor.
+ABOUT_ID_MAX = MAX_CURSOR_LENGTH
 
 #: Writes the owed turn in the line's transaction: `(conn, message, row_id)`.
 OweTurn = Callable[[AsyncConnection, NormalizedMessage, int], Awaitable[None]]
@@ -57,6 +62,24 @@ class ReplyTo(BaseModel):
         return value
 
 
+class About(BaseModel):
+    """What the person had open when they wrote, by the id the API gives it: a thread's address, a
+    holding's id, a person's, a place's or a document's. It is checked for its shape alone; Nora
+    resolves it when she takes the message up, under what the person may see."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    kind: AboutKind
+    id: str = Field(min_length=1, max_length=ABOUT_ID_MAX)
+
+    @field_validator("id")
+    @classmethod
+    def _valid_id(cls, value: str) -> str:
+        if not value.isprintable() or value != value.strip():
+            raise ValueError("id must be printable, with no space around it")
+        return value
+
+
 class SendMessageOperation(BaseModel):
     """Typed request body for `message`: what the signed-in person says to Nora. The room, the
     sender and the time are Nora's to stamp, never the request's."""
@@ -67,6 +90,7 @@ class SendMessageOperation(BaseModel):
     kind: Literal["message"]
     text: str
     reply_to: ReplyTo | None = None
+    about: About | None = None
 
     @field_validator("text")
     @classmethod
@@ -152,7 +176,8 @@ def message_operations_route(
         reply = body.reply_to
         answer = await messages.take(
             actor=_person(request.caller), operation_id=body.id, text=body.text,
-            reply_to=None if reply is None else (reply.message_id, reply.part))
+            reply_to=None if reply is None else (reply.message_id, reply.part),
+            about=None if body.about is None else AboutReference(body.about.kind, body.about.id))
         payload = _to_item(answer.payload) if answer.payload is not None else None
         return OperationAnswer(
             outcome=answer.outcome, payload=payload, observed_at=answer.observed_at,

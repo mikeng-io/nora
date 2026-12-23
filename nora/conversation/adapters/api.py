@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -30,6 +30,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.asked_about import AboutKind, AboutNames
 from nora.web.v1 import CollectionRoute
 
 
@@ -56,6 +57,18 @@ class MessageReplyTo(BaseModel):
     part: str | None = None
 
 
+class MessageAbout(BaseModel):
+    """What a person's portal line was asked about, as it was sent."""
+
+    kind: AboutKind
+    id: str
+    name: str | None = Field(
+        None, description="What it is called now: a thread's sentence, a row's words or a "
+        "document's title, cut short; null when the reader may not see it, it is gone, it "
+        "belongs to an affiliate unit, or it has no words. A person and a place have no name "
+        "here yet.")
+
+
 class MessageAnswer(BaseModel):
     """Where the answer a person's portal line is owed stands; never why it ended."""
 
@@ -75,6 +88,8 @@ class MessageItem(BaseModel):
     #: On the person's own portal lines; null on every other line.
     reply_to: MessageReplyTo | None = None
     #: On the person's own portal lines; null on every other line.
+    about: MessageAbout | None = None
+    #: On the person's own portal lines; null on every other line.
     answer: MessageAnswer | None = None
 
 
@@ -91,6 +106,8 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         ],
         reply_to=None if shown.reply_to is None else MessageReplyTo(
             message_id=shown.reply_to.message_id, part=shown.reply_to.part),
+        about=None if shown.about is None else MessageAbout(
+            kind=shown.about.kind, id=shown.about.id, name=shown.about.name),
         answer=None if shown.answer is None else MessageAnswer(state=shown.answer),
     )
 
@@ -106,14 +123,16 @@ def messages_route(
     rows: TranscriptRows,
     screen: TextScreen,
     turns: OwedTurns | None = None,
+    about_names: AboutNames | None = None,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
     """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged.
-    Without `turns`, a person's portal lines read `unknown` and the page partial."""
+    Without `turns`, a person's portal lines read `unknown` and the page partial; without
+    `about_names`, one asked about something has no name for it, and the page is partial too."""
     reads = DirectTranscriptReads(
         access=access, primary_unit=primary_unit, rows=rows, screen=screen, turns=turns,
-        clock=clock, read_timeout=read_timeout,
+        about_names=about_names, clock=clock, read_timeout=read_timeout,
     )
 
     async def _list_messages(request: ReadRequest) -> Read[Page[MessageItem]]:
