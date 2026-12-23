@@ -128,6 +128,11 @@ class WorkDoor:
         # Kinds in their declared order: a due time publishes the reminder that is looked for next.
         answers = [await self.work(kind, key) for kind in WorkKind if kind in self._kinds
                    for key in of.get(kind, units)]
+        # A review that fails is paid for and leaves no trace but in memory, so nothing but the
+        # sweep's own pace holds back its next try.
+        for unit in units:
+            self._deps.wake_poller.review(unit)
+        await self._deps.wake_poller.drain()
         await self._upkeep()
         if any(answer.state == "unavailable" for answer in answers):
             return Answer("unavailable")
@@ -139,7 +144,7 @@ class WorkDoor:
             raise LookFailedError
 
     async def _reflect(self, unit: str) -> None:
-        await self._deps.wake_poller.poll(unit)
+        await self._deps.wake_poller.poll(unit, reviews=False)
         await self._deps.wake_poller.drain()
 
     async def _job_results(self, _job: str) -> None:
