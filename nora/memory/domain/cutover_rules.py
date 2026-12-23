@@ -96,8 +96,8 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "bridge_action", "bridge_event", "bridge_event_alias", "bridge_work", "browser_tasks",
     "cognition_carry", "cognition_self_wake", "cognition_session", "cognition_session_close",
     "cognition_wake",
-    "cognition_wake_outcome", "comprehend_result", "comprehend_web_page", "compute_jobs",
-    "computer_exports", "computer_sessions", "computer_tasks", "config_revision",
+    "cognition_wake_outcome", "comprehend_result", "comprehend_web_page", "compute_job_lease",
+    "compute_jobs", "computer_exports", "computer_sessions", "computer_tasks", "config_revision",
     "consolidation_watermark", "culture", "culture_revision", "decision_log", "deploy_revision",
     "doctrine_revision", "document_operation", "document_revision", "document_state", "documents",
     "drafts",
@@ -129,13 +129,14 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "rendered_claim", "resource_channel_listing",
     "resource_channel_observation", "revision_blob", "rollup_build", "rollup_colocation",
     "rollup_daybook", "rollup_fold_state", "rollup_outing", "rollup_response", "rollup_tie",
-    "room_exchange", "room_lexeme", "room_portrait", "self_tension", "small_copy", "social_item",
+    "room_exchange", "room_hold", "room_lexeme", "room_portrait", "self_tension", "small_copy",
+    "social_item",
     "social_item_count", "social_item_state", "social_perception", "social_poll",
     "source_health", "standing", "standing_commitment", "standing_commitment_revision",
     "standing_decision", "standing_decision_revision", "standing_revision", "standing_thread",
     "standing_thread_revision", "sticker_index", "stimulus", "stimulus_claim",
     "stimulus_pending", "stimulus_retraction", "tag_debounce_state", "tag_trace",
-    "turn_verdict", "unit_place", "version_announcements", "video_readings",
+    "turn_verdict", "unit_place", "version_announcements", "video_readings", "work_hold",
 })
 
 

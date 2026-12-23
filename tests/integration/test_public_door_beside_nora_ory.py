@@ -22,7 +22,14 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import BRIDGE_WORK, MEDIA_OBJECTS, OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
+from nora.infra.sql.schema import (
+    BRIDGE_WORK,
+    MEDIA_OBJECTS,
+    OTP_ATTEMPT,
+    OTP_CHALLENGE,
+    OTP_CLAIM,
+    ROOM_HOLD,
+)
 from tests.conftest import RUSTFS_TEST_PASSWORD, RUSTFS_TEST_USER
 from tests.integration.door_beside_nora_world import (
     ROOMS,
@@ -339,12 +346,15 @@ async def test_a_nora_killed_between_her_line_and_her_turns_end_answers_once(
             if process.returncode is None:
                 process.kill()
             await process.wait()
-        # Nothing told of her end, so the answer reads as being made until the lease is over.
+        # Nothing told of her end, so the answer reads as being made until the lease is over;
+        # her hold on the room ends the same way.
         assert await door.answer(token) == "working"
         engine = create_sql_engine(world.database_url)
         try:
             async with engine.begin() as conn:
                 await conn.execute(sa.update(BRIDGE_WORK).values(leased_until=sa.func.now()))
+                held = await conn.execute(sa.update(ROOM_HOLD).values(held_until=sa.func.now()))
+                assert held.rowcount == 1, "she was killed holding the room"
         finally:
             await engine.dispose()
         async with world.nora():

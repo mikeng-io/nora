@@ -8,10 +8,13 @@ from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.app.loop_nudges import LoopNudges
 from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
+from nora.domain.work_nudges import WorkKind
+from nora.infra.sql.work_nudges import nudges_of
 from nora.memory import DeliveryAudiences, RoomSlots
 
 log = logging.getLogger(__name__)
@@ -26,8 +29,9 @@ class GraphObserve:
         self, *, clock: _Executor, matcher: _Executor, verifier: _Executor,
         watches: _Executor | None, metrics: Any,
         mono: Callable[[], float] = monotonic,
-        startup_grace_seconds: float = 2.0 * TICK_SECONDS,
+        startup_grace_seconds: float = 2.0 * TICK_SECONDS, nudges: LoopNudges | None = None,
     ) -> None:
+        self._pause = (nudges or LoopNudges()).pause(WorkKind.DUE_TIME)
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
                            ("intention_verify", verifier), ("watch_poller", watches))
         self._metrics = metrics
@@ -62,7 +66,7 @@ class GraphObserve:
         self._started_at = self._mono()
         if hasattr(self._metrics, "gauge_function"):
             self._metrics.gauge_function("nora_graph_observe_last_tick_age_seconds", self._tick_age)
-        async for _ in aligned_ticks(TICK_SECONDS, immediate=True):
+        async for _ in aligned_ticks(TICK_SECONDS, immediate=True, sleep=self._pause.sleep):
             await self.tick()
 
 
@@ -91,5 +95,5 @@ def graph_observe(
         ),
         watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
                  if provider is not None else None),
-        metrics=metrics,
+        metrics=metrics, nudges=nudges_of(engine),
     )

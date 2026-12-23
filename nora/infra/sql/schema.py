@@ -1035,6 +1035,29 @@ COMPUTE_JOBS = sa.Table(
 # filters on `state` alone — matching `idx_reminders_due`'s own precedent.
 COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state)
 
+# `compute_job_lease` — which process owns an open compute job, and until when (Postgres time).
+# A table of its own because a renewal on `compute_jobs` would add a history version each time.
+# No foreign key: a lease outliving its job expires and is deleted by recovery.
+COMPUTE_JOB_LEASE = sa.Table(
+    "compute_job_lease",
+    METADATA,
+    sa.Column("job_id", pg.UUID(as_uuid=True), primary_key=True),
+    sa.Column("owner", sa.Text, nullable=False),
+    sa.Column("leased_until", sa.DateTime(timezone=True), nullable=False),
+)
+
+# `room_hold`: the acquisition holding a policy room's slot, until when; not history-tracked.
+ROOM_HOLD = sa.Table(
+    "room_hold", METADATA, sa.Column("room", sa.Text, primary_key=True),
+    sa.Column("holder", sa.Text, nullable=False),
+    sa.Column("held_until", sa.DateTime(timezone=True), nullable=False))
+
+# `work_hold`: the same for a unit's reflection, or the digest of an operation's identity.
+WORK_HOLD = sa.Table(
+    "work_hold", METADATA, sa.Column("work", sa.Text, primary_key=True),
+    sa.Column("holder", sa.Text, nullable=False),
+    sa.Column("held_until", sa.DateTime(timezone=True), nullable=False))
+
 
 # `tool_call_log` — one row per successful call to a `cacheable=True` tool, scoped to one
 # conversation and read back only by `recall_lookups`, itself scoped to the same conversation.

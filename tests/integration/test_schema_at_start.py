@@ -291,7 +291,11 @@ async def test_a_process_told_nothing_migrates_at_its_start(start, process, empt
     process.monkeypatch.delenv("NORA_STORE_MIGRATE_AT_START")
     async with start(process) as engine:
         assert engine.pool.size() == 5
-        assert not engine.pool.dispatch.checkin
+        async with engine.connect() as conn:
+            used = await conn.scalar(sa.text("SELECT pg_backend_pid()"))
+        async with engine.connect() as conn:  # and it keeps its connections open
+            assert await conn.scalar(
+                sa.text("SELECT count(*) FROM pg_stat_activity WHERE pid = :used"), {"used": used})
     assert current_heads(empty_pg_url) == (head_revision(),)
 
 

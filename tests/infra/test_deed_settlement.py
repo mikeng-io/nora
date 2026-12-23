@@ -76,7 +76,7 @@ async def test_a_called_turn_that_crashed_before_any_reply_is_recovered_as_faile
         await record_pass_started_by("crash-trigger")
     assert await _all_deeds(scenario) == []
     async with scenario.engine.begin() as conn:
-        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT, set())
+        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT)
     [deed] = await _all_deeds(scenario)
     assert (deed["outcome"], deed["needs_answer"]) == ("failed", True)
 
@@ -205,7 +205,7 @@ async def test_a_recovered_deed_that_stored_nothing_else_keeps_its_cause(scenari
     # A proactive pass lost its only record and every marker write; only settlement held on.
     async with scenario.engine.begin() as conn:
         await queue_recovery(conn, UNIT, "pass-orphan", True, AT, LostRecords(1, ROOM, "served"))
-        await recover_pass_stimuli(conn, AT + timedelta(minutes=1), None, set())
+        await recover_pass_stimuli(conn, AT + timedelta(minutes=1), None)
     [deed] = await _all_deeds(scenario)
     assert (deed["incomplete"], deed["intention_id"], deed["origin_room"]) == (
         True, "served", ROOM,

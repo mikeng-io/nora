@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from nora.domain.api import Caller, CallerKind, ContractName
+from nora.domain.room_hold import RoomHolds
 
 from .blobs import BlobRoute, is_blob_path, register_blob_routes
 from .body import CALLER_KEY as _CALLER_KEY
@@ -217,9 +218,11 @@ def build_door(
     operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None,
     blobs: Sequence[BlobRoute] = (), changes: ChangesRoute | None = None,
+    identities: RoomHolds | None = None,
     reports: Sequence[ReportRoute] = (),
 ) -> web.Application:
-    """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
+    """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract;
+    `identities` holds a shared operation path's identities for every process serving it."""
     declared_routes = tuple(routes)
     declared_steps = tuple(sign_in_steps)
     declared_operations = tuple(operations)
@@ -264,6 +267,7 @@ def build_door(
         record_read=record,
         record_operation=record_operation,
         trace_id=trace_id,
+        identities=identities,
         session_cookie=session_cookie,
     )
     register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id,

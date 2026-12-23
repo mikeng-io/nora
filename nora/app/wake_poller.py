@@ -8,9 +8,13 @@ from time import monotonic
 from typing import Protocol, TypeVar
 from zoneinfo import ZoneInfo
 
+from nora.app.loop_nudges import LoopNudges
 from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import EmissionPolicy
+from nora.domain.room_hold import CURRENT_HOLD, HoldLost, RoomHolds
+from nora.domain.work_nudges import WorkKind, send_nudge
+from nora.engagement.slots import RoomHold
 from nora.memory import (
     SourceWakeRule,
     WakeClaim,
@@ -80,9 +84,14 @@ class WakePoller:
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
         review: ScheduledReview | None = None,
         mono: Callable[[], float] = monotonic,
-        startup_grace_seconds: float | None = None,
+        startup_grace_seconds: float | None = None, holds: RoomHolds | None = None,
+        nudges: LoopNudges | None = None,
     ) -> None:
+        self._nudges = nudges or LoopNudges(clock)
+        self._pause = self._nudges.pause(WorkKind.REFLECTION)
+        self._turned_away: set[str] = set()  # units that found no place while passes ran
         self._store = store
+        self._holds = holds
         self._runner = runner
         self._metrics = metrics
         self._clock = clock
@@ -116,7 +125,7 @@ class WakePoller:
                     await self.poll()
                 except Exception:
                     log.exception("Wake poll failed")
-                await asyncio.sleep(self._tick_seconds)
+                await self._pause.sleep(self._tick_seconds)
         finally:
             if self._review is not None:
                 self._review.cancel()
@@ -189,13 +198,37 @@ class WakePoller:
                 continue
             if len(self._running) >= self._admission.max_concurrent_sessions:
                 self._metrics.inc("nora_cognition_wake_brakes_total", brake="concurrency")
+                self._turned_away.add(group.unit)
                 continue
-            claim = await self._store.claim(group, now, self._admission)
-            if claim is not None:
-                self._record_claim(claim)
-                self._passes[lane] = claim.pass_id
-                self._running[lane] = asyncio.create_task(self._pass(claim))
+            hold = await self._hold(lane)
+            if hold is None:
+                self._ask_again(group.unit)
+                continue
+            try:
+                claim = await self._store.claim(group, now, self._admission)
+            except BaseException:
+                await hold.release()
+                raise
+            if claim is None:
+                await hold.release()
+                continue
+            self._record_claim(claim)
+            self._passes[lane] = claim.pass_id
+            self._running[lane] = asyncio.create_task(self._pass(claim, hold))
         self._last_poll = self._mono()
+
+    async def _hold(self, lane: str) -> RoomHold | None:
+        """Hold the unit for one pass, shared by every process; None leaves it for the next poll."""
+        hold = RoomHold(lane, self._holds)
+        try:
+            taken = await hold.take(None)
+        except Exception as exc:  # noqa: BLE001 — an unreadable hold is unknown, never free
+            log.warning("unit hold take failed (%s)", type(exc).__name__)
+            return None
+        if not taken:
+            self._metrics.inc("nora_cognition_wake_brakes_total", brake="single_flight")
+            return None
+        return hold
 
     def _record_claim(self, claim: WakeClaim) -> None:
         self._metrics.inc("nora_cognition_wake_total", reason=claim.reason, mode="live",
@@ -204,7 +237,7 @@ class WakePoller:
             cue = stimulus.cues[0] if stimulus.cues else "none"
             self._metrics.inc("nora_stimulus_total", kind=stimulus.kind, cue=cue)
 
-    async def _pass(self, claim: WakeClaim) -> None:
+    async def _pass(self, claim: WakeClaim, hold: RoomHold) -> None:
         pass_id = claim.pass_id
         bind_tag_id(pass_id)
         try:
@@ -220,22 +253,37 @@ class WakePoller:
                     ),
                 },
             ):
-                await self._run_and_settle(claim)
+                await self._run_and_settle(claim, hold)
         except Exception:
             log.exception("Wake settlement failed")
         finally:
             clear_tag_id()
             self._running.pop(wake_lane(claim.group.unit))
             self._passes.pop(wake_lane(claim.group.unit), None)
+            await hold.release()
+            self._place_freed(claim.group.unit)
 
-    async def _run_and_settle(self, claim: WakeClaim) -> None:
+    def _place_freed(self, unit: str) -> None:
+        """Units that waited for a place look now; the unit just served, at this loop's own pace."""
+        waiting, self._turned_away = self._turned_away, set()
+        for other in sorted(waiting):
+            send_nudge(self._nudges, WorkKind.REFLECTION, other)
+        self._ask_again(unit)
+
+    def _ask_again(self, unit: str) -> None:
+        send_nudge(self._nudges, WorkKind.REFLECTION, unit,
+                   self._clock() + timedelta(seconds=self._tick_seconds))
+
+    async def _run_and_settle(self, claim: WakeClaim, hold: RoomHold) -> None:
         started = monotonic()
         outcome: WakeOutcome = WakeFailed("cancelled")
         try:
             async with asyncio.timeout(self._timeout):
-                outcome = await self._runner.run(claim)
+                outcome = await hold.run(self._run(claim))
         except TimeoutError:
             outcome = WakeFailed("timeout")
+        except HoldLost:
+            log.warning("wake stopped: the unit's hold was lost")
         except Exception:
             log.exception("Wake pass failed")
             outcome = WakeFailed("error")
@@ -247,3 +295,7 @@ class WakePoller:
             parked = await self._store.settle(claim, outcome, self._clock())
             if parked:
                 self._metrics.inc("nora_wake_stimulus_parked_total", value=parked)
+
+    async def _run(self, claim: WakeClaim) -> WakeOutcome:
+        CURRENT_HOLD.set(None)  # a unit's hold confirms no message; only a room's does
+        return await self._runner.run(claim)

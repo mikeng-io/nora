@@ -229,13 +229,8 @@ async def test_a_faulting_room_command_is_silent_and_still_releases_the_slot():
 
 
 async def test_a_durable_room_command_leaves_the_release_to_its_worker():
-    """The durable half of the slot contract: `run_durable` hands the stage
-    a `disposition` — the marker that the CALLER already holds the slot
-    (`WorkRunner._dispatch`'s `try_acquire`) and owns its release. A stage
-    that ALSO released would pop one queued tag AND free the slot it
-    believes held; the worker's matching `finally` would then pop a SECOND
-    — two follow-ups overlapped. Revert the `if disposition is None` guard
-    and `run_durable` returns with the queue already drained."""
+    """A durable command runs under its worker's hold and releases nothing: a stage release
+    would pop one queued tag and the worker's `finally` a second, overlapping them."""
     management, services = _room_management()
     await _room_operator(services)
     adapter = _FakeAdapter()
@@ -261,7 +256,7 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
 
     # The worker's single release hands the slot to exactly one follow-up;
     # its own stage release dispatches the next — never overlapping.
-    pipeline._slots.release_and_dispatch(key)
+    await pipeline._slots.release_and_dispatch(key)
     await _drain(background)
     assert adapter.texts[-2:] == ["reply-to-first tag", "reply-to-second tag"]
     assert runner.calls == 2
@@ -313,7 +308,7 @@ async def test_a_durable_tag_leaves_the_slot_release_to_its_worker():
     assert len(runner.calls) == 1
     assert _held(pipeline) and _depth(pipeline) == 1
 
-    pipeline._slots.release_and_dispatch(G1)
+    await pipeline._slots.release_and_dispatch(G1)
     await _drain(background)
     assert adapter.texts == ["the answer", "the answer"]
     assert len(runner.calls) == 2

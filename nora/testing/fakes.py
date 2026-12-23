@@ -1183,22 +1183,39 @@ class FakeComputeBackend:
 
 
 class FakeComputeJobStore:
+    """One process's view: `_held` are the open jobs it leases. Leases never expire here; a job
+    is free only once `release` gives it up, as at a clean stop."""
 
     def __init__(self) -> None:
         self._jobs: dict[UUID, ComputeJob] = {}
+        self._held: set[UUID] = set()
 
     async def create(self, job: ComputeJob) -> None:
         if job.id in self._jobs:
             raise ValueError("compute job already exists")
         self._jobs[job.id] = normalise_compute_job(job)
+        if job.state in (ComputeJobState.PENDING, ComputeJobState.FIRING):
+            self._held.add(job.id)
 
     async def get(self, job_id: UUID) -> ComputeJob | None:
         return self._jobs.get(job_id)
 
-    async def pending(self, *, limit: int) -> list[ComputeJob]:
+    async def pending(
+        self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
+    ) -> list[ComputeJob]:
         rows = [j for j in self._jobs.values() if j.state is ComputeJobState.PENDING]
+        self._held.update(j.id for j in rows if j.kind in adopt_kinds)
+        rows = [j for j in rows if j.id in self._held]
         rows.sort(key=lambda j: (j.created_at, str(j.id)))
         return rows[:limit]
+
+    async def renew(self, job_ids: Any = None) -> set[UUID]:
+        open_ = (ComputeJobState.PENDING, ComputeJobState.FIRING)
+        return {i for i in self._held if self._jobs[i].state in open_
+                and (job_ids is None or i in job_ids)}
+
+    async def release(self) -> None:
+        self._held.clear()
 
     async def room_jobs(
         self, *, platform: str, conversation_id: str, kind: str, limit: int,
@@ -1219,7 +1236,8 @@ class FakeComputeJobStore:
     async def set_checkpoint(self, backend_job_id: str, checkpoint: Any, at: Any) -> bool:
         stamp = ensure_utc_job(at, field="checkpoint_at")
         for job_id, job in self._jobs.items():
-            if job.backend_job_id == backend_job_id and job.state is ComputeJobState.PENDING:
+            if job.backend_job_id == backend_job_id and job.state is ComputeJobState.PENDING \
+                    and job_id in self._held:
                 self._jobs[job_id] = replace(
                     job, checkpoint={k: list(v) if isinstance(v, (list, tuple)) else v
                                      for k, v in checkpoint.items()},
@@ -1230,7 +1248,7 @@ class FakeComputeJobStore:
 
     async def claim(self, job_id: UUID) -> bool:
         job = self._jobs.get(job_id)
-        if job is None or job.state is not ComputeJobState.PENDING:
+        if job is None or job.state is not ComputeJobState.PENDING or job_id not in self._held:
             return False
         self._jobs[job_id] = replace(job, state=ComputeJobState.FIRING)
         return True
@@ -1245,8 +1263,10 @@ class FakeComputeJobStore:
         checkpoint: Any = None, checkpoint_at: Any = None,
     ) -> bool:
         job = self._jobs.get(job_id)
-        if job is None:
+        if job is None or job_id not in self._held:
             return False
+        if state not in (ComputeJobState.PENDING, ComputeJobState.FIRING):
+            self._held.discard(job_id)
         validated_completed_at = (
             None if completed_at is None
             else ensure_utc_job(completed_at, field="completed_at")
@@ -1300,7 +1320,7 @@ class FakeComputeJobStore:
         stamp = ensure_utc_job(now, field="now")
         swept: list[ComputeJob] = []
         for job_id, job in list(self._jobs.items()):
-            if job.state is state and job.kind not in keep_kinds:
+            if job.state is state and job.kind not in keep_kinds and job_id not in self._held:
                 updated = replace(
                     job, state=ComputeJobState.FAILED, completed_at=stamp, error=error,
                     failure_reason=reason,

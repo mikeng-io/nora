@@ -46,6 +46,7 @@ from nora.memory.adapters.delivery_arbitration import (
     check_deliveries,
     lock_deliveries,
 )
+from nora.memory.adapters.graph_clock import nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
@@ -347,6 +348,7 @@ class SqlAdmissionStore:
                 )
 
         async def after_write(conn: AsyncConnection) -> None:
+            nudge_first_due(conn, row)
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
             if carry_about and base is not None:
@@ -381,9 +383,7 @@ class SqlAdmissionStore:
 
         try:
             await self._graph.write_admission(
-                GRAPH_TABLES[decision.row.kind],
-                row,
-                edges,
+                GRAPH_TABLES[decision.row.kind], row, edges,
                 base_state=base.state if base is not None and survivor is None else None,
                 retire=isinstance(decision.proposal, Retire),
                 merge=(base.id, survivor.id) if base is not None and survivor is not None else None,

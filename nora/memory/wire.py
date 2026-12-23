@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Set
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -19,7 +19,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.rollups import SqlRollupStore
-from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.act_store import HoldRoom, SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.claim_support import SqlClaimSupport
@@ -342,12 +342,10 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
 
 def wake_claims(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    *, running_called: Set[tuple[str, str]] = frozenset(),
-    metrics: Metrics | None = None,
+    *, hold_room: HoldRoom | None = None, metrics: Metrics | None = None,
 ) -> SqlWakeClaims:
     return SqlWakeClaims(
-        engine, RetrievalAccess(access, lineage),
-        running_called=running_called, metrics=metrics,
+        engine, RetrievalAccess(access, lineage), hold_room=hold_room, metrics=metrics,
     )
 
 

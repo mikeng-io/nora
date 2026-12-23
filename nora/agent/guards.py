@@ -24,6 +24,7 @@ from ..domain.models import (
     TranscriptRow,
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
+from ..domain.room_hold import CURRENT_HOLD
 from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
 from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
@@ -140,6 +141,8 @@ class Deliverer(PollActs):
         self._sent_texts: list[str] = []
         # A false result alone cannot distinguish guard refusal from a failed platform send.
         self._last_outcome = ""
+        # The room hold this pass speaks under; none outside a room's slot.
+        self._hold = CURRENT_HOLD.get()
     @property
     def last_outcome(self) -> str:
         """Empty before the first call, then sent or a metric reason. A send_failed outcome means
@@ -253,7 +256,7 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = failure
             return False
-        return not await self._withheld("\n".join(texts))
+        return await self._hold_confirmed() and not await self._withheld("\n".join(texts))
 
     def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
         """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
@@ -293,6 +296,8 @@ class Deliverer(PollActs):
         try:
             await self._on_delivered.prepare_reaction()
             async def react():
+                if self._hold_lapsed():
+                    return SendResult(ok=False)
                 return await self._adapter.react(
                     target=self._target, emoji=emoji, to_author=quote.author_id,
                     to_timestamp=quote.ts, to_message_id=quote.platform_message_id or "",
@@ -416,8 +421,7 @@ class Deliverer(PollActs):
         # Render once so guards, audit and transport share the text and its style offsets.
         styled = render_markdown(text)
 
-        # Check both forms because removing Markdown delimiters can reveal or obscure a doctrine
-        # match.
+        # Check both forms: removing Markdown delimiters can reveal or obscure a doctrine match.
         reason = self._leak.check(styled.text) or self._leak.check(drafted)
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
@@ -441,7 +445,9 @@ class Deliverer(PollActs):
             self._last_outcome = "egress_block"
             return False
 
-        # Apply the last-inch send decision before auditing or reaching the wire.
+        # The room's hold first: the decision after it may use up the one try a draft has.
+        if not await self._hold_confirmed():
+            return False
         if await self._withheld(styled.text):
             log.info("send withheld: %s (tag=%s, %d chars)",
                      self._last_outcome, self._tag_id, len(styled.text))
@@ -491,6 +497,9 @@ class Deliverer(PollActs):
         act_refusal = None
         try:
             async def send() -> SendResult:
+                if self._hold_lapsed():
+                    # A line's act stays open under its handle: the turn run again writes it.
+                    return SendResult(ok=False, uncertain=line is not None)
                 return await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
@@ -535,7 +544,7 @@ class Deliverer(PollActs):
         if result.ok:
             self._sent_message_ids.append(line.row_id if line else row_id)
             self._delivered_count += 1
-            # Fallback counts as visible delivery but cannot establish model-authored success.
+            # Fallback is visible delivery, never model-authored success.
             if source != "fallback" and (not attachments or outbound.text.strip()):
                 self._sent_texts.append(outbound.text)
             self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
@@ -564,7 +573,8 @@ class Deliverer(PollActs):
                 self._links.media_sent()
                 self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
         # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
-        self._last_outcome = act_refusal or (
+        lapsed = self._hold is not None and self._hold.lost and not result.ok
+        self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )

@@ -39,6 +39,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.room_holds import room_held
 
 RowData = Mapping[str, Any] | sa.RowMapping
 
@@ -585,13 +586,13 @@ class SqlCognitiveGraph:
 
     async def end_intention_by_clock_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *, ended_at: datetime,
-        room_busy: Callable[[], bool],
+        room: str | None,
     ) -> None:
         row = INTENTION.c
         locked = sa.select(row.id).where(
             row.unit == intention["unit"], row.id == intention["id"], row.state == "open",
         ).with_for_update(skip_locked=True)
-        if await conn.scalar(locked) is None or room_busy():
+        if await conn.scalar(locked) is None or (room is not None and await room_held(conn, room)):
             return
         await conn.execute(sa.update(INTENTION).where(
             row.unit == intention["unit"], row.id == intention["id"],

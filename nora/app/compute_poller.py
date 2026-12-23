@@ -6,13 +6,14 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.access import IdentityAccess
 from nora.app.documents_service import room_names_audience
 from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, compute_occasion
+from nora.app.loop_nudges import LoopNudges
 from nora.domain.checkpoint import read_row
 from nora.domain.compute import (
     ComputeJob,
@@ -31,7 +32,9 @@ from nora.domain.ports import (
     JobStatus,
     MediaObjectStore,
 )
+from nora.domain.room_hold import HoldLost
 from nora.domain.subagent import job_title
+from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slots import ConversationSlots, Key
 from nora.language.checkpoint_render import render_checkpoint
 from nora.obs.metrics import Metrics
@@ -99,8 +102,16 @@ class ComputeJobPoller:
         media: MediaObjectStore | None = None,
         access: Any = None,
         persons: Any = None,
+        durable_kinds: frozenset[str] = frozenset(),
+        nudges: LoopNudges | None = None,
     ) -> None:
+        self._nudges = nudges or LoopNudges(clock)
+        self._pause = self._nudges.pause(WorkKind.JOB_RESULT)
+        # Results this look could not say, by their backend's id for the job.
+        self._unsaid: list[str] = []
         self._store = store
+        # Kinds any process can poll, adopted once their owner's lease is free or expired.
+        self._durable_kinds = durable_kinds
         # Recheck grants at delivery because the room or requester may disappear while work runs.
         self._policy = policy
         self._persons = persons
@@ -135,7 +146,8 @@ class ComputeJobPoller:
         return self._file_access
 
     async def tick(self) -> None:
-        pending = await self._store.pending(limit=BATCH_LIMIT)
+        self._unsaid = []
+        pending = await self._store.pending(limit=BATCH_LIMIT, adopt_kinds=self._durable_kinds)
         # One conversation and requester hears about the jobs that finished together once,
         # not once per job: a restart that closes N queued jobs would otherwise start N turns
         # and send N near-identical messages.
@@ -153,6 +165,10 @@ class ComputeJobPoller:
                     "of the tick continues", [str(job.id) for job in jobs],
                 )
                 self._metrics.inc("nora_errors_total", stage="compute_poller")
+        if self._unsaid:
+            # Once a look, at this loop's own pace: every look polls each open job's provider.
+            send_nudge(self._nudges, WorkKind.JOB_RESULT, self._unsaid[0],
+                       self._clock() + timedelta(seconds=self._tick_seconds))
 
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
@@ -268,7 +284,7 @@ class ComputeJobPoller:
     async def _mark(
         self, job: ComputeJob, state: ComputeJobState, outcome: str, **fields: Any,
     ) -> None:
-        """End one row. A failed write leaves that row to boot recovery and spares the rest."""
+        """End one row. A failed write leaves that row to recovery and spares the rest."""
         try:
             await self._store.mark(job.id, state, completed_at=self._clock(), **fields)
         except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
@@ -283,70 +299,105 @@ class ComputeJobPoller:
             return
         first = finished[0][0]
         slot: Key = (first.platform, first.conversation_id)
-        if not self._slots.try_acquire(slot):
+        hold = await self._slots.try_acquire(slot)
+        if hold is None:
             log.info("compute jobs deferred: slot held (%d)", len(finished))
-            for _ in finished:
+            for job, _ in finished:
                 self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+                self._unsaid.append(job.backend_job_id)
             return
+        taken: list[ComputeJob] = []
+        claimed: list[tuple[ComputeJob, JobResult, Event]] = []
+        outcome: str | None = None
         try:
-            verdict = await self._access_or_files().permitted(
-                platform=first.platform, conversation_id=first.conversation_id,
-                person_id=first.requester_person_id,
-            )
-            if not verdict.allowed:
-                # Close revoked jobs before fetching, claiming or speaking.
-                log.warning(
-                    "compute jobs not delivered: %s is no longer allowed in %s",
-                    first.requester_person_id, first.conversation_id,
-                )
-                for job, _ in finished:
-                    try:
-                        claimed_here = await self._store.claim(job.id)
-                    except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
-                        self._row_error(job, "claiming")
-                        continue
-                    if claimed_here:
-                        await self._mark(
-                            job, ComputeJobState.FAILED, FAILED_POLICY,
-                            error="the room or requester is no longer allowed",
-                            failure_reason=FAILED_POLICY,
-                        )
-                    else:
-                        self._metrics.inc(
-                            "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
-                        )
-                return
-            claimed = await self._claimed(finished)
-            if not claimed:
-                return
-            try:
-                outcome = await self._speak(_one_occasion([event for _, _, event in claimed]))
-            except Exception:
-                # A raised turn is a delivery error, never a retry: at-most-once holds, and
-                # each row still ends on its own.
-                log.exception(
-                    "compute jobs %s: the delivery turn raised", [str(j.id) for j, _, _ in claimed],
-                )
-                self._metrics.inc("nora_errors_total", stage="compute_poller")
-                outcome = FAILED_ERROR
-            # Use the shared success constant because this comparison determines the durable
-            # delivery state.
-            state = ComputeJobState.DONE if outcome == SENT else ComputeJobState.FAILED
-            for job, result, _ in claimed:
-                await self._mark(
-                    job, state, outcome,
-                    result_url=result.url, result_summary=result.summary,
-                    error=result.error, failure_reason=result.failure_reason,
-                    result_report=result.report,
-                    result_document_ids=result.document_ids or None,
-                    trace_id=result.trace_id,
-                    checkpoint=result.checkpoint, checkpoint_at=result.checkpoint_at,
-                )
+            outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
+        except HoldLost:
+            log.warning("compute jobs %s: the room's hold was lost mid-delivery",
+                        [str(job.id) for job in taken])
+            outcome = FAILED_ERROR
         finally:
-            self._slots.release_and_dispatch(slot)
+            await self._slots.release_and_dispatch(slot)
+        if outcome != SENT and hold.lost and not hold.spoke:
+            # Nothing reached the room before the hold was lost: the jobs wait for the next tick.
+            for job in taken:
+                await self._requeue(job)
+            return
+        # Use the shared success constant because this comparison determines the durable
+        # delivery state.
+        state = ComputeJobState.DONE if outcome == SENT else ComputeJobState.FAILED
+        for job, result, _ in claimed:
+            await self._mark(
+                job, state, outcome or FAILED_ERROR,
+                result_url=result.url, result_summary=result.summary,
+                error=result.error, failure_reason=result.failure_reason,
+                result_report=result.report,
+                result_document_ids=result.document_ids or None,
+                trace_id=result.trace_id,
+                checkpoint=result.checkpoint, checkpoint_at=result.checkpoint_at,
+            )
+
+    async def _speak_held(
+        self, first: ComputeJob, finished: list[tuple[ComputeJob, JobResult]],
+        taken: list[ComputeJob], claimed: list[tuple[ComputeJob, JobResult, Event]],
+    ) -> str | None:
+        """Check access, claim (into `taken`), prepare (into `claimed`) and speak; None: nothing."""
+        verdict = await self._access_or_files().permitted(
+            platform=first.platform, conversation_id=first.conversation_id,
+            person_id=first.requester_person_id,
+        )
+        if not verdict.allowed:
+            # Close revoked jobs before fetching, claiming or speaking.
+            log.warning(
+                "compute jobs not delivered: %s is no longer allowed in %s",
+                first.requester_person_id, first.conversation_id,
+            )
+            for job, _ in finished:
+                try:
+                    claimed_here = await self._store.claim(job.id)
+                except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
+                    self._row_error(job, "claiming")
+                    continue
+                if claimed_here:
+                    await self._mark(
+                        job, ComputeJobState.FAILED, FAILED_POLICY,
+                        error="the room or requester is no longer allowed",
+                        failure_reason=FAILED_POLICY,
+                    )
+                else:
+                    self._metrics.inc(
+                        "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
+                    )
+            return None
+        ready = await self._claimed(finished, taken)
+        # Speak only for jobs still ours: a peer may have recovered one while this process
+        # stalled past its lease.
+        held = await self._store.renew([job.id for job, _, _ in ready]) if ready else set()
+        claimed.extend(c for c in ready if c[0].id in held)
+        if not claimed:
+            return None
+        try:
+            return await self._speak(_one_occasion([event for _, _, event in claimed]))
+        except Exception:
+            # A raised turn is a delivery error, never a retry: at-most-once holds, and
+            # each row still ends on its own.
+            log.exception(
+                "compute jobs %s: the delivery turn raised", [str(j.id) for j, _, _ in claimed],
+            )
+            self._metrics.inc("nora_errors_total", stage="compute_poller")
+            return FAILED_ERROR
+
+    async def _requeue(self, job: ComputeJob) -> None:
+        """Return a claimed job to pending, unsaid, for the next tick to deliver."""
+        try:
+            await self._store.mark(job.id, ComputeJobState.PENDING)
+        except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
+            self._row_error(job, "requeueing")
+            return
+        self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+        self._unsaid.append(job.backend_job_id)
 
     async def _claimed(
-        self, finished: list[tuple[ComputeJob, JobResult]],
+        self, finished: list[tuple[ComputeJob, JobResult]], taken: list[ComputeJob],
     ) -> list[tuple[ComputeJob, JobResult, Event]]:
         """The finished jobs this pass claimed, each with its occasion."""
         out: list[tuple[ComputeJob, JobResult, Event]] = []
@@ -361,21 +412,22 @@ class ComputeJobPoller:
                 if not await self._store.claim(job.id):
                     # Already claimed by an earlier tick's overlapping poll.
                     continue
+                taken.append(job)
                 readback = await self._read_back(job, result.document_ids)
                 # ponytail: the media index's metric is video's, the one kind that carries bytes
                 # today; a second such kind names its own.
                 kept = await self._keep(job, result)
                 out.append((job, result, self._occasion(job, result, readback, kept)))
             except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
-                # A row that fails after its claim stays FIRING, as before: boot recovery tells
-                # the room it lost track of it. Its siblings are unaffected.
+                # A row that fails after its claim stays FIRING: recovery tells the room it lost
+                # track of it once this process's lease ends. Its siblings are unaffected.
                 self._row_error(job, "preparing")
         return out
 
     async def run(self) -> None:
         log.info("compute job poller started: tick every %.1fs", self._tick_seconds)
         while True:
-            await asyncio.sleep(self._tick_seconds)
+            await self._pause.sleep(self._tick_seconds)
             try:
                 await self.tick()
             except Exception:
@@ -387,22 +439,21 @@ async def recover(
     *, store: ComputeJobStore, metrics: Metrics, now: datetime,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
-    """Recover interrupted delivery at boot. Restarts orphan in-memory pending handles, so record
-    lost delivery without claiming the underlying computation failed. `durable_kinds` stay pending;
-    FIRING is swept for every kind. Swept rows return so the asker hears it was lost."""
+    """Recover jobs whose owner's lease expired or is missing, at boot and on every keeper pass.
+    Their in-memory handles are gone, so record lost delivery without claiming the computation
+    failed. `durable_kinds` stay pending; FIRING is swept for every kind. Swept rows return."""
     firing = await store.sweep_firing(now=now)
     if firing:
         log.warning(
-            "boot recovery: %d compute job(s) were left FIRING and are now FAILED",
-            len(firing),
+            "recovery: %d compute job(s) were left FIRING by an owner that is gone and are "
+            "now FAILED", len(firing),
         )
     pending = await store.sweep_pending(now=now, keep_kinds=durable_kinds)
     if pending:
         log.warning(
-            "boot recovery: %d compute job(s) were still PENDING and their backend "
-            "handles did not survive the restart; they are now FAILED and each "
-            "requester will be told she lost track of it (any container still "
-            "running is orphaned)",
+            "recovery: %d compute job(s) were still PENDING and their owner, with its "
+            "backend handles, is gone; they are now FAILED and each requester will be "
+            "told she lost track of it (any container still running is orphaned)",
             len(pending),
         )
     swept = [*firing, *pending]
@@ -411,3 +462,35 @@ async def recover(
             "nora_compute_jobs_delivered_total", len(swept), outcome="failed_error",
         )
     return swept
+
+
+async def keep_leases(
+    *, store: ComputeJobStore, metrics: Metrics, clock: Callable[[], datetime],
+    tell: Callable[[list[ComputeJob]], object] | None, seconds: float,
+    durable_kinds: frozenset[str] = frozenset(),
+) -> None:
+    """Every `seconds`, renew this process's leases and, when it can `tell`, recover jobs whose
+    lease expired and hand each to `tell` once. A failed pass is logged and the next runs; when
+    cancelled at a clean stop, it gives up this process's leases so the next start need not wait."""
+    try:
+        while True:
+            await asyncio.sleep(seconds)
+            try:
+                await store.renew()
+                if tell is None:
+                    # A process that cannot speak leaves lost jobs to a peer that can.
+                    continue
+                lost = await recover(
+                    store=store, metrics=metrics, now=clock(), durable_kinds=durable_kinds)
+            except Exception:
+                log.exception("compute job lease pass failed; the next pass retries")
+                metrics.inc("nora_errors_total", stage="compute_poller")
+                continue
+            if lost:
+                tell(lost)
+    except asyncio.CancelledError:
+        try:
+            await store.release()
+        except Exception:
+            log.exception("compute job leases not given up; peers wait for them to expire")
+        raise

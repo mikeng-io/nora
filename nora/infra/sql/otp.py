@@ -20,7 +20,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.otp_account import CodeAccount, CodeAttempt, WaitingCode
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.schema import OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
+from nora.infra.sql.work_nudges import nudge_after_commit
 
 #: The advisory lock one person's request takes while its caps are counted.
 CAPS_LOCK = "otp_challenge:"
@@ -80,6 +82,7 @@ class SqlOtpStore:
                 account_proof=asdict(account) if account is not None else None,
                 issued_at=issued_at, expires_at=expires_at,
             ))
+            nudge_after_commit(conn, WorkKind.SIGN_IN_CODE, str(challenge_id))
         return True
 
     async def unclaimed(

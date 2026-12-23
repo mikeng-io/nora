@@ -14,12 +14,14 @@ from nora.domain.graph_stimuli import (
     StimulusKind,
 )
 from nora.domain.source_coverage import CoverageReference
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_RECEIPT_INPUT,
     GRAPH_REPLAY_UNKNOWN_INPUT,
 )
+from nora.infra.sql.work_nudges import nudge_after_commit
 
 
 class SqlGraphStimuli:
@@ -32,10 +34,15 @@ class SqlGraphStimuli:
 
     @staticmethod
     async def append_in(conn: AsyncConnection, stimulus: GraphStimulus) -> None:
-        await conn.execute(
+        appended = await conn.execute(
             insert(GRAPH_STIMULUS).values(**asdict(stimulus))
             .on_conflict_do_nothing(),
         )
+        if appended.rowcount:
+            nudge_after_commit(
+                conn, WorkKind.REMINDER if stimulus.kind == "intention_due"
+                else WorkKind.REFLECTION, stimulus.unit, stimulus.eligible_at,
+            )
         if stimulus.kind in REPLAY_ITEM_STIMULI:
             await _queue_replay_input(conn, stimulus)
 

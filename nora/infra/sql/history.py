@@ -332,6 +332,9 @@ NOT_RESTORED: dict[str, str] = {
     "bridge_event_alias": "dedupe legs of the live queue journal",
     "bridge_work": "live queue obligations; leasing rows no restore replays",
     "bridge_action": "live action ledger; reservations belong to the running deployment",
+    "compute_job_lease": "live process leases on open compute jobs; no restore holds one",
+    "room_hold": "live holds on rooms' speaking slots; no restore speaks",
+    "work_hold": "live holds on units' reflection and operations' identities; no restore runs",
     # Restore computer audit records only because the sandbox owns neither the live VMs nor
     # their tab leases.
     "computer_tasks": (

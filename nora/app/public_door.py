@@ -62,6 +62,7 @@ from nora.conversation import (
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.room_hold import RoomHolds
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient, OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore
@@ -77,6 +78,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
@@ -169,6 +171,8 @@ class DoorParts:
     #: Each roster sync service with the platforms it stands for.
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
+    #: Holds each submission's identity where every process serving this door sees it.
+    identities: RoomHolds
     recognition: RecognitionOperations
     providers: ProviderSignIn
     links: PortalLinks
@@ -425,6 +429,7 @@ def _parts(
                 direct_owner=access.direct_owner, registration=registration),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)),
             take_files=uploads.take),
+        identities=SqlRoomHolds(engine, work=True),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
@@ -462,10 +467,9 @@ def _parts(
                 named_viewable_rooms, topology=shared.managed.topology,
                 authority=shared.managed.authority),
             location_unit=functools.partial(location_unit_for, policy)),
-        page_faults=page_faults,
+        page_faults=page_faults, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
-        uploads=uploads,
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, _thread_graph,
                              functools.partial(_beside, cfg, database_url, owned=owned)),
         attachments=door_attachments(engine, shared, policy, screen),
@@ -566,7 +570,7 @@ def public_door(parts: DoorParts) -> web.Application:
         sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
         proofs=parts.proofs,
         portal_origin=parts.portal_origin,
-        operations=operations, blobs=blobs, changes=changes,
+        operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
         reports=(page_faults_route(parts.page_faults),),
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
         statements=managed.statements,

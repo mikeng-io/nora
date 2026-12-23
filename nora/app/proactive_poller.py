@@ -1,14 +1,16 @@
 """Claim due intentions after acquiring the destination's engagement slot."""
 
-import asyncio
 import logging
 from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
+from math import inf
 from time import monotonic
 from typing import Protocol
 
 from nora.access import IdentityAccess
+from nora.app.loop_nudges import LoopNudges
 from nora.domain.models import ConversationTarget
+from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
 from nora.memory import DueIntention, ProactiveClaim
@@ -62,8 +64,12 @@ class ProactivePoller:
         proactive: ProactivePass, clock: Callable[[], datetime], *,
         tick_seconds: float, timeout_seconds: float, metrics: Metrics | None = None,
         mono: Callable[[], float] = monotonic,
-        startup_grace_seconds: float | None = None,
+        startup_grace_seconds: float | None = None, nudges: LoopNudges | None = None,
     ) -> None:
+        self._nudges = nudges or LoopNudges(clock)
+        self._pause = self._nudges.pause(WorkKind.REMINDER)
+        # When the look that last tried each occurrence ended, so a nudge never retries one sooner.
+        self._tried: dict[tuple[str, str, str], float] = {}
         self._store = store
         self._slots = slots
         self._landing = landing
@@ -93,33 +99,54 @@ class ProactivePoller:
             self._metrics.gauge_function("nora_proactive_last_tick_age_seconds", self._poll_age)
         while True:
             try:
-                await self.poll()
+                await self.poll(paced=True)
             except Exception:
                 log.exception("Proactive poll failed")
-            await asyncio.sleep(self._tick_seconds)
+            await self._pause.sleep(self._tick_seconds)
 
-    async def poll(self, *, intention: str | None = None) -> None:
+    async def poll(self, *, intention: str | None = None, paced: bool = False) -> None:
+        """Fire what is due. A `paced` look leaves an occurrence tried within the last tick."""
         now = self._clock()
+        since = self._mono() - self._tick_seconds
+        self._tried = {key: at for key, at in self._tried.items() if at > since}
         await self._store.recover(now, self._bound)
-        for due in await self._store.due_intentions(now):
+        waiting = await self._store.due_intentions(now)
+        for due in waiting:
             if intention is not None and due.intention != intention:
+                continue
+            if paced and (due.unit, due.intention, due.occurrence) in self._tried:
                 continue
             try:
                 await self._process(due)
             except Exception:
                 log.exception("Proactive occurrence failed")
             self._last_poll = self._mono()
-        self._last_poll = self._mono()
+        ended = self._last_poll = self._mono()
+        self._tried = {key: min(at, ended) for key, at in self._tried.items()}
+        if waiting:
+            # Once a look, after its last pass: one ask for each would start looks in between.
+            rest = min((at + self._tick_seconds - ended for at in self._tried.values()),
+                       default=self._tick_seconds)
+            send_nudge(self._nudges, WorkKind.REMINDER, waiting[0].unit,
+                       self._clock() + timedelta(seconds=rest))
 
     async def _process(self, due: DueIntention) -> None:
         target = await self._landing.resolve(due)
-        key = (target.platform, target.conversation_id) if target else None
-        if key is not None and not self._slots.try_acquire(key):
+        if target is None:
+            await self._fire(due, target)
+            return
+        key = (target.platform, target.conversation_id)
+        hold = await self._slots.try_acquire(key)
+        if hold is None:
             return
         try:
-            claim = await self._store.claim(due, self._clock())
-            if claim is not None:
-                await self._proactive.run(claim, target)
+            await hold.run(self._fire(due, target))
         finally:
-            if key is not None:
-                self._slots.release_and_dispatch(key)
+            await self._slots.release_and_dispatch(key)
+
+    async def _fire(self, due: DueIntention, target: ConversationTarget | None) -> None:
+        claim = await self._store.claim(due, self._clock())
+        if claim is None:
+            return
+        self._tried[due.unit, due.intention, due.occurrence] = inf  # until this look ends
+        await self._proactive.run(claim, target)

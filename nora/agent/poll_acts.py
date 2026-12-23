@@ -1,7 +1,9 @@
-"""Her poll and vote acts, sharing the `Deliverer`'s guards, cap, hold and act record."""
+"""Her poll and vote acts, sharing the `Deliverer`'s guards, cap and act record, and the room hold
+every act of hers confirms."""
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -9,6 +11,8 @@ from ..domain.actions import ActionOwner
 from ..domain.models import DeliveryStatus, NormalizedMessage
 from ..domain.ports import SendResult
 from ..memory import STOPPED, ActRefused
+
+log = logging.getLogger("nora.guards")
 
 
 class PollActs:
@@ -21,6 +25,7 @@ class PollActs:
     _metrics: Any
     _on_delivered: Any
     _send_permitted: Any
+    _hold: Any
     _tag_id: str
     _nora_sender_id: str
     _doctrine_sha256: str
@@ -43,6 +48,23 @@ class PollActs:
 
     def _log_failure(self, event: str, error: Exception) -> None:
         raise NotImplementedError
+
+    async def _hold_confirmed(self) -> bool:
+        """Renew the room's hold before a message leaves; a lost or unreadable one sends nothing."""
+        if self._hold is None or await self._hold.confirm():
+            return True
+        log.warning("delivery refused: the room's hold is not confirmed (tag=%s)", self._tag_id)
+        self._metrics.inc("nora_silent_failures_total", reason="hold_unconfirmed",
+                          platform=self._target.platform, audience=self._audience)
+        self._last_outcome = "hold_unconfirmed"
+        return False
+
+    def _hold_lapsed(self) -> bool:
+        """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
+        if self._hold is not None:
+            self._hold.lost = self._hold.lost or not self._hold.alive()
+            self._hold.spoke = self._hold.spoke or not self._hold.lost
+        return self._hold is not None and self._hold.lost
 
     async def poll(self, *, question: str, options: tuple[str, ...], multiple: bool) -> str:
         """A poll is a reply: its words pass every text guard and its row is written before the
@@ -85,6 +107,8 @@ class PollActs:
         self.send_unresolved += 1  # stays up if a cancelled turn never learns the outcome
 
         async def create() -> SendResult:
+            if self._hold_lapsed():
+                return SendResult(ok=False)
             return await adapter.poll(target=self._target, question=question,
                                       options=options, multiple=multiple)
 
@@ -98,7 +122,9 @@ class PollActs:
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("poll raised", error)
             result = SendResult(ok=False, uncertain=True)
-        return await self._poll_settled(row_id, body, result, "")
+        lapsed = self._hold is not None and self._hold.lost and not (
+            result.ok or result.uncertain)
+        return await self._poll_settled(row_id, body, result, "hold_unconfirmed" if lapsed else "")
 
     async def _poll_settled(self, row_id: int, body: str, result: SendResult,
                             refusal: str) -> str:
@@ -135,7 +161,7 @@ class PollActs:
 
     async def vote(self, *, poll: str, options: tuple[str, ...]) -> str:
         """Replace her selection on a poll. Indexes only cross the wire, so only the publication
-        hold applies; the vote is never the turn's answer. Returns as `poll` does."""
+        and room holds apply; the vote is never the turn's answer. Returns as `poll` does."""
         if poll in self._unsure_votes:
             return "send_uncertain"
         if not hasattr(self._adapter, "vote"):
@@ -146,8 +172,12 @@ class PollActs:
                 return "held"
         except ActRefused as refusal:
             return str(refusal)
+        if not await self._hold_confirmed():
+            return self._last_outcome
 
         async def cast() -> SendResult:
+            if self._hold is not None and not self._hold.alive():
+                return SendResult(ok=False)
             return await self._adapter.vote(target=self._target, poll=poll, options=options)
 
         self._votes += 1

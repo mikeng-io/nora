@@ -4,7 +4,7 @@ times crossing the port are UTC-aware.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -114,16 +114,31 @@ def normalise_compute_job(job: ComputeJob) -> ComputeJob:
 
 @runtime_checkable
 class ComputeJobStore(Protocol):
+    """Each open job is owned by the process that opened or adopted it, under a lease. Only the
+    owner polls, claims, checkpoints or ends it; recovery takes only jobs whose lease expired."""
+
     async def create(self, job: ComputeJob) -> None:
-        """Insert the supplied state unchanged. Producers must choose PENDING because the store
-        does not enforce it.
+        """Insert the supplied state unchanged, owned by this process when open. Producers must
+        choose PENDING because the store does not enforce it.
         """
         ...
 
     async def get(self, job_id: UUID) -> ComputeJob | None: ...
 
-    async def pending(self, *, limit: int) -> list[ComputeJob]:
-        """Poll every pending job on each tick because backend completion has no due time."""
+    async def pending(
+        self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
+    ) -> list[ComputeJob]:
+        """This process's pending jobs, polled every tick because completion has no due time.
+        First adopts each pending job of `adopt_kinds` whose lease is free or expired."""
+        ...
+
+    async def renew(self, job_ids: Collection[UUID] | None = None) -> set[UUID]:
+        """Extend this process's leases on open jobs, all or only `job_ids`, and return the ids
+        it still holds. A job missing from the answer is no longer this process's to act on."""
+        ...
+
+    async def release(self) -> None:
+        """Give up every lease this process holds, at a clean stop, so recovery need not wait."""
         ...
 
     async def room_jobs(
@@ -149,8 +164,8 @@ class ComputeJobStore(Protocol):
         ...
 
     async def claim(self, job_id: UUID) -> bool:
-        """Atomically claim a pending job for one delivery. Only the caller that moved it to
-        FIRING may send.
+        """Atomically claim a pending job this process owns for one delivery. Only the caller
+        that moved it to FIRING may send.
         """
         ...
 
@@ -163,22 +178,22 @@ class ComputeJobStore(Protocol):
         trace_id: str | None = None,
         checkpoint: Mapping[str, Any] | None = None, checkpoint_at: datetime | None = None,
     ) -> bool:
-        """Terminal write for a row already claimed. True if it changed. `checkpoint` is the
-        worker's final one, from the result in memory: the row may hold an older one (an update
-        that came before the row existed, or a failed write)."""
+        """Terminal write for a row this process owns, giving up its lease; True if it changed.
+        `checkpoint` is the worker's final one, from memory: the row may hold an older one (an
+        update that came before the row existed, or a failed write)."""
         ...
 
     async def sweep_firing(self, *, now: datetime) -> list[ComputeJob]:
-        """Fail interrupted deliveries at boot because retrying risks duplicate sends. Return
-        affected rows before their terminal state hides who was waiting.
+        """Fail FIRING jobs whose lease expired or is missing, because retrying risks duplicate
+        sends. Return affected rows before their terminal state hides who was waiting.
         """
         ...
 
     async def sweep_pending(
         self, *, now: datetime, keep_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
-        """Fail pending jobs with lost in-memory handles at boot. Preserve kinds with durable
-        handles because they can still be polled after restart.
+        """Fail pending jobs whose lease expired or is missing: their in-memory handles are lost.
+        Preserve kinds with durable handles because any process can still poll them.
         """
         ...
 

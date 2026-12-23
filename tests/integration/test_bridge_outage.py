@@ -195,7 +195,7 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
         assert len(background) == 2
 
 
-async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_lock(
+async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room(
     bridge, harness_factory, database, monkeypatch,
 ):
     harness = await harness_factory(script=[
@@ -203,10 +203,10 @@ async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_loc
     store, redis, stream = bridge
     message = _envelope("nora synthetic", 1000)
     async with _running(bridge, harness, lease_seconds=1) as (runtime, _, _background):
-        locks = runtime.runner._db_locks
-        acquire, met = locks.try_acquire, asyncio.Event()
+        slots = runtime.runner._slots
+        acquire, met = slots.try_acquire, asyncio.Event()
 
-        async def refused_once(key: tuple[str, str]) -> bool:
+        async def refused_once(key: tuple[str, str]) -> Any:
             if not met.is_set():
                 await database.refuse()
                 # Its next connection is then refused: a dead pooled one fails later, on use.
@@ -214,7 +214,7 @@ async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_loc
                 met.set()
             return await acquire(key)
 
-        monkeypatch.setattr(locks, "try_acquire", refused_once)
+        monkeypatch.setattr(slots, "try_acquire", refused_once)
         await _produce(redis, stream, message)
         await met.wait()
         await _until(lambda: _unwell(runtime), "health says so")
