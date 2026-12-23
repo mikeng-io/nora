@@ -61,7 +61,8 @@ async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[s
                     # and reads the table whole for every row, until its counts change.
                     await conn.exec_driver_sql("ANALYZE row_history")
         # A bulk load leaves the planner's counts behind; a live database's are kept current.
-        await conn.exec_driver_sql("ANALYZE edge")
+        await conn.exec_driver_sql(
+            "ANALYZE edge, claim, messages, graph_restore_revocation, graph_claim_revocation")
 
 
 async def _targets(scenario: Any, count: int) -> list[str]:
