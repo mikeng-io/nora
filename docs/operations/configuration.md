@@ -355,9 +355,9 @@ max_tokens = 16000
 It takes no `base_url` and no `api_key_env`: AWS's own sign-in chain is used (a
 role, a profile, or AWS's environment variables), and Nora refuses to start
 when that chain finds nothing. The key files of AWS's first tools (`~/.boto`,
-`/etc/boto.cfg` and the one `AWS_CREDENTIAL_FILE` names) are not read. That sign-in
-decides which AWS account pays, and
-the account may keep prompts if it logs model invocations. AWS's proxy and CA
+`/etc/boto.cfg` and the one `AWS_CREDENTIAL_FILE` names) are not read, nor are model
+definitions added in `AWS_DATA_PATH` or `~/.aws/models`. That sign-in decides which AWS
+account pays, and the account may keep prompts if it logs model invocations. AWS's proxy and CA
 variables are honoured. Its endpoint overrides are not: requests go only to the
 configured Region's own Bedrock address.
 
@@ -408,14 +408,18 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
   Nora never makes the bucket and never writes files to her disk instead.
 - **When the bucket goes away later,** a message is kept without its picture, reading a file is
   unavailable, and both work again when it is back.
-- **A store that does not answer is given up within a minute,** at the start and for each file:
-  2 attempts, 3 s to connect to each of the name's addresses (at most 8) and 15 s of silence. A
-  long upload is not cut while it moves.
+- **A store that does not answer is given up,** at the start and for each file, after 2 attempts:
+  20 s to connect to each of the name's addresses (at most 8), or for an upload that stops
+  moving, and 60 s for an answer. That is about 2 minutes for a silent store, and just over 5
+  when no address can be reached.
 - **Requests go only to the region's own address over TLS.** An address, a proxy, acceleration, a
   FIPS or dual-stack address, a folder of address rules (`AWS_DATA_PATH`) or a certificate
   authority set in the environment or an AWS profile changes nothing, and a bucket made again in
   another region is not followed there. A machine that reaches S3 only through a proxy or with
   a private authority cannot use this.
+- **Signing in is the exception.** Where it calls AWS itself (web identity, an assumed role,
+  single sign-on), it uses `HTTPS_PROXY` and trusts `AWS_CA_BUNDLE`, so set neither unless you
+  mean that.
 - **On an EC2 instance,** name `169.254.169.254` in `NO_PROXY` when `HTTP_PROXY` is set. The
   library asks for the instance's role through that proxy otherwise.
 
@@ -426,6 +430,10 @@ What the role needs, and nothing else:
   not be told from one that is refused.
 - The condition `aws:ResourceAccount` with your account's number on each of them, so that a
   bucket of the same name in somebody else's account is never used.
+
+The public door only reads, so its own role can be `s3:ListBucket` and `s3:GetObject` alone.
+Give nobody else the right to write or delete, and keep these roles away from anything that runs
+code you do not trust.
 
 What the bucket needs:
 

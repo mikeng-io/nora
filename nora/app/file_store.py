@@ -18,11 +18,10 @@ if TYPE_CHECKING:
 
     from nora.config import Config
 
-#: Seconds, for AWS's own store, which answers in well under one. Each address of the name is
-#: tried in turn, and it gives up to 8: at most 48 s when none can be reached, 30 s when one
-#: goes silent. A long upload is not cut, because each small part of it has a time of its own.
-CONNECT_SECONDS = 3
-READ_SECONDS = 15
+#: Seconds, for AWS's own store, which answers in well under one. The library also gives each
+#: part of an upload the time to connect, so a short one there loses a picture on a slow link.
+CONNECT_SECONDS = 20
+READ_SECONDS = 60
 ATTEMPTS = 2
 
 
