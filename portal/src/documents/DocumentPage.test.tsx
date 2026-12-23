@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { demo } from "../api/demo";
 import * as merged from "../api/sample/merged";
 import { people } from "../api/sample/common";
+import * as answers from "../api/sample/fetch";
+import { sampleState } from "../api/sample/state";
 import { setLanguage, t } from "../i18n";
 import { askAgain, present } from "../shell/session";
 import { useTab } from "../shell/tab";
@@ -32,6 +34,8 @@ const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTML
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const key = (name: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
 const title = () => box.querySelector(".docsheet h1")?.textContent;
+/** Something on the sheet that is still being drawn, for as long as the page is open: what is there may be done before a test looks. */
+const drawing = () => { const part = document.createElement("i"); part.dataset.drawing = ""; box.querySelector(".docsheet")!.append(part); };
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -49,6 +53,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => { root.unmount(); demo.offline.set(false); setLanguage("en"); });
+  sampleState.documents.clear();
+  sampleState.restored.clear();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -151,6 +157,7 @@ test("the button says that the page is made ready for paper, and once somebody l
   vi.stubGlobal("print", printed);
   await open("/documents/doc-hill");
   await shows(() => expect(named("Print")).toBeDefined());
+  drawing();
   await press(named("Print"));
   expect([!!named("Getting it ready…"), named("Print"), box.querySelector(".tools [role=status]")!.textContent]).toEqual([true, undefined, "Getting it ready…"]);
   await press(named("Documents"));
@@ -167,6 +174,7 @@ test.each([
   vi.stubGlobal("print", printed);
   await open("/documents/doc-hill");
   await shows(() => expect([!!named("Print"), !!way()]).toEqual([true, true]));
+  drawing();
   await press(named("Print"));
   await press(way());
   await shows(() => expect(there()).not.toBeNull());
@@ -236,4 +244,94 @@ test("a key that has a use where the focus is does not also change the slide", a
   expect(await goes(table, "ArrowRight")).toEqual([false, "Who and what"]);
   Object.defineProperty(table, "scrollWidth", { value: 0 });
   expect(await goes(table, "ArrowRight")).toEqual([true, "If things change"]);
+});
+
+/** The sample's answers, with one document as Nora's store names it: a whole id, and the short one of her links. */
+const WHOLE = crypto.randomUUID(), SHORT = WHOLE.replaceAll("-", "").slice(0, 12);
+test("the short address of Nora's links leads to the one the list uses, so a tick is kept once", async () => {
+  const hill = merged.documentItem("doc-hill")!;
+  vi.spyOn(merged, "documentItem").mockImplementation((id) => (id === SHORT || id === WHOLE ? { ...hill, payload: { ...hill.payload!, id: WHOLE } } : null));
+  const { at } = await open(`/documents/${SHORT}?slide=2`);
+  await shows(() => expect([at(), title()]).toEqual([`/documents/${WHOLE}?slide=2`, "The Peak on Sunday"]));
+});
+
+test("what is being read stays when it changes, until the reader asks for what it is now", async () => {
+  const { client } = await open("/documents/doc-hill"), item = merged.documentItem("doc-hill")!;
+  await shows(() => expect(title()).toBe("The Peak on Sunday"));
+  const now = vi.spyOn(merged, "documentItem").mockReturnValue({ ...item, payload: { ...item.payload!, revision: 4, title: "Now", spec: { blocks: 1, root: { type: "Page", props: { title: "Now" }, children: [] } } } });
+  await act(async () => void client.invalidateQueries());
+  await shows(() => expect(box.querySelector(".renewed")).not.toBeNull());
+  expect(title()).toBe("The Peak on Sunday");
+  await press(named("Show it"));
+  expect([title(), box.querySelector(".renewed")]).toEqual(["Now", null]);
+  now.mockReturnValue(null);
+  await act(async () => void client.invalidateQueries());
+  await shows(() => expect(title()).toBeUndefined());
+});
+
+/** Opens the menu of what is done with a document, and chooses from it. */
+const choose = async (name: string) => {
+  await press(named("More to do with it"));
+  await shows(() => expect([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].some((e) => e.textContent === name)).toBe(true));
+  await press([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent === name)!);
+};
+
+test("a document that was put away says so, and can be brought back", async () => {
+  await open("/documents/doc-hill");
+  await shows(() => expect(named("More to do with it")).toBeDefined());
+  expect(box.querySelector(".note.old")).toBeNull();
+  await choose("Archive");
+  await shows(() => expect(box.querySelector(".note.old")?.textContent).toContain("This document is archived."));
+  expect(merged.documents("archived").payload!.items.map((d) => d.id)).toContain("doc-hill");
+  await press(named("Restore"));
+  await shows(() => expect(box.querySelector(".note.old")).toBeNull());
+  expect(merged.documents().payload!.items.map((d) => d.id)).toContain("doc-hill");
+});
+
+test("to delete is asked once more, and leads back to the list", async () => {
+  const { at } = await open("/documents/doc-hill"), kept = () => !!merged.documentItem("doc-hill");
+  await shows(() => expect(named("More to do with it")).toBeDefined());
+  await choose("Delete");
+  await shows(() => expect(named("Delete it")).toBeDefined());
+  expect(kept()).toBe(true);
+  await press(named("Delete it"));
+  await shows(() => expect([at(), kept()]).toEqual(["/documents", false]));
+});
+
+test("an older version is made the current one, which the page then shows", async () => {
+  const { at } = await open("/documents/doc-hill?version=1");
+  await shows(() => expect(named("Bring this back")).toBeDefined());
+  await press(named("Bring this back"));
+  await shows(() => expect([at(), box.querySelector(".side [aria-current]")?.textContent, box.querySelector(".renewed")]).toEqual(["/documents/doc-hill", expect.stringContaining("Version 4"), null]));
+  expect(box.querySelector(".docsheet")!.textContent).not.toContain("Who and what");
+});
+
+test("what got no answer is asked for again as the same, and one that was refused is another", async () => {
+  await open("/documents/doc-hill");
+  await shows(() => expect(named("More to do with it")).toBeDefined());
+  const sent: string[] = [], did = merged.changeDocument;
+  let how: "silent" | "changed" = "silent";
+  vi.spyOn(merged, "changeDocument").mockImplementation((op) => {
+    sent.push(op.id);
+    if (how === "silent") throw new TypeError("gone");
+    return did({ ...op, observed_revision: 1 });
+  });
+  await choose("Archive");
+  await shows(() => expect(box.querySelector(".doings [role=alert]")?.textContent).toBe(t("act.unreached")));
+  how = "changed";
+  await choose("Archive");
+  await shows(() => expect(box.querySelector(".doings [role=alert]")?.textContent).toBe(t("document.changedMeanwhile")));
+  await choose("Archive");
+  await shows(() => expect(sent.length).toBe(3));
+  expect([sent[1] === sent[0], sent[2] === sent[0]]).toEqual([true, false]);
+});
+
+test("every version is there, however many pages they come in", async () => {
+  const all = merged.revisions("doc-hill"), was = answers.routes.findIndex(([, path]) => path.source.endsWith("revisions$"));
+  const [way, path, own] = answers.routes[was]!;
+  answers.routes[was] = [way, path, (_m, _r, url) => { const at = Number(url.searchParams.get("cursor") ?? 0); return new Response(JSON.stringify({ ...all, payload: { ...all.payload!, items: [all.payload!.items[at]], next_cursor: at < 2 ? String(at + 1) : null } }), { headers: { "Content-Type": "application/json" } }); }];
+  try {
+    await open("/documents/doc-hill");
+    await shows(() => expect([...box.querySelectorAll(".side .ev > div > div:first-child")].map((e) => e.textContent)).toEqual(["Version 3", "Version 2", "Version 1"]));
+  } finally { answers.routes[was] = [way, path, own]; }
 });

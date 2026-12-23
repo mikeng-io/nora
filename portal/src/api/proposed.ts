@@ -27,48 +27,51 @@ export type Draft = {
 /** Which step a running pass is at, in plain words; never its content. */
 export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
 
-/* The map read: where a day went, for the people the viewer may see (docs/design/web/map.md). */
+/* What lies on the map besides people's positions, each a read of its own (docs/design/web/map.md). */
 
 /** Longitude, then latitude. */
 export type LngLat = [number, number];
+/** A list, and whether all of it could be read. */
+export type Whole<T> = { items: T[]; complete: boolean };
 /** What a place is to the people on the map: a home, one somebody saved, or one they go to. */
 export type MapPlace = {
   id: string; name: string; kind: "home" | "saved" | "public"; use: "food" | "coffee" | "sport" | "work" | "outdoors" | null;
-  /** Whose home it is or who saved it, and the words they saved it with. */
+  /** Whose home it is or who saved it, and the words they saved it with. Nobody, when no person saved it here. */
   by: Person[]; note: string | null;
   /** The room whose location circle may see it; none for a public place. */
   circle: string | null;
   at: LngLat; radius_m: number | null;
+  /** There when the viewer may rename or remove it. */
+  revision: number | null;
 };
 export type Answer = "going" | "maybe" | "no";
 /** Something with a place and a time: a thread, seen on the map. Several places are a choice still open. */
 export type MapEvent = {
   /** `room` is where the matter is, and so who sees each answer. */
   thread: string; title: string; room: string; use: "food" | "sport" | "repair" | "gathering";
+  /** The day it is on, as YYYY-MM-DD, and the time once one is known. */
+  date: string; from: string | null; to: string | null; part: "morning" | null;
   /** Each place by its id; one the viewer may not see by its name alone. */
-  from: string | null; to: string | null; part: "morning" | null; places: string[];
+  places: string[];
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
 };
-export type Stay = { kind: "stay"; place: string; from: string; to: string };
-/** A trip's one line. By train, the stations the line passes, in the order it reaches them. */
+type Coordinate = { latitude: number; longitude: number };
+/** A place as a day names it: without an id where only its street is known. */
+export type PlaceName = { id: string | null; name: string };
+/** A time somebody stayed somewhere, cut to the day asked for. No place where its name is not known, or not the viewer's to know. */
+export type Stay = { id: string; person: Person; place: PlaceName | null; since: string; until: string; coordinate: Coordinate | null };
+/** A trip between two stays with the positions received on it. By train, the stations its line passes, in the order it reaches them. */
 export type Trip = {
-  kind: "trip"; from_place: string; to_place: string; from: string; to: string;
-  by: "road" | "foot" | "train"; line: LngLat[]; stations: { name: string; at: LngLat }[];
+  id: string; person: Person; from_place: PlaceName | null; to_place: PlaceName | null; since: string; until: string;
+  kind: "driving" | "train" | "unknown"; line: Coordinate[]; stations: { name: string; at: LngLat }[];
 };
-export type MapDay = {
-  date: string;
-  people: { person: Person; segments: (Stay | Trip)[] }[];
-  together: { label: string; place: string; from: string; to: string; people: Person[] }[];
-  events: MapEvent[];
-};
-export type MapWeek = {
-  places: MapPlace[];
-  days: MapDay[];
-  /** The rail line rides are drawn on, and its stations. */
-  rail: { line: LngLat[]; stations: { name: string; at: LngLat }[] };
-  guess: { place: string; about: string; why: string } | null;
-};
+/** A time the people named stayed at one place together. */
+export type Together = { id: string; people: Person[]; place: PlaceName | null; since: string; until: string };
+/** The rail line rides are drawn on, and its stations. */
+export type Rail = { line: LngLat[]; stations: { name: string; at: LngLat }[] };
+/** Where the viewer usually goes at a time still to come today. */
+export type Guess = { place: string; about: string; why: string };
 
 export type Offer = {
   id: string;
@@ -103,8 +106,8 @@ export type Skill = {
 };
 export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
 
-export type FileItem = { id: string; name: string; kind: "export" | "attachment"; size: number; room: string | null; at: string; document: string | null };
-export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };
+/** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
+export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 
@@ -113,8 +116,8 @@ export type Choices = { social_reading: boolean };
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
 export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** The same; `still` is what is allowed after a statement was taken back. */
-export type Done = Act & { still?: Action[] };
+/** The same; `still` is what is allowed after a statement was taken back, or null where that could not be told. */
+export type Done = Act & { still?: Action[] | null };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

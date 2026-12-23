@@ -116,6 +116,19 @@ test("the same error is told once and ten in all, and what is not the app's is n
   expect(sent).toHaveLength(10);
 });
 
+test("a change of pages that was only not animated is no fault, and what else is given up is", () => {
+  /** The browser's own, which names no place. */
+  const own = (words: string, name: string) => Object.defineProperty(new DOMException(words, name), "stack", { value: "" });
+  rejected(own("Transition was skipped. New ViewTransition started", "AbortError"));
+  rejected(own("Old view transition aborted by new view transition.", "AbortError"));
+  rejected(own("Multiple elements found with view-transition-name: a", "InvalidStateError"));
+  expect(sent).toEqual([]);
+  rejected(own("The operation was aborted.", "AbortError"));
+  rejected(own("The object is in an invalid state.", "InvalidStateError"));
+  rejected(broken("no transition here"));
+  expect(sent.map(({ body }) => body.kind)).toEqual(["AbortError", "InvalidStateError", "TypeError"]);
+});
+
 test("the sample sends nothing", async () => {
   undo.forEach((off) => off());
   await open("");

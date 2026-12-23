@@ -1,5 +1,5 @@
 // A group's music, read and changed through Nora's API.
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import type { paths } from "../api/contract.gen";
 import { sampled } from "../api/demo";
@@ -38,9 +38,15 @@ export const loudnessOf = async (song: string): Promise<Read<Loudness>> => {
 
 export const music = {
   list: (unit: string) => queryOptions({ queryKey: ["music", unit], queryFn: () => listOf(unit) }),
-  played: (unit: string) => queryOptions({ queryKey: ["music-songs", unit], queryFn: () => read(api.GET("/v1/music/songs", { params: { query: { unit, limit: 30 } } })) }),
+  played: (unit: string) => infiniteQueryOptions({
+    queryKey: ["music-songs", unit], initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => read(api.GET("/v1/music/songs", { params: { query: { unit, limit: 30, ...(pageParam !== null && { cursor: pageParam }) } } })),
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
   found: (unit: string, words: string) => queryOptions({
-    queryKey: ["music-found", unit, words], staleTime: 300_000, retry: false,
+    queryKey: ["music-found", unit, words], retry: false,
+    // An answer with nothing in it may be the music service's bad moment, so it is not kept.
+    staleTime: ({ state: { data } }) => (data?.payload?.items.length && data.payload.complete !== false ? 300_000 : 0),
     queryFn: () => read(api.POST("/v1/music/queries", { body: { collection: "songs", unit, words, cursor: null, limit: 25 } })),
   }),
   /** It is worked out while the song is fetched, so a new one may take a moment. */

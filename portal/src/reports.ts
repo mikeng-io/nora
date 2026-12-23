@@ -76,6 +76,9 @@ function report(how: Fault["caught_by"], thrown: unknown) {
   } catch { /* dropped */ }
 }
 
+/** A change of pages that the browser did not animate, as when the next one came at once. The page itself changed. Every browser has its own words for it. */
+const unmoved = (why: unknown) => why instanceof DOMException && (why.name === "AbortError" || why.name === "InvalidStateError") && /transition/i.test(why.message);
+
 /** The only way out. Whatever is answered, or nothing, is no matter. The typed client takes its place once the contract has this route. */
 function send(fault: Fault) {
   if (sampled) return;
@@ -92,7 +95,7 @@ export function watched(router: Pick<AnyRouter, "getMatchedRoutes">) {
   page = () => router.getMatchedRoutes(location.pathname)[2]?.fullPath ?? "";
   // Without an error there is only a text: a script that is not ours, or a notice of the browser's.
   addEventListener("error", (e) => { if (e.error) report("error", e.error); });
-  addEventListener("unhandledrejection", (e) => report("promise", e.reason));
+  addEventListener("unhandledrejection", (e) => { if (!unmoved(e.reason)) report("promise", e.reason); });
   // Not the browser's own list of files: that ends at 250, which one map can fill.
   seeing = new PerformanceObserver((list) => saw(list.getEntries()));
   seeing.observe({ type: "resource", buffered: true });

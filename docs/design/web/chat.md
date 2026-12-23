@@ -61,6 +61,9 @@ appears in it, and nothing said in it is sent there.
   choose, it begins open only where there is plenty of room.
 - **Over a narrower page** it always begins closed, and Back closes it. So does going
   anywhere else, such as to her own page by her name at its head.
+- **Beside [Circle](map.md) it takes a wider window** than beside any other page, because the
+  map shares what is left with its list and its days. Where only the page before had room for
+  it, it closes on the way to Circle, and on the way back it is as the person left it.
 - **A window that changes its shape never opens it.** What was open beside the page and no
   longer fits there is closed, so that it never covers what somebody is reading.
 - **That she has written while nobody looked** is one small mark on whatever opens the
