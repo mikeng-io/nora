@@ -105,6 +105,26 @@ test("a step that a reload left behind goes, so the next Back is not lost on it"
   await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk]).toEqual([false, undefined]));
 });
 
+test("on Circle it stands beside the page from a wider window on, and closes and comes back on the way there and away", async () => {
+  const p = await portal(1200, "/settings"), { beside } = await import("./state"), go = (to: "/circle" | "/settings") => act(async () => void p.router.navigate({ to }));
+  const stands = () => [p.address(), beside.get(), p.talk.open.get(), p.el.querySelector(".frame")!.className];
+  await act(async () => p.talk.open.set(true));
+  expect(stands()).toEqual(["/settings", true, true, "frame"]);
+  await go("/circle");
+  await p.until(() => expect(stands()).toEqual(["/circle", false, false, "frame over solo"]));
+  // Open there it lies over the map, Back closes it, and the keyboard goes back to what opened it.
+  await act(async () => p.el.querySelector<HTMLElement>(".talk")!.click());
+  expect(stands()).toEqual(["/circle", false, true, "frame over sheet"]);
+  await act(async () => p.router.history.back());
+  await p.until(() => expect(stands()).toEqual(["/circle", false, false, "frame over solo"]));
+  await p.until(() => expect(document.activeElement?.className).toContain("talk"));
+  await go("/settings");
+  await p.until(() => expect(stands()).toEqual(["/settings", true, true, "frame"]));
+  await act(async () => p.resize(1280));
+  await go("/circle");
+  await p.until(() => expect(stands()).toEqual(["/circle", true, true, "frame"]));
+});
+
 test("a sheet that comes to stand beside the page leaves no step for Back to lose", async () => {
   const p = await portal(820, "/settings");
   await act(async () => p.talk.open.set(true));
