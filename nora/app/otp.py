@@ -34,6 +34,7 @@ _CODE = re.compile(r"[0-9]{6}")
 _SEND_BATCH = 16
 # A code with less than this left is not sent: there would be no time to type it in.
 _SEND_FLOOR = timedelta(seconds=30)
+_SEND_AGAIN = timedelta(seconds=1)
 
 _MESSAGES = {
     "sign_in": "{code} is your Nora sign-in code. It expires in {lifetime}. "
@@ -180,6 +181,14 @@ class OtpService:
         if self._failing and not unchecked:
             log.info("one-time code sending available again")
             self._failing = False
+
+    async def left(self, challenge_id: str) -> datetime | None:
+        """When this code, or any when none is named, is tried again; None once none waits."""
+        now = self._clock()
+        waiting = await self._store.unclaimed(
+            now=now, floor=self._floor, platforms=self._held(), limit=_SEND_BATCH)
+        mine = any(challenge_id in ("", str(request.challenge_id)) for request in waiting)
+        return now + _SEND_AGAIN if mine else None
 
     async def _send(self, request: WaitingCode) -> str | None:
         """Check the account, then claim, then send: None when another sender took it first."""

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
@@ -18,7 +19,7 @@ from aiohttp import web
 from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
 from nora.app.startup import StartupError
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
 from nora.infra.sql.work_nudges import nudges_of
 from nora.obs.health import serve
@@ -27,6 +28,8 @@ from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.work_door")
 
+#: The kind that asks for everything, for the nudges that were lost.
+SWEEP = "sweep"
 LIVE_PATH, WORK_PATH = "/live", "/work"
 HOST, PORT = "127.0.0.1", 9112
 #: Work that falls due this soon is waited for in the call: a burst of messages still settling.
@@ -60,13 +63,32 @@ class PlatformAwayError(Exception):
     """The room's platform is off or does not answer, so its work cannot be taken here."""
 
 
+class LookFailedError(Exception):
+    """A look reported that part of it failed."""
+
+
 class WorkDoor:
     def __init__(
-        self, deps: Any, nudges: WorkNudges, *, settle_seconds: float = SETTLE_SECONDS,
+        self, deps: Any, nudges: WorkNudges, *, reminding: bool,
+        settle_seconds: float = SETTLE_SECONDS,
     ) -> None:
         self._deps, self._nudges, self._settle = deps, nudges, settle_seconds
         self._rooms = deps.bridge_runtime.runner
-        self._kinds = {WorkKind.ROOM: _Kind(self._room, self._room_left)}
+        reminders, jobs = deps.proactive_poller, deps.job_results.poller
+        self._kinds = {
+            WorkKind.ROOM: _Kind(self._room, self._room_left),
+            WorkKind.DUE_TIME: _Kind(self._due_time, deps.graph_observe.left),
+            WorkKind.REFLECTION: _Kind(self._reflect, deps.wake_poller.left),
+        }
+        # What the settings leave off has no look here either: asked for, it is unavailable.
+        if reminding:
+            self._kinds[WorkKind.REMINDER] = _Kind(
+                lambda unit: reminders.poll(unit=unit), reminders.left)
+        if jobs is not None:
+            self._kinds[WorkKind.JOB_RESULT] = _Kind(self._job_results, jobs.left)
+        if deps.otp is not None:
+            self._kinds[WorkKind.SIGN_IN_CODE] = _Kind(
+                lambda _: deps.otp.send_waiting(), deps.otp.left)
 
     async def work(self, kind: WorkKind, key: str) -> Answer:
         """Do one piece of `kind` under `key`."""
@@ -74,6 +96,7 @@ class WorkDoor:
             asked = self._kinds[kind]
             try:
                 await self._deps.config_reload.apoll()
+                await self._recover_platforms()
                 await asked.look(key)
             finally:
                 await self._deps.background.drain()
@@ -86,10 +109,43 @@ class WorkDoor:
         send_nudge(self._nudges, kind, key, at)
         return Answer("later", at)
 
+    async def sweep(self) -> Answer:
+        """Ask once for everything recorded, whichever nudge was lost: the worst of the answers,
+        or the soonest `later`."""
+        rooms = self._deps.bridge_runtime.store.nonterminal_work
+        units = sorted({room.unit for room in self._deps.config_reload.policy.rooms()
+                        if room.unit})
+        try:
+            keys = {room_key(work.platform, work.conversation_id): None for work in await rooms()}
+        except Exception as exc:  # noqa: BLE001 — unread rooms are unknown, never none
+            log.warning("sweep unavailable (%s)", type(exc).__name__)
+            return Answer("unavailable")
+        of = {WorkKind.ROOM: keys, WorkKind.JOB_RESULT: ("",), WorkKind.SIGN_IN_CODE: ("",)}
+        # Kinds in their declared order: a due time publishes the reminder that is looked for next.
+        answers = [await self.work(kind, key) for kind in WorkKind if kind in self._kinds
+                   for key in of.get(kind, units)]
+        if any(answer.state == "unavailable" for answer in answers):
+            return Answer("unavailable")
+        at = min((answer.at for answer in answers if answer.at is not None), default=None)
+        return Answer("done") if at is None else Answer("later", at)
+
+    async def _due_time(self, unit: str) -> None:
+        if not await self._deps.graph_observe.tick(unit):
+            raise LookFailedError
+
+    async def _reflect(self, unit: str) -> None:
+        await self._deps.wake_poller.poll(unit)
+        await self._deps.wake_poller.drain()
+
+    async def _job_results(self, _job: str) -> None:
+        await self._deps.job_results.recover()
+        await self._deps.job_results.poller.tick()
+
     async def _room(self, key: str) -> None:
         """The room's arrivals in order, then at most one turn; soon-due work is waited for."""
         platform, _, conversation = key.partition(":")
-        await self._ready(platform)
+        if platform != PORTAL and not self._deps.registry.is_live(platform):
+            raise PlatformAwayError(platform)
         until = monotonic() + self._settle
         while True:
             kind = await self._rooms.look(platform, conversation)
@@ -111,15 +167,10 @@ class WorkDoor:
             platform, conversation)
         return due
 
-    async def _ready(self, platform: str) -> None:
-        registry = self._deps.registry
-        if platform == PORTAL or registry.is_live(platform):
-            return
-        if registry.state_of(platform) == "degraded":
+    async def _recover_platforms(self) -> None:
+        with suppress(TimeoutError):
             async with asyncio.timeout(_PLATFORM_SECONDS):
-                await registry.recover(platform)
-            return
-        raise PlatformAwayError(platform)
+                await self._deps.registry.recover_forever()
 
 
 class WorkDoorProcess:
@@ -140,7 +191,8 @@ class WorkDoorProcess:
         self._services, self._private_port = services, private_port
         self._token = cfg.credentials.get(OPERATOR_TOKEN_ENV, "")
         self.private: web.AppRunner | None = None
-        self._door = WorkDoor(deps, nudges_of(deps.bridge_runtime.store._engine))
+        self._door = WorkDoor(
+            deps, nudges_of(deps.bridge_runtime.store._engine), reminding=cfg.heartbeat.enabled)
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
 
@@ -167,6 +219,7 @@ class WorkDoorProcess:
         for call in self._calls:
             call.cancel()
         await asyncio.gather(*self._calls, return_exceptions=True)
+        await self.deps.wake_poller.stop()
         await close_dependencies(self.deps, health_runner=self._runner, api_runner=self.private)
 
     async def _live(self, _request: web.Request) -> web.Response:
@@ -178,10 +231,13 @@ class WorkDoorProcess:
             return web.json_response({"error": "send application/json"}, status=415)
         try:
             asked = self._unwrap(await request.json())
-            kind, key = WorkKind(asked["kind"]), str(asked["key"])
+            if asked["kind"] == SWEEP:
+                look = self._door.sweep()
+            else:
+                look = self._door.work(WorkKind(asked["kind"]), str(asked["key"]))
         except (LookupError, TypeError, ValueError):
             return web.json_response({"error": "send one kind and one key"}, status=400)
-        call = asyncio.ensure_future(self._door.work(kind, key))
+        call = asyncio.ensure_future(look)
         self._calls.add(call)
         call.add_done_callback(self._calls.discard)
         answer = await call

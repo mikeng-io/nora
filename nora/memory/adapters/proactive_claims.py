@@ -90,6 +90,13 @@ class SqlProactiveClaims:
             return tuple(DueIntention(*row) for row in rows
                          if (row.unit, row.graph_id) not in waiting)
 
+    async def oldest_claim(self, unit: str) -> datetime | None:
+        """When the unit's oldest unsettled claim was made."""
+        async with self._engine.connect() as conn:
+            oldest: datetime | None = await conn.scalar(sa.select(sa.func.min(C.claimed)).where(
+                C.unit == unit, C.claimant == "proactive", C.state == "claimed"))
+            return oldest
+
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None:
         async with self._engine.begin() as conn:
             key = (S.unit == due.unit, S.graph_id == due.intention,

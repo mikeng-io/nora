@@ -103,6 +103,10 @@ class SqlDueSchedules:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
+    async def next_publication(self, unit: str) -> datetime | None:
+        async with self._engine.connect() as conn:
+            return await next_clock_publication(conn, unit)
+
     async def publish_due(self, tick: int, *, unit: str | None = None) -> None:
         boundary = datetime.fromtimestamp(tick_start_ms(tick) / 1000, UTC)
         async with self._engine.begin() as conn:

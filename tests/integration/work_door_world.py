@@ -3,6 +3,8 @@ that keeps what she sends, no other platform and no Redis address. Generated pla
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 import tomllib
 from collections.abc import AsyncIterator, Mapping
@@ -60,6 +62,46 @@ class Bridge:
         return [a["request"]["text"] for a in self.actions if a["op"] == "send"]
 
 
+@dataclass
+class Model:
+    """A model server: it says `text` where Nora may speak and ends any other pass at once. With
+    `answers` cleared it takes a call and holds it."""
+
+    text: str = "generated reply"
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    called: asyncio.Event = field(default_factory=asyncio.Event)
+    answers: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def __post_init__(self) -> None:
+        self.answers.set()
+
+    def app(self) -> web.Application:
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", self._complete)
+        return app
+
+    async def _complete(self, request: web.Request) -> web.StreamResponse:
+        body = await request.json()
+        self.calls.append(body)
+        self.called.set()
+        await self.answers.wait()
+        may_speak = "message_send" in {t["function"]["name"] for t in body.get("tools") or ()}
+        spoke = any(m["role"] == "tool" for m in body["messages"])
+        said = {"index": 0, "id": f"call-{len(self.calls)}", "type": "function", "function": {
+            "name": "message_send", "arguments": json.dumps({"text": self.text})}}
+        parts = ([({"role": "assistant", "tool_calls": [said]}, None), ({}, "tool_calls")]
+                 if may_speak and not spoke
+                 else [({"role": "assistant", "content": "nothing"}, None), ({}, "stop")])
+        resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await resp.prepare(request)
+        for delta, finish in parts:
+            chunk = {"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "m",
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            await resp.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        await resp.write(b"data: [DONE]\n\n")
+        return resp
+
+
 def write_config(
     example: Path, home: Path, bridge_url: str, changed: Mapping[str, Mapping[str, Any]],
 ) -> Path:
@@ -82,10 +124,11 @@ def write_config(
         "platform_account": f"telegram:{ACCOUNT}", "recogniser_env": RECOGNISER_ENV}}}
     (home / "identity.toml").write_text(
         f'[persons.ash]\nname = "Ash"\n[[persons.ash.telegram]]\nuser_id = "{SENDER}"\n')
+    # Named, not "*": Telegram lists no members, and without either her memory stays closed there.
     (home / "policy.toml").write_text(
         f'default = "deny"\n[units.{UNIT}]\nworkspace = "default"\nprimary = true\n'
         f'[[conversations]]\nplatform = "telegram"\nid = "{ROOM}"\nlabel = "Family"\n'
-        f'persons = "*"\nunit = "{UNIT}"\n')
+        f'persons = ["ash"]\nunit = "{UNIT}"\nproactive = true\n')
     path = home / "config.toml"
     path.write_text(tomli_w.dumps(cfg))
     return path
@@ -159,3 +202,14 @@ async def states(store: SqlBridgeStore) -> list[tuple[str, str]]:
         rows = await conn.execute(
             sa.select(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.state).order_by(BRIDGE_WORK.c.id))
         return [(kind, state) for kind, state in rows]
+
+
+async def rows(store: SqlBridgeStore) -> list[Any]:
+    async with store._engine.connect() as conn:
+        return list((await conn.execute(
+            sa.select(BRIDGE_WORK).order_by(BRIDGE_WORK.c.id))).mappings())
+
+
+async def change(store: SqlBridgeStore, statement: str) -> None:
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text(statement))

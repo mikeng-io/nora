@@ -393,6 +393,7 @@
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |
+| work door | the way to ask Nora for one piece of recorded work when she runs without intervals of her own |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | workspace | a group of units under one operator, an authority scope only and never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |

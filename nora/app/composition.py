@@ -286,6 +286,7 @@ class Dependencies:
     managed_link_delivery: Any = None
     drafts: DraftSender | None = None
     slots: Any = None  # each room's one speaking slot
+    job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
 
 
 def wall_clock() -> datetime:
@@ -848,8 +849,7 @@ async def _compose_dependencies(
         document_service=document_service,
         fire_path=fire_path,
         media_objects=media_objects,
-        metrics=metrics,
-        slots=slots,
+        metrics=metrics, slots=slots,
         access=access, persons=persons, nudges=nudges_of(engine),
     )
     _social_summons = summons(
@@ -1022,7 +1022,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, otp_api_token=otp_api_token, slots=slots,
+        otp=otp, otp_api_token=otp_api_token, slots=slots, job_results=_fire_compute_poller,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

@@ -428,6 +428,24 @@ async def test_a_durable_job_waits_for_its_live_owner_then_is_delivered_once(cle
             await store.aclose()
 
 
+async def test_a_job_is_left_until_it_has_ended(clean_pg_url):
+    store = _store(clean_pg_url, "a")
+    try:
+        running, ended = _job(), _job()
+        for job in (running, ended):
+            await store.create(job)
+        backend = _succeeded(ended)
+        backend.set_result(job_id=running.backend_job_id, polls_before_done=99,
+                           result=JobResult(status=JobStatus.SUCCEEDED))
+        poller = _poller(store, backend, [])
+        await poller.tick()
+        assert await poller.left(ended.backend_job_id) is None
+        for named in (running.backend_job_id, ""):
+            assert await poller.left(named) == NOW + timedelta(seconds=1)
+    finally:
+        await store.aclose()
+
+
 async def test_an_owner_that_stalled_past_its_lease_never_touches_what_a_peer_took(
     clean_pg_url,
 ):

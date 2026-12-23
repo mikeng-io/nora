@@ -5405,6 +5405,18 @@
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "SqlProactiveClaims.oldest_claim",
+    "fingerprint": "42c03e7aae0ec7d7200e",
+    "count": 1,
+    "owner": "3c63f4e293ac9ff94aaf",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads when the named unit's oldest unsettled proactive claim was made; returns one time."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_available",
     "fingerprint": "1492637f9e13a1eb200a",
     "count": 1,
@@ -6167,6 +6179,29 @@
     },
     "replacement_reason": "Discovery projects only scope, pending counts and the oldest eligible starter.",
     "replaces": "39cab7449954d094a7f9"
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "SqlWakeClaims.next_look",
+    "fingerprint": "d1c878d9d0ff4538a8d2",
+    "count": 1,
+    "owner": "75585e53e8b2e72939d9",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads when the named unit's oldest unsettled wake claim was made; returns one time."
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "SqlWakeClaims.next_look",
+    "fingerprint": "812d64b77f5241a5dd62",
+    "count": 1,
+    "owner": "75585e53e8b2e72939d9",
+    "tables": "graph_stimulus, graph_stimulus_claim",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Decides when the named unit is next owed a wake from the pending read the claim itself makes, under the same visibility guard; returns one time."
   },
   {
     "module": "nora.memory.adapters.wake_claims",

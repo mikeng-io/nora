@@ -292,6 +292,34 @@ class SqlWakeClaims:
             unclaimed = sum(len(batch) for batch in pending.values())
             return WindowStep("done", unclaimed_context=unclaimed)
 
+    async def next_look(
+        self, unit: str, now: datetime, policy: WakePolicy, bound: timedelta,
+    ) -> datetime | None:
+        """When this unit next has a wake to claim: by its rules, which may be `now` or before,
+        or once a claim whose pass ended without settling it has outlived `bound`."""
+        async with self._engine.begin() as conn:
+            await _lock_claims(conn, unit)
+            claimed = await conn.scalar(sa.select(sa.func.min(C.claimed)).where(
+                C.unit == unit, C.claimant == "wake", C.state == "claimed",
+            ))
+            if claimed is not None:
+                return claimed + bound
+            forgotten = await _forgotten_keys(conn, unit)
+            _, keys, direct = await self._access.unit_room_index(unit)
+            pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
+            for row in await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER)):
+                stimulus = _stimulus(row)
+                if (_key(row) in forgotten or policy.suppresses(stimulus)
+                        or (row.room is not None and row.room not in keys)):
+                    continue
+                lane = keys[row.room] if row.room in direct else None
+                if lane is None or row.kind != "aggregate_crossing":
+                    pending[lane].append((stimulus, row.attempts or 0))
+            # Other units' passes delay a place, not the time from which this one is owed it.
+            history = replace(await wake_history(conn, unit), in_flight=0)
+            admissions = await _admissions(conn, unit, now, policy, history, pending)
+            return min((at for at, _ in admissions), default=None)
+
     async def groups(
         self, now: datetime, policy: WakePolicy,
     ) -> tuple[tuple[WakeGroup, ...], int]:

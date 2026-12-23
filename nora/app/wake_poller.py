@@ -67,6 +67,9 @@ class WakeClaimStore(Protocol):
         ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
         claim_until: datetime | None = None,
     ) -> WindowStep: ...
+    async def next_look(
+        self, unit: str, now: datetime, policy: WakePolicy, bound: timedelta,
+    ) -> datetime | None: ...
 
 
 class ScheduledReview(Protocol):
@@ -127,11 +130,15 @@ class WakePoller:
                     log.exception("Wake poll failed")
                 await self._pause.sleep(self._tick_seconds)
         finally:
-            if self._review is not None:
-                self._review.cancel()
-            for task in self._running.values():
-                task.cancel()
-            await self.drain()
+            await self.stop()
+
+    async def stop(self) -> None:
+        """End the passes under way, which settles what they hold for a later one."""
+        if self._review is not None:
+            self._review.cancel()
+        for task in self._running.values():
+            task.cancel()
+        await self.drain()
 
     async def drain(self) -> None:
         await asyncio.gather(*self._running.values(), return_exceptions=True)
@@ -167,6 +174,19 @@ class WakePoller:
             return None
         step: tuple[datetime, str] | None = await fn(unit, now, until)
         return step
+
+    async def left(self, unit: str) -> datetime | None:
+        """When what `unit` still waits for can be taken; None when it waits for nothing."""
+        now = self._clock()
+        at = await self._store.next_look(
+            unit, now, self._admission, timedelta(seconds=self._timeout))
+        review = await self.next_review_step(unit, now, now)
+        times = [t for t in (at, review and review[0]) if t is not None]
+        if not times:
+            return None
+        # Due already and not taken: a place, the unit's hold or a retry is awaited at this pace.
+        soonest = min(times)
+        return soonest if soonest > now else now + timedelta(seconds=self._tick_seconds)
 
     def wrap_store(self, wrap: Callable[[WakeClaimStore], _S]) -> _S:
         """Let a non-production driver decorate how claims settle; production never calls it."""

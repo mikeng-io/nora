@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -159,7 +160,9 @@ def _path_lost_jobs(
 
 @dataclass(frozen=True)
 class ComputePollerWiring:
-    pass
+    poller: ComputeJobPoller | None = None
+    # One recovery of the jobs whose process is gone, which the keeper makes on every pass.
+    recover: Callable[[], Awaitable[None]] | None = None
 
 
 def compute_poller(
@@ -172,11 +175,18 @@ def compute_poller(
     # Any process that can open a job renews its leases, whether or not it polls: the keeper runs
     # in every configuration. It recovers only where a fire path can tell the person, and never
     # fails a video job, which a process with the video backend adopts.
+    kept = frozenset({VIDEO_KIND})
+
+    def tell(lost: list[Any]) -> None:
+        _path_lost_jobs(metrics, background, lost, slots, allowlist, fire_path, access)
+
+    async def recover() -> None:
+        tell(await compute_poller_recover(
+            store=compute_jobs, metrics=metrics, now=clock(), durable_kinds=kept))
+
     background.loop(keep_leases(
         store=compute_jobs, metrics=metrics, clock=clock, seconds=RENEW_SECONDS,
-        durable_kinds=frozenset({VIDEO_KIND}),
-        tell=None if fire_path is None else lambda lost: _path_lost_jobs(
-            metrics, background, lost, slots, allowlist, fire_path, access),
+        durable_kinds=kept, tell=None if fire_path is None else tell,
     ))
     # Require an active fire path because completed jobs deliver as turns in their originating
     # conversation.
@@ -204,4 +214,5 @@ def compute_poller(
             nudges=nudges,
         )
         background.loop(compute_poller.run())
+        return ComputePollerWiring(compute_poller, recover)
     return ComputePollerWiring()
