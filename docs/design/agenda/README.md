@@ -140,11 +140,17 @@ the part of it; and where: one place, or several while the choice is open.
 - **Nora writes it with the intention**, when she opens or revises it, and cites who told
   her. A revision that says nothing of the event keeps it. The earlier revision keeps what
   it said.
+- **It belongs to the intention that stays open until its own ending**, never to a step that
+  [serves](../cognition/graph.md#intentions) it: a reminder of the event is such a step, so that
+  having sent it takes nothing out of what is coming. Code refuses an event on a step.
+- **An intention holds one time.** One that recurs is coming once, and two intentions about one
+  event move separately.
 - **Who asked for it** is a person whose own message she cites. Code checks that they wrote
   it, and moving the event does not change who asked.
 - **A place is what it was called.** When one saved place that the intention's room may be
   told of has that name ([place resolution](../location/README.md#place-resolution)), code
-  keeps which it is beside the name. With none, or two alike, it keeps the name alone.
+  keeps which it is beside the name. With none, or two alike, it keeps the name alone; and so
+  with a bare word for home, which does not say whose.
 - **It decides nothing.** An event makes nothing due and ends nothing: the trigger, the
   deadline and the conditions do. One that has passed is no longer coming, and its
   intention stays open until its own ending.
