@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 MAX_BYTES = 256 * 1024
-CARD_MAX_BYTES = 32 * 1024  # a page of messages carries every card on it
+CARD_MAX_BYTES = 16 * 1024  # a page of messages carries and screens every card on it
 MAX_NODES = 500
 MAX_DEPTH = 8
 MAX_CHILDREN = 200
@@ -208,10 +208,7 @@ def _characters(document: Any) -> Finding | None:
 
 _PATTERNS = {
     "url": "must be an http(s) address of printable ASCII, with no spaces",
-    "link": "must be an http(s) address of printable ASCII, with no spaces",
     "asOf": "must be a date written YYYY-MM-DD",
-    "date": "must be a date written YYYY-MM-DD",
-    "at": "must be a time with its offset, such as 2026-12-22T18:00:00+08:00",
     "media": "must be a media code (6 to 64 lowercase hex characters), never a web address",
     "source": (
         "must start with a diagram keyword (flowchart, graph, sequenceDiagram, stateDiagram-v2, "
@@ -222,7 +219,18 @@ _PATTERNS = {
 }
 
 
-def _describe(error: ValidationError) -> str:
+_CARD_PATTERNS = {
+    **_PATTERNS,
+    "text": (
+        "a card holds no link: leave out [words](address), [name]: address and <address>, and "
+        "lead to a record with an Open block"
+    ),
+    "date": "must be a date written YYYY-MM-DD",
+    "at": "must be a time with its offset, such as 2026-12-22T18:00:00+08:00",
+}
+
+
+def _describe(error: ValidationError, patterns: Mapping[str, str]) -> str:
     """Describe failures without echoing long hostile values that could instruct the model."""
     # The stubs type these as `Any | Unset`; a ValidationError raised by iter_errors always
     # carries all three, so they are read as plain values.
@@ -258,7 +266,7 @@ def _describe(error: ValidationError) -> str:
     if rule in ("minimum", "maximum"):
         return f"must be {'at least' if rule == 'minimum' else 'at most'} {want}"
     if rule == "pattern":
-        return _PATTERNS.get(last, "does not have the required form")
+        return patterns.get(last, "does not have the required form")
     return _clip(f"breaks the schema rule {rule}", _MESSAGE_CHARS)
 
 
@@ -289,6 +297,7 @@ def _schema_findings(document: Any, schema: str) -> list[Finding]:
             rank = 2
         return rank, [str(p) for p in error.absolute_path]
 
+    patterns = _CARD_PATTERNS if schema == _CARD_SCHEMA else _PATTERNS
     out: list[Finding] = []
     seen: set[tuple[str, str]] = set()
     errors = (e for found in _validator(schema).iter_errors(document) for e in _closest(found))
@@ -298,7 +307,8 @@ def _schema_findings(document: Any, schema: str) -> list[Finding]:
         if key in seen:
             continue
         seen.add(key)
-        out.append(Finding(path, str(error.validator), _clip(_describe(error), _MESSAGE_CHARS)))
+        message = _clip(_describe(error, patterns), _MESSAGE_CHARS)
+        out.append(Finding(path, str(error.validator), message))
         if len(out) == MAX_FINDINGS:
             break
     return out
@@ -399,7 +409,7 @@ def _rule_findings(document: dict[str, Any]) -> list[Finding]:
                         "a donut takes 2 to 8 slices, every value above zero",
                     )
                 )
-        if kind == "Compare" and sum(1 for o in props["options"] if o.get("best")) > 1:
+        if kind == "Compare" and sum(1 for o in props.get("options", ()) if o.get("best")) > 1:
             out.append(Finding(f"{where}/props/options", "one_best", "recommend one option only"))
         if kind == "Countdown" or (kind == "Figure" and "date" in props):
             try:

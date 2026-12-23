@@ -335,9 +335,33 @@ class ReplyGuard(HookProvider):
         return not (self._deliverer and self._deliverer.delivered) or self.reply_still_owed
 
     @property
+    def _unsent(self) -> Any:
+        return getattr(self._deliverer, "unsent", None)
+
+    @property
+    def words_unsent(self) -> bool:
+        """Words of hers that a card kept back wait to go out at the end of the turn."""
+        return self._unsent is not None and self._unsent.held
+
+    def words_went(self, *, answered: bool) -> None:
+        """Those words reached the room after the loop ended."""
+        self._followup_owed = not answered
+
+    @property
     def reply_still_owed(self) -> bool:
         """A landed local heads-up still owes the answer it announced."""
         return self._followup_owed
+
+    def _kept_by_a_card(self, result: Any) -> bool:
+        """Whether a send was answered about its card alone: nothing was tried, nothing is spent."""
+        if self._unsent is None:
+            return False
+        try:
+            payload = json.loads(result["content"][0]["text"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            return False
+        return isinstance(payload, dict) and payload.get("status") == "refused" and bool(
+            {"blocks", "card"} & payload.keys())
 
     @staticmethod
     def _landed(result: Any) -> bool:
@@ -403,6 +427,8 @@ class ReplyGuard(HookProvider):
                 return                      # attempt failed; a retry re-uses the index
             self._model_calls += 1
             self._model_call_in_flight = False
+            if self._unsent is not None:
+                self._unsent.next_step()
         except Exception:
             log.exception("ReplyGuard._after_model raised; ignoring")
 
@@ -439,6 +465,8 @@ class ReplyGuard(HookProvider):
             # Only cancel_message distinguishes a veto with no exception. Do not spend the terminal
             # budget or the model could lose its only chance to correct the reply.
             if getattr(event, "cancel_message", None) is not None:
+                return
+            if name == "message_send" and self._kept_by_a_card(getattr(event, "result", None)):
                 return
             self.record(key)
             if name not in self._terminal:

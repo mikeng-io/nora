@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.agent.egress import mask_coordinates
+from nora.agent.egress import has_coordinates, mask_coordinates
 from nora.conversation.domain.direct_transcript import (
     AnswerState,
     DirectAccess,
@@ -31,7 +31,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.cards import Card, card_words, read_card
+from nora.domain.cards import Card, card_texts, read_card
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
@@ -102,14 +102,21 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
 
 
 def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
-    """The card of a portal line of hers whose words are shown, unless the screen stops it."""
+    """The card of a portal line of hers whose words are shown, unless the screen stops it or it
+    holds coordinates: a number on a chart has no words to withhold them with."""
     if hit.platform != PORTAL or not hit.row.is_nora or not shown_text(hit, screen):
         return None
     card = read_card(hit.row.raw_json)
     if card is None:
         return None
-    said = card_words(card.spec)
-    return None if any(map(screen, (*said, "\n".join(said)))) else card
+    texts = dict.fromkeys(card_texts(card.spec))
+    return None if any(screen(t) or has_coordinates(t) for t in texts) else card
+
+
+def shown_cards(hits: Iterable[RecordHit], screen: TextScreen) -> dict[int, Card]:
+    """The cards of the lines that show one, by line."""
+    return {hit.row.id: card for hit in hits
+            if '"card"' in (hit.row.raw_json or "") and (card := shown_card(hit, screen))}
 
 
 def _kept(part: str | None, said: str | None) -> str | None:
@@ -206,7 +213,8 @@ class DirectTranscriptReads:
             raise _Unsettled
 
     def _shown(self, viewer: str, hit: RecordHit, replies: dict[int, ShownReply],
-               answers: Mapping[int, AnswerState]) -> ShownMessage | None:
+               answers: Mapping[int, AnswerState], cards: Mapping[int, Card],
+               ) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
@@ -226,7 +234,7 @@ class DirectTranscriptReads:
             attachments=attachments,
             reply_to=replies.get(row.id),
             answer=answers.get(row.id),
-            card=shown_card(hit, self._screen),
+            card=cards.get(row.id),
         )
 
     async def _replies(
@@ -302,11 +310,13 @@ class DirectTranscriptReads:
                 raise _Unsettled
             replies = await self._replies(owners, taken, as_of)
             answers, answered = await self._answers(owners, taken)
+            # In a thread: a page of the largest cards takes long enough to hold up the door.
+            cards = await asyncio.to_thread(shown_cards, taken, self._screen)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
             return Page(
                 items=tuple(s for h in taken
-                            if (s := self._shown(viewer, h, replies, answers)) is not None),
+                            if (s := self._shown(viewer, h, replies, answers, cards)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),

@@ -6,6 +6,7 @@ Generated placeholders."""
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -218,6 +219,40 @@ async def test_whoever_loses_the_room_loses_its_card_and_pictures(world, aiohttp
     assert (await door.get(path)).status == 200
     world.policy = policy(direct=frozenset({OTHER}))
     assert await door.hers() == []
+    assert (await door.get(path)).status == 404
+
+
+async def test_a_picture_is_not_given_when_the_room_is_lost_while_it_is_opened(
+    world, aiohttp_client,
+):
+    screened: list[str] = []
+    on_the_loop: list[bool] = []
+
+    def screen(text: str) -> None:
+        screened.append(text)
+        if "Fixture alt" in text:
+            on_the_loop.append(threading.current_thread() is threading.main_thread())
+
+    door = await _door(world, aiohttp_client, screen=screen)
+    sha = await door.blobs.put(data=PNG)
+    await _photo(world, sha)
+    await _turn(world, {"text": WORDS, "card": card(
+        block("Pictures", items=[{"media": sha, "alt": "Fixture alt"}]))})
+    [line] = await door.hers()
+    path = f"/v1/files/blobs/{line['card']['blobs'][0]['key']}"
+    screened.clear()
+    assert (await door.get(path)).status == 200
+    assert sum("Fixture alt" in text for text in screened) == 1
+    assert on_the_loop == [False, False]
+
+    opened = door.blobs.open
+
+    async def lost_meanwhile(**given: Any) -> Any:
+        found = await opened(**given)
+        world.policy = policy(direct=frozenset({OTHER}))
+        return found
+
+    door.blobs.open = lost_meanwhile  # type: ignore[method-assign]
     assert (await door.get(path)).status == 404
 
 

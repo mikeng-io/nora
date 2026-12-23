@@ -100,8 +100,6 @@
        "rows": [
         {
          "title": "x",
-         "link": "https://example.com/a",
-         "call": "+852 0000 0000",
          "answer": "yes",
          "tick": true
         }
@@ -326,6 +324,21 @@
          "name": "Star Ferry Pier"
         }
        ]
+      }
+     }
+    ]
+   }
+  },
+  "words that only look like a link": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "`row[0]`, [x], a < b: c > d\n\n- [ ] (later)"
       }
      }
     ]
@@ -625,7 +638,7 @@
     ]
    }
   },
-  "a link that runs something": {
+  "a row with a link": {
    "blocks": 1,
    "root": {
     "type": "Card",
@@ -637,7 +650,7 @@
        "rows": [
         {
          "title": "x",
-         "link": "javascript:alert(1)"
+         "link": "https://example.com/a"
         }
        ]
       }
@@ -645,7 +658,7 @@
     ]
    }
   },
-  "a link to this origin": {
+  "a row in a group with a link": {
    "blocks": 1,
    "root": {
     "type": "Card",
@@ -654,10 +667,15 @@
      {
       "type": "List",
       "props": {
-       "rows": [
+       "groups": [
         {
-         "title": "x",
-         "link": "/v1/management/operations"
+         "title": "g",
+         "rows": [
+          {
+           "title": "x",
+           "link": "https://example.com/a"
+          }
+         ]
         }
        ]
       }
@@ -665,7 +683,7 @@
     ]
    }
   },
-  "a link with a newline after it": {
+  "a row with a number to call": {
    "blocks": 1,
    "root": {
     "type": "Card",
@@ -677,9 +695,124 @@
        "rows": [
         {
          "title": "x",
-         "link": "https://example.com\n"
+         "call": "+852 0000 0000"
         }
        ]
+      }
+     }
+    ]
+   }
+  },
+  "a link in words": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "one\n\n[pay](https://example.com/a)"
+      }
+     }
+    ]
+   }
+  },
+  "a number to call in words": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "More",
+      "props": {
+       "items": [
+        {
+         "title": "t",
+         "text": "[call](tel:00000000)"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a mail address in words": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Plan",
+      "props": {
+       "stops": [
+        {
+         "title": "s",
+         "text": "<mailto:a@example.com>"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a mail address between angles": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "write to <a@example.com>"
+      }
+     }
+    ]
+   }
+  },
+  "a link given further down": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "[pay]\n\n[pay]: https://example.com/a"
+      }
+     }
+    ]
+   }
+  },
+  "a picture in words": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "![x](https://example.com/i.png)"
+      }
+     }
+    ]
+   }
+  },
+  "an address between angles": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "<https://example.com/a>"
       }
      }
     ]

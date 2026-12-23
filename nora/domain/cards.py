@@ -3,7 +3,9 @@ it, what it says and where it names records, and the key its pictures are read b
 
 from __future__ import annotations
 
+import html
 import json
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -81,6 +83,38 @@ def card_words(spec: Mapping[str, Any]) -> tuple[str, ...]:
                     yield from _said(item)
 
     return tuple(said for _, props, _ in _blocks(spec) for said in _said(props))
+
+
+def _numbers(spec: Mapping[str, Any]) -> Iterator[str]:
+    """The numbers a Chart or a Figure draws, each after its label."""
+    for kind, props, _ in _blocks(spec):
+        drawn = props["data"] if kind == "Chart" else [props] if kind == "Figure" else []
+        for one in drawn:
+            for number in (one.get("value"), one.get("target")):
+                if isinstance(number, (int, float)):
+                    yield f"{one['label']} {number}"
+
+
+#: What Markdown and Mermaid take away or turn into another character when a text is drawn.
+_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~\n])")
+_DIAGRAM_ENTITY = re.compile(r"(?<!&)#([0-9]+|[A-Za-z]+);")
+_LABEL_TAG = re.compile(r"</?(?:br|b|i|em|strong|u|s|sub|sup|small|code)[ \t]*/?>", re.IGNORECASE)
+_LINE_MARK = re.compile(r"(?m)^[ \t]*(?:>[ \t]?|[-+*][ \t]+|#{1,6}[ \t]+)+")
+_MARKUP = re.compile(r"[*`]+|(?<![0-9A-Za-z])_+|_+(?![0-9A-Za-z])")
+
+
+def _drawn(text: str) -> str:
+    """`text` with its character references and escapes resolved and its markup gone."""
+    text = _DIAGRAM_ENTITY.sub(
+        lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", _ESCAPED.sub(r"\1", text))
+    return _MARKUP.sub("", _LINE_MARK.sub("", _LABEL_TAG.sub("", html.unescape(text))))
+
+
+def card_texts(spec: Mapping[str, Any]) -> tuple[str, str]:
+    """All a card says, its drawn numbers included, for a screen to read: as it was written, and
+    as its reader sees it."""
+    said = "\n".join((*card_words(spec), *_numbers(spec)))
+    return said, _drawn(said)
 
 
 def card_record(card: Card) -> dict[str, Any]:

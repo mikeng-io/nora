@@ -54,7 +54,8 @@ re-interpretation. A sheet or brief is content to transform, not a template to i
 
 The definition marks what a document may not hold: a record named by its id, and anything that
 can be answered ([cards](../web/cards.md)). A document is kept, is read by people who are not
-known when it is written, and stays as it was written, so it holds neither.
+known when it is written, and stays as it was written, so it holds neither. A document's
+links and numbers to call are its own in turn: a card takes the same blocks without them.
 
 ## The translator
 

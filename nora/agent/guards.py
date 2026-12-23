@@ -25,7 +25,7 @@ from ..domain.models import (
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..memory import ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, internal_span, scan_reply
+from .egress import LeakGuard, has_coordinates, internal_span, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -46,6 +46,7 @@ from .tool_hooks import (
 from .tool_hooks import (
     unknown_arguments_veto as unknown_arguments_veto,
 )
+from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
 
@@ -132,6 +133,7 @@ class Deliverer(PollActs):
         self._polled = False
         self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
@@ -243,21 +245,26 @@ class Deliverer(PollActs):
             return False
         return True
 
-    def card_fault(self, text: str, card: tuple[str, ...]) -> str:
-        """Why the words of a card may not go beside `text`, by the guards `deliver` asks; "" when
-        they may, or when `text` is itself at fault, which `deliver` then says."""
-        def fault(texts: tuple[str, ...]) -> str:
-            forms = [f for t in (*texts, "\n".join(texts)) for f in (t, render_markdown(t).text)]
-            if any(self._leak.check(f) for f in forms):
+    def card_fault(self, text: str, card: tuple[str, str]) -> str:
+        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". `card` is all
+        it says, as written and as drawn (`card_texts`); it is judged on its own whatever is wrong
+        with the text, then with the text as it leaves. A text at fault itself is `deliver`'s."""
+        def fault(written: str, drawn: str) -> str:
+            if self._leak.check(written) or self._leak.check(drawn):
                 return "doctrine_leak"
-            return next((k for f in forms if (k := internal_span(f) or scan_reply(
-                f, content_checks=self._content_checks))), "")
+            return internal_span(written, drawn=drawn) or next(
+                (k for f in (written, drawn)
+                 if (k := scan_reply(f, content_checks=self._content_checks))), "")
 
-        if fault((text,)):
-            return ""
-        if any(self._links.scrub(t) != t for t in card):
+        if any(self._links.scrub(form) != form for form in card):
             return "document_link"
-        found = fault((text, *card))
+        # The portal withholds coordinates from what it shows, whatever the content checks say.
+        found = fault(*card) or ("coordinate" if any(map(has_coordinates, card)) else "")
+        if not found:
+            text = self._links.scrub(text)
+            plain = render_markdown(text).text
+            if not fault(text, plain):
+                found = fault(f"{text}\n{card[0]}", f"{plain}\n{card[1]}")
         if found == "doctrine_leak":
             self._metrics.inc("nora_leak_blocks_total")
         elif found:
@@ -322,6 +329,14 @@ class Deliverer(PollActs):
             log.exception("reaction audit failed (tag=%s)", self._tag_id)
         self._on_delivered.settle()
         return True
+
+    def _settled(self, result: SendResult, *, answers: bool) -> bool:
+        """The send has its outcome; an answer that may have arrived stands for unsent words."""
+        self.send_unresolved -= 1
+        arrived = result.ok or getattr(result, "uncertain", False)
+        if self.unsent is not None and answers and arrived:
+            self.unsent.answered()
+        return result.ok
 
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
@@ -541,5 +556,4 @@ class Deliverer(PollActs):
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )
-        self.send_unresolved -= 1
-        return result.ok
+        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))

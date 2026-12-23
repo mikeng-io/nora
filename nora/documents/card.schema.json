@@ -92,7 +92,8 @@
     "text": {
      "type": "string",
      "minLength": 1,
-     "maxLength": 41000
+     "maxLength": 16000,
+     "pattern": "^(?![\\s\\S]*(?:\\]\\(|\\]:|<[^<>\\s]*[:@]))"
     }
    },
    "required": [
@@ -321,10 +322,6 @@
           "type": "boolean",
           "const": true
          },
-         "call": {
-          "type": "string",
-          "pattern": "^(?:\\+?[0-9][0-9 -]{3,18}[0-9])(?![\\s\\S])"
-         },
          "answer": {
           "type": "string",
           "enum": [
@@ -333,11 +330,6 @@
            "no",
            "none"
           ]
-         },
-         "link": {
-          "type": "string",
-          "maxLength": 2048,
-          "pattern": "^(?:https?:\\/\\/[!-~]+)(?![\\s\\S])"
          },
          "read": {
           "type": "string",
@@ -435,10 +427,6 @@
              "type": "boolean",
              "const": true
             },
-            "call": {
-             "type": "string",
-             "pattern": "^(?:\\+?[0-9][0-9 -]{3,18}[0-9])(?![\\s\\S])"
-            },
             "answer": {
              "type": "string",
              "enum": [
@@ -447,11 +435,6 @@
               "no",
               "none"
              ]
-            },
-            "link": {
-             "type": "string",
-             "maxLength": 2048,
-             "pattern": "^(?:https?:\\/\\/[!-~]+)(?![\\s\\S])"
             },
             "read": {
              "type": "string",
@@ -503,7 +486,8 @@
        "text": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 1000
+        "maxLength": 1000,
+        "pattern": "^(?![\\s\\S]*(?:\\]\\(|\\]:|<[^<>\\s]*[:@]))"
        },
        "who": {
         "minItems": 1,
@@ -1171,7 +1155,8 @@
        "text": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 4000
+        "maxLength": 4000,
+        "pattern": "^(?![\\s\\S]*(?:\\]\\(|\\]:|<[^<>\\s]*[:@]))"
        }
       },
       "required": [

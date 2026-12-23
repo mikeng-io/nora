@@ -5,6 +5,7 @@ word. Generated placeholders."""
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.documents_service import DocumentService
 from nora.config_cards import CardsConfig, check_cards
+from nora.conversation.adapters.tools.cards import with_cards
 from nora.domain.actions import ActionOwner
 from nora.domain.cards import Card, card_record, read_card
 from nora.domain.documents import RevisionIn, handle_of
@@ -35,6 +37,7 @@ ADA, UNIT = "generated-ada", "generated-unit"
 THREAD, PERSON = f"intention:{'1' * 32}", f"{UNIT}:identity:generated-ben"
 PHOTO = "a3f2c1" + "0" * 58
 ORIGIN = "https://portal.example.test"
+LAT, LNG = round(11 + 1 / 3, 4), round(111 + 1 / 3, 4)  # nowhere anybody is
 WORDS = "Two ways to spend Saturday."
 #: How each pass asks for its tools, in the portal unless it says otherwise.
 PASSES: dict[str, dict[str, Any]] = {
@@ -59,7 +62,7 @@ class _Records(_FakeStore):
 class Turn:
     """One called turn of Ada's portal room, with the real deliverer and document service."""
 
-    def __init__(self, *, down: bool = False) -> None:
+    def __init__(self, *, down: bool = False, content_checks: bool = True) -> None:
         self.records, self.documents = _Records(), FakeDocumentStore()
         self.ground = DocumentService(
             store=self.documents, records=_Transcript({ADA: [[PHOTO]]}, fail=down),  # type: ignore[arg-type]
@@ -67,12 +70,12 @@ class Turn:
             room_ids=lambda _platform, cid: frozenset({cid}), is_person=lambda _person: True)
         links = LinkCarry()
         links.claim_documents(ORIGIN)
-        deliverer = Deliverer(
+        deliverer = self.deliverer = Deliverer(
             store=self.records,
             adapter=PortalSurface(action_owner=ActionOwner(kind="work", id="w-7")),
             target=ConversationTarget(PORTAL, ADA, "dm"), doctrine=_doctrine(), canary="CANARY",
             tag_id="t1", nora_sender_id="nora", message_cap=6, audience="tag", metrics=Metrics(),
-            links=links)
+            links=links, content_checks=content_checks)
         [self.send] = [t for t in told(ToolRegistry(cards=self.ground), deliverer,
                                        engagement=True).tools if t.tool_name == "message_send"]
 
@@ -182,14 +185,18 @@ async def test_a_record_is_kept_by_its_own_id_and_nothing_is_copied_from_it():
     (block("Open", kind="person", id="1111"), "no person was shown"),
     (block("Open", kind="thread", id=f"intention:{'2' * 32}"), "no thread was shown"),
     (block("Open", kind="person", id="other-unit:identity:generated-ben"), "no person was shown"),
-    (block("Open", kind="document", id=str(uuid4())), "no document was shown"),
+    (block("Open", kind="document", id=str(uuid4())), "no document of this room"),
     (block("Open", kind="place", id="home"), "this kind of record yet: place"),
     (block("Offer", id="o1"), "this kind of record yet: offer"),
     (block("Draft", id="d1"), "this kind of record yet: draft"),
     (block("Pictures", items=[{"media": "ffffff", "alt": "x"}]), "no matching picture"),
     (block("Text", text="CANARY"), "a guard blocked"),
-    (block("List", rows=[{"title": "x", "link": f"{ORIGIN}/documents/{'a' * 12}"}]),
-     "a document link no tool gave you"),
+    (block("Note", title=f"{ORIGIN}/documents/{'a' * 12}"), "a document link no tool gave you"),
+    (block("Text", text=f"[x]({ORIGIN}/a)"), "a card holds no link"),
+    (block("Note", title=f"{LAT}, {LNG}"), "what reads as coordinates"),
+    (block("Chart", kind="bar", caption="c", data=[
+        {"label": "lat", "value": LAT}, {"label": "lng", "value": LNG}]),
+     "what reads as coordinates"),
     (block("Note", title="call +85200000001"), "a guard blocked"),
 ], ids=lambda value: value if isinstance(value, str) else None)
 async def test_a_refused_card_comes_back_with_a_reason_and_then_the_words_go_alone(child, says):
@@ -232,10 +239,56 @@ async def test_the_words_go_at_once_when_nothing_she_writes_could_help():
     {"text": None, "reaction": "👍", "reply_to": 1}, {"text": None, "media": "abcdef"},
 ])
 async def test_a_card_never_goes_without_words_said_here(arguments: dict[str, Any]):
+    """The rest of the call is answered as it would be without a card."""
     turn = Turn()
     answer = await turn(card(block("Note", title="a")), **arguments)
-    assert answer["status"] == "refused" and "goes under a text" in answer["note"]
-    assert turn.said == []
+    if arguments == {"text": None}:
+        assert answer["status"] == "refused" and "goes under a text" in answer["note"]
+    else:
+        assert answer == await Turn()(**arguments)
+    assert turn.said == [] and not turn.deliverer.unsent.held
+
+
+async def test_words_for_another_room_go_there_at_once_and_are_not_kept_for_this_one():
+    sent: list[dict[str, Any]] = []
+
+    async def act(**given: Any) -> dict[str, Any]:
+        sent.append(given)
+        return {"status": "ok", "note": "Sent there."}
+
+    async def message_send(text: str | None = None, room: str | None = None) -> dict[str, Any]:
+        raise AssertionError("the wrapped act runs instead")
+
+    deps = SimpleNamespace(
+        cards=object(), room=SimpleNamespace(platform=PORTAL, tagger=None), fire_turn=False,
+        dream_adaptor=None, subagent_job=None, deliverer=SimpleNamespace(), metrics=Metrics(),
+        bound_conversation_id=ADA, _route_person_names=None)
+    carrying = with_cards(deps, message_send, act)
+    assert carrying is not None
+    answer = await carrying(text=WORDS, room="room:generated", card={})
+    assert answer["status"] == "ok" and "sent without its card" in answer["note"]
+    assert sent == [{"text": WORDS, "room": "room:generated"}]
+    assert not deps.deliverer.unsent.held
+
+
+async def test_the_blocks_are_read_without_a_text_too():
+    turn = Turn()
+    assert "**Compare**" in (await turn({}, text=None))["blocks"]
+    assert not turn.deliverer.unsent.held
+
+
+async def test_kept_words_go_with_the_message_they_answer():
+    turn = Turn()
+    await turn(card(block("Button", text="Pay")), reply_to=1)
+    [held] = turn.deliverer.unsent._held.values()
+    assert held.send.keywords == {"text": WORDS, "reply_to": 1}
+
+
+def test_with_the_setting_off_nothing_keeps_words():
+    deliverer = Turn().deliverer
+    deliverer.unsent = None
+    told(ToolRegistry(), deliverer, engagement=True)
+    assert deliverer.unsent is None
 
 
 async def test_words_a_guard_blocks_are_refused_as_ever_with_or_without_a_card():

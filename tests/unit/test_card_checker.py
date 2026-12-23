@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -74,3 +75,70 @@ def test_a_card_nested_without_end_is_refused_and_never_an_error() -> None:
     for _ in range(300):
         deep = {"type": "Grid", "props": {}, "children": [deep]}
     assert check_card(card(deep)).status == "refused"
+
+
+def _made(schema: dict[str, Any], draw: random.Random) -> Any:
+    """Something `schema` takes, or nearly."""
+    defs = checker._validator("card.schema.json").schema["$defs"]
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        if name.startswith("n"):
+            holds = [t for t in schema_types(defs[name]) if name != "n4"]
+            kind = draw.choice(holds or schema_types(defs[name]))
+            made = {"type": kind, "props": _made({"$ref": f"#/$defs/props_{kind}"}, draw)}
+            if kind in ("Section", "Grid") and name != "n4":
+                made["children"] = [_made({"$ref": f"#/$defs/n{int(name[1]) + 1}"}, draw)]
+            return made
+        return _made(defs[name], draw)
+    if "anyOf" in schema:
+        return _made(draw.choice(schema["anyOf"]), draw)
+    if "const" in schema:
+        return schema["const"]
+    if "enum" in schema:
+        return draw.choice(schema["enum"])
+    kind = schema.get("type")
+    if kind == "object":
+        wanted = set(schema.get("required", ()))
+        return {key: _made(one, draw) for key, one in schema.get("properties", {}).items()
+                if key in wanted or draw.random() < 0.5}
+    if kind == "array":
+        least = schema.get("minItems", 0)
+        return [_made(schema["items"], draw) for _ in range(least + draw.randrange(2))]
+    if kind in ("integer", "number"):
+        return draw.randint(1, 4)
+    if kind == "boolean":
+        return True
+    return draw.choice(["x", "a" * 12, "10:00", "2027-01-31", "2027-02-30",
+                        "2026-12-22T10:00:00Z", "flowchart LR\n  A-->B"])
+
+
+def schema_types(node: dict[str, Any]) -> list[str]:
+    return node["properties"]["type"]["enum"]
+
+
+def test_no_card_of_the_schema_breaks_the_judge() -> None:
+    draw, seen = random.Random(1629), set()
+    for _ in range(300):
+        given = card(_made({"$ref": "#/$defs/n1"}, draw))
+        result = check_card(given)
+        assert result.status != "error", (result.summary(), given)
+        if result.ok:
+            seen.add(given["root"]["children"][0]["type"])
+    assert {"Compare", "Map", "List", "Figure", "Open"} <= seen
+
+
+def test_a_compare_that_carries_an_offer_alone_is_judged() -> None:
+    assert check_card(card(block("Compare", offer="h"))).ok
+
+
+def test_a_document_is_refused_in_its_own_words() -> None:
+    """What a card is told of a date is a card's alone."""
+    def said(kind: str, given: Any) -> str:
+        judge = check_card if kind == "Card" else check_document
+        [finding] = judge(given).findings
+        return finding.message
+
+    page = {"version": 1, "root": {"type": "Page", "props": {"title": "T"}, "children": [
+        block("Countdown", label="a", date="soon")]}}
+    assert said("Page", page) == "does not have the required form"
+    assert "YYYY-MM-DD" in said("Card", card(block("Figure", label="a", date="soon")))

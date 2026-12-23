@@ -3,6 +3,7 @@ portal room the card's line was said in, while that line shows the card."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from nora.domain.cards import decode_card_key
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
+from nora.domain.transcript_history import RecordHit
 
 log = logging.getLogger("nora.conversation.card_pictures")
 
@@ -57,8 +59,9 @@ class CardPictureReads:
         self._blobs = blobs
         self._clock = clock
 
-    async def _named(self, viewer: str, row_id: int, sha256: str) -> None:
-        """Raise unless the viewer may read line `row_id` now and its card names `sha256`."""
+    async def _named(self, viewer: str, row_id: int, sha256: str,
+                     judged: RecordHit | None = None) -> RecordHit:
+        """The viewer's line `row_id`, naming `sha256`; as it was `judged` it is not rescreened."""
         unit = self._primary_unit()
         if unit is None:
             raise _NotVisible
@@ -72,16 +75,19 @@ class CardPictureReads:
         hits = await self._rows.direct_lines(
             owners, frozenset({row_id}), as_of_ms=int(self._clock().timestamp() * 1000))
         for hit in hits:
-            card = shown_card(hit, self._screen) if hit.row.id == row_id else None
+            if hit == judged:
+                return hit
+            card = (await asyncio.to_thread(shown_card, hit, self._screen)
+                    if hit.row.id == row_id else None)
             if card is not None and sha256 in card.media:
-                return
+                return hit
         raise _NotVisible
 
     async def _open(self, viewer: str, token: str) -> CardPicture:
         key = decode_card_key(token)
         if key is None:
             raise _NotVisible
-        await self._named(viewer, *key)
+        line = await self._named(viewer, *key)
         if self._blobs is None:
             raise _Unsettled
         blob = await self._blobs.open(key=key[1])
@@ -89,7 +95,7 @@ class CardPictureReads:
         if blob is None or media_type is None:
             raise _NotVisible
         # Asked again: checking the bytes takes time in which access or the line may go.
-        await self._named(viewer, *key)
+        await self._named(viewer, *key, judged=line)
         return CardPicture(media_type, blob)
 
     async def open(self, viewer: str, token: str) -> Read[CardPicture]:

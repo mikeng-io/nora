@@ -538,7 +538,8 @@ class EngagementPipeline:
                 # Attribute the stop reason to invocation because the turn can still
                 # recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
-            if not ok:
+            said = await deliver.send_unsent_words(handle)
+            if not ok and not (said and not _nothing_answered(handle)):
                 # A failed invocation may already have delivered replies. Preserve
                 # partial delivery and avoid duplicate sends. No canned fallback: it would
                 # forge a partial reply. A max_tokens salvage delivers her own words.

@@ -1,7 +1,7 @@
 // What Nora's checker and Nora herself know of a card, written from the one definition in blocks.ts:
 // the JSON Schema `nora/documents/check.py` judges a card by, and the guidance she writes one from.
 import { z } from "zod";
-import { ALL, type BlockName } from "./blocks";
+import { ALL, cardForms, type BlockName } from "./blocks";
 
 type Json = { [key: string]: unknown };
 
@@ -21,7 +21,7 @@ function schemaOf(props: z.ZodType): Json {
 
 /** Each form a block may take in a card, one after the other. */
 const formsOf = ([, block]: (typeof inside)[number]): Json[] =>
-  [block.props, ...(block.inCard ? [block.inCard] : [])].map(schemaOf).flatMap((s) => (s.anyOf as Json[] | undefined) ?? [s]);
+  cardForms(block).map(schemaOf).flatMap((s) => (s.anyOf as Json[] | undefined) ?? [s]);
 
 /** A block is told by its type first and then judged once, so the time it takes grows with the card and no faster. */
 export function cardSchema(): Json {
@@ -57,7 +57,7 @@ export function cardSchema(): Json {
 
 function told(s: Json): string {
   if (s.const !== undefined) return JSON.stringify(s.const);
-  if (s.enum) return (s.enum as unknown[]).map((v) => JSON.stringify(v)).join(" | ");
+  if (s.enum) return (s.enum as unknown[]).filter((v) => !AWAITED_KINDS.includes(v)).map((v) => JSON.stringify(v)).join(" | ");
   if (s.type === "array") return `[${told((s.items ?? {}) as Json)}]${s.maxItems ? ` (max ${s.maxItems as number})` : ""}`;
   if (s.type === "object") {
     const required = new Set((s.required ?? []) as string[]);
@@ -75,6 +75,7 @@ function told(s: Json): string {
 
 /** What names a record that Nora is not yet handed a handle for. She is not told of it; the schema holds it, and the server refuses it until its record exists. */
 const AWAITED: ReadonlySet<BlockName> = new Set(["Offer", "Draft"]);
+const AWAITED_KINDS: readonly unknown[] = ["place"];
 const awaited = (form: Json) => ["ids", "offer"].some((key) => key in ((form.properties ?? {}) as Json));
 
 export function cardPrompt(): string {
@@ -86,7 +87,8 @@ export function cardPrompt(): string {
 
 A card is one JSON object: \`{ "blocks": 1, "root": { "type": "Card", "props": { "title"?, "description"? }, "children": [blocks] } }\`,
 with 1 to 12 children. Every block is \`{ "type", "props", "children"? }\`. Nothing else exists: no HTML, style, action or address
-to call. An unknown block, prop or key is refused. A card is small: at most 32 KB.
+to call. An unknown block, prop or key is refused. A card is small: at most 16 KB. It holds no link, address or telephone
+number to call; \`Open\` alone leads anywhere, and an address people need goes in your words.
 
 The message MUST read complete without its card. Use one where people would otherwise work something out from
 your words: options side by side, a plan with its times, a chart, a few pictures. Never repeat your sentence on it.

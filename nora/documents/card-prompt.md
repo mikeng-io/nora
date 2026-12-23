@@ -2,7 +2,8 @@
 
 A card is one JSON object: `{ "blocks": 1, "root": { "type": "Card", "props": { "title"?, "description"? }, "children": [blocks] } }`,
 with 1 to 12 children. Every block is `{ "type", "props", "children"? }`. Nothing else exists: no HTML, style, action or address
-to call. An unknown block, prop or key is refused. A card is small: at most 32 KB.
+to call. An unknown block, prop or key is refused. A card is small: at most 16 KB. It holds no link, address or telephone
+number to call; `Open` alone leads anywhere, and an address people need goes in your words.
 
 The message MUST read complete without its card. Use one where people would otherwise work something out from
 your words: options side by side, a plan with its times, a chart, a few pictures. Never repeat your sentence on it.
@@ -17,10 +18,10 @@ Blocks:
 
 - **Section** { title?: string (max 200), number?: integer, text?: string (max 300) }: A heading over what belongs together. Holds children.
 - **Grid** { columns?: integer }: Blocks side by side, each on its own panel. Holds children.
-- **Text** { text: string (max 41000) }: Prose, lists, links and code, as Markdown.
+- **Text** { text: string (max 16000) }: Prose, lists and code, as Markdown.
 - **Figure** { label: string (max 80), detail?: string (max 120), mark?: "note" | "good" | "care" | "late" | "risk", value: string (max 40) } or { label: string (max 80), detail?: string (max 120), mark?: "note" | "good" | "care" | "late" | "risk", value: number, target: number } or { label: string (max 80), detail?: string (max 120), mark?: "note" | "good" | "care" | "late" | "risk", date: YYYY-MM-DD, time?: HH:MM }: One number: as it is, on the way to a target, or the time left until a date.
 - **Facts** { items: [{ label?: string (max 80), value: string (max 500), mark?: "note" | "good" | "care" | "late" | "risk" }] (max 30) }: Names and their values, or a value alone.
-- **List** { title?: string (max 200), rows: [{ title: string (max 300), role?: string (max 80), note?: string (max 300), picture?: { media: media code, alt: string (max 300) }, who?: string (max 40), tick?: true, call?: string, answer?: "yes" | "maybe" | "no" | "none", link?: http(s) address, read?: YYYY-MM-DD }] (max 50) } or { title?: string (max 200), seats?: integer, groups: [{ title: string (max 120), note?: string (max 120), rows: [{ title: string (max 300), role?: string (max 80), note?: string (max 300), picture?: { media: media code, alt: string (max 300) }, who?: string (max 40), tick?: true, call?: string, answer?: "yes" | "maybe" | "no" | "none", link?: http(s) address, read?: YYYY-MM-DD }] (max 50) }] (max 40) }: Rows, alone or in named groups; `seats` is how many a group holds.
+- **List** { title?: string (max 200), rows: [{ title: string (max 300), role?: string (max 80), note?: string (max 300), picture?: { media: media code, alt: string (max 300) }, who?: string (max 40), tick?: true, answer?: "yes" | "maybe" | "no" | "none", read?: YYYY-MM-DD }] (max 50) } or { title?: string (max 200), seats?: integer, groups: [{ title: string (max 120), note?: string (max 120), rows: [{ title: string (max 300), role?: string (max 80), note?: string (max 300), picture?: { media: media code, alt: string (max 300) }, who?: string (max 40), tick?: true, answer?: "yes" | "maybe" | "no" | "none", read?: YYYY-MM-DD }] (max 50) }] (max 40) }: Rows, alone or in named groups; `seats` is how many a group holds.
 - **Plan** { stops: [{ title: string (max 200), when?: string (max 60), text?: string (max 1000), who?: [string (max 40)] (max 8), mark?: "note" | "good" | "care" | "late" | "risk", place?: { name: string (max 80), lat?: number, lng?: number } }] (max 60) }: Stops in order; those with a place are drawn on a map of their own.
 - **Pictures** { caption?: string (max 200), items: [{ media: media code, alt: string (max 300), caption?: string (max 200) }] (max 12) }: One picture, or several as a gallery.
 - **Map** { caption: string (max 200), places: [{ name: string (max 80), lat?: number, lng?: number }] (max 50), route?: [{ lat: number, lng: number }] (max 200) } or { at: time with its offset, people: [string (max 200)] (max 12) }: Places without an order, and a route.
@@ -31,7 +32,7 @@ Blocks:
 - **Diagram** { source: string (max 4000), caption: string (max 200) }: A mechanism or a route, as Mermaid.
 - **Note** { title: string (max 120), text?: string (max 1000), mark?: "note" | "good" | "care" | "late" | "risk" }: Something not to be missed.
 - **More** { items: [{ title: string (max 200), text: string (max 4000) }] (max 30) }: Entries closed until they are needed.
-- **Open** { kind: "thread" | "person" | "place" | "document", id: string (max 200) }: The way to a record's own page.
+- **Open** { kind: "thread" | "person" | "document", id: string (max 200) }: The way to a record's own page.
 
 Example:
 

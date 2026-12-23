@@ -3,6 +3,7 @@ named by the ids their own routes read them by, its pictures and places grounded
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -11,6 +12,8 @@ from uuid import UUID
 from nora.documents.check import Checked, Finding, check_card
 from nora.domain.cards import Card, NamedRecord, named_records
 from nora.domain.documents import is_handle
+
+log = logging.getLogger("nora.conversation.cards")
 
 
 class CardGround(Protocol):
@@ -92,8 +95,9 @@ class CardMaker:
             return Finding(record.path, "record_kind",
                            f"a card cannot name this kind of record yet: {record.kind}")
         if found is None:
-            return Finding(record.path, "record_unknown",
-                           f"no {record.kind} was shown to you under that handle")
+            return Finding(record.path, "record_unknown", (
+                "no document of this room has that id" if record.kind == "document"
+                else f"no {record.kind} was shown to you under that handle"))
         record.held[record.key] = found
         return None
 
@@ -109,7 +113,8 @@ class CardMaker:
             grounded = await self._ground.ground_card(
                 **self._room, card=spec, person_names=self._person_names,
                 live_addresses=self._live_addresses())
-        except Exception:  # noqa: BLE001 — a store that is down leaves the words alone
+        except Exception as exc:  # noqa: BLE001 — a store that is down leaves the words alone
+            log.warning("a card could not be grounded: error=%s", type(exc).__name__)
             return CardFault()
         if grounded is None:
             return CardFault()
