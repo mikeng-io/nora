@@ -11,11 +11,11 @@ from typing import Literal
 
 from nora.agent.egress import mask_coordinates
 from nora.conversation.domain.direct_transcript import (
-    AnswerState,
     DirectAccess,
     DirectRoomName,
     OwedTurn,
     OwedTurns,
+    ShownAnswer,
     TranscriptRows,
 )
 from nora.conversation.domain.portal_message import answered_turn, read_envelope
@@ -85,7 +85,7 @@ class ShownMessage:
     attachments: tuple[Attachment, ...]
     reply_to: ShownReply | None = None
     #: On the person's own portal lines; None on every other line.
-    answer: AnswerState | None = None
+    answer: ShownAnswer | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -103,13 +103,13 @@ def _kept(part: str | None, said: str | None) -> str | None:
     return part if part is not None and said and contains_source_span(part, said) else None
 
 
-def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> AnswerState:
+def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> ShownAnswer:
     """Where a line's answer stands, by its newest turn and the turns her shown lines answer."""
     if turn is None:
-        return "unknown"
+        return ShownAnswer("unknown")
     if not turn.ended:
-        return "working" if turn.working else "waiting"
-    return "answered" if turn.id in answering else "ended"
+        return ShownAnswer("working", turn.step) if turn.working else ShownAnswer("waiting")
+    return ShownAnswer("answered" if turn.id in answering else "ended")
 
 
 @dataclass(frozen=True)
@@ -192,7 +192,7 @@ class DirectTranscriptReads:
             raise _Unsettled
 
     def _shown(self, viewer: str, hit: RecordHit, replies: dict[int, ShownReply],
-               answers: Mapping[int, AnswerState]) -> ShownMessage | None:
+               answers: Mapping[int, ShownAnswer]) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
@@ -229,7 +229,7 @@ class DirectTranscriptReads:
 
     async def _answers(
         self, owners: frozenset[str], hits: list[RecordHit],
-    ) -> tuple[dict[int, AnswerState], bool]:
+    ) -> tuple[dict[int, ShownAnswer], bool]:
         """The person's portal lines' answers, and whether their turns and her lines were read."""
         said = {h.row.id: h.row.ts for h in hits if h.platform == PORTAL and not h.row.is_nora}
         mine = frozenset(said)
@@ -252,7 +252,7 @@ class DirectTranscriptReads:
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
                 log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
         if turns is None:
-            return dict.fromkeys(mine, "unknown"), False
+            return dict.fromkeys(mine, ShownAnswer("unknown")), False
         return {row_id: _answer(turns.get(row_id), answering) for row_id in mine}, True
 
     async def list_messages(

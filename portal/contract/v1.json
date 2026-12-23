@@ -1636,6 +1636,24 @@
       ],
       "title": "State",
       "type": "string"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "reading",
+         "looking",
+         "drafting",
+         "writing"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Step"
      }
     },
     "required": [
