@@ -11,12 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from openai import AsyncOpenAI
-
 from nora.access import IdentityAccess
 from nora.agent.dreamer import (
     DreamerRuntime,
 )
+from nora.agent.factory import ModelConnection
 from nora.agent.whereis import Circle
 from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_agent import (
@@ -204,8 +203,8 @@ class Dependencies:
     debounce: Debounce
     background: BackgroundTasks
     llm_state: LLMState
-    client: AsyncOpenAI
-    model_clients: list[AsyncOpenAI]
+    client: ModelConnection
+    model_clients: list[ModelConnection]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
     # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
     presence: PresenceStore | None
@@ -273,6 +272,8 @@ class Dependencies:
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
+    # A group's music's fetching; App.run starts it.
+    music_fetching: Any = None
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
 
@@ -1017,12 +1018,12 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp,
-        otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry,
+        music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

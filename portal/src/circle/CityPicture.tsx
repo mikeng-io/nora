@@ -13,8 +13,8 @@ type Props = {
   points: LngLat[]; marks?: Mark[]; closest?: number; tilt?: boolean; margin?: number; foot?: number; still?: boolean; children?: ReactNode;
   /** A way through the picture, as its corners there. */
   way?: { through: LngLat[]; drawn: (corners: Spot[]) => string };
-  /** What stands there when the map cannot be drawn. */
-  none?: ReactNode;
+  /** What stands there when the map cannot be drawn, or on paper that did not wait for it. */
+  none?: (late: boolean) => ReactNode;
 };
 export type Spot = [number, number];
 
@@ -99,7 +99,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
           </span>
         );
       })}
-      {!picture && (failed || offline || paper) && none}
+      {!picture && (failed || offline ? none?.(false) : paper && none?.(true))}
       {children}
     </span>
   );

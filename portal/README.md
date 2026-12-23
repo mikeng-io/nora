@@ -90,17 +90,9 @@ yet, such as what it is about, is offered on the sample only (`refers`). Diagram
 
 ## Music
 
-`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
-as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
-plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
-
-```bash
-export VITE_NORA_MUSIC=1
-npm run build && npm run preview
-```
-
-`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
-It asks nobody who they are, so it is for this machine or a private network only.
+`src/music/data.ts` reads and changes [a group's music](../docs/design/web/music.md) through Nora's API, `speaker.ts`
+is this device as the one that plays, and `Dance.tsx` draws the song from its loudness, which Nora works out beforehand.
+The sample plays invented tunes on a list that follows the same rules as hers (`queue.ts`), checked by one set of cases.
 
 ## On the device
 
@@ -131,8 +123,8 @@ its place, `cloth.ts` turns rows into numbers, one layer for each stretch, and `
 `eye.ts` is where it is looked at from, both ways: a row to its point on the page and a point to its day.
 `scene.ts` holds the camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does
 not move is drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never
-in the drawing. The rows are read from a proposal until a route serves them; `src/api/sample/graph.ts` tells a
-year of them from a fixed seed.
+in the drawing. `src/api/holdings.ts` asks Nora's route for the rows, 125 to a page, so that no page runs out
+of room for their lines; `src/api/sample/graph.ts` tells a year of them from a fixed seed.
 
 ## The map
 

@@ -23,11 +23,17 @@ function useReach(asked: boolean): Extent | null | undefined {
 const inside = ([west, south, east, north]: Extent, [lng, lat]: LngLat) => lng >= west && lng <= east && lat >= south && lat <= north;
 const spot = (p: Place | undefined): LngLat | null => (p?.lat === undefined || p.lng === undefined ? null : [p.lng, p.lat]);
 
+type Rest = "lateMap" | "noMap" | "offMap" | "some" | null;
+/** What is to be said of the places that are not on the map. Until it is known how far that reaches they are still to come. */
+const Missing = ({ rest, some }: { rest: Rest; some: "block.partOffMap" | "block.stopsOffMap" }) => rest && (
+  <p className={rest === "lateMap" ? "small soft late" : "small soft"} data-drawing={rest === "lateMap" || undefined}>{t(rest === "some" ? some : `block.${rest}`)}</p>
+);
+
 /** Those of the places that the map holds, each with the sign it is drawn with, and what is to be said of the rest once that is known. */
-function usePins(places: (Place | undefined)[], sign: (i: number) => string): { pins: Pin[]; rest: "noMap" | "offMap" | "some" | null } {
+function usePins(places: (Place | undefined)[], sign: (i: number) => string): { pins: Pin[]; rest: Rest } {
   const spots = places.filter(spot).length, reach = useReach(spots > 0);
   const pins = places.flatMap((p, i): Pin[] => { const at = spot(p); return reach && at && inside(reach, at) ? [{ key: i, sign: sign(i), name: p!.name, at }] : []; });
-  return { pins, rest: !spots || reach === undefined || pins.length === spots ? null : reach === null ? "noMap" : pins.length ? "some" : "offMap" };
+  return { pins, rest: !spots || pins.length === spots ? null : reach === undefined ? "lateMap" : reach === null ? "noMap" : pins.length ? "some" : "offMap" };
 }
 
 const straight = (at: Spot[]) => `M${at.map(([x, y]) => `${x} ${y}`).join("L")}`;
@@ -47,7 +53,7 @@ function Ground({ pins, way, loose = false, on, choose }: { pins: Pin[]; way: Ln
     <div className="bk-ground" aria-hidden="true">
       <Near high={0}>
         <CityPicture
-          points={[...pins.map((p) => p.at), ...way]} tilt margin={44} closest={15.2} none={<span className="bk-lost">{t("block.noMap")}</span>}
+          points={[...pins.map((p) => p.at), ...way]} tilt margin={44} closest={15.2} none={(late) => <span className={late ? "bk-lost late" : "bk-lost"}>{t(late ? "block.lateMap" : "block.noMap")}</span>}
           way={way.length > 1 ? { through: way, drawn: loose ? soft : straight } : undefined}
           marks={pins.map((p) => ({ key: String(p.key), at: p.at, pin: (
             <span className={loose ? "bk-pin" : "bk-pin set"} data-on={on === p.key || undefined} onPointerEnter={() => choose(p.key)} onPointerLeave={() => choose(null)} onClick={() => choose(p.key)}>{p.sign}</span>
@@ -77,7 +83,7 @@ export function Places({ props: { caption, places, route } }: { props: Extract<P
           return <li key={i} dir="auto" className={pin ? "tag answers" : "tag"} data-on={on === i || undefined} {...(pin && answering(i, { on, choose }))}>{pin && <b>{pin.sign}</b>}{p.name}</li>;
         })}
       </ul>
-      {rest && <p className="small soft">{t(rest === "some" ? "block.partOffMap" : `block.${rest}`)}</p>}
+      <Missing rest={rest} some="block.partOffMap" />
     </figure>
   );
 }
@@ -111,7 +117,7 @@ export function Plan({ props: { stops } }: { props: Props<"Plan"> }) {
         })}
       </ol>
       {pins.length > 0 && <Ground pins={pins} way={pins.map((p) => p.at)} loose on={on} choose={choose} />}
-      {rest && <p className="small soft">{t(rest === "some" ? "block.stopsOffMap" : `block.${rest}`)}</p>}
+      <Missing rest={rest} some="block.stopsOffMap" />
     </div>
   );
 }

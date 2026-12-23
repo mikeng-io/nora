@@ -1817,6 +1817,415 @@
     "title": "MessageReplyTo",
     "type": "object"
    },
+   "MusicEntry": {
+    "description": "A song on the list: `id` is its place on the list, `song` the song and its sound's key.\nNobody added the one Nora picked.",
+    "properties": {
+     "added_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicPerson"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "By"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     },
+     "song": {
+      "title": "Song",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "song",
+     "title",
+     "seconds"
+    ],
+    "title": "MusicEntry",
+    "type": "object"
+   },
+   "MusicListItem": {
+    "description": "A unit's one list: what sounds now, what comes next, the device that plays it.",
+    "properties": {
+     "next": {
+      "items": {
+       "$ref": "#/components/schemas/MusicEntry"
+      },
+      "title": "Next",
+      "type": "array"
+     },
+     "now": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicNow"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "player": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicPlayer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "unit",
+     "revision",
+     "next"
+    ],
+    "title": "MusicListItem",
+    "type": "object"
+   },
+   "MusicLoudness": {
+    "description": "How loud the song is in each band: `levels` is one byte per band, `rate` times a second,\neach band against its own loud moments. It is first heard at `sounds_from` and last at\n`sounds_to`, in seconds; the silence outside them is only at the two ends.",
+    "properties": {
+     "bands": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Bands",
+      "type": "array"
+     },
+     "levels": {
+      "title": "Levels",
+      "type": "string"
+     },
+     "rate": {
+      "title": "Rate",
+      "type": "integer"
+     },
+     "sounds_from": {
+      "title": "Sounds From",
+      "type": "number"
+     },
+     "sounds_to": {
+      "title": "Sounds To",
+      "type": "number"
+     }
+    },
+    "required": [
+     "bands",
+     "rate",
+     "levels",
+     "sounds_from",
+     "sounds_to"
+    ],
+    "title": "MusicLoudness",
+    "type": "object"
+   },
+   "MusicNow": {
+    "description": "What sounds now, and where it is at the moment of the answer, in seconds.",
+    "properties": {
+     "at": {
+      "title": "At",
+      "type": "number"
+     },
+     "paused": {
+      "title": "Paused",
+      "type": "boolean"
+     },
+     "song": {
+      "$ref": "#/components/schemas/MusicEntry"
+     }
+    },
+    "required": [
+     "song",
+     "at",
+     "paused"
+    ],
+    "title": "MusicNow",
+    "type": "object"
+   },
+   "MusicOperationItem": {
+    "description": "How an operation ended; `list` is how things stand, when it is answered to a member.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "list": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicListItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_song",
+         "list_full",
+         "no_such_list",
+         "operation_conflict",
+         "stale_report",
+         "ended_playing"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "outcome",
+     "revision",
+     "recorded_at"
+    ],
+    "title": "MusicOperationItem",
+    "type": "object"
+   },
+   "MusicPerson": {
+    "description": "Somebody of the unit, by Nora's id and the name they go by.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "MusicPerson",
+    "type": "object"
+   },
+   "MusicPlayer": {
+    "description": "The device that plays. `quiet` when it has not been heard from.",
+    "properties": {
+     "device": {
+      "title": "Device",
+      "type": "string"
+     },
+     "person": {
+      "$ref": "#/components/schemas/MusicPerson"
+     },
+     "quiet": {
+      "title": "Quiet",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "device",
+     "person",
+     "quiet"
+    ],
+    "title": "MusicPlayer",
+    "type": "object"
+   },
+   "MusicSongDetail": {
+    "description": "A song with its loudness, once its sound was fetched.",
+    "properties": {
+     "added_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicPerson"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "By"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "loudness": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicLoudness"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "played_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Played At"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "seconds"
+    ],
+    "title": "MusicSongDetail",
+    "type": "object"
+   },
+   "MusicSongItem": {
+    "description": "A song Nora found or the unit played, with who last added it.",
+    "properties": {
+     "added_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicPerson"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "By"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "played_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Played At"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "seconds"
+    ],
+    "title": "MusicSongItem",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -2181,6 +2590,84 @@
      "complete"
     ],
     "title": "PagePayload[MessageItem]",
+    "type": "object"
+   },
+   "PagePayload_MusicListItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MusicListItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MusicListItem]",
+    "type": "object"
+   },
+   "PagePayload_MusicSongItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MusicSongItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MusicSongItem]",
     "type": "object"
    },
    "PagePayload_PositionItem_": {
@@ -5663,6 +6150,747 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[MessageItem]]",
+    "type": "object"
+   },
+   "music_lists.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MusicListItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MusicListItem]]",
+    "type": "object"
+   },
+   "music_operations.add": {
+    "additionalProperties": false,
+    "description": "Adds a song found by a query.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add",
+      "title": "Kind",
+      "type": "string"
+     },
+     "song": {
+      "format": "uuid",
+      "title": "Song",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "song"
+    ],
+    "title": "AddMusicOperation",
+    "type": "object"
+   },
+   "music_operations.go_past": {
+    "additionalProperties": false,
+    "description": "Goes on from the song on the list at `entry`, because it ended or was skipped.",
+    "properties": {
+     "entry": {
+      "format": "uuid",
+      "title": "Entry",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "go_past",
+      "title": "Kind",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "entry"
+    ],
+    "title": "GoPastMusicOperation",
+    "type": "object"
+   },
+   "music_operations.pause": {
+    "additionalProperties": false,
+    "description": "Pauses what sounds now. `playing` when done on the device that plays: told after another\nplaying began, it changes nothing.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pause",
+      "title": "Kind",
+      "type": "string"
+     },
+     "playing": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Playing"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit"
+    ],
+    "title": "PauseMusicOperation",
+    "type": "object"
+   },
+   "music_operations.play_on": {
+    "additionalProperties": false,
+    "description": "Makes `device` the one that plays and begins a playing, named by this operation's id.",
+    "properties": {
+     "device": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Device",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "play_on",
+      "title": "Kind",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "device"
+    ],
+    "title": "PlayOnMusicOperation",
+    "type": "object"
+   },
+   "music_operations.put_next": {
+    "additionalProperties": false,
+    "description": "Puts the song at `entry` first of what comes next.",
+    "properties": {
+     "entry": {
+      "format": "uuid",
+      "title": "Entry",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "put_next",
+      "title": "Kind",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "entry"
+    ],
+    "title": "PutNextMusicOperation",
+    "type": "object"
+   },
+   "music_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[MusicOperationItem]",
+    "type": "object"
+   },
+   "music_operations.remove": {
+    "additionalProperties": false,
+    "description": "Removes the song at `entry` from what comes next.",
+    "properties": {
+     "entry": {
+      "format": "uuid",
+      "title": "Entry",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove",
+      "title": "Kind",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "entry"
+    ],
+    "title": "RemoveMusicOperation",
+    "type": "object"
+   },
+   "music_operations.report": {
+    "additionalProperties": false,
+    "description": "Where the playing device is: replaces the report before it. `number` only rises.",
+    "properties": {
+     "at": {
+      "maximum": 900,
+      "minimum": 0,
+      "title": "At",
+      "type": "number"
+     },
+     "entry": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Entry"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "report",
+      "title": "Kind",
+      "type": "string"
+     },
+     "number": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "title": "Number",
+      "type": "integer"
+     },
+     "playing": {
+      "format": "uuid",
+      "title": "Playing",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "playing",
+     "number",
+     "at"
+    ],
+    "title": "ReportMusicOperation",
+    "type": "object"
+   },
+   "music_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[MusicOperationItem]",
+    "type": "object"
+   },
+   "music_operations.resume": {
+    "additionalProperties": false,
+    "description": "Resumes what sounds now. `playing` when done on the device that plays: told after another\nplaying began, it changes nothing.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "resume",
+      "title": "Kind",
+      "type": "string"
+     },
+     "playing": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Playing"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit"
+    ],
+    "title": "ResumeMusicOperation",
+    "type": "object"
+   },
+   "music_operations.stop_on": {
+    "additionalProperties": false,
+    "description": "Stops the music on `device`, leaving the song where it was.",
+    "properties": {
+     "device": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Device",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "stop_on",
+      "title": "Kind",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "device"
+    ],
+    "title": "StopOnMusicOperation",
+    "type": "object"
+   },
+   "music_songs.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MusicSongDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[MusicSongDetail]",
+    "type": "object"
+   },
+   "music_songs.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MusicSongItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MusicSongItem]]",
+    "type": "object"
+   },
+   "music_songs.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "songs",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "unit": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     },
+     "words": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*\\S[^\\x00]*$",
+      "title": "Words",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "unit",
+     "words"
+    ],
+    "type": "object"
+   },
+   "music_sounds.envelope": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "default": null,
+      "title": "Payload",
+      "type": "null"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[NoneType]",
     "type": "object"
    },
    "positions.list": {
@@ -10835,6 +12063,992 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "subjects",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/blobs/{key}": {
+   "get": {
+    "operationId": "get_music_sounds",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "If-None-Match",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "One part: `bytes=first-last`, `first-` or `-count`.",
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The ETag the part belongs to; any other gets the whole.",
+      "in": "header",
+      "name": "If-Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "audio/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "Blob bytes (outcome is ok).",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "206": {
+      "content": {
+       "audio/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "The part asked for, after the same access check.",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Range": {
+        "description": "`bytes first-last/size`.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified (matching ETag after access check).",
+      "headers": {
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Unexpected query parameters."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_sounds.envelope"
+        }
+       }
+      },
+      "description": "Nothing found (outcome is nothing_found)."
+     },
+     "416": {
+      "description": "The part begins past the end of the bytes.",
+      "headers": {
+       "Content-Range": {
+        "description": "`bytes */size`.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_sounds.envelope"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "blobs",
+    "x-nora-contract": "music",
+    "x-nora-kind": "blob",
+    "x-nora-name": "music_sounds",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/lists": {
+   "get": {
+    "operationId": "list_music_lists",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+       "title": "Unit",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_lists.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_lists.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "lists",
+    "x-nora-contract": "music",
+    "x-nora-kind": "list",
+    "x-nora-name": "music_lists",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/operations": {
+   "post": {
+    "operationId": "submit_music_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "discriminator": {
+         "mapping": {
+          "add": "#/components/schemas/music_operations.add",
+          "go_past": "#/components/schemas/music_operations.go_past",
+          "pause": "#/components/schemas/music_operations.pause",
+          "play_on": "#/components/schemas/music_operations.play_on",
+          "put_next": "#/components/schemas/music_operations.put_next",
+          "remove": "#/components/schemas/music_operations.remove",
+          "report": "#/components/schemas/music_operations.report",
+          "resume": "#/components/schemas/music_operations.resume",
+          "stop_on": "#/components/schemas/music_operations.stop_on"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/music_operations.add"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.go_past"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.pause"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.resume"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.put_next"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.remove"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.play_on"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.stop_on"
+         },
+         {
+          "$ref": "#/components/schemas/music_operations.report"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-contract": "music",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "music_operations",
+    "x-nora-operation-kinds": [
+     "add",
+     "go_past",
+     "pause",
+     "resume",
+     "put_next",
+     "remove",
+     "play_on",
+     "stop_on",
+     "report"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/operations/{id}": {
+   "get": {
+    "operationId": "get_music_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "music",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "music_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/queries": {
+   "post": {
+    "operationId": "query_music",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/music_songs.query"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_songs.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_songs.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collections": [
+     "songs"
+    ],
+    "x-nora-contract": "music",
+    "x-nora-kind": "query",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/songs": {
+   "get": {
+    "operationId": "list_music_songs",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_songs.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_songs.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "songs",
+    "x-nora-contract": "music",
+    "x-nora-kind": "list",
+    "x-nora-name": "music_songs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/music/songs/{id}": {
+   "get": {
+    "operationId": "get_music_songs",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/music_songs.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/music_songs.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "songs",
+    "x-nora-contract": "music",
+    "x-nora-kind": "item",
+    "x-nora-name": "music_songs",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

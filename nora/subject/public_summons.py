@@ -25,7 +25,9 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
     models = room_runner._models
     url, key, model = subject.cfg.endpoint('summons', models._spec.model)
     owns_client = (url, key) != subject.cfg.endpoint('tag')[:2]
-    client = factory.create_client(base_url=url, api_key=key) if owns_client else models._client
+    client = factory.connect(
+        address=url, api_key=key, timeout_seconds=subject.cfg.llm.timeout_seconds,
+    ) if owns_client else models._client
     runner = LiveAgentRunner(
         models=factory.ModelSource(client=client,
             spec=replace(models._spec, model=model, tool_choice=tool_choice.AFTER_SPEAKING)),

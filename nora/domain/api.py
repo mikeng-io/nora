@@ -28,6 +28,7 @@ class ContractName(StrEnum):
     PLATFORM = "platform"
     SOURCES = "sources"
     VOICE = "voice"
+    MUSIC = "music"
     COMPUTER = "computer"
 
 

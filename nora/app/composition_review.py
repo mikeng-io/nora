@@ -2,8 +2,6 @@
 
 from collections.abc import Callable
 
-from openai import AsyncOpenAI
-
 from nora.agent import factory, tool_choice
 from nora.agent.dreamer import TOOL_RESULT_CAPS, DreamerRuntime, DreamToolSource
 from nora.app.cognition_agent_runner import DreamerAgentRunner
@@ -18,7 +16,7 @@ from nora.obs.metrics import Metrics
 
 def build_review_runner(
     cfg: Config, instructions: DreamerInstructions, tools: DreamToolSource,
-    model_client_for: Callable[[str], AsyncOpenAI], metrics: Metrics,
+    model_client_for: Callable[[str], factory.ModelConnection], metrics: Metrics,
 ) -> tuple[DreamerAgentRunner, str] | None:
     model = independent_judge_model(cfg)
     try:

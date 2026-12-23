@@ -30,6 +30,7 @@ another only through its root. New code goes to its area.
 | `memory/` | what Nora remembers and recalls, held as the Cognitive Graph |
 | `people/` | identity, policy, access statements, units, who is online |
 | `location/` | presence, places, movement, routes, transit, parking, weather |
+| `music/` | a group's music: its list, its songs and their sound |
 | `media/` | images and video: custody, comprehension, generation |
 | `social/` | web search and fetch, the social networks |
 | `computer/` | the computer unit, its sessions, the browser, artifacts |
@@ -44,7 +45,7 @@ another only through its root. New code goes to its area.
 `app/` (dispatch, lifecycle, composition root), `language/`, `doctrine/`, `instructions/`,
 `skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
-are `config.py`, `config_api.py`, `config_google_cloud.py`, `config_identity.py`, `config_wake.py`,
+are `config.py`, `config_api.py`, `config_google_cloud.py`, `config_identity.py`, `config_models.py`, `config_wake.py`,
 `config_reload.py`, `config_plugins.py`, `config_search.py`, `config_skills.py`, `config_social_actions.py`, `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still

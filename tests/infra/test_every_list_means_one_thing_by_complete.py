@@ -13,6 +13,8 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
+from nora.music.app.reads import MusicReads
+from nora.music.domain.model import StoredSong
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
@@ -40,6 +42,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "queues"): "answers the whole list in one page",
+    ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
 }
@@ -150,6 +153,35 @@ async def _holdings(env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _Played:
+    """A unit's three played songs, in the store's order and after a place in it."""
+
+    songs = tuple(StoredSong(id=str(uuid4()), unit=UNIT, locator=f"at-{n}", title=f"Song {n}",
+                             by=None, seconds=200, played_at=ago(hours=n), last_added_by=None)
+                  for n in (1, 2, 3))
+
+    async def history(self, _unit: str, *, after: Any, limit: int) -> tuple[StoredSong, ...]:
+        left = [s for s in self.songs if after is None or (s.played_at, s.id) < after]
+        return tuple(left[:limit])
+
+
+async def _songs(_env: dict[str, Any]) -> list[Page]:
+    async def units(_person: str) -> tuple[str, ...]:
+        return (UNIT,)
+
+    async def names(_people: frozenset[str]) -> dict[str, str]:
+        return {}
+
+    played: Any = _Played()
+    reads = MusicReads(store=played, member_units=units, names=names, source=played, blobs=None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.history("alice", UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -157,6 +189,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "messages"): _messages,
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
+    ("music", "songs"): _songs,
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,

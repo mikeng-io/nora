@@ -9,6 +9,7 @@ from openai import AsyncOpenAI
 from openai.types.shared.reasoning_effort import ReasoningEffort
 from opentelemetry.util.types import AttributeValue
 
+from nora.agent.factory import ModelSource
 from nora.agent.replay_capture import model_attempt
 from nora.agent.run_budget_transport import gate_client
 from nora.agent.structured import ask_text, build_structured_model
@@ -155,6 +156,26 @@ class _AgentCompletionClient:
             content=got.content,
             finish_reason=got.finish_reason,
         )
+
+
+class _SourceCompletionClient:
+    """A tool-free completion on a `ModelSource`, for a connection without chat completions. It
+    cannot demand JSON on the wire, so the caller's parser is what refuses prose."""
+
+    def __init__(self, *, models: ModelSource, timeout_seconds: float, agent_name: str) -> None:
+        self._models = models
+        self._timeout_seconds = timeout_seconds
+        self._agent_name = agent_name
+
+    @property
+    def model(self) -> str:
+        return self._models.model_id
+
+    async def complete(self, *, system: str, prompt: str) -> _StructuredCompletion:
+        got = await ask_text(
+            model=self._models.create(), prompt=prompt, system_prompt=system,
+            timeout_seconds=self._timeout_seconds, agent_name=self._agent_name)
+        return _StructuredCompletion(content=got.content, finish_reason=got.finish_reason)
 
 
 class _NormaliseOnly:

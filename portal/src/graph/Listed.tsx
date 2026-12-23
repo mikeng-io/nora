@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { HoldingKind } from "../api/proposed";
+import type { HoldingKind } from "../api/holdings";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { matching } from "../shell/records";

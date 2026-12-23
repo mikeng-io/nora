@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import shared from "../../../tests/fixtures/group_music.json";
 import { pick, silent, step, view, wantsMore, type Do, type HeldMusic } from "./queue";
 
 const mei = { id: "mei", name: "Mei" }, theo = { id: "theo", name: "Theo" };
@@ -74,4 +75,18 @@ test("a device that falls silent is said to be quiet, and the song goes no furth
   expect([later.player!.quiet, later.now!.at]).toEqual([true, 12]);
   // Paused, it has nothing to say.
   expect(view(step(s, { do: "pause" }, theo, T + 5_000), T + 100_000)).toMatchObject({ player: { quiet: false }, now: { at: 5, paused: true } });
+});
+
+/** The same cases Nora's own rules are run by. */
+test.each(shared.cases.map((c) => [c.name, c] as const))("shared: %s", (_, c) => {
+  let s = silent(T);
+  for (const [at, what, subject, more] of c.steps as [number, string, string, { song: string; at: number }?][]) {
+    const now = T + at * 1000;
+    if (what === "pick") { s = pick(s, found(subject), subject, now); continue; }
+    const d = what === "add" ? add(subject) : what === "heard" ? { do: "heard", device: subject, ...more! } : what.endsWith("_here") ? { do: what, device: subject } : what === "pause" || what === "resume" ? { do: what, ...(subject ? { device: subject } : {}) } : { do: what, song: subject };
+    s = step(s, d as Do, mei, now);
+  }
+  const seen = view(s, T + c.at * 1000);
+  const all = { order: order(s), before: s.before.map((x) => x.id), position: seen.now?.at ?? 0, paused: !!seen.now?.paused, player: seen.player?.device ?? null, quiet: !!seen.player?.quiet };
+  expect(Object.fromEntries(Object.keys(c.expect).map((k) => [k, all[k as keyof typeof all]]))).toEqual(c.expect);
 });

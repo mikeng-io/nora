@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -9,7 +9,6 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
-import { sampleMusic } from "./music";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { sampleHealth } from "./health";
 import { sampleManage } from "./manage";
@@ -174,7 +173,6 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  ...sampleMusic,
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },
@@ -223,23 +221,6 @@ export const sampleProposed = {
     announce("offers");
     announce("threads");
     announce("conversation");
-  },
-
-  /** What Nora holds, told only when somebody asks for it. */
-  async holdings(asked: HoldingsAsked): Promise<Read<Holdings>> {
-    const { holdings } = await import("./graph");
-    await pause(120);
-    return read(holdings(asked));
-  },
-  async holdingWords(unit: string, ids: string[]): Promise<Read<Holdings>> {
-    const { holdingWords } = await import("./graph");
-    await pause(120);
-    return read(holdingWords(unit, ids));
-  },
-  async holding(id: string): Promise<Read<HoldingWhole>> {
-    const { holding } = await import("./graph");
-    await pause(120);
-    return read(holding(id));
   },
 
   /** The map read, for a week around today. */

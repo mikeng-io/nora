@@ -17,6 +17,7 @@ from strands.agent.conversation_manager import (
     SlidingWindowConversationManager,
 )
 from strands.hooks import HookCallback, HookProvider
+from strands.models import Model
 from strands.models.openai import OpenAIModel
 from strands.tools.executors import ConcurrentToolExecutor
 from strands.tools.executors._executor import ToolExecutor
@@ -24,6 +25,8 @@ from strands.types.exceptions import MaxTokensReachedException
 
 from ..domain.errors import PartialReplyError
 from ..skills.catalogue import SkillCatalogue
+from .bedrock import BedrockConnection
+from .bedrock_models import ADDRESS_SCHEME
 from .guards import ReplyGuard, ToolCallLog
 from .reasoning_carry import ReasoningCarryingOpenAIModel
 from .replay_capture import hooks as replay_hooks
@@ -32,6 +35,10 @@ from .span_parity import SpanParityHooks
 from .tool_choice import FIRST_CALL
 
 log = logging.getLogger("nora.factory")
+
+#: What a model is built on: a chat-completions client, or one AWS Region's Bedrock client.
+ModelConnection = AsyncOpenAI | BedrockConnection
+
 # Keep the default exactly "nora" because saved Langfuse views filter on the span name.
 DEFAULT_AGENT_NAME = "nora"
 
@@ -56,6 +63,14 @@ def create_client(
     client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
     from nora.agent.run_budget_transport import gate_client
     return gate_client(client)
+
+
+def connect(*, address: str, api_key: str, timeout_seconds: float) -> ModelConnection:
+    """The client for one configured address (`ProviderConfig.address`)."""
+    region = address.removeprefix(ADDRESS_SCHEME)
+    if region != address:
+        return BedrockConnection(region=region, timeout_seconds=timeout_seconds)
+    return create_client(base_url=address, api_key=api_key)
 
 
 def create_model_provider(
@@ -95,11 +110,19 @@ class ModelSpec:
 class ModelSource:
     """Share the client's connection pool while isolating each tag's model state."""
 
-    def __init__(self, *, client: AsyncOpenAI, spec: ModelSpec) -> None:
+    def __init__(self, *, client: ModelConnection, spec: ModelSpec) -> None:
         self._client = client
         self._spec = spec
+        if isinstance(client, BedrockConnection):
+            self.create()  # refuses a model or setting its guarantees do not hold on
 
-    def create(self) -> OpenAIModel:
+    def create(self) -> Model:
+        if isinstance(self._client, BedrockConnection):
+            return self._client.model(model_id=self._spec.model, params={
+                "max_tokens": self._spec.max_tokens, "temperature": self._spec.temperature,
+                "tool_choice": self._spec.tool_choice,
+                "reasoning_effort": self._spec.reasoning_effort,
+            })
         return create_model_provider(
             model=self._spec.model, max_tokens=self._spec.max_tokens,
             temperature=self._spec.temperature, client=self._client,
@@ -284,7 +307,7 @@ def _with_skills(
 
 
 def create_agent(
-    *, model: OpenAIModel, system_prompt: str, tools: list, pre_fill: list[dict],
+    *, model: Model, system_prompt: str, tools: list, pre_fill: list[dict],
     guard: ReplyGuard, tool_call_log: ToolCallLog | None = None,
     reasoning_watch: HookProvider | None = None, tool_hooks: Sequence[HookProvider] = (),
     trace_attributes: dict, retry: RetryPolicy,
@@ -334,7 +357,7 @@ def create_agent(
 
 def create_dream_agent(
     *,
-    model: OpenAIModel,
+    model: Model,
     system_prompt: str,
     tools: list,
     guard: HookProvider,
@@ -382,7 +405,7 @@ SUBAGENT_WINDOW_MESSAGES = 40
 
 
 def create_subagent(
-    *, model: OpenAIModel, system_prompt: str, tools: list,
+    *, model: Model, system_prompt: str, tools: list,
     guard: HookProvider, progress: HookProvider,
     reasoning_watch: HookProvider | None = None, skills: SkillCatalogue | None,
     trace_attributes: dict,

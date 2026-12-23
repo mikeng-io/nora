@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { BANDS, levels, levelsAt, RATE } from "./levels";
+import { BANDS, levels, levelsAt, loudness, RATE } from "./levels";
 
 const RATE_OF_SOUND = 22_050;
 const tone = (hz: number, seconds: number) => Float32Array.from({ length: seconds * RATE_OF_SOUND }, (_, i) => Math.sin((2 * Math.PI * hz * i) / RATE_OF_SOUND));
@@ -19,4 +19,13 @@ test("silence, and a moment past the end, are nothing", () => {
   expect(Math.max(...now)).toBe(0);
   levelsAt(levels(tone(60, 1), RATE_OF_SOUND), 9, now);
   expect(Math.max(...now)).toBe(0);
+});
+
+test("a song is heard from its first sound to its last, whatever silence lies inside it", () => {
+  const second = RATE_OF_SOUND, all = new Float32Array(10 * second);
+  all.set(tone(520, 1), 2 * second);
+  all.set(tone(520, 1).map((v) => v * 0.02), 6 * second);
+  all.set(tone(520, 1).map((v) => v * 0.001), 8 * second);
+  expect(loudness(all, second)).toMatchObject({ from: 2, to: 7 });
+  expect(loudness(new Float32Array(3 * second), second)).toMatchObject({ from: 0, to: 3 });
 });

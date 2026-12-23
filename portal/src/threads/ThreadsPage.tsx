@@ -16,6 +16,7 @@ import { threadsQuery, titleName, unitsOf, type Unit } from "./data";
 import { holdOrder } from "./heldOrder";
 import { useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
+import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const rooms = useQuery(q.rooms);
@@ -27,24 +28,12 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <div>
           <h1>{t("threads.title")}</h1>
         </div>
-        {units.length > 1 && <UnitChoice units={units} current={unit} />}
+        {units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
       <ReadNotice error={rooms.error} what={t("read.rooms")} />
       {unit && <UnitThreads key={unit.id} unit={unit} />}
       {rooms.data && units.length === 0 && <p className="soft">{t("threads.noRooms")}</p>}
     </div>
-  );
-}
-
-function UnitChoice({ units, current }: { units: Unit[]; current: Unit | undefined }) {
-  return (
-    <nav className="meta" aria-label={t("nav.group")}>
-      {units.map((u) => (
-        <Link key={u.id} to="/" search={{ unit: u.id }} className="tag" aria-current={u.id === current?.id ? "page" : undefined}>
-          {listed(u.rooms) || t("threads.ownUnit")}
-        </Link>
-      ))}
-    </nav>
   );
 }
 
