@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from nora.config_identity import ManagedOryConfig
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import LinkChallengeDelivery
+    from nora.infra.ory import HydraClient
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
     from nora.people.domain.recognition import LearnedErasure
@@ -129,6 +130,15 @@ def file_services(persons, policy):
     )
 
 
+def issuer(managed: ManagedOryConfig, session: ClientSession) -> HydraClient | None:
+    """The issuer of client sign-ins, or None while `hydra_admin_url` is unset."""
+    from nora.infra.ory import HydraClient
+
+    if not managed.hydra_admin_url:
+        return None
+    return HydraClient(session, managed.hydra_admin_url, timeout_seconds=managed.timeout_seconds)
+
+
 def managed_services(
     *, managed: ManagedOryConfig, session: ClientSession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
@@ -184,7 +194,7 @@ def managed_services(
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
         topology=topology,
-        registry=KratosIdentityRegistry(kratos_client),
+        registry=KratosIdentityRegistry(kratos_client, issuer(managed, session)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,

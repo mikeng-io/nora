@@ -9,6 +9,7 @@ from types import MappingProxyType
 from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, Caller, CallerKind
 from nora.domain.authentication import (
     AccountAuthentication,
+    Approval,
     AuthenticatedPrincipal,
     AuthenticationResult,
     PersonSession,
@@ -27,7 +28,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import Issuer, SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
 
@@ -96,9 +97,10 @@ async def identify_person_token(
 
 async def person_caller(
     external_id: str | None, *, session_id: str | None, bindings: BindingStore,
+    approval: Approval | None = None,
 ) -> Caller | None:
-    """The person caller a live credential proves: `None` for nobody Nora holds or someone
-    suspended; raises when that cannot be checked."""
+    """The person caller a live credential proves, within `approval` for a client sign-in's:
+    `None` for nobody Nora holds or someone suspended; raises when that cannot be checked."""
     if not external_id or not external_id.strip():
         return None
     verdict, person = await active_canonical_person(bindings, external_id)
@@ -106,7 +108,10 @@ async def person_caller(
         return None
     if verdict is not Verdict.ALLOWED or person is None:
         raise PersonAuthenticationError("person binding check unavailable")
-    return Caller(kind=CallerKind.PERSON, person_id=person.person_id, session_id=session_id)
+    return Caller(
+        kind=CallerKind.PERSON, person_id=person.person_id, session_id=session_id,
+        client_sign_in_id=None if approval is None else approval.sign_in_id,
+        kinds=None if approval is None else approval.kinds)
 
 
 async def identify_person(
@@ -128,9 +133,11 @@ async def list_own_sessions(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    issuer: Issuer | None = None,
 ) -> tuple[Outcome, tuple[PersonSession, ...] | None]:
     """List active sessions belonging only to the authenticated person caller. The caller is checked
-    again after the read: access that ended meanwhile withholds the answer."""
+    again after the read: access that ended meanwhile withholds the answer. `issuer` answers that
+    for a caller asking through a client sign-in."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
         return unavailable("non-person-caller"), None
     outcome, found = await sessions.list_sessions(external_id=caller.person_id)
@@ -139,7 +146,16 @@ async def list_own_sessions(
     if any(item.external_id != caller.person_id for item in found):
         return unavailable("session-owner-mismatch"), None
     live = tuple(item for item in found if item.active)
-    if all(item.session_id != caller.session_id for item in live):
+    if caller.client_sign_in_id is None:
+        still_live = any(item.session_id == caller.session_id for item in live)
+    else:
+        if issuer is None:
+            return unavailable("no-issuer"), None
+        outcome, held = await issuer.client_sign_ins(subject=caller.person_id)
+        if outcome.status is not OutcomeStatus.COMPLETE or held is None:
+            return unavailable(outcome.detail or "client-sign-ins-unavailable"), None
+        still_live = any(item.approval.sign_in_id == caller.client_sign_in_id for item in held)
+    if not still_live:
         return unavailable("asking-session-ended"), None
     verdict, _ = await active_canonical_person(bindings, caller.person_id)
     if verdict is not Verdict.ALLOWED:

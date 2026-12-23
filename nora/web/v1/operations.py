@@ -425,10 +425,11 @@ def _make_submit_view(
             return web.json_response({"error": "bad_request"}, status=400)
 
         kind: str = payload.kind
-        if caller.kind not in kind_callers[kind] or (
-            caller.service is not None and not caller.service.submits(route.contract, kind)
-        ):
+        allowed = caller.may_submit(route.contract, kind)
+        if caller.kind not in kind_callers[kind] or (caller.service is not None and not allowed):
             return web.json_response({"error": "not_found"}, status=404)
+        if not allowed:  # the person approved this client for other kinds
+            return web.json_response({"error": "forbidden"}, status=403)
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
@@ -609,7 +610,8 @@ def add_operation_paths(
                     "401": _UNAUTHORIZED,
                     "403": {
                         "description": (
-                            "Request origin refused for a browser session; `different_person` when "
+                            "Request origin refused for a browser session, or a kind the "
+                            "client sign-in's approval does not name; `different_person` when "
                             "`Nora-Person` names somebody else; or a kind needing fresh proof "
                             "without it: `step` names the one to take."
                         ),

@@ -1,8 +1,9 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session» and
-turning recognition off or on.
+"""Route declaration for the `management` operations on Nora's API: «end a session», a client
+sign-in included, and turning recognition off or on.
 
-Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition off: those only take away, so a borrowed device gains nothing."""
+Every `management` kind a person makes needs fresh proof, except ending their own session or
+client sign-in and turning their own recognition off: those only take away, so a borrowed device
+gains nothing."""
 
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ from nora.people.app.session_operations import (
     SessionOperations,
 )
 from nora.people.app.session_operations import answer as unwired
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "uncertain"]
@@ -46,7 +47,7 @@ ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "unc
 
 class EndSessionOperation(BaseModel):
     """Typed request body for `end_session`: the subject is one of the asking person's
-    session ids, the one they are using included."""
+    session ids or client sign-in ids, the one they are using included."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -119,11 +120,13 @@ def management_operations_route(
     sessions: SessionAuthority,
     fresh_proof_window: timedelta,
     recognition: RecognitionOperations | None = None,
+    issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition` its two kinds answer unavailable."""
-    ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
+    Without `recognition` its two kinds answer unavailable; without `issuer` there is no client
+    sign-in to end."""
+    ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
     )

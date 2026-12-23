@@ -34,8 +34,8 @@ from nora.testing.session_authority import FakeSessionAuthority
 from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
 
 COMMAND_LINE = ConsentRequest(
-    subject="person_alpha", client_id="cli-1", client_name="nora command line",
-    scopes=("offline_access",), audience=("https://nora.example",),
+    request_id="consent-1", subject="person_alpha", client_id="cli-1",
+    client_name="nora command line", scopes=("offline_access",), audience=("https://nora.example",),
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
 
 

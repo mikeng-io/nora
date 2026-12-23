@@ -205,6 +205,8 @@ refusal names the setting.
 | `enabled` | `false` | whether the command serves the door |
 | `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
+| `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
+| `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 
@@ -264,12 +266,33 @@ What it does not do:
 - A Discord server in the policy has its channels listed only by a running Nora.
   Reads that need rooms then answer unavailable, and the door logs it when the
   policy first names a server, at start or on a reload.
-- It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the
 count of grant writes are kept in one process, so with a second door, or a Nora
 writing beside it, the same operation id can be taken twice across the two, and a
 change of access made in Nora can show here up to a minute late.
+
+### Client sign-ins
+
+They are off, and no installed release carries the issuer, Ory Hydra, yet. A door with
+them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
+as unavailable and names no issuer.
+
+They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
+admin address; the door does not start with one of the two alone. Give Nora the same file:
+with `hydra_admin_url` she also ends a person's client sign-ins when they are suspended or
+unlink an account, and while Hydra is away such a change stays unfinished, as it does
+without Kratos. The door is ready without Hydra: only a client's token, the list and the
+ending of a client sign-in are then unavailable.
+
+- `url` is what every token names as its audience. Changing it ends the use of every token
+  issued before, and they stay in the list until they are ended.
+- Hydra's `urls.self.issuer` is `issuer_url`. Its `urls.login`, `urls.consent` and
+  `urls.device.verification` are the portal's pages, as in `deploy/ory/hydra/hydra.dev.yaml`,
+  and its admin address is reached by Nora and the door only.
+- An access token lives an hour, Hydra's default. The door refuses one that lives longer.
+- The door answers `GET /.well-known/oauth-protected-resource`, by which a client given only
+  `url` finds the issuer. The proxy in front must let that path through to the door.
 
 ### What the status read shows
 

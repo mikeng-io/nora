@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from nora.domain.api import Caller, CallerKind, FreshProofStep
-from nora.domain.authentication import ConsentRequest
-from nora.domain.managed import Outcome, OutcomeStatus, denied
+from nora.domain.authentication import Approval, ClientSignIn, ConsentRequest
+from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import (
     PersonAuthenticationError,
     bearer_token,
     identify_person_token,
+    list_own_sessions,
     person_caller,
 )
 from nora.people.domain.sessions import Issuer, SessionAuthority
@@ -46,13 +47,14 @@ async def identify_client_token(
         return None
     if outcome.status is not OutcomeStatus.COMPLETE or issued is None:
         raise PersonAuthenticationError("token check unavailable")
-    if not issued.approved or issued.subject == issued.client_id:
+    if issued.approval is None or issued.subject == issued.client_id:
         return None  # a client's own token (client credentials) speaks for no person
     if audience not in issued.audience:
         return None
     if issued.lifetime > max_lifetime + _LIFETIME_GRACE:
         return None  # a client may change its own lifetimes after a person approved it
-    return await person_caller(issued.subject, session_id=None, bindings=bindings)
+    return await person_caller(issued.subject, session_id=None, bindings=bindings,
+                               approval=issued.approval)
 
 
 async def identify_bearer(
@@ -70,6 +72,26 @@ async def identify_bearer(
             token, bindings=bindings, issuer=issuer, audience=audience,
             max_lifetime=max_lifetime)
     return await identify_person_token(token, bindings=bindings, sessions=sessions)
+
+
+async def list_own_client_sign_ins(
+    caller: Caller, *, bindings: BindingStore, sessions: SessionAuthority,
+    issuer: Issuer | None,
+) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
+    """The client sign-ins the person asking approved. The caller is checked again after the
+    read, as for their sessions; without an issuer nothing can be told."""
+    if caller.kind is not CallerKind.PERSON or caller.person_id is None or issuer is None:
+        return unavailable("no-person-or-issuer"), None
+    outcome, found = await issuer.client_sign_ins(subject=caller.person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+        return unavailable(outcome.detail), None
+    if any(item.subject != caller.person_id for item in found):
+        return unavailable("client-sign-in-owner-mismatch"), None
+    outcome, _ = await list_own_sessions(
+        caller, bindings=bindings, sessions=sessions, issuer=issuer)
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return outcome, None
+    return complete(), found
 
 
 @dataclass(frozen=True)
@@ -132,9 +154,11 @@ async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) ->
 async def decide_consent(
     caller: Caller, *, challenge: str, client_id: str, approve: bool, issuer: Issuer,
     audience: str, missing_step: Callable[[Caller], Awaitable[FreshProofStep | None]],
+    kinds: frozenset[str] | None = None,
 ) -> HandOff:
     """Approve or refuse the waiting client sign-in the person was shown. Approving needs
-    fresh proof on the very session asking, names the client and grants only this Nora."""
+    fresh proof on the very session asking, names the client and grants only this Nora, for
+    the operation `kinds` named or, with `None`, every one of the person's."""
     found = await _own_request(caller, challenge, issuer)
     if found.asked is None:
         return found
@@ -153,5 +177,6 @@ async def decide_consent(
     outcome, target = await issuer.accept_consent(
         challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
         audience=(audience,), approved_with=caller.session_id,
+        approval=Approval(found.asked.request_id, kinds),
     )
     return HandOff(outcome, target)

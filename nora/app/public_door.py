@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from nora.doctrine.loader import DoctrineStore
     from nora.domain.blobs import CheckedBlobs
     from nora.domain.managed_ports import BindingStore
-    from nora.people import ManagedServices
+    from nora.people import Issuer, ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
@@ -137,6 +137,10 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    #: Client sign-ins, with Nora's own public URL and her issuer's; None while they are off.
+    issuer: Issuer | None = None
+    url: str | None = None
+    issuer_url: str | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -302,6 +306,7 @@ def _parts(
     )
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
+    issuer = wires["people"].issuer(ory, shared.session)
     doctrine = shared.doctrine
     return DoorParts(
         shared=shared, policy=policy,
@@ -344,6 +349,8 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        issuer=issuer, url=cfg.api.public.url if issuer else None,
+        issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         owned=tuple(owned),
     )
 
@@ -374,7 +381,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, issuer=parts.issuer,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,7 +393,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, issuer=parts.issuer,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -400,4 +407,6 @@ def public_door(parts: DoorParts) -> web.Application:
         sessions=parts.sessions, sign_in=parts.sign_in,
         sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
+        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
+        fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

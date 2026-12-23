@@ -5,7 +5,14 @@ from __future__ import annotations
 import uuid
 from typing import Protocol, runtime_checkable
 
-from nora.domain.authentication import ConsentRequest, IssuedToken, OpenedSession, PersonSession
+from nora.domain.authentication import (
+    Approval,
+    ClientSignIn,
+    ConsentRequest,
+    IssuedToken,
+    OpenedSession,
+    PersonSession,
+)
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
 
@@ -60,14 +67,29 @@ class Issuer(Protocol):
 
     async def accept_consent(
         self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
-        approved_with: str,
+        approved_with: str, approval: Approval,
     ) -> tuple[Outcome, str | None]:
         """Approve `scopes` for `audience`, recording the approving session and marking
-        every token of the approval."""
+        every token with `approval`."""
         ...
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
         """Refuse it."""
+        ...
+
+    async def client_sign_ins(
+        self, *, subject: str,
+    ) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
+        """Every client sign-in `subject` approved and has not ended."""
+        ...
+
+    async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
+        """End `sign_in_id`, which the caller has found among the person's own: the issuer does
+        not check whose it is."""
+        ...
+
+    async def end_client_sign_ins(self, *, subject: str) -> Outcome:
+        """End every client sign-in of `subject`; having none is a completed effect."""
         ...
 
 

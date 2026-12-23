@@ -72,6 +72,9 @@ def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
     for name in _MANAGED_URLS:
         if not getattr(cfg.identity.managed, name):
             raise PublicDoorStartupError(f"[identity.managed] {name} is unset")
+    if bool(door.url) != bool(cfg.identity.managed.hydra_admin_url):
+        raise PublicDoorStartupError(
+            "[api.public] url and [identity.managed] hydra_admin_url go together")
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
         raise PublicDoorStartupError("the variable [store] database_url_env names is unset")

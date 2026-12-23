@@ -130,7 +130,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
   they have. The client never sees the person's password, sign-in code or passkey.
   Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and names the client
-  asking. For the command line, the person types the code their own terminal shows, so a
+  asking. It may also name the operation kinds the client may submit, and every token of it
+  carries them; one that names none leaves the client every kind the person may submit. For the command line, the person types the code their own terminal shows, so a
   code from someone else's is not approved by mistake.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it. The door asks the issuer about it on every request, so a token
@@ -138,8 +139,10 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **A token grants nothing.** It says who is asking, through which client. What they may
   see or do is asked of [access](../identity/access.md) on every request, as for a session.
 - **It is listed under the person's devices and ended there.** A client sign-in is the
-  issuer's record of one person's approval of one client. Nora lists them with the person's
-  sessions, and ending one withdraws that approval, which ends its tokens. It records the
+  issuer's record of one person's approval of one client. Nora lists a person's own, each
+  with the client's claimed name, the kinds its approval names and when it was approved, and
+  ending one withdraws that approval, which ends its tokens. When it was last used is not
+  said, because the issuer does not record it. It records the
   account that approved it and ends as a session does: when it is ended, when the person is
   suspended, and when that account's binding ends or is
   [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request. A

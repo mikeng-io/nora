@@ -24,6 +24,8 @@ class ManagedOryConfig(BaseModel):
     deploy_ory: bool = Field(default=False, strict=True)
     kratos_admin_url: str = ""
     kratos_public_url: str = ""
+    # Hydra's private admin listener, the issuer of client sign-ins; empty: there are none.
+    hydra_admin_url: str = ""
     keto_read_url: str = ""
     keto_write_url: str = ""
     # Env-var names for optional bearer keys on the Ory listeners — never
@@ -190,7 +192,9 @@ class IdentityBackendConfig(BaseModel):
                 f"[identity.managed] {missing} must name the private Ory "
                 "listeners when backend = \"managed\""
             )
-        for name, url in required.items():
+        given = required | ({"hydra_admin_url": self.managed.hydra_admin_url}
+                            if self.managed.hydra_admin_url else {})
+        for name, url in given.items():
             parsed = urlsplit(url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError(

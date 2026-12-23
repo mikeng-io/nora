@@ -1,4 +1,5 @@
-"""The `management` operation «end a session»: a person ends one of their own sessions.
+"""The `management` operation «end a session»: a person ends one of their own sessions or
+client sign-ins.
 
 People own the kind, so its record is people's operation journal, keyed per actor by the
 caller-minted id. The session id and any token stay out of every log line.
@@ -10,7 +11,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal
@@ -34,14 +35,15 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import Issuer, SessionAuthority
 
 log = logging.getLogger("nora.people.session_operations")
 
 END_SESSION = "end_session"
 _SOURCE = "people.operations"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
-_STEP = "kratos"
+_STEP = "kratos"  # the service that holds what is ended: a session
+_CLIENT_STEP = "hydra"  # or a client sign-in
 
 ManagementRejection = Literal["no_such_session", "operation_conflict"]
 _REASONS: dict[str, ManagementRejection] = {
@@ -115,17 +117,20 @@ def answer(
 
 
 class SessionOperations:
-    """End a caller's own session, read back that it ended, and read the record back."""
+    """End a caller's own session or client sign-in, read back that it ended, and read the
+    record back."""
 
     def __init__(
         self,
         *,
         bindings: BindingStore,
         sessions: SessionAuthority,
+        issuer: Issuer | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._bindings = bindings
         self._sessions = sessions
+        self._issuer = issuer
         self._clock = clock
 
     def _conflict(
@@ -140,7 +145,8 @@ class SessionOperations:
         self, record: OperationRecord, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
         """Record the end as done; a record that cannot say so leaves the answer uncertain."""
-        final = final_record(record, OperationOutcome.COMPLETE, "")
+        final = final_record(
+            record, OperationOutcome.COMPLETE, "", step=next(iter(record.steps)))
         try:
             written = await self._bindings.update_operation(final)
         except Exception as exc:  # noqa: BLE001 — the effect stands; the record cannot say so
@@ -160,11 +166,28 @@ class SessionOperations:
         found = from_record(recorded)
         return answer(found.outcome, found, observed_at)
 
+    async def _holder(self, caller: Caller, subject: str) -> tuple[bool, str | None]:
+        """Whether it could be told, and which service holds the caller's own `subject`."""
+        listed, live = await list_own_sessions(
+            caller, bindings=self._bindings, sessions=self._sessions, issuer=self._issuer,
+        )
+        if listed.status is not OutcomeStatus.COMPLETE or live is None:
+            return False, None
+        if any(item.session_id == subject for item in live):
+            return True, _STEP
+        if self._issuer is None or caller.person_id is None:
+            return True, None
+        listed, held = await self._issuer.client_sign_ins(subject=caller.person_id)
+        if listed.status is not OutcomeStatus.COMPLETE or held is None:
+            return False, None
+        own = any(item.approval.sign_in_id == subject for item in held)
+        return True, _CLIENT_STEP if own else None
+
     async def end(
         self, caller: Caller, *, operation_id: UUID, session_id: str,
     ) -> OperationAnswer[ManagementOperation]:
-        """End `session_id` if it is the caller's own; anyone else's and an unknown id are
-        refused alike. `complete` only once the session reads back as ended."""
+        """End `session_id`, a session or a client sign-in, if it is the caller's own; anyone
+        else's and an unknown id are refused alike. `complete` only once it reads back as ended."""
         observed_at = self._clock()
         if caller.kind is not CallerKind.PERSON or caller.person_id is None:
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
@@ -179,13 +202,12 @@ class SessionOperations:
             if recorded is not None:
                 return self._replay(recorded, pending, operation_id, session_id, observed_at)
             # Ownership is asked here, just before the end, not only when the request arrived.
-            listed, live = await list_own_sessions(
-                caller, bindings=self._bindings, sessions=self._sessions,
-            )
-            if listed.status is not OutcomeStatus.COMPLETE or live is None:
+            told, holder = await self._holder(caller, session_id)
+            if not told:
                 return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
-            owned = any(item.session_id == session_id for item in live)
-            intended = pending if owned else final_record(
+            if holder is not None:
+                pending = replace(pending, steps=MappingProxyType({holder: "pending"}))
+            intended = pending if holder is not None else final_record(
                 pending, OperationOutcome.REJECTED, "no_such_session")
             written = await self._bindings.record_operation(intended)
             if written.status is not OutcomeStatus.COMPLETE:
@@ -208,16 +230,31 @@ class SessionOperations:
     ) -> OperationAnswer[ManagementOperation]:
         """The read-back decides: still live after an attempt is uncertain, it may yet land."""
         try:
-            await self._sessions.end_session(external_id=actor, session_id=session_id)
-            read, held = await self._sessions.list_sessions(external_id=actor)
+            if _CLIENT_STEP in pending.steps:
+                ended = await self._client_sign_in_ended(actor, session_id)
+            else:
+                ended = await self._session_ended(actor, session_id)
         except Exception as exc:  # noqa: BLE001 — the end may have been sent
             log.error("end session not read back: error=%s", type(exc).__name__)
-            return answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        if (read.status is not OutcomeStatus.COMPLETE or held is None
-                or any(item.external_id != actor for item in held)
-                or any(item.session_id == session_id and item.active for item in held)):
+            ended = False
+        if not ended:
             return answer(OperationOutcome.UNCERTAIN, None, observed_at)
         return await self._record_done(pending, observed_at)
+
+    async def _session_ended(self, actor: str, session_id: str) -> bool:
+        await self._sessions.end_session(external_id=actor, session_id=session_id)
+        read, held = await self._sessions.list_sessions(external_id=actor)
+        return (read.status is OutcomeStatus.COMPLETE and held is not None
+                and all(item.external_id == actor for item in held)
+                and not any(item.session_id == session_id and item.active for item in held))
+
+    async def _client_sign_in_ended(self, actor: str, sign_in_id: str) -> bool:
+        if self._issuer is None:
+            return False
+        await self._issuer.end_client_sign_in(sign_in_id=sign_in_id)
+        read, held = await self._issuer.client_sign_ins(subject=actor)
+        return (read.status is OutcomeStatus.COMPLETE and held is not None
+                and all(item.approval.sign_in_id != sign_in_id for item in held))
 
     async def get(
         self, caller: Caller, *, operation_id: str,

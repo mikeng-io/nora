@@ -73,6 +73,7 @@ from nora.people import (
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    client_sign_ins_route,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -256,6 +257,8 @@ def build_public_door(
             and fresh_proof_seconds is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            kinds=frozenset(f"{o.contract.value}.{spec.kind}"
+                            for o in operations for spec in o.kinds),
             fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
                                    window=timedelta(seconds=fresh_proof_seconds)))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
@@ -334,12 +337,14 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    issuer: Issuer | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
         identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
-        sessions_route(bindings=bindings, sessions=sessions),
+        sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
+        client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer),
     ]
     if documents is not None:
         if topology is None or authority is None:
@@ -488,6 +493,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    issuer: Issuer | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -499,6 +505,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
+            issuer=issuer,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

@@ -43,6 +43,7 @@ class HttpResult:
     status: HttpStatus
     body: Any = None
     detail: str = ""
+    next_page: str | None = None  # the page token of the answer's `Link: rel="next"`
 
 
 async def request(
@@ -86,6 +87,8 @@ async def request(
             allow_redirects=False,
         ) as response:
             status = response.status
+            link = response.links.get("next")
+            following = None if link is None else link.get("url")
             raw = await response.read()
     except (TimeoutError, aiohttp.ClientError, ConnectionError, OSError) as exc:
         return HttpResult(
@@ -105,4 +108,6 @@ async def request(
     mapped = expected_map.get(status)
     if mapped is None:
         return HttpResult(HttpStatus.UNAVAILABLE, body=body, detail=f"status:{status}")
-    return HttpResult(mapped, body=body, detail=f"status:{status}")
+    return HttpResult(
+        mapped, body=body, detail=f"status:{status}",
+        next_page=following.query.get("page_token") if isinstance(following, URL) else None)

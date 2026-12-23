@@ -218,16 +218,26 @@ def recognise_services(
 @dataclass(frozen=True)
 class Caller:
     """Authenticated party established once per request. A service caller carries its
-    registration and nothing that recognises its credential."""
+    registration and nothing that recognises its credential. A person asking through a client
+    sign-in carries its id, and `kinds`, the `contract.kind` operations its approval names:
+    `None` is every one of theirs."""
 
     kind: CallerKind
     person_id: str | None = None
     session_id: str | None = None
     service: ServiceRegistration | None = None
+    client_sign_in_id: str | None = None
+    kinds: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CallerKind):
             raise ValueError(f"unknown caller kind: {self.kind!r}")
+        if self.client_sign_in_id is None:
+            if self.kinds is not None:
+                raise ValueError("only a client sign-in's Caller names operation kinds")
+        elif (self.kind is not CallerKind.PERSON or self.session_id is not None
+                or not self.client_sign_in_id.strip()):
+            raise ValueError("a client sign-in is a person's, and never also a session")
         if (self.kind is CallerKind.SERVICE) != isinstance(self.service, ServiceRegistration):
             raise ValueError("a service Caller, and only one, carries its ServiceRegistration")
         if self.kind is CallerKind.PERSON:
@@ -249,6 +259,12 @@ class Caller:
         if self.service is not None:
             return (self.kind.value, self.service.name)
         return (self.kind.value, self.person_id or "")
+
+    def may_submit(self, contract: ContractName, kind: str) -> bool:
+        """Whether the credential itself allows `kind`; what the person may do is asked apart."""
+        if self.service is not None:
+            return self.service.submits(contract, kind)
+        return self.kinds is None or f"{contract.value}.{kind}" in self.kinds
 
 
 class ScopeKind(StrEnum):

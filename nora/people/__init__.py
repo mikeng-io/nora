@@ -1,4 +1,8 @@
 from nora.people import wire as wire
+from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
+from nora.people.adapters.client_sign_ins_api import (
+    client_sign_ins_route as client_sign_ins_route,
+)
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )

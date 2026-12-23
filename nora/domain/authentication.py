@@ -98,6 +98,30 @@ class PersonSession:
 
 
 @dataclass(frozen=True)
+class Approval:
+    """What a person approved, as every token of that approval carries it: which client sign-in
+    it belongs to and the `contract.kind` operations it may submit, `None` for all of theirs."""
+
+    sign_in_id: str
+    kinds: frozenset[str] | None = None
+
+    def __post_init__(self) -> None:
+        if not self.sign_in_id.strip():
+            raise ValueError("Approval.sign_in_id must be non-empty")
+
+
+@dataclass(frozen=True)
+class ClientSignIn:
+    """One client sign-in as the issuer records it: one person's approval of one client, whose
+    name is the client's own claim."""
+
+    approval: Approval
+    subject: str
+    claimed_name: str
+    approved_at: datetime
+
+
+@dataclass(frozen=True)
 class IssuedToken:
     """What the issuer says of one live access token of a client sign-in: whose, through
     which client, and for which audiences. Never the token itself."""
@@ -106,7 +130,7 @@ class IssuedToken:
     client_id: str
     audience: tuple[str, ...]
     lifetime: timedelta  # from issue to expiry, as the issuer states it
-    approved: bool = False  # carries the mark Nora puts on what a person approved
+    approval: Approval | None = None  # None: no person approved it through this Nora
 
     def __post_init__(self) -> None:
         if not self.subject.strip() or not self.client_id.strip():
@@ -118,6 +142,7 @@ class ConsentRequest:
     """A client sign-in waiting for a person's approval: the person the issuer was told is
     signed in, the client asking and what it asks for."""
 
+    request_id: str  # names the client sign-in this becomes once approved
     subject: str
     client_id: str
     client_name: str
