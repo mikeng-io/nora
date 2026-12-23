@@ -269,6 +269,21 @@ async def test_a_holder_who_lost_direct_reads_and_sends_no_file(door: Door) -> N
     assert len(door.blobs.blobs) == 1
 
 
+async def test_direct_lost_while_the_bytes_are_checked_gives_nothing_out(door: Door) -> None:
+    await door.send({"key": await door.held(photo()), "name": "a.jpg"})
+    key = (await door.lines())[0]["attachments"][0]["blob"]["key"]
+    opened = door.blobs.open
+
+    async def open_slowly(*, key: str) -> Any:
+        door.world.policy = policy(direct=frozenset({OTHER}))
+        door.access = door.world.access()
+        return await opened(key=key)
+
+    door.blobs.open = open_slowly  # type: ignore[method-assign]
+    status, body, _ = await door.fetch(key)
+    assert (status, json.loads(body)["outcome"]) == (404, "nothing_found")
+
+
 # --- done when: cut short, too large, not what was promised ------------------
 
 

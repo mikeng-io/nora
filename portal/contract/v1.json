@@ -8513,10 +8513,11 @@
     ]
    },
    "put": {
+    "description": "An upload that is cut off gets no answer and holds nothing; there is no going on from the middle. Send the whole file again under the same key. That is also what to do when an answer was lost: a file already held answers 200 at once, with what it said the first time.",
     "operationId": "put_file_uploads",
     "parameters": [
      {
-      "description": "Made by the client, for this file alone. The same file sent again under it is the same upload.",
+      "description": "Made by the client: a new UUID for each file picked. It is what a message names the file by, and it means nothing to anybody else.",
       "in": "path",
       "name": "key",
       "required": true,
@@ -8526,7 +8527,7 @@
       }
      },
      {
-      "description": "The SHA-256 of the bytes, as `sha-256=:base64:` (RFC 9530).",
+      "description": "The SHA-256 of the whole file, worked out by the client before it sends: `sha-256=:base64:` (RFC 9530).",
       "in": "header",
       "name": "Content-Digest",
       "required": true,
@@ -8691,7 +8692,7 @@
         }
        }
       },
-      "description": "Unavailable: the store, or the check of who is calling."
+      "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
      }
     },
     "x-nora-callers": [

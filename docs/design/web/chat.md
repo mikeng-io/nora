@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications"
+subject: "the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications"
 owns:
   - asked about: "the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text"
   - answer: "where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read"
@@ -9,6 +9,7 @@ area: web
 links:
   - {to: docs/design/identity/direct-messages.md, rel: uses}
   - {to: docs/design/conversation/README.md, rel: uses}
+  - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
 ---
 
@@ -54,6 +55,29 @@ appears in it, and nothing said in it is sent there.
   wrote.
 - The portal opens no group conversation. Nora reaches a group from here only by a
   relay or an approved [draft](cards.md#drafts).
+
+## Pictures, files and voice
+
+A message may carry files: pictures, videos, sounds, documents and voice notes, in the
+order they were chosen, with words or without. Each is [sent
+in](../media/custody.md#sent-in-through-the-portal) first, under a key its sender makes,
+and the message names those keys.
+
+- **One write.** The line, its files and the turn it is owed are recorded together, so a
+  line never names a file that did not come. A file goes with one line; its key is then
+  spent.
+- **A key is its sender's own.** One that somebody else sent is an unknown key, and a
+  message that names it is *rejected* and records nothing.
+- **She reads them as from any chat.** When the turn is taken up, the files go through the
+  one [reading](../media/comprehension.md) every platform's media goes through, and a voice
+  note's words are there before she answers. A turn taken up again reads nothing twice. A
+  file she cannot read is a file she says she cannot read: the message keeps its answer.
+- **She answers the same way.** A picture or a clip of hers is taken into custody and named
+  by her line, which is its delivery. One that cannot be kept is not written.
+- **The holder alone sees them.** A line is read with its files, each with its kind, name,
+  type, size and measures. The bytes are asked for apart, and whose room it is and whether
+  the line is still shown are asked again before they go out. Nobody else learns that there
+  is a file.
 
 ## Asking about what is on screen
 

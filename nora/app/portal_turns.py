@@ -1,7 +1,6 @@
-"""A portal turn's own steps before it takes its room's slot (docs/design/web/chat.md «One
-conversation»). The lines it already wrote have their acts settled; one that answers ends it with no
-model call, so a turn never answers twice, and a heads-up alone leaves it owed. Then `direct` is
-asked again on the primary unit: denied ends the turn, and a `direct` that cannot be asked puts it
+"""A portal turn's own steps before it takes its room's slot (docs/design/web/chat.md). The lines it
+wrote have their acts settled; one that answers ends it with no model call, a heads-up alone leaves
+it owed. Then `direct` is asked again on the primary unit: denied ends the turn, unanswered puts it
 back without spending an attempt; allowed, its next line is numbered after those it wrote, and the
 files its message carries are read as any chat's are."""
 

@@ -75,7 +75,12 @@ async def test_the_door_pages_the_signed_in_persons_direct_room(aiohttp_client: 
     ]
     assert "22.3193" not in body["items"][1]["text"]
     assert [i["text"] for i in older["items"]] == ["photo"]
-    assert older["items"][0]["attachments"] == [{"key": "a" * 64, "media_type": "image/png"}]
+    [file] = older["items"][0]["attachments"]
+    blob = file.pop("blob")
+    assert (file.pop("id"), file.pop("sent_at")) and file == {
+        "name": None, "kind": "image", "media_type": "image/png", "size": 3}
+    assert blob.pop("key") != "a" * 64 and blob == {
+        "hash": "a" * 64, "media_type": "image/png", "size": 3, "width": None, "height": None}
     assert older["next_cursor"] is None
 
 

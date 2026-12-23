@@ -35,6 +35,8 @@ cannot is a fault in the route, never an exception to the rule.
 - Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query
   string, because those are logged.
+- The key of a `PUT` is made by its sender for one file and means something to them alone.
+  The same bytes under it again are the same file; other bytes are refused.
 - No verb appears in a path, and nothing is changed by a `GET`, `PATCH` or `DELETE`. A
   partial change and a removal are operations, so they carry an actor and an outcome
   like any other.

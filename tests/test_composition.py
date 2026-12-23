@@ -19,6 +19,7 @@ from nora.app.startup import StartupError
 from nora.config import load
 from nora.domain.models import NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
+from nora.media.adapters.place_free import PlaceFreeBlobs
 from nora.memory import DeliveryArbitration
 from nora.platform.discord.media import DiscordMediaSource
 from nora.platform.instagram.media import InstagramMediaSource
@@ -330,7 +331,8 @@ async def test_a_valid_key_turns_media_custody_on_with_an_encrypting_store(cfg, 
     assert isinstance(
         deps.ingest._media_sources.for_platform("instagram"), InstagramMediaSource,
     )
-    assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
+    assert isinstance(deps.ingest._blobs, PlaceFreeBlobs)  # she reads no photo's place
+    assert isinstance(deps.ingest._blobs._blobs, FilesystemBlobStore)
     # A story frame's bytes are deleted only once an operator turns it on.
     assert deps.story_expiry is None, "[social] story_expiry_enabled is off by default"
 
@@ -407,7 +409,7 @@ async def test_rustfs_disabled_keeps_the_filesystem_store(cfg, monkeypatch):
     as before, with no new failure mode to configure around."""
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
     deps = await build_dependencies(cfg)
-    assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
+    assert isinstance(deps.ingest._blobs._blobs, FilesystemBlobStore)
 
 
 async def test_rustfs_enabled_with_no_endpoint_falls_back_to_the_filesystem(
@@ -420,7 +422,7 @@ async def test_rustfs_enabled_with_no_endpoint_falls_back_to_the_filesystem(
     deps = await build_dependencies(
         override_config(cfg, {"media.rustfs.enabled": True})
     )
-    assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
+    assert isinstance(deps.ingest._blobs._blobs, FilesystemBlobStore)
 
 
 async def test_rustfs_enabled_with_unresolved_credentials_falls_back(cfg, monkeypatch):
@@ -432,7 +434,7 @@ async def test_rustfs_enabled_with_unresolved_credentials_falls_back(cfg, monkey
         "media.rustfs.enabled": True,
         "media.rustfs.endpoint": "http://rustfs:9000",
     }))
-    assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
+    assert isinstance(deps.ingest._blobs._blobs, FilesystemBlobStore)
 
 
 async def test_rustfs_enabled_and_reachable_wires_a_rustfs_blob_store(
@@ -457,7 +459,7 @@ async def test_rustfs_enabled_and_reachable_wires_a_rustfs_blob_store(
         "media.rustfs.access_key_env": "RUSTFS_ACCESS_KEY_TEST",
         "media.rustfs.secret_key_env": "RUSTFS_SECRET_KEY_TEST",
     }))
-    assert isinstance(deps.ingest._blobs, RustfsBlobStore)
+    assert isinstance(deps.ingest._blobs._blobs, RustfsBlobStore)
 
 
 async def test_rustfs_unreachable_at_startup_falls_back_rather_than_crashing(
@@ -479,7 +481,7 @@ async def test_rustfs_unreachable_at_startup_falls_back_rather_than_crashing(
         "media.rustfs.access_key_env": "RUSTFS_ACCESS_KEY_TEST",
         "media.rustfs.secret_key_env": "RUSTFS_SECRET_KEY_TEST",
     }))
-    assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
+    assert isinstance(deps.ingest._blobs._blobs, FilesystemBlobStore)
 
 
 async def test_a_malformed_key_degrades_to_off_rather_than_crashing(cfg, monkeypatch):

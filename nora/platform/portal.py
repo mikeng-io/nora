@@ -1,9 +1,8 @@
-"""Nora's own surface, where the portal and the command line speak with her
-(docs/design/web/chat.md «One conversation»). Nora owns both ends, so nothing is sent: her
-reply is recorded in the person's portal room by the deliverer, and this surface only says who
-she is there and what it cannot carry. A file she sends is put into custody, where the line names
-it. Reactions (the working indicator too), edits, mentions and one-time codes are not offered:
-each answers as where a platform lacks it."""
+"""Nora's own surface, where the portal and the command line speak with her (docs/design/web/chat.md
+«One conversation»). Nora owns both ends, so nothing is sent: the deliverer records her reply, and
+a file she sends is put into custody, where the line names it. Reactions (the working indicator
+too), edits, mentions and one-time codes are not offered: each answers as where a platform lacks
+it."""
 
 from __future__ import annotations
 

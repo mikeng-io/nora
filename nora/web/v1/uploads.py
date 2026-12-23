@@ -42,7 +42,8 @@ _DIGEST_PARAMETER: dict[str, Any] = {
     "name": "Content-Digest",
     "in": "header",
     "required": True,
-    "description": "The SHA-256 of the bytes, as `sha-256=:base64:` (RFC 9530).",
+    "description": "The SHA-256 of the whole file, worked out by the client before it sends: "
+    "`sha-256=:base64:` (RFC 9530).",
     "schema": {"type": "string", "pattern": f"^{_DIGEST.pattern}$"},
 }
 
@@ -95,11 +96,15 @@ def upload_path_entry(
         "x-nora-callers": sorted(caller.value for caller in upload.callers),
         "x-nora-kind": "upload",
         "x-nora-outcomes": list(READ_OUTCOMES),
+        "description": "An upload that is cut off gets no answer and holds nothing; there is no "
+        "going on from the middle. Send the whole file again under the same key. That is also "
+        "what to do when an answer was lost: a file already held answers 200 at once, with what "
+        "it said the first time.",
         "parameters": [
             {
                 "name": "key", "in": "path", "required": True,
-                "description": "Made by the client, for this file alone. The same file sent "
-                "again under it is the same upload.",
+                "description": "Made by the client: a new UUID for each file picked. It is what "
+                "a message names the file by, and it means nothing to anybody else.",
                 "schema": {"type": "string", "format": "uuid"},
             },
             _DIGEST_PARAMETER,
@@ -123,7 +128,8 @@ def upload_path_entry(
                          UNIDENTIFIED_SCHEMA),
             "413": _said("`payload_too_large`: larger than this Nora takes.",
                          UNIDENTIFIED_SCHEMA),
-            "503": _said("Unavailable: the store, or the check of who is calling.",
+            "503": _said("Unavailable: the store, the check of who is calling, or a file that "
+                         "stopped coming. Send it again under the same key.",
                          ref, UNIDENTIFIED_SCHEMA),
         },
     }

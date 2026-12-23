@@ -128,6 +128,9 @@ where it lands, never from the operation.
 - **One way in, not one handler.** The door establishes the caller and hands the
   operation to the area that owns its kind. That area recognises a repeat, records it and
   carries it out; `intake` keeps [no record of its own](conventions.md#operations).
+- **Files go before the message.** Their bytes are sent to `files`, and the `message`
+  operation names them by key ([pictures, files and
+  voice](../web/chat.md#pictures-files-and-voice)).
 - A bridge and a collector use the same contract. An event may also reach it over the
   durable queue; the route changes how surely it arrives, never what it means.
 - What another system sent is translated into Nora's own typed event before it is

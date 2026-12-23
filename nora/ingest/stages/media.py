@@ -141,8 +141,6 @@ async def read_held(
     fetch. A turn taken up again finds a voice note's words stored and does not listen again."""
     subjects: list[Subject] = []
     for ref in message.media:
-        label = label_for(ref)
-        metrics.inc("nora_media_attachments_total", platform=message.platform, label=label)
         blob = MediaBlob(sha256=ref.platform_id, media_type=ref.media_type or "",
                          size=ref.size or 0, filename=ref.filename)
         raw = ""
@@ -162,7 +160,7 @@ async def read_held(
             await _index(blob, message=message, media_store=media_store)
             if raw:
                 await _keep_words(blob, raw, media_store=media_store)
-        subjects.append(Subject(blob=blob, label=label, transcript=raw))
+        subjects.append(Subject(blob=blob, label=label_for(ref), transcript=raw))
     if comprehension is not None and subjects:
         await comprehension.schedule(
             subjects=tuple(subjects), platform=message.platform,
@@ -184,8 +182,8 @@ async def _words(
     plaintext: bytes, *, media_type: str, language: str, transcriber: Transcriber,
     metrics: Any, platform: str,
 ) -> str:
-    """A voice note's words, before audit because they are part of the message. The voice-note flag
-    gates it, not audio/*, so a song stays a bare handle. Counted apart from model generations."""
+    """A voice note's words; the caller asks by the voice-note flag, so a song stays bare."""
+    # Counted apart from model generations: the summary pass owns the model trace.
     heard = await transcriber.transcribe(
         data=plaintext, media_type=media_type, language=language)
     metrics.inc("nora_speech_transcriptions_total", platform=platform,
@@ -196,8 +194,7 @@ async def _words(
 async def _index(
     blob: MediaBlob, *, message: NormalizedMessage, media_store: MediaObjectStore,
 ) -> None:
-    """Index inbound custody without overwriting existing provenance on conflict. A failed index
-    write costs the entry, never the message."""
+    """Index inbound custody; a failed write costs the entry, never the message."""
     try:
         await media_store.save(obj=MediaObject(
             sha256=blob.sha256, media_type=blob.media_type,

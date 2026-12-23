@@ -727,11 +727,12 @@ class _OwedReadings:
         return None
 
 
-@pytest.mark.parametrize("loop", ["_Codes.send_forever", "_OwedReadings.run"])
+@pytest.mark.parametrize("loop", ["_Codes.send_forever", "_OwedReadings.run", "prune_loop"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
-def test_a_live_app_sends_codes_and_reads_what_is_owed_and_a_driven_one_does_not(driven, loop):
+def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
-                           otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None)
+                           otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None,
+                           lapsed_files=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
     assert (loop in deps.background.names) is not driven

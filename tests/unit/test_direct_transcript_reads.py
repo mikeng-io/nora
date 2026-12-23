@@ -11,6 +11,7 @@ import pytest
 
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.conversation.domain.direct_transcript import OwedTurn
+from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
@@ -157,13 +158,15 @@ async def test_a_nora_line_shows_only_once_delivered(status: DeliveryStatus, sho
     assert [m.text for m in read.payload.items] == (["reply", "hello"] if shown else ["hello"])
 
 
-async def test_a_line_with_only_an_attachment_carries_its_key() -> None:
+async def test_a_line_with_only_a_file_carries_a_key_that_names_the_line() -> None:
     read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages(
         "alice", room="accounts")
 
     assert read.payload is not None
     [line] = read.payload.items
-    assert line.text is None and [a.key for a in line.attachments] == ["a" * 64]
+    [file] = line.attachments
+    assert line.text is None and decode_file_key(file.key) == (1, 1, "a" * 64)
+    assert decode_file_key("a" * 64) is None
 
 
 async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> None:
