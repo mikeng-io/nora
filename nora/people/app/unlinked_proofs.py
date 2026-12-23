@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 
 from nora.domain.authentication import HeldProof
+from nora.domain.identity import Identifier
 from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
@@ -18,7 +19,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.people.app.managed_ops import _fail, _finish, _pending, _step_done
+from nora.people.app.managed_ops import _fail, _finish, _ident_from, _pending, _step_done
 from nora.people.app.proof_records import account_counts, held_by, holds_management
 from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
@@ -77,7 +78,8 @@ class UnlinkedProofs:
                 return outcome
             going = [p for p in held if p.account is None
                      or not await account_counts(self._bindings, p.account)]
-            stays = await self._stays(person_id, going) if len(going) == len(held) else None
+            stays = await self._stays(person_id, going, _ident_from(
+                record.snapshot["account"])) if len(going) == len(held) else None
             if stays is not None:
                 kept = await self._proofs.describe(stays.holder, stays.id, account=ALONE)
                 if kept.status is not OutcomeStatus.COMPLETE:
@@ -93,9 +95,18 @@ class UnlinkedProofs:
                 return unavailable("proofs-still-held")
         return complete("" if stays is None else f"{PROOF_STAYS}:{stays.id}")
 
-    async def _stays(self, person_id: str, going: list[HeldProof]) -> HeldProof | None:
-        """The one that stays when all would go: the newest."""
+    async def _stays(
+        self, person_id: str, going: list[HeldProof], unlinked: Identifier,
+    ) -> HeldProof | None:
+        """The one that stays when all would go: the newest from elsewhere, else the newest."""
         if not going or await holds_management(
                 self._bindings, self._statements, person_id) is False:
             return None
-        return max(going, key=lambda proof: (proof.added_at, proof.id))
+        # Whoever took the unlinked account over may have added one through it.
+        through = {proof.id for proof in going if await self._is_of(proof, unlinked)}
+        return max(going, key=lambda proof: (proof.id not in through, proof.added_at, proof.id))
+
+    async def _is_of(self, proof: HeldProof, account: Identifier) -> bool:
+        record = None if proof.account is None else await self._bindings.account_record(
+            proof.account)
+        return record is not None and account in record.identifiers

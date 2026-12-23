@@ -138,6 +138,16 @@ async def test_of_an_administrators_two_the_newest_stays(world: _World) -> None:
     assert await world.held() == {"new": ALONE}
 
 
+async def test_an_older_proof_from_elsewhere_stays_before_a_newer_one_of_the_unlinked_account(
+    world: _World,
+) -> None:
+    await world.manage()
+    world.hold("owners", None, day=1)
+    world.hold("intruders", LOST, day=2)
+    assert (await world.unlink()).detail == "last_proof_stays:owners"
+    assert await world.held() == {"owners": ALONE}
+
+
 async def test_a_suspended_persons_proofs_go_as_well(world: _World) -> None:
     world.hold("lost", LOST, usable=False)
     world.hold("kept", KEPT, usable=False)
