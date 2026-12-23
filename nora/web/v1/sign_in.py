@@ -1,4 +1,4 @@
-"""The view of one declared unauthenticated sign-in step on the v1 door."""
+"""The view of one declared sign-in step on the v1 door."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 from aiohttp import web
 from pydantic import ValidationError
 
+from .body import CALLER_KEY, COOKIE_AUTH_KEY
 from .body import read_bounded_body as _read_bounded_body
 from .responses import NO_STORE as _NO_STORE
 from .responses import unauthorized as _unauthorized
@@ -26,9 +27,12 @@ def make_sign_in_view(
     portal_origin: str,
     session_cookie: str,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    """Build the aiohttp handler for one declared unauthenticated sign-in step."""
+    """Build the aiohttp handler for one declared sign-in step."""
+    act: Callable[..., Awaitable[Any]] = step.handler
 
     async def _handle(request: web.Request) -> web.Response:
+        if step.needs_session and request.get(COOKIE_AUTH_KEY) is not True:
+            return _unauthorized(no_store=True)
         origins = request.headers.getall("Origin", [])
         if len(origins) != 1 or origins[0] != portal_origin:
             return web.json_response({"error": "forbidden"}, status=403, headers=_NO_STORE)
@@ -51,7 +55,8 @@ def make_sign_in_view(
             return web.json_response({"error": "bad_request"}, status=400, headers=_NO_STORE)
 
         try:
-            result = await step.handler(req_model)
+            result = await (act(req_model, request[CALLER_KEY]) if step.needs_session
+                            else act(req_model))
         except Exception as exc:  # noqa: BLE001 — fail closed without logging inputs
             log.error(
                 "sign-in step failed: step=%s error=%s",
@@ -65,6 +70,10 @@ def make_sign_in_view(
             return _unavailable_auth(no_store=True)
         if result.status == 401:
             return _unauthorized(no_store=True)
+        if result.status == 403:
+            refused = ({"error": "refused"} if result.needs is None else
+                       {"error": "fresh_proof_required", "step": result.needs.value})
+            return web.json_response(refused, status=403, headers=_NO_STORE)
         if result.status == 503:
             return _unavailable_auth(no_store=True)
         if result.status != step.success_status or result.payload is None:

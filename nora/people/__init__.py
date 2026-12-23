@@ -37,6 +37,8 @@ from nora.people.adapters.operator_auth import (
 from nora.people.adapters.operator_auth import (
     operator_token as operator_token,
 )
+from nora.people.adapters.proofs_api import proof_steps as proof_steps
+from nora.people.adapters.proofs_api import proofs_route as proofs_route
 from nora.people.adapters.recognition_choice import (
     SqlRecognitionChoice as SqlRecognitionChoice,
 )
@@ -85,6 +87,7 @@ from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
 from nora.people.app.portal_access import viewer_scopes as viewer_scopes
 from nora.people.app.presence_identity import ManagedPresenceAccounts as ManagedPresenceAccounts
+from nora.people.app.proofs import OwnProofs as OwnProofs
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
 from nora.people.app.room_invocation import (
@@ -104,6 +107,7 @@ from nora.people.app.room_invocation import (
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.app.sign_in import CodeSignIn as CodeSignIn
+from nora.people.app.social_choice import SocialChoiceOperations as SocialChoiceOperations
 from nora.people.domain.grant_store import GrantStore as GrantStore
 from nora.people.domain.sessions import Issuer as Issuer
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority

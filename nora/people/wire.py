@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -14,7 +15,10 @@ if TYPE_CHECKING:
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.proofs import OwnProofs
+    from nora.people.app.social_choice import SocialChoiceOperations
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import SessionAuthority, SessionOpener
     from nora.policy import Policy
 
 from nora.agent.lineage import LineagePolicy
@@ -207,4 +211,41 @@ def holder_links(
         services.publication,
         services.registration,
         signal_delivery=signal_delivery,
+    )
+
+
+def own_choices(services: ManagedServices) -> SocialChoiceOperations:
+    """The holder's own choice about their social accounts being read."""
+    from nora.people.app.social_choice import SocialChoiceOperations
+
+    return SocialChoiceOperations(bindings=services.bindings, registry=services.registry,
+                                  social_off=services.access.social_off)
+
+
+def own_proofs(
+    services: ManagedServices, *, cfg: Any, session: ClientSession, sessions: SessionAuthority,
+    opener: SessionOpener, admin_key: str | None, codes: bool,
+) -> OwnProofs:
+    """A person's own passkeys and second factor, held by this configuration's Kratos. `codes`
+    is whether the door can take a sign-in code's request."""
+    from nora.infra.ory import KratosProofClient
+    from nora.people.adapters.kratos_proofs import KratosProofAuthority
+    from nora.people.app.fresh_proof import FreshProof
+    from nora.people.app.proofs import OwnProofs
+    from nora.persons import DIRECT_PLATFORMS
+
+    ory = cfg.identity.managed
+    fresh_proof = FreshProof(bindings=services.bindings, sessions=sessions,
+                             window=timedelta(seconds=ory.fresh_proof_seconds))
+    return OwnProofs(
+        bindings=services.bindings, statements=services.statements,
+        proofs=KratosProofAuthority(
+            client=KratosProofClient(
+                session, ory.kratos_public_url, ory.kratos_admin_url,
+                timeout_seconds=ory.timeout_seconds, api_key=admin_key),
+            sessions=sessions, opener=opener),
+        missing_step=fresh_proof.missing_step, portal_origin=cfg.api.public.portal_origin,
+        code_platforms=tuple(
+            name for name, platform in cfg.platforms
+            if platform.enabled and name in DIRECT_PLATFORMS) if codes else (),
     )

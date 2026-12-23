@@ -96,10 +96,15 @@ def decode_cursor(token: str) -> dict[str, Any]:
 
 
 class SignInStepName(StrEnum):
-    """Closed set of unauthenticated sign-in steps on the public door."""
+    """Closed set of sign-in steps on the public door."""
 
     CODE = "code"
     SESSION = "session"
+    WAYS = "ways"
+    PASSKEY = "passkey"
+    PASSKEY_SESSION = "passkey-session"
+    SECOND_FACTOR = "second-factor"
+    NEW_PROOF = "new-proof"
 
 
 class FreshProofStep(StrEnum):

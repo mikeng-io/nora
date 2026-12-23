@@ -68,8 +68,10 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    OwnProofs,
     RecognitionOperations,
     SessionAuthority,
+    SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
@@ -79,6 +81,8 @@ from nora.people import (
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    proof_steps,
+    proofs_route,
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
@@ -181,6 +185,7 @@ def build_public_door(
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
+    proofs: OwnProofs | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -192,7 +197,8 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable, and by
+    `proofs`), and with an
     `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
@@ -230,6 +236,7 @@ def build_public_door(
 
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
+    steps += () if proofs is None else proof_steps(proofs)
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
@@ -329,6 +336,8 @@ def public_routes(
     owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
+    proofs: OwnProofs | None = None,
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
@@ -337,9 +346,10 @@ def public_routes(
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition),
+        identities_route(bindings=bindings, recognition=recognition, social=social),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
+        *(() if proofs is None else (proofs_route(proofs),)),
     ]
     if documents is not None:
         if topology is None or authority is None:
@@ -488,6 +498,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -499,6 +510,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
+            social=social, proofs=proofs,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

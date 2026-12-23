@@ -107,6 +107,15 @@ class FakeIdentityRegistry(IdentityRegistry):
         ident["traits"]["display_name"] = display_name
         return complete()
 
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        if self.down:
+            return unavailable_outcome()
+        ident = self.identities.get(external_id)
+        if ident is None:
+            return denied("absent")
+        ident["traits"]["social"] = enabled
+        return complete()
+
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         if self.down:
             return unavailable_outcome()

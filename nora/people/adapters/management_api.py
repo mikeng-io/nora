@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 
-from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from nora.domain.api import (
     CallerKind,
@@ -29,6 +29,7 @@ from nora.people.app.management_reads import (
     read_own_identity,
 )
 from nora.people.app.recognition import OwnRecognition, RecognitionOperations
+from nora.people.app.social_choice import SocialChoiceOperations
 from nora.web.v1 import CollectionRoute
 
 T = TypeVar("T")
@@ -36,6 +37,7 @@ T = TypeVar("T")
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _IDENTITIES_SOURCE = "people.identities"
 _RECOGNITION_SOURCE = "people.recognition"
+_SOCIAL_SOURCE = "people.social_reading"
 _ACCOUNTS_SOURCE = "people.accounts"
 _ROOMS_SOURCE = "people.rooms"
 
@@ -48,19 +50,30 @@ class RecognitionItem(BaseModel):
     since: datetime | None
 
 
+class SocialReadingItem(BaseModel):
+    """Whether what the holder posts on their social accounts is read."""
+
+    state: Literal["off", "on"]
+    since: datetime | None = Field(
+        default=None, description="When they last chose. Not recorded yet: always null.")
+
+
 class IdentityItem(BaseModel):
-    """The asking person's canonical identity record. `recognition` is the holder's alone: on
-    their own record it is present, null when it could not be read; elsewhere it is absent."""
+    """The asking person's canonical identity record. `recognition` and `social_reading` are the
+    holder's alone: on their own record each is present, null when it could not be read;
+    elsewhere it is absent."""
 
     id: str
     display_name: str
     recognition: RecognitionItem | None = None
+    social_reading: SocialReadingItem | None = None
 
     @model_serializer(mode="wrap")
     def _holder_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if "recognition" not in self.model_fields_set:
-            data.pop("recognition", None)
+        for own in ("recognition", "social_reading"):
+            if own not in self.model_fields_set:
+                data.pop(own, None)
         return data
 
 
@@ -114,10 +127,15 @@ def _nothing_found_read(source: str, observed_at: datetime) -> Read[T]:
     )
 
 
-def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> IdentityItem:
-    """The holder's own record: the only projection there is, so it always says recognition."""
+def _project_identity(
+    person: ManagedPerson, own: OwnRecognition | None, social_read: bool | None,
+) -> IdentityItem:
+    """The holder's own record: the only projection there is, so it always says their choices."""
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
-    return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown)
+    social = None if social_read is None else SocialReadingItem(
+        state="on" if social_read else "off")
+    return IdentityItem(id=person.person_id, display_name=person.display_name,
+                        recognition=shown, social_reading=social)
 
 
 def _project_account(account: ManagedAccount) -> AccountItem:
@@ -141,15 +159,18 @@ def identities_route(
     *,
     bindings: BindingStore,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[IdentityItem]:
     """Declare the `management` `identities` collection and one-item read route for a person.
-    A recognition state that cannot be read, or is not wired, leaves the read partial."""
+    A choice that cannot be read, or is not wired, leaves the read partial."""
 
     async def _own(person: ManagedPerson) -> tuple[IdentityItem, tuple[str, ...]]:
         own = None if recognition is None else await recognition.own(person.person_id)
-        failed = (_RECOGNITION_SOURCE,) if own is None else ()
-        return _project_identity(person, own), failed
+        read = None if social is None else await social.own(person.person_id)
+        failed = tuple(source for source, found in (
+            (_RECOGNITION_SOURCE, own), (_SOCIAL_SOURCE, read)) if found is None)
+        return _project_identity(person, own, read), failed
 
     async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
         observed_at = clock()

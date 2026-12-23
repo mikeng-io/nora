@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from nora.domain.api import (
@@ -43,10 +43,10 @@ _SOURCE = "people.operations"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _STEP = "kratos"
 
-ManagementRejection = Literal["no_such_session", "operation_conflict"]
-_REASONS: dict[str, ManagementRejection] = {
-    "no_such_session": "no_such_session", "operation_conflict": "operation_conflict",
-}
+ManagementRejection = Literal[
+    "no_such_session", "operation_conflict", "no_such_proof", "last_proof", "proof_refused"]
+_REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
+    ManagementRejection)}
 
 
 @dataclass(frozen=True)

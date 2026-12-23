@@ -12,6 +12,7 @@ from nora.infra.ory.kratos import (
     KratosRecoveryCode,
     KratosSession,
 )
+from nora.infra.ory.kratos_proofs import KratosFlow, KratosProofClient, KratosProofs
 
 __all__ = [
     "DEFAULT_MAX_BATCH_CHECK_SIZE",
@@ -20,7 +21,10 @@ __all__ = [
     "HydraClient",
     "KetoClient",
     "KratosClient",
+    "KratosFlow",
     "KratosIdentity",
+    "KratosProofClient",
+    "KratosProofs",
     "KratosPublicClient",
     "KratosRecoveryCode",
     "KratosSession",

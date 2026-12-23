@@ -339,6 +339,11 @@ class IdentityRegistry(Protocol):
         """
         ...
 
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        """Patch only the holder's choice about their social accounts being read, retired
+        identities included, and confirm it."""
+        ...
+
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         """End every derived session for the identity — absent sessions are
         a completed effect, not an error."""
