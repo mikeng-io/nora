@@ -16,6 +16,7 @@ from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 import yt_dlp
 
 from nora.domain.ports import ResolvedTrack
+from nora.infra.blocking import NoThreadFreeError, RunBlocking
 
 log = logging.getLogger("nora.music")
 
@@ -141,11 +142,14 @@ def _default_flat_extractor() -> _Extractor:
 
 
 class YtDlpSource:
-    """Satisfies `nora.domain.ports.TrackSource`. NEVER raises."""
+    """Satisfies `nora.domain.ports.TrackSource`. Raises only `NoThreadFreeError`, when `run` has
+    no thread for it: it was not asked, so its answer is not «no tracks»."""
 
     def __init__(
         self, *, extractor: _Extractor | None = None, flat_extractor: _Extractor | None = None,
+        run: RunBlocking = asyncio.to_thread,
     ) -> None:
+        self._run = run
         self._extractor = extractor if extractor is not None else _default_extractor()
         self._flat_extractor = (
             flat_extractor if flat_extractor is not None else _default_flat_extractor()
@@ -158,7 +162,9 @@ class YtDlpSource:
         is_playlist = _is_playlist_page(urlsplit(target))
         extractor = self._flat_extractor if is_playlist else self._extractor
         try:
-            info = await asyncio.to_thread(extractor.extract_info, target, download=False)
+            info = await self._run(extractor.extract_info, target, download=False)
+        except NoThreadFreeError:
+            raise
         except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
             log.warning("yt-dlp could not resolve a track: %s", type(exc).__name__)
             return ()
@@ -174,9 +180,11 @@ class YtDlpSource:
         # Use a flat seeded Mix because the player can skip unavailable tracks at playback time.
         target = f"{_watch_url(video_id)}&list=RD{video_id}"
         try:
-            info = await asyncio.to_thread(
+            info = await self._run(
                 self._flat_extractor.extract_info, target, download=False,
             )
+        except NoThreadFreeError:
+            raise
         except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the address
             log.warning("yt-dlp could not resolve related tracks: %s", type(exc).__name__)
             return ()
@@ -195,9 +203,11 @@ class YtDlpSource:
         if short:
             target = _SHORT_SEARCH + urlencode({"search_query": words})
         try:
-            info = await asyncio.to_thread(
+            info = await self._run(
                 self._flat_extractor.extract_info, target, download=False,
             )
+        except NoThreadFreeError:
+            raise
         except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
             log.warning("yt-dlp could not search: %s", type(exc).__name__)
             return ()

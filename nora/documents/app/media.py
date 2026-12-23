@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
+from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.documents import DocumentStore, StoredDocument
 from nora.domain.ports import BlobStore
 
@@ -27,6 +28,14 @@ class DocumentPicture:
     media_type: str
     data: bytes
     sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedPicture:
+    """A checked raster picture with its sniffed media type, to be sent a piece at a time."""
+
+    media_type: str
+    blob: CheckedBlob
 
 
 def is_full_sha(value: str) -> bool:
@@ -76,6 +85,29 @@ def decode_blob_key(token: str) -> tuple[UUID, str] | None:
     return parsed_id, raw_sha
 
 
+async def _names(store: DocumentStore, stored: StoredDocument, sha256: str) -> bool:
+    """Whether a revision of `stored`, the current one or an earlier one, names this picture."""
+    # Being able to open a document is not a licence to read any picture Nora holds.
+    if not is_full_sha(sha256):
+        return False
+    if sha256 in stored.media:
+        return True
+    history = await store.history(document_id=stored.summary.id)
+    return any(sha256 in entry.media for entry in history)
+
+
+async def open_document_picture(
+    *, store: DocumentStore, blobs: CheckedBlobs, stored: StoredDocument, sha256: str,
+) -> OpenedPicture | None:
+    """Open one raster picture named by a revision of `stored`, or None if absent. Raises when a
+    store fails or the bytes are not the ones named."""
+    blob = await blobs.open(key=sha256) if await _names(store, stored, sha256) else None
+    media_type = sniff_raster(blob.head) if blob is not None else None
+    if blob is None or media_type is None:
+        return None
+    return OpenedPicture(media_type=media_type, blob=blob)
+
+
 async def load_document_picture(
     *,
     store: DocumentStore,
@@ -87,15 +119,8 @@ async def load_document_picture(
 
     Raises when a store fails or the blob store is not wired.
     """
-    if not is_full_sha(sha256):
+    if not await _names(store, stored, sha256):
         return None
-    # Readable, AND named by one of ITS revisions (the current one, or an earlier one the
-    # history view shows): being able to open a document is not a licence to read any
-    # picture Nora holds.
-    if sha256 not in stored.media:
-        history = await store.history(document_id=stored.summary.id)
-        if not any(sha256 in entry.media for entry in history):
-            return None
     if blobs is None:
         raise RuntimeError("blob store is not configured")
     data = await blobs.get(key=sha256)

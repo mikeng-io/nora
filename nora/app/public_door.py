@@ -40,6 +40,7 @@ from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -71,14 +72,22 @@ if TYPE_CHECKING:
     from nora.app.otp import OtpService
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
+    from nora.domain.blobs import CheckedBlobs
     from nora.domain.managed_ports import BindingStore
-    from nora.domain.ports import BlobStore
     from nora.people import ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
+
+#: How many music searches run at once, how many reads of a piece of a file, and how many checks
+#: of a whole file.
+SEARCH_THREADS = 4
+FILE_THREADS = 8
+CHECK_THREADS = 4
+#: How long any of them waits for a thread before it is unavailable, in seconds.
+LONGEST_WAIT = 10.0
 
 
 class PublicDoorError(Exception):
@@ -92,7 +101,7 @@ class SharedParts:
 
     managed: ManagedServices
     doctrine: DoctrineStore
-    blobs: BlobStore | None
+    blobs: CheckedBlobs | None
     metrics: Metrics
     session: aiohttp.ClientSession
 
@@ -237,7 +246,7 @@ def _sign_in(
                       account_sessions=AccountSessions(managed.bindings, managed.registry))
 
 
-def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
+def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
     media = cfg.media
     raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
@@ -260,17 +269,23 @@ def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
         log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
         return None
     import boto3
+    from botocore.config import Config as StoreConfig
 
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
     s3 = boto3.client("s3", endpoint_url=rustfs.endpoint, aws_access_key_id=access_key,
-                      aws_secret_access_key=secret_key)
+                      aws_secret_access_key=secret_key,
+                      # A connection for every thread, so a check never takes a piece's.
+                      config=StoreConfig(max_pool_connections=FILE_THREADS + CHECK_THREADS))
 
     async def _close() -> None:
         await asyncio.to_thread(s3.close)
 
-    owned.append(_close)
-    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher)
+    files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
+    checks = BlockingPool("door-checks", threads=CHECK_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose, checks.aclose)
+    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run,
+                           run_check=checks.run)
 
 
 def _parts(
@@ -279,6 +294,8 @@ def _parts(
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "music", "people")}
+    searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
+    owned.append(searches.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
@@ -333,7 +350,7 @@ def _parts(
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
-            blobs=shared.blobs, session=shared.session),
+            blobs=shared.blobs, session=shared.session, run=searches.run),
         owned=tuple(owned),
     )
 

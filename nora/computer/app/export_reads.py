@@ -6,8 +6,8 @@ read and again before anything is released."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,17 +25,18 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.blobs import PIECE_BYTES, CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import (
     ComputerExport,
     ComputerExportStore,
     download_name,
     is_artifact_id,
     is_inline,
+    sniff_export_head,
     sniff_export_type,
 )
 from nora.domain.documents import RoomKey
 from nora.domain.managed import CheckResult
-from nora.domain.ports import BlobStore
 
 log = logging.getLogger("nora.computer.exports")
 
@@ -46,6 +47,10 @@ _EXPORTS_SOURCE = "computer.exports"
 _BLOBS_SOURCE = "computer.blobs"
 _SHA256_CHARS = 64
 _HEX = frozenset("0123456789abcdef")
+#: How many files' types are remembered; a type follows from the content and the path alone.
+_TYPES_REMEMBERED = 256
+#: How long a long text waits for the one before it to be typed, in seconds.
+LONGEST_TYPE_WAIT = 10.0
 
 RoomLabel = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
@@ -61,11 +66,10 @@ class ExportView:
 
 @dataclass(frozen=True)
 class ExportFile:
-    """Verified bytes of one export, typed from those bytes, and how a browser may take them."""
+    """One export's checked file, typed from its bytes, and how a browser may take it."""
 
     media_type: str
-    data: bytes
-    sha256: str
+    blob: CheckedBlob
     filename: str
     inline: bool
 
@@ -167,7 +171,7 @@ class ExportReads:
         *,
         store: ComputerExportStore,
         named_rooms: NamedRooms,
-        blobs: BlobStore | None = None,
+        blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
@@ -176,6 +180,8 @@ class ExportReads:
         self._blobs = blobs
         self._room_label = room_label
         self._clock = clock
+        self._types: OrderedDict[tuple[str, str], str | None] = OrderedDict()
+        self._typing = asyncio.Lock()
 
     async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
         result = await self._named_rooms(viewer)
@@ -272,6 +278,30 @@ class ExportReads:
 
         return await self._answer(_EXPORTS_SOURCE, _work)
 
+    async def _text_type(self, blob: CheckedBlob, path: str) -> str | None:
+        """The type only the whole file tells; a file of several pieces is held one at a time."""
+        known = (blob.sha256, path)
+        if known in self._types:
+            return self._types[known]
+        if blob.size <= PIECE_BYTES:
+            return await self._typed(blob, path)
+        try:
+            async with asyncio.timeout(LONGEST_TYPE_WAIT):
+                await self._typing.acquire()
+        except TimeoutError:
+            raise _Unsettled from None
+        try:
+            return self._types[known] if known in self._types else await self._typed(blob, path)
+        finally:
+            self._typing.release()
+
+    async def _typed(self, blob: CheckedBlob, path: str) -> str | None:
+        whole = b"".join([piece async for piece in blob.pieces(0, blob.size)])
+        media_type = self._types[blob.sha256, path] = sniff_export_type(whole, path)
+        if len(self._types) > _TYPES_REMEMBERED:
+            self._types.popitem(last=False)
+        return media_type
+
     async def get_blob(self, viewer: str, key: str) -> Read[ExportFile]:
         """The bytes of one export: its current content only, typed again from those bytes."""
         decoded = decode_export_key(key)
@@ -287,16 +317,17 @@ class ExportReads:
             async def _load(found: ComputerExport) -> ExportFile | None:
                 if found.sha256 != sha256 or not found.blob_key:
                     return None
-                data = await blobs.get(key=found.blob_key)
-                if data is None:
+                blob = await blobs.open(key=found.blob_key)
+                if blob is None:
                     return None
-                if (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != sha256:
+                if blob.sha256 != sha256:
                     raise _Unsettled  # the store gave other bytes than the record names
-                media_type = sniff_export_type(data, found.path)
+                media_type = sniff_export_head(blob.head) or await self._text_type(
+                    blob, found.path)
                 if media_type is None:  # a page is never served, whatever its row says
                     return None
                 return ExportFile(
-                    media_type=media_type, data=data, sha256=sha256,
+                    media_type=media_type, blob=blob,
                     filename=download_name(found), inline=is_inline(media_type),
                 )
 

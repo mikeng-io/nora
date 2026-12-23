@@ -366,7 +366,8 @@ attribute exactly as it does to a counter label: `nora.outcome` on a
 `comprehend` span carries the same word its counter does, so an operator holding
 one media handle does not have to reason about a deployment-wide rate. API reads
 record `nora_api_reads_total{contract,collection,outcome}` with labels taken
-from the route declarations (`nora/web/v1/`). API operations record
+from the route declarations (`nora/web/v1/`); a file whose sending began and that
+the door could not finish is `broken_off`, and a client that left is not. API operations record
 `nora_api_operations_total{contract,kind,outcome}` with labels taken from the
 operation declarations (`nora/web/v1/`).
 

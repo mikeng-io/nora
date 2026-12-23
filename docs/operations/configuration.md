@@ -187,6 +187,17 @@ shared database, they can work out a code that is still valid and sign in as the
 person it was sent to. The door's access to Kratos's admin address already lets
 them open a session for anyone.
 
+At most 4 music searches, 4 checks of a whole file and 8 reads of a piece run at once,
+each kind in threads of its own; one that finds no thread free within 10 s is
+unavailable. A file over 512 KB is checked before it is first sent, a smaller one each
+time. Someone who asks for many different files at once can fill the check threads, so
+new downloads by others may wait or be unavailable, while running ones go on. Thousands
+of connections held open at once fill the threads of the pieces too, and can stall or
+break off a running download. A client that takes nothing of a file for 60 s is let go, on Linux only. The
+kernel sees a client move in steps, so one that takes under a few KB a second can be let
+go too. Stopping the door breaks off the files it is sending; a client asks again for the
+part it lacks.
+
 What it does not do:
 
 - It makes and sends no sign-in code, and answers no message.

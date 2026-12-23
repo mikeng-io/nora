@@ -35,6 +35,7 @@ __all__ = [
     "is_inline",
     "mint_artifact_id",
     "normalise_export",
+    "sniff_export_head",
     "sniff_export_type",
 ]
 
@@ -174,18 +175,26 @@ EXPORT_MEDIA_TYPES: tuple[str, ...] = tuple(sorted({
 }))
 
 
-def sniff_export_type(data: bytes, path: str) -> str | None:
-    """Return None for web pages. Only plain text can take its export type from the path."""
-    binary = sniff_media_type(data)
+def sniff_export_head(head: bytes) -> str:
+    """The type a file's beginning alone settles; empty when the whole file must be read."""
+    binary = sniff_media_type(head)
     if binary:
         return binary
     for magic, media_type in _BINARY_SIGNATURES:
-        if data.startswith(magic):
+        if head.startswith(magic):
             return media_type
-    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
         return "audio/wav"
-    if data[:3] == b"ID3" and data[3:4] in (b"\x02", b"\x03", b"\x04"):
+    if head[:3] == b"ID3" and head[3:4] in (b"\x02", b"\x03", b"\x04"):
         return "audio/mpeg"  # an ID3v2 tag names its version; "ID3" alone is text
+    return ""
+
+
+def sniff_export_type(data: bytes, path: str) -> str | None:
+    """Return None for web pages. Only plain text can take its export type from the path."""
+    binary = sniff_export_head(data)
+    if binary:
+        return binary
     text = _as_text(data)
     if text is None:
         # Not text in any encoding a page is read in, but a page in latin-1
