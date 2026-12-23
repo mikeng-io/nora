@@ -60,7 +60,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const YOURS = ["What Nora believes about you", "Your choices", "Your accounts", "Your devices", "Your passkeys", "Your apps"];
+const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps", "Your choices"];
 const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
@@ -106,8 +106,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     parts: { late: [["Versions"]], nothing: [], unread: ["Versions"] },
   },
   {
-    page: "you", draw: () => <YouPage />,
-    whole: { late: [YOURS], nothing: ["Nora holds nothing about you yet.", "There is nothing here yet.", "There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None."], unread: YOURS },
+    page: "you, what she believes", draw: () => <YouPage view="beliefs" show={() => {}} />,
+    whole: { late: [["What Nora believes about you"]], nothing: ["Nora holds nothing about you yet."], unread: ["What Nora believes about you"] },
+  },
+  {
+    page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
+    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: YOURS },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,
@@ -130,7 +134,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
-const said = (what: string, cut = "") => [...box.querySelectorAll(what)].map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
+/** The side of a page that is not shown is there, but nobody sees it. */
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
 const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** What stands there for each round of answers that are late, one after another. */
@@ -172,7 +177,7 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
     onlineManager.setOnline(false);
     await show(draw);
-    expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
+    await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] })));
     await act(async () => { onlineManager.setOnline(true); root.unmount(); });
   };
   await reads(() => <ThreadsPage />, ["Threads"]);
@@ -260,7 +265,7 @@ test("the jump box says that a name may still come or cannot be read, and that t
 
 test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {
   demo.answers.set("unread");
-  await show(() => <YouPage />);
+  await show(() => <YouPage view="control" show={() => {}} />);
   await vi.waitFor(() => act(async () => expect(count(".note.bad")).toBeGreaterThan(3)));
   demo.answers.set("late");
   await act(async () => again()!.click());

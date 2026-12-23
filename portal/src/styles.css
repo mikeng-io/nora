@@ -1123,8 +1123,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .held.told .tile { background: var(--indigo); color: var(--p1); }
 .held.worked .tile { background: var(--copper-w); color: var(--copper-t); }
 .held.guess .tile { background: none; color: var(--soft); box-shadow: inset 0 0 0 1.5px var(--p8); }
-.slips { columns: 2 280px; column-gap: 16px; }
-.slip { break-inside: avoid; margin-bottom: 16px; padding: 18px 20px 8px; border-radius: 16px; background: var(--raised); border: 1px solid var(--p6); box-shadow: 0 1px 2px rgb(26 33 52 / .04); transition: border-color .16s var(--in), box-shadow .16s var(--in); }
+/* Never more than two in a row, and one that opens moves only what is below it. */
+.slips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(280px, 50% - 8px)), 1fr)); gap: 16px; align-items: start; }
+.slip { padding: 18px 20px 8px; border-radius: 16px; background: var(--raised); border: 1px solid var(--p6); box-shadow: 0 1px 2px rgb(26 33 52 / .04); transition: border-color .16s var(--in), box-shadow .16s var(--in); }
 .slip:hover, .slip:focus-within { border-color: var(--p8); box-shadow: var(--shadow); }
 .held.guess .slip { background: none; border: 1.5px dashed var(--p8); box-shadow: none; }
 .slip .belief { font-size: 17px; line-height: 1.4; font-weight: 500; letter-spacing: calc(-.005em * var(--tight)); }
@@ -1150,13 +1151,25 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .src.glimpse p { border-radius: 10px; background: none; padding-left: 0; }
 .src.glimpse .small { margin-left: 0; margin-top: -4px; }
 
-.panes { columns: 2 300px; column-gap: 16px; margin-top: 48px; }
-.panes.one { columns: 1; margin-top: 0; }
-.pane { break-inside: avoid; margin-bottom: 16px; padding: 20px; border-radius: 20px; background: var(--raised); border: 1px solid var(--p6); }
+.sides { margin: -12px 0 28px; }
+.believed > .held:first-child { margin-top: 0; }
+.sides .lg-segmented { --lg-tab-width: min(168px, calc((100cqw - 4px) / 2)); }
+/* The longest card has the second column to itself, so that none leaves a hole and none ever changes its column. */
+.panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@container (min-width: 616px) {
+  .panes:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: start; }
+  .panes:not(.one) > :nth-child(2) { grid-area: 1 / 2 / span 2; }
+}
+.pane { padding: 20px; border-radius: 20px; background: var(--raised); border: 1px solid var(--p6); }
 .pane h2 { font-size: 17px; }
 .pane h2 + p { margin-top: 2px; }
-.pane > .b { margin-top: 16px; }
-.pane > :is(.note, .unserved) { margin: 12px 0 0; }
+.pane h3 { font: 500 14px/1.4 var(--body); letter-spacing: 0; }
+.pane h3:focus { outline: 0; }
+.kindof { margin-top: 12px; }
+.kindof + .kindof { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--p6); }
+.rows { display: grid; gap: 16px; margin-top: 14px; }
+:is(.pane, .kindof) > .b { margin-top: 16px; }
+:is(.pane, .kindof) > :is(.note, .unserved) { margin: 12px 0 0; }
 .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .row1:first-child { margin-top: 0; }
 .panes.one .row1 + .row1 { padding-top: 16px; border-top: 1px solid var(--p6); }

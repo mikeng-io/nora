@@ -44,7 +44,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
-| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
+| **You** | your page in two views. The first is what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay). The second is yours to control: where she knows you, which is your accounts; how you get in, which is your signed-in devices, your passkeys and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
@@ -136,7 +136,7 @@ that is open, never after a person, a room or a thread. A document alone is call
 because a saved print takes its name from there. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
-How the portal looks on that device is the device's and nobody's: its language, light or dark,
+**Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
 stays when they sign out.
 

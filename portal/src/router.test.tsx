@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   document.body.append((box = document.createElement("div")));
 });
@@ -39,6 +40,17 @@ test("what a page does not take from its address never reaches it", async () => 
     const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));
     expect([to, (matches.at(-1)!.search as Record<string, unknown>)[name]]).toEqual([to, undefined]);
   }
+});
+
+test("the side of You that is open is in its address, and one that does not exist is what she believes", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=radio][aria-checked=true]")?.textContent];
+  for (const [view, side] of [["control", "Yours to control"], ["else", "What she believes"]]) {
+    await act(async () => void (await router.navigate({ to: "/you", search: { view } as never })));
+    await vi.waitFor(() => act(async () => expect(at()).toEqual([`?view=${view}`, side])));
+  }
+  await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=radio]")].find((r) => r.textContent === "Yours to control")!.click());
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["?view=control", "Yours to control"])));
 });
 
 // Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
