@@ -1,7 +1,7 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
 import { sampled } from "./demo";
-import type { Act, ProofStep } from "./proposed";
+import type { Act } from "./proposed";
 import { sampleFetch } from "./sample/fetch";
 
 export type Schemas = components["schemas"];
@@ -14,7 +14,8 @@ export type ThreadDeed = Schemas["ThreadDeed"];
 
 /** How long an answer may take. One that never comes must not hold up what waits behind it. */
 const PATIENCE = 20_000;
-const patient = (request: Request) => fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(PATIENCE)]) });
+/** Anything given beside a request undoes what it says of the referrer, so that is said again. */
+const patient = (request: Request) => fetch(request, { referrerPolicy: request.referrerPolicy, signal: AbortSignal.any([request.signal, AbortSignal.timeout(PATIENCE)]) });
 
 export const api = createClient<paths>({
   baseUrl: location.origin,
@@ -80,12 +81,18 @@ export async function read<T extends { outcome: ReadOutcome; when: string }>(
 /** How an operation can end so that sending it again changes nothing. What Nora does not offer was not done either. */
 const ENDS: Partial<Record<Schemas["OperationOutcome"], Act["outcome"]>> = { complete: "complete", incomplete: "incomplete", denied: "denied", rejected: "rejected", unsupported: "rejected" };
 
+/** That fresh proof is wanted first, and each way of giving it that would do for this person here; null where a refusal says something else. */
+export function needsProof(error: unknown): Act | null {
+  const { error: why, step, steps, reason } = (error ?? {}) as { error?: string; reason?: string } & Pick<Act, "step" | "steps">;
+  return why === "fresh_proof_required" ? { outcome: "denied", reason: "needs_proof", ...(step && { step }), ...(steps && { steps }), ...(reason === "set_up_at_host" && { atHost: true }) } : null;
+}
+
 /** What became of an operation, why, and what Nora says of it. Whatever has not ended may still have happened, so it is said as unanswered. */
 export async function acted<P extends object>(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"]; payload?: P | null }>>): Promise<Act & { payload?: P }> {
   const { data, error, response } = await call;
   if (response.status === 401 || (error as { error?: string } | undefined)?.error === "different_person") throw new SignedOut();
-  const refused = error as { error?: string; step?: ProofStep } | undefined;
-  if (refused?.error === "fresh_proof_required") return { outcome: "denied", reason: "needs_proof", ...(refused.step && { step: refused.step }) };
+  const unproven = needsProof(error);
+  if (unproven) return unproven;
   // One she could not read was never taken, and the same again would not be either.
   const outcome = response.status === 400 || response.status === 413 ? "rejected" : data && ENDS[data.outcome];
   if (!outcome) return { outcome: "unavailable" };

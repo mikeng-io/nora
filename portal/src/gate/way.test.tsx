@@ -43,6 +43,7 @@ async function open(to: string, signedIn = false) {
   return { router, demo, api };
 }
 async function signIn() {
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
   await write("acct", "+85200000000");
   await send();
@@ -214,7 +215,8 @@ test("a page that the phone threw away still waits for its code, for as long as 
   vi.stubGlobal("fetch", async (request: Request) => (await import("../api/sample/fetch")).sampleFetch(request));
   const again = async () => { await act(async () => root?.unmount()); vi.resetModules(); await open("/sign-in"); };
   await again();
-  await sees(() => expect(field("acct")).not.toBeNull());
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
+  await press("Nora sends me a code");
   await write("acct", "+85200000000");
   await send();
   await sees(() => expect(field("code")).not.toBeNull());
@@ -224,6 +226,7 @@ test("a page that the phone threw away still waits for its code, for as long as 
   const late = Date.now() + 11 * 60_000;
   vi.spyOn(Date, "now").mockReturnValue(late);
   await again();
-  await sees(() => expect(field("acct")).not.toBeNull());
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
+  expect(field("code")).toBeNull();
   vi.unstubAllEnvs();
 });
