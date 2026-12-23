@@ -18,6 +18,7 @@ import { Mark } from "./Mark";
 import { mattersOf, type Graph, type Knot } from "./model";
 import { Opened } from "./Opened";
 import { Passage } from "./Passage";
+import { Pattern } from "./Pattern";
 import { scene, type Room, type Scene } from "./scene";
 import { tellable, wayTo } from "./story";
 import { Telling } from "./Telling";
@@ -189,10 +190,11 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const reading = !told && knot;
   return (
     <section className="world" aria-label={t("graph.title")}>
-      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined}>
+      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
         {held && !gone && !bare && <Labels held={held} open={open} onScene={labels} />}
+        {why && end && <Pattern />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
           {graph ? (bare ? why : <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>) : !read.error && <Coming />}

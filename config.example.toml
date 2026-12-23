@@ -770,6 +770,7 @@ headers_env = ""                      # env var NAME holding OTLP auth headers, 
 enabled = false
 dsn_env = "SENTRY_DSN"                # env var NAME holding the DSN (DEC-8), never the value; unset or empty = off, not an error
 environment = ""                      # deployment label such as "server" or "laptop"; "" records `unknown`
+page_faults = false                   # the public door passes the web app's crash reports on to the same Sentry; needs enabled = true
 
 [evals]
 judge_model = "ollamacloud/glm-5.3"
@@ -801,6 +802,9 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # timeout_seconds = 5.0
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
+
+# sign_in_providers = ["discord"]   # platforms whose own sign-in opens the portal; none by default.
+# Set Kratos up first: "Signing in with Discord" in docs/operations/ory.md. Telegram cannot be one.
 
 # [identity.provisioning.community_bridge]
 # token_env = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # private secret reference

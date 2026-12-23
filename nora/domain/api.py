@@ -123,6 +123,8 @@ class SignInStepName(StrEnum):
 
     CODE = "code"
     SESSION = "session"
+    PROVIDER = "provider"
+    PROVIDER_SESSION = "provider-session"
 
 
 class FreshProofStep(StrEnum):

@@ -141,3 +141,46 @@ class OpenedSession:
             raise ValueError("OpenedSession.token must be non-empty")
         if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in self.token):
             raise ValueError("OpenedSession.token must not contain whitespace or control chars")
+
+
+#: Accounts as (provider, the account's permanent identifier there).
+ProviderAccounts = frozenset[tuple[str, str]]
+
+
+#: The details that name what does not pass by itself: a provider the authority does not have,
+#: and an account that already signs somebody else in.
+PROVIDER_NOT_CONFIGURED = "provider-not-configured"
+HELD_BY_ANOTHER = "held-by-another"
+
+
+@dataclass(frozen=True)
+class ProviderFlow:
+    """One sign-in waiting at the provider. `exchange_code` stays with the browser that began."""
+
+    flow_id: str = field(repr=False)
+    exchange_code: str = field(repr=False)
+    url: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class HeldAccounts:
+    """The provider accounts that sign one person in, and when they last changed."""
+
+    accounts: ProviderAccounts
+    changed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ProviderIdentity:
+    """Where one person's provider accounts are kept, and which ones are."""
+
+    identity_id: str
+    accounts: ProviderAccounts
+
+
+@dataclass(frozen=True)
+class SessionCodes:
+    """The two halves that together are worth one session's token."""
+
+    exchange_code: str = field(repr=False)
+    return_code: str = field(repr=False)

@@ -4,6 +4,7 @@ subject: the portal, the signed-in place where people talk with Nora, see what s
 owns:
   - portal: "the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves"
   - portal pages are laid out by code: "Nora composes only inside her messages and documents; no model runs to draw a page"
+  - page fault: "that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -81,6 +82,19 @@ found from a thread, a room, a search or her message.
 The [world](world.md), with its [venue](venue.md), is a further place drawn from
 the same presentations.
 
+## Getting around
+
+- **The menu** names every place the person may go to, and which of their groups is shown. A group
+  chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
+  are here. Manage is left out only once Nora has answered that they look after nothing.
+- **Go to** finds a page, a person, a thread, a place, a room or a document by its name. It sends
+  nothing: words that match nothing can be put into the message to Nora, which its writer sends.
+- **A page that opens takes the focus to its heading**, so a screen reader says where one is, and the
+  first stop of the keyboard is a way past the menu. A page that only puts its own address right leaves
+  the focus alone.
+- **An old address leads on.** One of the portal that stood here before goes to where the thing is
+  now, with a language in front or without. One that never was says so inside the frame.
+
 ## How a request reaches Nora
 
 The browser calls [Nora's API](../api/README.md) directly, on the portal's own origin,
@@ -103,6 +117,18 @@ among others: it has no route of its own, and a screen puts together what it rea
 - **Live, without a second read path.** An open portal is sent
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.
+
+## An empty page
+
+A page that was read whole and holds nothing says what will stand on it and what brings it
+there: a heading, a sentence and [a drawing of its own](../appearance/components.md#data-and-states).
+On the first day that is all there is of her, so it is as finished as a full page. It is no
+tour: nothing opens over the page, and nothing has to be put away. Threads, as the home, also
+leads to the [conversation](chat.md#before-anything-was-said).
+
+- It promises only what can be shown there: what Nora has no route for is not said to come.
+- What a search leaves empty says that nothing matches.
+- A list of which only a part was read is never called empty.
 
 ## Nothing reloads
 
@@ -131,13 +157,27 @@ Simplified Chinese. The device's own language decides until somebody chooses ano
 choice belongs to the device. What people and Nora wrote is shown in the language it was written
 in: the portal translates nobody.
 
+## Whose clock it tells
+
+Every hour, date and day in the portal is the group's own: it is told in the zone that
+[the installation](../api/contracts.md) names, wherever the device is, so that a thread, a document
+and a chat never give two times for one dinner. A list is parted, a day of the map or of Status
+begins and an age in days is counted by that same calendar. An hour or a day that somebody
+picks is meant there too.
+
+- **Where the device's own clock shows another time**, one quiet line at the head of every page
+  says whose times these are. Otherwise nothing is said. It is the installation's and no setting.
+- **Until the zone is known**, or when it cannot be read, times are the device's and nothing is
+  claimed. Once it is known the page is corrected where it stands, and the device keeps it, so
+  that the next visit starts right. It says nothing of anybody, and stays when they sign out.
+
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, with
 which record it is about and which words of hers it answers but never what either says, what they
 ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
-is open beside the page, which line of hers they last looked at, by its id alone, and who was
-signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+is open beside the page, which line of hers they last looked at, by its id alone, which sign-in code a tab waits for, never
+the number it went to, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
 shown nor sent while anyone else is signed in. One that never left the device can be
@@ -147,12 +187,13 @@ when something was not sent.
 
 **The browser's own history holds no name and no words either.** A tab is called after the place
 that is open, never after a person, a room or a thread. A document alone is called by its title,
-because a saved print takes its name from there. What a chat shows of a link says that it leads to the
+because a saved print takes its name from there. How far down a page they were is there as a number, for
+a phone that throws the page away. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
 **Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
-stays when they sign out.
+stays when they sign out. Another language, or light or dark, is taken up by every page that is open.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.
@@ -162,6 +203,31 @@ answered, what is on screen stays, and nothing is read, sent or done. When she c
 asked, whoever was signed in last on the device finds their own unsent words and nothing of
 hers, and nothing is sent until she has said who is there. Signing out and the sign-in page
 forget who that was, and a change on one open page reaches the others.
+
+## When a page breaks
+
+The portal tells Nora of a **page fault**, at once and always. She takes it only from somebody signed in and
+from the portal's own pages, so what breaks before signing in is not known of. She keeps none. If whoever
+runs her has switched that on, she passes it to the error service that her own errors go to, Sentry, and
+otherwise lets it go; it is off by default. The browser never meets that service.
+
+- **Why through her.** Sent straight from the browser, a report would show the service where it comes from,
+  which names a person better than anything in it. This way the service sees Nora alone, the
+  portal keeps talking only to its own origin, and one switch in one place decides.
+- **It is put together, never filtered.** It holds the kind of error from a list of the portal's own, how it
+  was noticed, the file, line and column in the app's own code, the release, the page as its pattern without
+  the record it shows, the browser and its version, the language, and whether the device was online. An
+  error's own text is never in it, because it can quote what somebody wrote.
+- **It names nobody**: it holds no person and no device. In a small group the browser and the language together
+  may still point to somebody.
+- **Nora sees the sign-in that comes with it**, as with every request. She uses it only to let the report in, and
+  passes none of it on.
+- **It costs the person nothing.** The same error is told once for each time the app is opened, and a few in
+  all. The portal looks at no answer, one that cannot be sent is dropped, and nothing is kept on the device.
+- **Counting and alerting are the service's.** No page shows them.
+
+A vendor's package in the browser (`portal/src/reports.ts` stands in its place) collects widely and is then told
+what to leave out, so a later version of it could send more.
 
 ## Invariants
 

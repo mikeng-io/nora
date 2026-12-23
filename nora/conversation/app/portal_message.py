@@ -26,6 +26,7 @@ from nora.domain.api import (
     ScopeKind,
     operation_digest,
 )
+from nora.domain.asked_about import AboutReference
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
@@ -49,10 +50,14 @@ class _NotHers(Exception):  # noqa: N818 — becomes the one `rejected` answer
     """The reference names no line of hers in the sender's portal room that is shown."""
 
 
-def _asked(text: str, reply_to: tuple[str, str | None] | None) -> str:
-    """The digest of what a `message` asks: its text and its reference as sent."""
-    return operation_digest({"text": text, "reply_to": None if reply_to is None else {
-        "message_id": reply_to[0], "part": reply_to[1]}})
+def _asked(text: str, reply_to: tuple[str, str | None] | None,
+           about: AboutReference | None) -> str:
+    """The digest of what a `message` asks: its text and its references as sent."""
+    asked: dict[str, object] = {"text": text, "reply_to": None if reply_to is None else {
+        "message_id": reply_to[0], "part": reply_to[1]}}
+    if about is not None:  # absent, so that a line from before it repeats as the same record
+        asked["about"] = {"kind": about.kind, "id": about.id}
+    return operation_digest(asked)
 
 
 def _parse_uuid(raw: str) -> UUID | None:
@@ -96,10 +101,10 @@ class PortalMessages:
         )
 
     def _repeat(self, line: PortalLine, operation_id: UUID, text: str, asked: str,
-                observed_at: datetime, replying: bool = False) -> Answer:
+                observed_at: datetime, refers: bool = False) -> Answer:
         """Same digest, same record; a line before digests compares its text, takes no reference."""
         same = line.digest == asked if line.digest is not None else (
-            not replying and line.body == text)
+            not refers and line.body == text)
         if not same:
             return self._answer(OperationOutcome.REJECTED, observed_at)
         return self._answer(OperationOutcome.COMPLETE, observed_at, PortalMessageRecord(
@@ -138,17 +143,19 @@ class PortalMessages:
                      row_id=row_id, part=kept)
 
     async def take(self, *, actor: str, operation_id: UUID, text: str,
-                   reply_to: tuple[str, str | None] | None = None) -> Answer:
+                   reply_to: tuple[str, str | None] | None = None,
+                   about: AboutReference | None = None) -> Answer:
         """Record `text` as `actor`'s line in their portal room, with its owed turn; `reply_to`
-        is a `message_id` and a picked part, as the request gave them."""
+        is a `message_id` and a picked part, as the request gave them. `about` is kept as sent,
+        so its answer tells nothing of whether it exists: it resolves as the turn runs."""
         observed_at = self._clock()
-        asked = _asked(text, reply_to)
+        asked = _asked(text, reply_to, about)
+        refers = reply_to is not None or about is not None
         row_id = row_id_of(reply_to[0]) if reply_to is not None else None
         try:
             owners = await self._owners(actor)
             if (line := await self._lines.find(owners, operation_id)) is not None:
-                return self._repeat(line, operation_id, text, asked, observed_at,
-                                    reply_to is not None)
+                return self._repeat(line, operation_id, text, asked, observed_at, refers)
             refused, unit = await self._admitted(actor)
             if refused is not None:
                 return self._answer(refused, observed_at)
@@ -165,22 +172,22 @@ class PortalMessages:
             platform=PORTAL, conversation_id=actor, conversation_type="dm", sender_id=actor,
             sender_name=None, timestamp=int(observed_at.timestamp() * 1000), body=text,
             raw=line_envelope(asked, None if quote is None or quote.row_id is None
-                              else LineReference(quote.row_id, quote.part)),
-            message_id=str(operation_id), admitted_unit=unit, quote=quote,
+                              else LineReference(quote.row_id, quote.part), about),
+            message_id=str(operation_id), admitted_unit=unit, quote=quote, about=about,
         )
         try:
             recorded = await self._lines.record(message, person_id=actor)
         except Exception as exc:  # noqa: BLE001 — a race on the id, or a write that failed
             log.warning("portal message write failed: error=%s", type(exc).__name__)
             return await self._after_failed_write(
-                owners, operation_id, text, asked, observed_at, reply_to is not None)
+                owners, operation_id, text, asked, observed_at, refers)
         return self._answer(OperationOutcome.COMPLETE, observed_at, PortalMessageRecord(
             id=operation_id, message_id=str(recorded),
             recorded_at=datetime.fromtimestamp(message.timestamp / 1000, tz=UTC)))
 
     async def _after_failed_write(
         self, owners: frozenset[str], operation_id: UUID, text: str, asked: str,
-        observed_at: datetime, replying: bool,
+        observed_at: datetime, refers: bool,
     ) -> Answer:
         """Read again: a line found is the one a concurrent send wrote, or this one committed."""
         try:
@@ -190,7 +197,7 @@ class PortalMessages:
             return self._answer(OperationOutcome.UNCERTAIN, observed_at)
         if line is None:
             return self._answer(OperationOutcome.UNAVAILABLE, observed_at)
-        return self._repeat(line, operation_id, text, asked, observed_at, replying)
+        return self._repeat(line, operation_id, text, asked, observed_at, refers)
 
     async def get(self, actor: str, *, operation_id: str) -> Read[PortalMessageRecord]:
         """Read back one of `actor`'s own messages, also one a former id of theirs sent; asks

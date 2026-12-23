@@ -56,8 +56,8 @@ export function toTalk() {
   requestAnimationFrame(() => document.getElementById("say")?.focus({ preventScroll: true }));
 }
 
-/** Only a page that `refers` may offer to ask about something: its name is Nora's, and never becomes the person's own words. */
+/** The name of what is asked about is Nora's, and never becomes the person's own words. About nothing, it leaves what is being typed as it is. */
 export function askAbout(about: AskedAbout | null) {
-  talk.about.set(about);
+  if (about || !unsent.get().draft.trim()) talk.about.set(about);
   toTalk();
 }

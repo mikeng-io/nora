@@ -43,7 +43,8 @@ charcoal. The portal and the site carry these values one for one.
 |---|---|---|
 | **canvas** | the page | paper 3 (night paper 1) |
 | **surface**, **raised** | panels; inputs and sheets above them | paper 2, 1 (night 2, 3) |
-| **hairline**, **border** | dividers; input and control borders | paper 6, 7 |
+| **hairline**, **border** | dividers; the border of what its own words name, such as a button | paper 6, 7 |
+| **edge** | what alone tells where a field is, or a switch that is off: 3:1 on every ground. Where a device asks for more contrast, every line | paper 9 |
 | **ink** | primary text: indigo, not black | indigo 12 (night paper 12) |
 | **ink-soft** | secondary text, metadata | paper 11 |
 | **indigo** | structure: dark bands, large type fills, night | indigo 9 |

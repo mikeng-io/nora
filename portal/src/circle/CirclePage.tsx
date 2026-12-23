@@ -5,6 +5,7 @@ import { CityMap } from "./CityMap";
 import { change, instant, seek, useToday, view, type View } from "./moment";
 import { Panel } from "./Panel";
 import { TimeBar } from "./TimeBar";
+import { zone } from "../zone";
 
 export type CircleSearch = { who?: string; place?: string; event?: string; at?: string };
 
@@ -29,9 +30,9 @@ export function CirclePage({ search }: { search: CircleSearch }) {
     else seek(at);
     change({ who: search.who ?? null, place: search.place ?? null, event: search.event ?? null, adding: null, look: null });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  // At midnight the moment looked at stays, and is a day further back.
-  const today = useToday();
-  useEffect(() => { const { live, playing } = view.get(); if (!live) seek(instant(), playing); }, [today]);
+  // At midnight the moment looked at stays, and is a day further back. By the clock of another zone it may be on another day, too.
+  const today = useToday(), there = zone.use();
+  useEffect(() => { const { live, playing } = view.get(); if (!live) seek(instant(), playing); }, [today, there]);
   useEffect(() => {
     let timer = 0;
     const write = () => {
@@ -50,6 +51,7 @@ export function CirclePage({ search }: { search: CircleSearch }) {
   }, [navigate]);
   return (
     <section className="world" aria-label={t("circle.title")}>
+      <h1 className="sr">{t("circle.title")}</h1>
       <div className="deck">
         <CityMap />
         <TimeBar />

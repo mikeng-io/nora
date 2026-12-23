@@ -144,7 +144,9 @@ def _bound(envelope: Envelope, message: NormalizedMessage | None,
              message.sender_id, message.sender_name) != (
                 envelope.platform, envelope.conversation_id, envelope.conversation_type,
                 envelope.sender_id, envelope.sender_name)
-            # A quoted row id names a record of Nora's, which only a portal line quotes.
+            # A quoted row id, or what a message was asked about, names a record of Nora's: only a
+            # portal line carries one.
+            or message.about is not None
             or (message.quote is not None and message.quote.row_id is not None)):
         return False
     return observation is None or (

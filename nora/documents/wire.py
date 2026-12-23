@@ -6,6 +6,7 @@ from nora.agent.egress import LeakGuard, scan_reply
 from nora.app.startup import StartupError
 from nora.documents.adapters.tools import build as _build
 from nora.documents.adapters.tools import room_document_read as room_document_read
+from nora.documents.app.asked_about import AskedAboutDocuments, NamedRooms
 from nora.domain.documents import DocumentStore
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.documents import SqlDocumentStore
@@ -15,6 +16,12 @@ from nora.infra.sql.documents import SqlDocumentStore
 
 def tool_specs(deps):
     return _build(deps)
+
+
+def asked_about(
+    store: DocumentStore, *, named_rooms: NamedRooms, screen: Callable[[str], str | None],
+) -> AskedAboutDocuments:
+    return AskedAboutDocuments(store=store, named_rooms=named_rooms, screen=screen)
 
 
 @dataclass(frozen=True)

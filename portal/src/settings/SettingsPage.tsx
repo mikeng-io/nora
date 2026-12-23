@@ -56,7 +56,7 @@ export function SettingsPage() {
             line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
           />
           <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
-            <Link to="/you" className="b sm">{t("settings.toYou")}</Link>
+            <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>
           </Row>
         </Pane>
         {sampled && <SampleControls />}
