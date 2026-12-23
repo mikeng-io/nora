@@ -3,12 +3,12 @@ class: design
 subject: "the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep"
 owns:
   - map time: "the one moment the whole map shows: now, a minute of a past day, or a day ahead"
-  - event: "a thread with a place and a time, as the map shows it: when, where, who made it and what each person answered"
   - train ride on the map: "a ride worked out from stations, drawn along the rail line and never past the next station"
   - live movement: "a moving person drawn from received positions, always between two that arrived and never past the last"
 area: web
 links:
   - {to: docs/design/location/README.md, rel: uses}
+  - {to: docs/design/agenda/README.md, rel: uses}
   - {to: docs/design/presence/README.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/web/threads.md, rel: uses}
@@ -30,7 +30,7 @@ nothing of its own.
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | computed co-locations and outings | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
-| **events** | open threads with a place and a time | a flag at the place, which opens who made it, when, and what each person answered; a place not settled yet has a flag at each candidate |
+| **events** | open threads whose [event](../agenda/README.md#an-event) is coming | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
 | **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
@@ -76,8 +76,8 @@ opened by a link, so an answer of Nora's can open the map at what it says.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
 - A saved place is shown to the people of its circle and to nobody else, a home
-  included. What an event says of a place outside the viewer's reach is its name, as
-  the thread already does.
+  included. What an event says of a place outside the viewer's reach is its name alone,
+  as [its thread](threads.md#who-sees-a-thread) does.
 
 ## Answering and adding
 

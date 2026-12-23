@@ -161,11 +161,10 @@ establishes account ownership.
 
 ### Intentions
 
-An intention's **content** is one plain sentence: what Nora means to do and
-why. She writes it when she decides and revises it when the decision changes;
-an intention without one is refused. Its conditions say when it ends, never
-what it is for. The sentence records her decision and is evidence of nothing
-else.
+An intention's **content** is one plain sentence: what Nora means to do and why. She writes
+it when she decides and revises it when the decision changes; an intention without one is
+refused. Its conditions say when it ends, never what it is for. The sentence records her
+decision and is evidence of nothing else.
 
 An intention names its **owner** (Nora, or the person whose request she holds)
 and who it is **owed to**, and has one of two **forms**:
@@ -185,6 +184,7 @@ Either form carries:
 - **watches** — for a maintain intention, the outside sources code polls on its
   behalf while it holds ([agenda](../agenda/README.md#watches)), each an entity
   with a **source reference** an intake adapter can poll; admission refuses others;
+- **event** — when and where it takes place, if she was told ([agenda](../agenda/README.md#an-event));
 - **delivery** — *choose a moment*, re-judged at delivery, or *when it comes
   up*, raised only in a natural opening. A chosen moment has a [delivery
   trigger](../agenda/README.md#delivery-triggers): a time, a typed condition, or an
@@ -289,7 +289,7 @@ presentation.
 | commitment | achieve intention owed to a person |
 | decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
-| event, a gathering | an item once it happens; before it, a claim about the plan, and an intention for Nora's own part |
+| event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |
 | topic | entity, with the claims about it |
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |
