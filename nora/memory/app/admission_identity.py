@@ -6,16 +6,20 @@ from dataclasses import replace
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
+from nora.domain.access_contract import Action
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
+    PORTAL,
     LiveRoom,
     RenderRoom,
+    RoomFacts,
     room_key,
     social_subjects,
     split_room,
 )
 from nora.domain.live import LiveSequence
-from nora.domain.managed import PersonLifecycle
+from nora.domain.managed import PersonLifecycle, Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -67,8 +71,10 @@ class AdmissionIdentity:
     ) -> RoomReference | None:
         named_platform, room_id = split_room(ref)
         platform = named_platform or platform
+        # The portal's rooms are listed nowhere: they are the ones a read knows.
+        rooms = self._rooms if platform != PORTAL else await self._portal_rooms(unit)
         if ref.startswith("room:"):
-            matches = [room for room in self._rooms if room.unit == unit
+            matches = [room for room in rooms if room.unit == unit
                        and (platform is None or room.platform == platform)
                        and room_handle(room_key(room.platform, room.primary_id)) == ref]
             if len(matches) != 1:
@@ -76,7 +82,7 @@ class AdmissionIdentity:
         elif platform is None and not bare:
             matches = []
         else:
-            matches = [room for room in self._rooms if room_id in room.ids
+            matches = [room for room in rooms if room_id in room.ids
                        and (platform is None or room.platform == platform)]
         local = [room for room in matches if room.unit == unit]
         if not matches and named_platform is None:  # Legacy labels within this unit.
@@ -95,6 +101,37 @@ class AdmissionIdentity:
             not selected.ids.isdisjoint(direct),
             selected.location,
         )
+
+    async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
+        try:
+            return await self._lineage.portal_rooms(unit)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def may_ask_to_change(self, row: RowFacts, portal_room: str) -> bool:
+        """Whether the holder of `portal_room` may have this row changed: they may speak in its
+        room now, or in the unit when it has none; a direct room's is its holder's alone."""
+        _, holder = split_room(portal_room)
+        try:
+            if row.origin_room is None:
+                if row.room_is_dm:
+                    return False
+                asked = await self._access.check(
+                    scope=Scope(ScopeKind.UNIT, row.unit), person_id=holder, permit=Action.SPEAK)
+            else:
+                platform, room_id = split_room(row.origin_room)
+                if platform is None:
+                    return False
+                if row.room_is_dm:
+                    return await self._access.direct_owner(platform, room_id) == holder
+                asked = await self._access.permitted(
+                    platform=platform, conversation_id=room_id, person_id=holder,
+                    permit=Action.SPEAK)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        if asked.verdict is Verdict.UNAVAILABLE:
+            raise AdmissionUnavailableError(commit_uncertain=False)
+        return asked.allowed
 
     async def identity(self, ref: str) -> str | None:
         try:

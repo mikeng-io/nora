@@ -47,6 +47,10 @@ _ENTRY_NOTES = {
 
 _REFUSALS = {
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
+    "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
+        "have it changed. Nothing changed. Tell them so.",
+    "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
+        "for when it comes up.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",

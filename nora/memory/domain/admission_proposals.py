@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
-from nora.domain.lineage import Lineage, split_room
+from nora.domain.lineage import PORTAL, Lineage, split_room
 from nora.memory.domain.graph import Kind
 
 ExposureOrder = EXPOSURE_ORDER
@@ -45,6 +45,11 @@ class PassContext:
     def __post_init__(self) -> None:
         if self.room is not None and split_room(self.room)[0] is None:
             raise ValueError("a pass names its room with its platform")
+
+    @property
+    def portal_room(self) -> str | None:
+        """The pass's room when it is a person's portal room."""
+        return self.room if self.room and split_room(self.room)[0] == PORTAL else None
 
     def provenance(self) -> dict[str, str]:
         return {

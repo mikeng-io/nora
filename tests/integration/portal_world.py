@@ -168,9 +168,11 @@ class Process:
 
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
-            access: Any = None, lines: SqlTranscriptHistory | None = None) -> Process:
+            access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
+            graph_tools: Any = None) -> Process:
     """One Nora process: its own slots and pipeline over the world's database; `lines` is its
-    reader of the portal room's lines."""
+    reader of the portal room's lines, `graph` its pass's graph context and `graph_tools` the
+    registry's collaborators for reading and committing the graph."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -179,11 +181,12 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     bridge = bridge or world.bridge
     registry = ToolRegistry(
         display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
-        mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))})
+        mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))},
+        **(graph_tools or {}))
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=lines or SqlTranscriptHistory(world.engine))
+        portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph)
     runner = WorkRunner(
         store=bridge, redis=None, ingest=None, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),

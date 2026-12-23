@@ -11,6 +11,7 @@ from uuid import uuid4
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
+from nora.domain.lineage import PORTAL, split_room
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.lesson_review import LessonReview, SkillReview
@@ -322,6 +323,10 @@ class AdmissionService:
                         and row.kind == "entity" and row.state == "admitted"
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
+            if isinstance(proposal, (Revise, Retire)) and (
+                refusal := await self._asked_by_a_speaker(rows.get(proposal.base), context)
+            ):
+                return refusal, ()
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
@@ -485,6 +490,9 @@ class AdmissionService:
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,
     ) -> Admitted | Refusal:
+        if split_room(destination.id)[0] == PORTAL:
+            # ponytail: the fire path reaches no portal room yet; lift this when it does.
+            return Refusal("no_later_delivery", "delivery")
         if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
             choice.row, destination,
         ):
@@ -528,9 +536,12 @@ class AdmissionService:
         if proposal.id not in shown:
             return Refusal("stale_base", "base")
         try:
-            if context.occasion == "wake":
-                rows = await self._store.read(context.unit, frozenset({proposal.id}))
-                if refusal := self._wake_room(rows.get(proposal.id)):
+            if context.occasion == "wake" or context.portal_room is not None:
+                row = (await self._store.read(
+                    context.unit, frozenset({proposal.id}))).get(proposal.id)
+                if refusal := await self._asked_by_a_speaker(row, context):
+                    return refusal
+                if context.occasion == "wake" and (refusal := self._wake_room(row)):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
         except AdmissionUnavailableError as exc:
@@ -561,6 +572,16 @@ class AdmissionService:
             )
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
+
+    async def _asked_by_a_speaker(
+        self, row: RowFacts | None, context: PassContext,
+    ) -> Refusal | None:
+        """A portal room changes a matter only while its holder may speak in the matter's room."""
+        room = context.portal_room
+        if (room is None or row is None or row.kind != "intention"
+                or await self._identity.may_ask_to_change(row, room)):
+            return None
+        return Refusal("not_a_speaker", "base")
 
     def _wake_room(self, row: RowFacts | None) -> Refusal | None:
         if row is None or row.kind != "intention" or row.origin_room is None:

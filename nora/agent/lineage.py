@@ -229,6 +229,19 @@ class LineagePolicy:
         """A person's portal room, made when asked for; `None` without a primary unit."""
         return self._portal(person)
 
+    async def portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
+        """Every known person's portal room in the primary unit, former ids as its other ids."""
+        # Any id names a room of the primary unit, so this asks which unit that is. The former
+        # ids are read from what `person_refs` cached: no question per person.
+        held = self._portal(unit)
+        if held is None or held.unit != unit:
+            return ()
+        return tuple(
+            replace(room, ids=room.ids | frozenset(self._access.former_ids_for(person.person_id)))
+            for person in await self._access.person_refs()
+            if (room := self._portal(person.person_id)) is not None
+        )
+
     def _room(self, platform: str, conversation_id: str) -> RoomFacts | None:
         if platform == PORTAL:
             return self._portal(conversation_id)
