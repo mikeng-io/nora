@@ -55,25 +55,26 @@ references a unit holds, so it belongs to that unit.
   only once recognition has finished or run out of its bounded time, so the pass that looks at
   the dinner has the names. A story's bytes expire, so a picture not recognised before then
   never is.
-- A new reference applies to what arrives next, and to a bounded number of recent items
-  whose bytes are still held.
+- A new reference applies to what arrives next, and to
+  [every post still held](#where-references-come-from).
 - *Nobody was found*, *somebody unknown was found* and *it could not look* are three
   different results. An outage is never an empty picture.
 
 ## Where references come from
 
-**Nora learns whose face is whose by herself.** Nobody sends a picture, answers a question or
-tags anyone for her to begin. She already holds the evidence:
+**Nora asks before she learns a face, and learns it by herself.** She learns, compares and names a
+person only after [their own yes](#whose-yes-it-takes). Beyond that nobody sends a picture or tags
+anyone for her to begin. Of those who said yes she already holds the evidence:
 
 | evidence | says |
 |---|---|
 | **whose account** a picture came from | the face that keeps appearing across a person's own posts is probably theirs |
 | **a face alone** in the picture | more likely the account's owner than one in a crowd |
-| **the same face in others' posts** | counts against it being this owner's, so a partner or friend is not mistaken for them |
+| **the same face in the posts of others who said yes** | counts against it being this owner's, so a partner or friend is not mistaken for them |
 | **a profile picture** Nora holds | the same as one post of theirs showing a face alone |
 | **who the platform says is tagged** | whom to consider first, never which face is whose |
 
-- **She learns everyone together, not one by one.** A face belongs to at most one person and a
+- **She learns everyone who said yes together, not one by one.** A face belongs to at most one person and a
   person to one face, so each face goes to whoever it fits best.
 - **Too little evidence learns nothing.** A person needs enough separate occasions, where copies,
   pictures of one occasion and posts made within hours of each other count once, and a clear lead over the next face. Someone who
@@ -86,38 +87,100 @@ tags anyone for her to begin. She already holds the evidence:
   at the source, forgotten or no longer hers to read, unless the person confirmed it, and when a
   later run gives its face to someone else or to nobody. References are bounded in number and favour recent,
   clear and varied pictures.
-- **Someone who turned recognition off is still weighed**, in memory and only so that their face
-  is not taken for someone else's. A face that fits them best is given to nobody. A person whose
-  posts may not be read cannot be weighed; the clear lead is then the only guard.
-- **A person's own word outranks what she learned**, and is optional. *That's me* names that
-  picture and counts as one more post of theirs. *Not me* takes the name off that picture for
-  good. Where the name was a sighting it also removes the reference that sighting came nearest
-  to, unless they had confirmed that one; where it was only possible it removes nothing. The
-  operator may correct a name at the host, but never puts back one its person refused.
+- **What she knows now reaches every post still held**, not only what arrives. After learning she
+  compares each post that was not compared with what is known of the unit's faces now: first those
+  never compared, the newest first, then those compared longest ago. A run that is out of time
+  leaves the rest to the next. A post that cannot be compared goes behind the others and is tried
+  again; only several in a row end a run. Otherwise a run that finds nothing changed compares
+  nothing. What is known is the unit's references, what their people refused or chose, and which
+  sightings were hidden or ended, so that somebody who comes back is named again where they were. One
+  person's change therefore has every post compared again. The run has just measured the pictures of
+  those who said yes; every other post is looked at again.
+  Whoever may not be named on arrival may not be named here: it is the same comparison.
+- **Whoever has not said yes is no candidate**, whether they said no or did not answer. Their posts
+  are not gathered to learn from, and they are not weighed, also not to keep their face from being
+  taken for someone else's: against that stand only the evidence asked for, the clear lead and how
+  sure a match must be. When she cannot read whether somebody said yes, she learns nothing in that
+  run and leaves everything as it was.
+- **A person's own word outranks what she learned**, and is optional. *That's me* names them in
+  that picture's post and counts as one more post of theirs, which learning never takes away.
+- **How far a reference reaches depends on what Nora learned, not on who confirmed it.** What her
+  own learning bears out is compared everywhere. A face its person only claimed reaches that same
+  picture and their own posts, under any of their ids, and elsewhere can only tell them that a face
+  may be theirs. Nobody can check whose face was claimed, and the face of somebody who has not said
+  yes, or of a stranger, would otherwise carry the claimer's name wherever it appears.
+  - Confirming what she had learned narrows nothing. A claim is borne out when she learns its face
+    as that person's, and no longer when a later run, having seen everything, does not; what it
+    named in others' posts goes then too.
+  - **Claims alone teach nobody's face.** She learns a face as somebody's only when it is also in a
+    post of their own, however many pictures of it they claimed. So a face its claimer never posted
+    is not learned as theirs, whatever is claimed of it.
+  - A claim takes no place from a learned reference, and what she already holds of somebody is
+    weighed without what others claimed.
+  - **What a false claim leaves.** It keeps the numbers of that face under the claimer's id, and
+    names the claimer on that picture. In the claimer's own posts it may name them, or leave the
+    face's owner unnamed. Where the claimer did post that face, claims on enough separate occasions
+    weigh like as many posts, and can still take it from its owner. Only the claimer takes a claim
+    back; a dispute takes the name off that post and leaves the reference.
+- ***Not me* takes the name off that picture for good.** A name belongs to a post and a refusal to
+  one picture of it, so nobody is shown on a picture they refused, whatever names its post.
+  - The post loses the name, unless the person confirmed another picture of it: then the name stays
+    on the others. It can be named again from a picture they did not refuse.
+  - The reference that the name came nearest to goes too, unless they had confirmed that one, once
+    they refused every picture of the post: until then the name may have been right on another.
+    Where the name was only possible, no reference goes.
+  - A sighting that its own person disputes or forgets is a *not me* for every picture of that post;
+    somebody else's dispute is not.
+  - When she cannot read what was refused, she names nobody and says that she could not.
+- **The later word stands**, picture by picture. Only the person takes back their own *not me*, by
+  saying *that's me* of the same picture, and the other way round. What they say while a *that's me*
+  is still being worked out is later than it, and refuses it. Learning, naming and the operator, who
+  may correct a name at the host, never put back one its person refused. When a *that's me* is erased
+  with everything else by turning recognition off, the *not me* it had taken back is not restored; a
+  dispute from before it counts again.
+- ***That's me* is taken at their word.** It is refused only on a face that everybody is already
+  told is somebody else's, to somebody who has not said yes, and where they have said otherwise since. On every other face it succeeds and says
+  nothing of what Nora thought, as *not me* says nothing of whether anything had named them.
 - **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
 
-**Nobody is asked, and nothing is announced.** Learning and naming start when the operator turns
-recognition on, for everyone who belongs to the unit. A person who does not want it says so to
-Nora in chat, or turns it off under [You](../web/gallery.md). In chat it covers only whoever sent
-the message, never someone they name, and it can only be turned off there. Turning it on again
-needs fresh proof of who they are, under You. Where nobody can [sign in](../identity/identity.md#social-consent)
-yet, the operator turns it on at the host for the person who asks.
+## Whose yes it takes
 
-The choice to be off is the person's, across every unit. Learning and matching always ask about
-the unit a picture belongs to. Whether recognition is on or off, the whole picture still goes to
-the model that [reads](comprehension.md) it, wherever that model runs.
+The operator turning recognition on lets Nora ask. It teaches her nobody's face.
+
+- **Only a person's own yes counts, and no answer is a no.** Ignoring the question is enough.
+- **The question is asked in the web app and nowhere else**: once after signing in, while
+  recognition is on here and the person has not answered, and always under [You](../web/gallery.md).
+  It blocks nothing. No conversation carries it, nobody is reminded, and nobody, the operator
+  included, is told who has not answered.
+- **A yes needs fresh proof** of who they are, and a no needs none. A person may also say no to Nora
+  in chat. There it covers only whoever sent the message, never someone they name, and a yes said
+  there does not count.
+- Where nobody can [sign in](../identity/identity.md#social-consent) yet, the operator turns it on at
+  the host for the person who asks. A yes set by anybody else is none.
+- **The answer is the person's, across every unit and every id they have had.** A yes under one of
+  their ids is theirs under all, and any no among them wins. Learning and matching always ask about
+  the unit a picture belongs to.
+
+**What is measured of everybody else.** To find those who said yes in the pictures and videos she
+holds, Nora measures every face in them and compares it with *their* references. Of every other face
+nothing is kept. Where no unit that holds a post knows anybody's face, she does not look at it by
+herself; the faces of a picture that somebody opens are found for them, and forgotten. Whatever anybody
+answered, the whole picture still goes to the model that [reads](comprehension.md) it, wherever that
+model runs.
 
 ## In the graph
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
   and about the person or thing. It is a perception claim like a reading, never
-  part of a profile, and needs no edge of its own. *That's me* makes it told by that person.
+  part of a profile, and needs no edge of its own. *That's me* makes it told by that person, which
+  no pass is shown: it reads like any other, so that she cannot tell somebody else who said it.
 - A **kept thing** is an entity admitted with a claim citing the pictures it keeps appearing
   in. Appearing in someone's pictures never makes it theirs.
-- A correction and a removal are items of the person who did them. *Not me* hides the sighting
-  through the graph, in the same transaction that bars the name.
+- What a person says of their own face is recorded as theirs, once, with its effect: the reference,
+  the refusal and the sighting are written together or not at all. The record keeps what was said
+  and of which mark, picture or reference, and never a name or how a face compared.
 - References are not graph rows. They are source evidence, like raw position fixes: no pass
   reads, renders or searches them.
 - A sighting takes every limit of its item. One from a direct room follows that room's
@@ -135,29 +198,43 @@ exposure.
 
 ## Boundaries
 
-- **Of faces, only members' are ever named or kept.** Learning compares the faces in members'
-  held posts with each other, in memory, for one run. Every face it does not give to a member is
-  discarded with the run: a stranger's numbers are never stored, numbered or followed from one
-  run to the next. So she cannot remember that a stranger was once refused, and one who looks
+- **Of faces, only those of members who said yes are ever named or kept.** Learning compares the
+  faces in their held posts with each other, in memory, for one run. Every face it does not give to
+  one of them is discarded with the run: anybody else's numbers are never stored, numbered or followed
+  from one run to the next, unless a member who said yes [claims the face as theirs](#where-references-come-from). So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
 - **Off means off.** Turning recognition off deletes every reference to that person's face at once
   and hides every sighting of them, and they stay off until it is [turned on
-  again](#where-references-come-from), which brings back nothing that was erased. The choice is held
+  again](#whose-yes-it-takes), which brings back nothing that was erased. The choice is held
   [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
   complete only once the references are gone. A person who removes all of
   their references under [You](../web/gallery.md) turns it off, recorded with their identity in the same transaction;
   *not me* never does.
 - **Leaving the unit does the same**, for that unit.
-- **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
-  unconfirmed sightings that came nearest to it. Its picture is not learned from again.
+- **Removing one reference** deletes its numbers at once, not at a retention horizon, and hides the
+  sightings that came nearest to it and their name on its own picture, as *not me* does. That
+  picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
-  identities: linking an identity to one that is off erases what was learned of either.
+  identities: linking an identity to one that said no erases what was learned of either.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
   see, against their own references only, and shown to that person alone. It leaves no trace in a
-  message, log, metric or trace, and no outside client receives it.
+  message, log, metric or trace, and no outside client receives it: only a person's own session
+  reads the marks on a picture.
+- **Where it is worked out follows from that.** What passes between Nora and the
+  [public door](../api/callers.md#two-doors-one-api) is stored, so she cannot answer this for the
+  door. The door asks the matcher itself, about a picture it may already read, and forgets the
+  answer with the request.
+- **Naming goes first.** The door has at most one picture at the matcher, waits only briefly for
+  its turn and never asks twice. When it cannot look, the names already known are the answer, and
+  it says that it could not look.
+- **What everybody is told of a face depends on nobody who is not named.** The faces in an opened
+  picture are compared, for everybody, only with the references of the people its post already
+  names. So no answer changes because somebody else is known, only possible, refused or off.
+  Being named there is no evidence for a face: only a sure match, or that person's own word, puts
+  a name on one, and which of the two it was is told to them alone.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
@@ -166,13 +243,13 @@ exposure.
 
 ## The matcher is replaceable
 
-Find and compare for faces sit behind one port. The default runs on the deployment's own
-hardware, so no face leaves it. Only the
+Find and compare for faces sit behind one port, which Nora and the public door each hold. The
+default runs on the deployment's own hardware, so no face leaves it. Only the
 [cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
 may bind a managed face service instead, under these rules:
 
-- every face in a picture goes to that service, those of strangers and of people who are off
-  included, so it is bound only where no real person's pictures are held;
+- every face in a picture goes to that service, those of strangers and of people who did not say
+  yes included, so it is bound only where no real person's pictures are held;
 - it receives crops, never the whole picture, a name or an identity id, and keeps nothing of
   an unknown face;
 - references from two matchers are never compared. A change of matcher learns again
@@ -189,11 +266,15 @@ by how rarely it gives a wrong name, then by how many it finds.
 - **Comparison, not training.** Adding a person or a cat is adding a reference. Nothing is
   retrained, and removal really removes.
 - **Not the most seen face alone.** In a couple's posts that can be the other person, which is
-  why a face in others' posts counts against and everyone is learned together.
+  why a face in others' posts counts against and everyone who said yes is learned together.
 - **Not a vision model asked "who is this?"** It would need everyone's face sent with every
   picture and could not say how sure it was.
-- **Learned, not enrolled.** Nora serves the people she knows; feeding her pictures or
-  answering her questions would turn that round. What she needs is in what she already reads.
+- **Asked, not enrolled.** Whether she may know a face is the person's to say. Beyond that one
+  answer Nora serves the people she knows; feeding her pictures or answering more questions would turn
+  that round. What she needs is in what she already reads.
+- **Not weighed even to protect others.** Measuring the face of somebody who said no, so that it is
+  not taken for a friend's, would still use it. The price is a wrong name that this would have
+  prevented, so how sure she must be is set with only some of the people learned.
 
 **The reading that would reopen this**: on labelled real pictures, a person is learned as
 someone else, or wrong names cannot be kept rare without leaving most clear faces unknown.

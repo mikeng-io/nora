@@ -38,6 +38,7 @@ from nora.domain.api import (
 
 from .body import (
     CALLER_KEY,
+    COOKIE_AUTH_KEY,
     PERSON_PARAMETER,
     SIGN_IN_MAX_BODY_BYTES,
     read_bounded_body,

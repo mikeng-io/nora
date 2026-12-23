@@ -119,6 +119,11 @@ def stored_room_refs(scope: MemberScope) -> tuple[str, ...]:
     return tuple(sorted(ref for ref, key in scope.known.items() if key in shown))
 
 
+def shows_roomless(scope: MemberScope) -> bool:
+    """Whether the member is shown rows of the unit that no room said, such as its posts."""
+    return bool(scope.rooms) or scope.direct
+
+
 def member_permits(
     scope: MemberScope,
     *,
@@ -146,6 +151,15 @@ def member_permits(
     if part in _PERSONAL_PARTS and not set(image.get("identities") or ()) <= scope.viewer_ids:
         return False
     return _in_view(scope, image, places, exposure=exposure)
+
+
+def sighting_permits(
+    image: Mapping[str, Any], *, removed: bool, social_blocked: bool,
+) -> bool:
+    """Whether the member may be told a sighting of a post they were just shown. It is asked
+    beside its post only: alone, its social evidence leaves it out as any such row."""
+    return (image.get("part") == "sighting" and image.get("exposure") == "external"
+            and not removed and not social_blocked)
 
 
 def deed_account_permits(
@@ -182,7 +196,7 @@ def _in_view(
         return False
     if not rooms:
         # A location row needs a room with location on; a roomless one has none.
-        return exposure != "location" and (bool(scope.rooms) or scope.direct)
+        return exposure != "location" and shows_roomless(scope)
     ((room, holder),) = rooms
     if holder is not None:
         allowed = scope.direct and holder in scope.viewer_ids

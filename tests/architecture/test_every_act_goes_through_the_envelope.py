@@ -364,6 +364,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
+ # Notices in Nora's own change feed, on the writer's transaction.
+ 'infra/sql/gallery_notices.py': {'tell_media publish': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.
  'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1,
@@ -424,10 +426,27 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/learning_process.py': {
      'LearnApart.__call__ asyncio.create_subprocess_exec': 1},
  'media/adapters/face_finder.py': {'HttpFaceFinder.find_faces session.post self._url': 1},
- # Erasing face references is a row delete in Nora's own store, not an outward act.
+ # Face references and refusals are rows of Nora's own store; a notice tells their person alone.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
+                                       'FaceReferenceErasure.erase publish': 1,
+                                       'SqlFaceReferences.replace_on sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.replace_on publish': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFUSAL': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.confirm publish': 1,
+                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.remove publish': 1,
+                                       'SqlFaceReferences.refuse sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.refuse publish': 1,
+                                       'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1},
+ # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
+ 'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
+                                        'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
+ # Decodes one picture or video apart; it writes only its answer.
+ 'media/adapters/small_copy_maker.py': {'_answer_of asyncio.create_subprocess_exec': 1},
+ 'media/adapters/small_copy_process.py': {'_tool subprocess.run': 1},
+ 'media/app/small_copies.py': {'SmallCopies._delete self._blobs.delete': 1,
+                               'SmallCopies._make self._blobs.put': 1},
  # Nora's own custody: whose an unsent file is, and the bytes no row names any more.
  'media/adapters/file_uploads.py': {'SqlFileUploads.forget sa.delete FILE_UPLOADS': 1,
                                     'take_files sa.delete FILE_UPLOADS': 1},

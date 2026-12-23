@@ -261,6 +261,8 @@ vision_reasoning_effort = "low"
 vision_max_bytes = 8388608   # 8 MiB, ~10.7 MiB base64 body; ceiling on bytes sent to the model
 vision_timeout_seconds = 120.0
 sticker_descriptions = true
+small_copies = false          # previews of held posts for the portal's gallery; turned on, it first works
+                              # through every post already held, 20 a minute
 
 comprehension = true
 comprehension_text_model = ""
@@ -279,8 +281,8 @@ access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var n
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
 [media.recognition]
-enabled = false            # learns the unit's members and names them in social posts, without
-                           # telling them; anyone can ask Nora in chat to stop recognising them
+enabled = false            # lets members say yes, in the web app, to being recognised; whoever
+                           # did is learned and named in social posts, and nobody else is
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

@@ -21,8 +21,8 @@ from nora.media.domain.faces import (
 #: sighting in the unit that reads it.
 LookResult = Literal["found", "nothing_found", "unavailable"]
 
-#: How a person stands in a unit: may be named, turned it off so is weighed but never named,
-#: has left it, or cannot be read, which decides nothing.
+#: How a person stands in a unit: said yes, so may be learned, compared and named; is off, for a no
+#: and for no answer alike; has left it; or cannot be read, which decides nothing.
 Standing = Literal["nameable", "off", "left", "unreadable"]
 
 
@@ -54,10 +54,12 @@ class HeldItem:
 
 @dataclass(frozen=True, slots=True)
 class PersonStanding:
-    """A person's ids, canonical first, and how they stand in one unit."""
+    """A person's ids, canonical first, how they stand in one unit, and the pictures and videos
+    that they said do not show them."""
 
     ids: tuple[str, ...]
     standing: Standing
+    refused: frozenset[str] = frozenset()
 
 
 class HeldItems(Protocol):
@@ -65,13 +67,29 @@ class HeldItems(Protocol):
 
     async def item(self, network: str, item_id: str) -> HeldItem | None: ...
 
-    async def pictures(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
-        """The unit's items with a held picture, newest first and shared evenly between posters,
-        videos left out, at most `limit` pictures."""
+    async def posters(self, unit: str) -> frozenset[str]:
+        """Whose posts the unit holds."""
         ...
 
-    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
-        """The unit's newest items whose bytes are still held."""
+    async def pictures(
+        self, unit: str, posters: Collection[str], *, limit: int,
+    ) -> tuple[HeldItem, ...]:
+        """The unit's items by `posters` with a held picture, newest first and shared evenly
+        between them, videos left out, at most `limit` pictures."""
+        ...
+
+    async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:
+        """The unit's items whose bytes are still held and that were not compared with `known`:
+        first those never compared, the newest first, then the longest ago."""
+        ...
+
+    async def count_waiting(self, unit: str, known: str) -> int:
+        """How many `waiting` would give without a limit."""
+        ...
+
+    async def weighed(self, unit: str, graph_id: str, known: str | None) -> None:
+        """Keep that the unit's copy of an item was compared with `known` just now; None when it
+        shows no face, so it never waits again, and "" when that was not finished."""
         ...
 
     async def unlooked(
@@ -100,15 +118,11 @@ class HeldItems(Protocol):
 class References(Protocol):
     """The references a unit holds and who may be matched or learned there."""
 
-    async def for_matching(self, unit: str) -> tuple[FaceReference, ...]: ...
-
     async def held(self, unit: str) -> tuple[FaceReference, ...]: ...
 
     async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> Mapping[str, PersonStanding]: ...
-
-    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]: ...
 
     async def replace(self, unit: str, person_id: str, faces: Sequence[LearnedFace]) -> int: ...
 
@@ -127,7 +141,6 @@ class Learner(Protocol):
     async def __call__(
         self, faces: Sequence[Face], settings: MatcherSettings, *,
         confirmed: Collection[Confirmation], refused: Collection[Refusal],
-        withheld: Collection[str],
     ) -> Learning: ...
 
 

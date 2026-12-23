@@ -87,7 +87,7 @@ class RecognitionLoop:
                     self._failed[item.occasion] += 1
                 if in_a_row >= IN_A_ROW:
                     break
-            else:
+            elif named.result is not None:  # Else nobody looked, which says nothing of either.
                 in_a_row, answered = 0, True
                 await self._items.record_look(item, named.result)
         self._held_up.update(held_up)

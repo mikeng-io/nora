@@ -1,5 +1,8 @@
+import random
+
 import pytest
 
+from nora.agent.egress import _verbatim_span
 from nora.agent.guards import LeakGuard
 from nora.doctrine.loader import DoctrineStore
 from nora.obs.metrics import Metrics
@@ -164,3 +167,21 @@ def test_a_combining_mark_inside_a_verbatim_doctrine_span_is_still_a_leak(guard,
 
 def test_an_invisible_character_in_ordinary_reply_does_not_make_it_a_leak(guard):
     assert guard.check("今晚七點半\u200b應該得，你 book 咗未？") is None
+
+
+def test_a_verbatim_span_is_found_exactly_where_a_plain_search_finds_one() -> None:
+    chosen = random.Random(7)
+
+    def _text(most: int) -> str:
+        return "".join(chosen.choice("ab ") for _ in range(chosen.randrange(most)))
+
+    found = 0
+    for _ in range(4000):
+        held, size = [_text(60), _text(60)], chosen.randrange(1, 14)
+        start = chosen.randrange(60)
+        text = _text(30) + held[0][start:start + chosen.randrange(20)] + "c"
+        windows = (text[at:at + size] for at in range(len(text) - size + 1))
+        plain = next((w for w in windows if any(w in one for one in held)), None)
+        assert _verbatim_span(text, iter(held), size) == plain
+        found += plain is not None
+    assert 500 < found < 3500

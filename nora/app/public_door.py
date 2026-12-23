@@ -32,6 +32,7 @@ from nora.app.api import (
 from nora.app.audience import AudienceHistory, RecordingCircles
 from nora.app.blobs_api import public_blobs
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_gallery import door_gallery
 from nora.app.composition_notifications import (
     device_notifications,
     forget_devices,
@@ -195,6 +196,8 @@ class DoorParts:
     issuer_url: str | None = None
     #: What people send in (`nora.media`'s `DoorUploads`).
     uploads: Any = None
+    #: The gallery, given the portal's member access.
+    gallery: Callable[[Any], Any] | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -381,6 +384,13 @@ def _parts(
 
     uploads = wires["media"].uploads(
         engine, blobs=shared.blobs, may_send=_may_send, max_bytes=cfg.media.max_bytes)
+    screen = wires["documents"].context_screen(
+        content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
+        canary=cfg.doctrine.canary)
+
+    def _thread_graph(viewer: Any) -> Any:
+        return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer)
+
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
@@ -388,18 +398,14 @@ def _parts(
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
-        memory_operations=memory.memory_intake(engine, registration,
-                                               timezone=cfg.cognition.timezone),
+        memory_operations=memory.memory_intake(
+            engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),
-        thread_graph=lambda viewer: memory.graph_query_engine(
-            engine, access, lineage, viewer_access=viewer),
-        presence=positions,
-        presence_circles=access.current_circles,
+        thread_graph=_thread_graph,
+        presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
-        screen=wires["documents"].context_screen(
-            content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
-            canary=cfg.doctrine.canary),
+        screen=screen,
         transcript=SqlTranscriptHistory(engine),
         owed_turns=SqlOwedTurns(engine),
         statement_reads=SqlStatementReads(engine),
@@ -453,6 +459,8 @@ def _parts(
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         uploads=uploads,
+        gallery=door_gallery(cfg, engine, shared, policy, registration, screen, _thread_graph,
+                             functools.partial(_beside, cfg, database_url, owned=owned)),
         owned=tuple(owned),
     )
 
@@ -483,6 +491,7 @@ def public_door(parts: DoorParts) -> web.Application:
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+    gallery = None if parts.gallery is None else parts.gallery(viewer_access)
     label = functools.partial(room_label, parts.policy)
     own_room = functools.partial(primary_room, parts.policy)
     offers = OfferReads(
@@ -501,6 +510,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
+        gallery=gallery,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
@@ -524,11 +534,11 @@ def public_door(parts: DoorParts) -> web.Application:
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,
         drafts=parts.drafts, cards_on=parts.cards_on,
-        offers=offers, picks=parts.picks,
+        offers=offers, picks=parts.picks, gallery=gallery,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music, uploads=parts.uploads,
+                         music=parts.music, uploads=parts.uploads, gallery=gallery,
                          card_pictures=CardPictureReads(
                              access=access, primary_unit=unit, rows=parts.transcript,
                              screen=parts.screen, blobs=parts.shared.blobs),

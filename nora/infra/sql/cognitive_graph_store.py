@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -442,12 +443,13 @@ class SqlCognitiveGraph:
         before_lock: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         before_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         after_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
+        within: AsyncConnection | None = None,
     ) -> None:
-        """Write a model proposal and all its edges as one graph transaction. `before_lock`
-        takes the locks that come before the unit's claim lock."""
+        """Write a model proposal and all its edges as one graph transaction, or as part of the
+        one open on `within`. `before_lock` takes the locks that come before the unit's."""
         committing = False
         try:
-            async with self._engine.begin() as conn:
+            async with self._engine.begin() if within is None else nullcontext(within) as conn:
                 if before_lock is not None:
                     await before_lock(conn)
                 if table is CLAIM:

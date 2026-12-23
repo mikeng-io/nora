@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from nora.media.adapters.held_items import SqlHeldItems
 from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
 from nora.media.app.face_learning_run import RunLimits
+from nora.media.app.face_naming import Named
 from nora.media.app.recognition_loop import GIVE_UP_AFTER, RecognitionLoop
 from nora.memory import wire
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
@@ -30,7 +32,7 @@ from tests.unit.face_fixtures import SETTINGS, Album
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 
@@ -47,8 +49,7 @@ async def test_a_run_learns_members_and_keeps_nothing_of_anyone_else(world: Worl
     assert await world.learning().run(FRIENDS) == "complete"
 
     assert await world.held() == {"ada": 15}
-    assert (_people(world, "learned"), _people(world, "withheld"),
-            _people(world, "too_few_posts")) == (1, 1, 1)
+    assert (_people(world, "learned"), _people(world, "too_few_posts")) == (1, 1)
 
 
 async def test_a_reference_outlives_its_picture_and_still_counts(world: World) -> None:
@@ -89,8 +90,8 @@ async def test_a_partial_run_unlearns_nobody(world: World, trouble: str) -> None
         world.limits = RunLimits(seconds=0.0)
     elif trouble == "bytes":
         held = {ref.face.picture_sha256 for ref in await world.references.held(FRIENDS)}
-        shown = {sha for item in await world.items.pictures(FRIENDS, limit=500)
-                 if item.poster == "bea" for sha in (medium.sha256 for medium in item.media)}
+        shown = {sha for item in await world.items.pictures(FRIENDS, {"bea"}, limit=500)
+                 for sha in (medium.sha256 for medium in item.media)}
         for sha in shown - held:
             del world.blobs.blobs[sha]
     else:
@@ -296,6 +297,35 @@ async def test_items_that_always_run_out_of_time_hold_up_no_other_second_look(
     assert tried == [], "then they are given up"
 
 
+async def test_an_item_nobody_looked_at_says_nothing_of_the_service(world: World) -> None:
+    """In the other unit nobody is known, so its post is not looked at, and that is no answer that
+    would make the failures of the others their own."""
+    await world.post("held-up", "ada", world.picture("ada"))
+    held = await world.items.item("instagram", "held-up")
+    assert held is not None
+    loop = _loop(world, _NoLearning())
+    named = {"held-up": Named("unavailable", outage=True), "unseen": Named(None)}
+    recorded: list[str] = []
+
+    async def _unlooked(**_: Any) -> tuple[Any, ...]:
+        return tuple(replace(held, item_id=name) for name in named)
+
+    async def _name(item: Any) -> Named:
+        return named[item.item_id]
+
+    async def _record(item: Any, _result: Any) -> None:
+        recorded.append(item.item_id)
+
+    loop._items = SimpleNamespace(  # type: ignore[assignment]
+        unlooked=_unlooked, record_look=_record)
+    loop._naming = SimpleNamespace(name=_name)  # type: ignore[assignment]
+    await loop._look_again()
+    assert (recorded, loop._failed.total()) == ([], 0)
+    named["unseen"] = Named("found")
+    await loop._look_again()
+    assert (recorded, loop._failed["instagram:held-up"]) == (["unseen"], 1)
+
+
 async def test_missed_items_are_found_after_a_service_that_failed_every_picture(
     world: World,
 ) -> None:
@@ -421,7 +451,7 @@ async def test_learning_waits_while_an_arriving_item_is_named(world: World) -> N
 async def test_learning_apart_gives_the_same_answer_and_never_outlasts_its_time() -> None:
     album = Album()
     album.posts("ada", 14, "ada")
-    evidence: dict[str, Any] = {"confirmed": [], "refused": [], "withheld": set()}
+    evidence: dict[str, Any] = {"confirmed": [], "refused": []}
     here = await learn_here(album.faces, SETTINGS, **evidence)
     assert here.references
     assert await LearnApart(timeout_seconds=60)(album.faces, SETTINGS, **evidence) == here
