@@ -30,13 +30,14 @@ from nora.app.api import (
     public_routes,
     recognition,
 )
-from nora.app.audience import RecordingCircles
+from nora.app.audience import AudienceHistory, RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
+from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -59,11 +60,13 @@ from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
+from nora.obs.page_faults import PageFaultSender
 from nora.people import (
     AccountSessions,
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
+    ProviderSignIn,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -126,6 +129,7 @@ class DoorParts:
     thread_graph: Callable[[Any], Any]
     presence: Any
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
+    past_days: Any
     screen: Callable[[str], str | None]
     transcript: SqlTranscriptHistory
     owed_turns: SqlOwedTurns
@@ -134,6 +138,7 @@ class DoorParts:
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
+    providers: ProviderSignIn
     recorded_health: RecordedHealth
     herself: Herself
     installation: InstallationItem
@@ -141,6 +146,8 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    #: Passes the web app's crash reports on to Sentry; None lets each one go.
+    page_faults: PageFaultSender | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -292,13 +299,18 @@ def _parts(
              for name in ("documents", "location", "memory", "music", "people")}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
+    page_faults = page_fault_sender(cfg)
+    if page_faults is not None:
+        owned.append(page_faults.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
+    admin_key = _key(cfg, ory.kratos_admin_key_env)
     kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
-                                timeout_seconds=ory.timeout_seconds,
-                                api_key=_key(cfg, ory.kratos_admin_key_env))
+                                timeout_seconds=ory.timeout_seconds, api_key=admin_key)
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
+    opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -309,11 +321,9 @@ def _parts(
     doctrine = shared.doctrine
     return DoorParts(
         shared=shared, policy=policy,
-        sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
+        sessions=sessions,
         kratos_public=kratos_public,
-        sign_in=_sign_in(cfg, engine, shared,
-                         KratosSessionOpener(public=kratos_public, admin=kratos_admin),
-                         database_url, owned),
+        sign_in=_sign_in(cfg, engine, shared, opener, database_url, owned),
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -323,6 +333,8 @@ def _parts(
             engine, access, lineage, viewer_access=viewer),
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
         presence_circles=access.current_circles,
+        past_days=wires["location"].past_days(
+            cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
@@ -340,6 +352,9 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
+        providers=wires["people"].provider_sign_in(
+            shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
+            admin_key=admin_key),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         herself=Herself.from_config(cfg, doctrine),
         installation=installation_item(cfg),
@@ -350,6 +365,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        page_faults=page_faults,
         owned=tuple(owned),
     )
 
@@ -375,7 +391,7 @@ def public_door(parts: DoorParts) -> web.Application:
         room_label=functools.partial(room_label, parts.policy),
         primary_room=functools.partial(primary_room, parts.policy), presence=parts.presence,
         presence_circles=parts.presence_circles,
-        location_unit=functools.partial(location_unit_for, parts.policy),
+        location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
@@ -406,6 +422,8 @@ def public_door(parts: DoorParts) -> web.Application:
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
-        sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
+        sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
+        portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
+        reports=(page_faults_route(parts.page_faults),),
     )

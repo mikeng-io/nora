@@ -1,4 +1,5 @@
 import { Refused, Unavailable, Unserved, type Schemas } from "../api/client";
+import { calendarDay, onDay } from "../time";
 
 /** One part of Nora that is switched on: `platform.signal`, `messages`, `positions`. Of a person's place in it nothing is said, so what is null is only that. */
 export type HealthPart = Schemas["RecordedHealthPart"];
@@ -76,8 +77,8 @@ export function begun(part: HealthPart, past: Past | null | undefined): number |
 
 /** The last days, oldest first, each by what it was for more than a few minutes. Of what came after the time an answer speaks for nothing is known. A day works only if most of it was measured, today as far as it has come. */
 export function days(part: HealthPart, past: Past, now: number): Day[] {
-  const from = knownFrom(part, past) ?? Infinity, told = Date.parse(past.covers.until), today = new Date(now);
-  const day = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
+  const from = knownFrom(part, past) ?? Infinity, told = Date.parse(past.covers.until), today = calendarDay(now);
+  const day = (n: number) => onDay(today - n);
   return Array.from({ length: DAYS }, (_, i) => {
     const at = day(DAYS - 1 - i), over = Math.min(day(DAYS - 2 - i), now), begins = Math.max(at, from), ends = Math.min(over, told);
     const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : ends) - Math.max(begins, Date.parse(s.since))), 0);

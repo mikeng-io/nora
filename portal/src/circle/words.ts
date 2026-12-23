@@ -1,10 +1,11 @@
-import { inLanguage, t, type MessageKey } from "../i18n";
+import { t, type MessageKey } from "../i18n";
+import { LAG } from "../api/queries";
 import { nowMs } from "../now";
-import { clock, hourMinute } from "../time";
+import { BRITISH, clock, hourMinute, writer, yearOf } from "../time";
 import { useWeek, type Week } from "./data";
 import { dayOf, startOf } from "./moment";
-import { legAt, legOf, seenAt, type Leg, type Track } from "./movement";
-import { goesOn, knownUntil, LAG, lived, patience, signal } from "./signal";
+import { legAt, type Leg, type Track } from "./movement";
+import { knownUntil, placed, signal } from "./signal";
 
 /** Where someone is, and how old that is. Wherever the one is told, so is the other. */
 type Said = { line: string; age: string };
@@ -15,33 +16,26 @@ export function whereabouts(week: Week, track: Track, ms: number, live: boolean)
   if (live) return now(week, track, ms);
   const id = track.person.id, until = knownUntil(id), today = ms >= startOf(0);
   if (today && until <= startOf(0)) return { line: t("circle.cantCheck"), age: "" };
-  const day = lived(track), at = Math.min(ms, until), l = legAt(day, at);
-  if (l) return { line: legName(week, l, until), age: spanOf(l, until, goesOn(id, l)) };
+  const at = Math.min(ms, until), l = legAt(track, at);
+  if (l) return { line: legName(week, l, until), age: spanOf(l, until, [id]) };
   // Only a day that was read whole says that somebody was not seen, or not yet.
   const { part } = week.day(dayOf(ms));
   if (part !== "whole") return { line: part === "partly" || part === "unread" ? t("circle.cantCheck") : "", age: "" };
-  return { line: t(at >= (day.legs.at(-1)?.to ?? 0) && nowMs() - at < LAG ? "move.notYet" : "move.unseen"), age: "" };
+  return { line: t(at >= (track.legs.at(-1)?.to ?? 0) && nowMs() - at < LAG ? "move.notYet" : "move.unseen"), age: "" };
 }
 
-/**
- * Where someone is now, told from their newest position alone, for the record of the day runs behind it.
- * A place is named only while that position lies on its ground.
- */
+/** Where someone is now and since when, told from their newest position alone, for the record of the day runs behind it. */
 function now(week: Week, track: Track, ms: number): Said {
   const { down, heard, sharing } = signal.get(), last = heard.get(track.person.id);
   if (down !== null || !last) return { line: down === null && !sharing ? "" : t("circle.cantCheck"), age: "" };
   const age = minutes(ms - last.at);
   if (last.stale) return { line: t("move.lost", { time: clock(new Date(last.at).toISOString()) }), age: minutes(ms - last.at, 1) };
-  const l = legOf(lived(track), last);
-  if (l?.by === "train" && l.stops.length > 1) {
-    const seen = seenAt(l, last.at);
-    return { line: t("move.train", { place: seen.name }), age: minutes(ms - seen.at) };
+  if (last.driving) return { line: t("move.drivingNow"), age };
+  const place = week.placeNow(last)?.name;
+  if (last.stay) {
+    const time = clock(new Date(last.stay.since).toISOString());
+    return { line: place ? t("move.since", { place, time }) : t("move.sinceSomewhere", { time }), age };
   }
-  if (last.driving) {
-    const from = l?.kind === "trip" && l.ends![0];
-    return { line: from ? t("move.driving", { place: from, time: hourMinute(l.from) }) : t("move.drivingNow"), age };
-  }
-  const place = week.placeAt(last.place)?.name ?? (l?.kind === "stay" ? l.name : null);
   return place ? { line: place, age } : { line: minutes(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
 }
 
@@ -64,12 +58,11 @@ const minutes = (ms: number, least = 0, [soon, ago] = ["circle.justNow", "circle
   return count < 1 ? t(soon) : t(ago, { count });
 };
 
-/** From when to when; since when while it is known to go on `still`; or up to when it was last seen going on, unless that was elsewhere. */
-export function spanOf(l: { from: number; to: number }, until: number, still: boolean | null): string {
-  const from = hourMinute(l.from);
-  if (l.to <= until) return t("circle.span", { from, to: hourMinute(l.to) });
-  if (still === null) return t("circle.spanFrom", { from });
-  return !still || until < nowMs() - patience() ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
+/** From when to when; since when, while it goes on for all of those who are in it; or up to when it was last seen going on. */
+export function spanOf(l: Pick<Leg, "from" | "to" | "on" | "since">, until: number, who: string[]): string {
+  if (l.on && who.every((id) => placed(id))) return t("circle.spanNow", { from: clock(new Date(l.since ?? l.from).toISOString()) });
+  const span = { from: hourMinute(l.from), to: hourMinute(Math.min(l.to, until)) };
+  return l.on === false && l.to <= until ? t("circle.span", span) : t("circle.spanSeen", span);
 }
 
 /** A leg by where it was, or by where it began while its end is not known. A place is called what it is called now. */
@@ -80,9 +73,7 @@ export function legName(week: Week, l: Leg, until = nowMs()): string {
   return l.to > until ? t("move.from", { from }) : t("move.fromTo", { from, to });
 }
 
-export const legHow = (l: Leg) => (l.by === "train" ? t("move.byTrain") : l.by === "driving" ? t("move.byRoad") : null);
-
-const near = inLanguage((l) => new Intl.DateTimeFormat(l === "en" ? "en-GB" : l, { weekday: "short", day: "numeric", month: "short" }));
-const far = inLanguage((l) => new Intl.DateTimeFormat(l === "en" ? "en-GB" : l, { weekday: "short", day: "numeric", month: "short", year: "numeric" }));
+const near = writer({ weekday: "short", day: "numeric", month: "short" }, BRITISH);
+const far = writer({ weekday: "short", day: "numeric", month: "short", year: "numeric" }, BRITISH);
 /** A day that is not today: a weekday alone would be any of them. */
-export const dayWords = (ms: number) => (new Date(ms).getFullYear() === new Date(nowMs()).getFullYear() ? near : far)().format(ms);
+export const dayWords = (ms: number) => (yearOf(ms) === yearOf(nowMs()) ? near : far)().format(ms);

@@ -13,12 +13,19 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
-from nora.app.audience import RecordedRosterAt, RecordingCircles, RecordingRoster, audience_at
+from nora.app.audience import (
+    AudienceHistory,
+    RecordedRosterAt,
+    RecordingCircles,
+    RecordingRoster,
+    audience_at,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.ports import Roster
@@ -252,6 +259,44 @@ async def test_the_audience_at_tau_is_the_one_in_effect_across_a_change(engine: 
     assert after.circles == (frozenset({"miles"}),)
 
 
+async def test_an_interval_answers_at_every_moment_what_a_single_moment_would(
+    engine: Any,
+) -> None:
+    """One read of the interval agrees with `audience_at` before, between and after changes."""
+    await _record(engine, at=T1, location=False, members=(MILES,))
+    await _record(engine, at=T2, location=True, members=(MILES, ADA))
+    t3 = T2 + timedelta(hours=1)
+    await SqlRoomRosterStore(engine).record(
+        platform="signal", conversation_id=ROOM, roster=Roster(available=False), observed_at=t3)
+    first, last = (int(at.timestamp() * 1000) for at in (
+        T1 - timedelta(hours=1), t3 + timedelta(hours=1)))
+
+    history = AudienceHistory(engine)
+    spans = await history([("signal", ROOM)], first, last)
+
+    assert spans[0].from_ms == first and spans[-1].to_ms == last
+    assert all(a.to_ms == b.from_ms for a, b in pairwise(spans))
+    for at in (T1 - timedelta(minutes=1), T1, T2 - timedelta(seconds=1), T2, t3):
+        ms = int(at.timestamp() * 1000)
+        (span,) = [s for s in spans if s.from_ms <= ms < s.to_ms]
+        one = await audience_at(engine, platform="signal", conversation_id=ROOM, at=at)
+        room = span.rooms[("signal", ROOM)]
+        if one.status == "unavailable":
+            assert room is None and span.circles is None
+            continue
+        assert room is not None and one.roster is not None and span.circles is not None
+        assert (room.unit is not None) is one.location
+        assert room.members == (
+            frozenset().union(*one.roster.members) if one.roster.available else None)
+        assert set(span.circles.values()) == set(one.circles)
+    # Asked again it says the same, and reads no content a second time.
+    said: list[str] = []
+    sa.event.listen(engine.sync_engine, "before_cursor_execute",
+                    lambda _conn, _cursor, statement, *_: said.append(statement))
+    assert await history([("signal", ROOM)], first, last) == spans
+    assert len(said) == 2 and not any("revision_blob" in one for one in said)
+
+
 async def test_before_the_first_record_the_audience_is_unavailable(engine: Any) -> None:
     await _record(engine, at=T1, location=True, members=(MILES,))
     got = await audience_at(engine, platform="signal", conversation_id=ROOM,
@@ -361,6 +406,19 @@ async def test_the_circles_are_recorded_once_per_change(engine: Any) -> None:
     await bindings.revoke_binding(account=Identifier("life360", "member_id", ADA_MEMBER))
     await accounts.current_memberships()
     assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
+
+
+async def test_a_change_the_other_process_saw_is_told_from_the_newest_record(engine: Any) -> None:
+    """Nora and her public door both record: one of them never saw Ada come."""
+    nora, door = _Circles(MILES_MEMBER), _Circles(MILES_MEMBER)
+    of_nora, *_ = await _managed(engine, nora)
+    of_door, *_ = await _managed(engine, door)
+    await of_door.current_circles()
+    nora.members = (MILES_MEMBER, ADA_MEMBER)
+    await of_nora.current_circles()
+    await of_door.current_circles()  # Ada has left again, and the door asks first
+    assert await _circle_rows(engine) == [
+        {CIRCLE: ["p-miles"]}, {CIRCLE: ["p-ada", "p-miles"]}, {CIRCLE: ["p-miles"]}]
 
 
 async def test_a_managed_audience_at_tau_is_the_circles_recorded_by_then(engine: Any) -> None:

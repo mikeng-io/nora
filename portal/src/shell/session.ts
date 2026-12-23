@@ -1,11 +1,13 @@
 // Who the page is shown to. No private page opens before that is known, and nothing is read or sent
 // while it is in doubt. When it changes, nothing the last person saw, chose or wrote stays.
 import { focusManager, onlineManager, useQuery } from "@tanstack/react-query";
+import { Unserved } from "../api/client";
 import type { Me } from "../api/proposed";
 import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
+import { group } from "../threads/group";
 import { attempt, store } from "./store";
 
 type Session = {
@@ -22,6 +24,11 @@ export const session = store<Session>({ person: null, me: null, sure: false, ask
 export const useMe = (): Me | null => session.use().me;
 /** Whether they look after anything. Manage is open to them then, and not named to anybody else. */
 export const useManages = () => !!useQuery(q.places).data?.payload?.items.length;
+/** Whether the menu names it. A fault is no word of hers that there is nothing, so while she cannot say it stays, and the page tells what is wrong. */
+export function useManageNamed(): boolean {
+  const manages = useManages(), { data, error } = useQuery(q.places);
+  return manages || (!data && !!error && !(error instanceof Unserved));
+}
 
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
 const LAST = "nora/last";
@@ -41,6 +48,7 @@ function become(next: Partial<Session> & Pick<Session, "person">) {
   const was = session.get();
   if (next.person !== was.person) {
     view.set(startView);
+    group.set(null);
     writtenBy(next.person);
     asLeft();
   }

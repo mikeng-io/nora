@@ -5,9 +5,9 @@ import type { Unit } from "./data";
 /** Which of their groups a page shows, for whoever is in more than one. */
 export function UnitChoice({ to, units, current }: { to: "/" | "/music"; units: Unit[]; current: Unit | undefined }) {
   return (
-    <nav className="meta" aria-label={t("nav.group")}>
+    <nav className="groups" aria-label={t("nav.group")}>
       {units.map((u) => (
-        <Link key={u.id} to={to} search={{ unit: u.id }} className="tag" aria-current={u.id === current?.id ? "page" : undefined}>
+        <Link key={u.id} to={to} search={{ unit: u.id }} aria-current={u.id === current?.id || undefined}>
           {listed(u.rooms) || t("threads.ownUnit")}
         </Link>
       ))}

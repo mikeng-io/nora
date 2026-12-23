@@ -73,7 +73,7 @@ const write = (id: string, value: string) => act(async () => {
 const send = () => act(async () => { box.querySelector("[role=dialog] form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 const done: Reply = { status: 200, body: { outcome: "complete" } };
 
-beforeEach(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeEach(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 afterEach(async () => { await act(async () => root?.unmount()); box.remove(); vi.restoreAllMocks(); checking = null; });
 
 test("turning recognition off is asked once more, with what is deleted, before anything is sent", async () => {
@@ -613,7 +613,7 @@ test("where the window that asks for proof is left, the keyboard is back on what
 test("a person who is in no group is told that nothing is held about them", async () => {
   const { client } = await open(off, [], [TEA]);
   await act(async () => { client.setQueryData(["rooms"], { outcome: "nothing_found", when: "2026-12-01T00:00:00Z", payload: null }); });
-  await sees(() => expect(box.querySelector(".nothing")?.textContent).toBe("Nora holds nothing about you yet."));
+  await sees(() => expect(box.querySelector(".nothing h2")?.textContent).toBe("Nora gets to know you as you talk."));
 });
 
 test("signing out with something unsent takes the keyboard to staying, and gives it back", async () => {

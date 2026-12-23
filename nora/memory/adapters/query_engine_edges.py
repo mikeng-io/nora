@@ -118,7 +118,8 @@ async def advance_revisions(
     read: "SqlGraphRead",
     roots: Mapping[str, GraphRow],
 ) -> tuple[dict[str, GraphRow], bool]:
-    """Follow superseded revisions and entity successors to each root's current row."""
+    """Follow superseded revisions and entity successors to each root's current row; True when a
+    root had more of them than the bound, and only such roots are left out."""
     current = dict(roots)
     for hop in range(read._budget.revision_hops + 1):
         ids = tuple(
@@ -149,7 +150,7 @@ async def advance_revisions(
         if not latest:
             break
         if hop == read._budget.revision_hops:
-            return {}, True
+            return {root: row for root, row in current.items() if root not in latest}, True
         if any(latest[k].graph_id == current[k].graph_id for k in latest):
             raise GraphReadError("revision_cycle")
         current.update(latest)

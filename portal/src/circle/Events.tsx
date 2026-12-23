@@ -12,7 +12,7 @@ import { Avatar, Avatars, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
-import { hourMinute, weekdayOf } from "../time";
+import { hourMinute, minuteOf, weekdayOf } from "../time";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { pickEvent, pickPlace, startOf } from "./moment";
 import { Block, EventMark, Head, PlaceMark } from "./parts";
@@ -22,7 +22,7 @@ const ANSWERS: Answer[] = ["going", "maybe", "no"];
 /** "Tonight, 20:00", "Wednesday, 19:30" or "Tuesday, in the morning". */
 export function eventTime({ event, day }: Coming): string {
   const at = beginsAt({ event, day });
-  const evening = new Date(at).getHours() >= 18;
+  const evening = minuteOf(at) >= 18 * 60;
   const which = day ? weekdayOf(startOf(day), true) : t(evening ? "event.tonight" : "circle.today");
   const time = event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning");
   return t("event.when", { day: which, time });
@@ -157,7 +157,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       </Block>
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>
-        {refers && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
+        {refers("thread") && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
           <MessageCircle className="i" aria-hidden="true" />
         </button>}
       </div>

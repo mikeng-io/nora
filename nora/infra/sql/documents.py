@@ -699,6 +699,15 @@ class SqlDocumentStore:
             row = (await conn.execute(stmt)).first()
         return None if row is None else _stored(row)
 
+    async def visible_among(
+        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+    ) -> tuple[DocumentSummary, ...]:
+        stmt = _current().where(
+            _D.id.in_(document_ids), _visible(person_id, rooms), _state() != "deleted")
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        return tuple(_summary(r, r.created_at) for r in rows)
+
     async def get_visible_by_handle(
         self, *, handle: str, person_id: str, rooms: frozenset[RoomKey]
     ) -> StoredDocument | None:
