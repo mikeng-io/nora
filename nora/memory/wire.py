@@ -72,10 +72,12 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.sighting_limits import names_person as names_person
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
 from nora.memory.adapters.sightings import SqlSightings
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.thread_stops import SqlThreadStops
+from nora.memory.adapters.told_sightings import SqlToldSightings
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
@@ -206,6 +208,17 @@ def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSight
     """Recognition's sightings through `admission`, which must hold recognition's consent."""
     registration = engine.get_execution_options()["item_registration"]
     return AdmittedSightings(admission, SqlSightings(engine), registration.revisions)
+
+
+def told_sightings(
+    engine: AsyncEngine, registration: SqlItemRegistration, policy: Policy,
+    access: IdentityAccess, *, timezone: str = ZONE,
+) -> SqlToldSightings:
+    """What media asks when a person says that a picture shows them."""
+    rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
+    store = SqlAdmissionStore(rows, SqlCognitiveGraph(engine), engine,
+                              support=claim_support(engine, timezone=timezone))
+    return SqlToldSightings(engine, rows, store, registration.revisions)
 
 
 def condition_matcher(

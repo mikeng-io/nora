@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from uuid import uuid4
 
 from nora.domain.sightings import Sighting
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
-from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.admission_proposals import Proposal
 from nora.memory.domain.sightings import (
-    RECOGNITION,
     SightingStore,
+    recognition_context,
     sighting_claim,
     sighting_ending,
 )
@@ -51,16 +50,14 @@ class AdmittedSightings:
     async def people(self, unit: str) -> frozenset[str]:
         return await self._store.people(unit)
 
+    async def ended(self, unit: str) -> str:
+        return await self._store.ended(unit)
+
     async def _admit(
         self, unit: str, proposal: Proposal, shown: str, *, matcher: str = "",
     ) -> int:
         """1 when written, 0 when refused: held already, or a person who may not be named."""
-        revisions = {key: value or "" for key, value in self._revisions().items()}
-        context = PassContext(
-            unit, None, False, RECOGNITION, RECOGNITION, f"{RECOGNITION}:{uuid4()}", "", matcher,
-            revisions.get("rev_code", ""), "", "", revisions.get("rev_config", ""),
-            revisions.get("rev_identity", ""), revisions.get("rev_policy", ""),
-        )
+        context = recognition_context(unit, self._revisions(), matcher=matcher)
         [outcome] = (await self._admission.admit((proposal,), context, (shown,))).outcomes
         if isinstance(outcome, Stored):
             return 1

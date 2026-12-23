@@ -205,16 +205,20 @@ def test_inferred_rows_require_representable_reasoning_and_confidence() -> None:
         )
 
 
-def test_told_requires_a_person_authored_message_edit_or_reaction() -> None:
+@pytest.mark.parametrize("room", [PASS.room, None])
+def test_told_requires_a_person_authored_message_edit_or_reaction(room: str | None) -> None:
+    context = replace(PASS, room=room)
     proposal = replace(NEW_CLAIM, reasoning="told")
     for source in ("messages", "message_edit", "message_reaction"):
-        assert isinstance(_one(proposal, extra=(replace(ITEM, source=source),)), Admitted)
+        assert isinstance(_one(proposal, extra=(replace(ITEM, source=source),),
+                               context=context), Admitted)
     for author in ("nora", None):
-        assert _one(proposal, extra=(replace(ITEM, author=author),)) == Refusal(
+        assert _one(proposal, extra=(replace(ITEM, author=author),), context=context) == Refusal(
             "told_without_identity",
             "citations",
         )
-    assert _one(proposal, extra=(replace(ITEM, source="fetched_pages"),)) == Refusal(
+    page = replace(ITEM, source="fetched_pages")
+    assert _one(proposal, extra=(page,), context=context) == Refusal(
         "told_without_identity",
         "citations",
     )

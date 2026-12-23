@@ -298,9 +298,15 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
     return VideoWiring(video_desk=video_desk)
 
 
+def face_finder(cfg):
+    """The face recogniser service, as `[media.recognition]` names it."""
+    from nora.media.adapters.face_finder import HttpFaceFinder
+
+    return HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds)
+
+
 def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
     """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
-    from nora.media.adapters.face_finder import HttpFaceFinder
     from nora.media.adapters.held_items import SqlHeldItems
     from nora.media.adapters.learning_lock import LearningLock
     from nora.media.adapters.learning_process import LearnApart
@@ -312,8 +318,7 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
 
     items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
     look = FaceLook(
-        finder=HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds), blobs=blobs,
-        frames=FfmpegFrames(),
+        finder=face_finder(cfg), blobs=blobs, frames=FfmpegFrames(),
     )
     naming = FaceNaming(
         look=look, items=items, references=references, sightings=sightings, metrics=metrics,
@@ -362,3 +367,42 @@ def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
         return None
     return LapsedFiles(record=SqlFileUploads(engine), blobs=blobs,
                        drop_unfinished=getattr(blobs, "drop_unfinished", None))
+
+
+def gallery(
+    engine, *, posts, screen, blobs, social_off, names_person, references, finder,
+    told, writes=None,
+) -> Any:
+    """The gallery for the public door. Memory gives `posts` (who may see and be named),
+    `names_person` (the rule that narrows a list) and `told` (the writer of what a person says).
+    `references` is None while recognition is off. A small `engine` needs `writes` beside it."""
+    from nora.media.adapters.face_operations import SqlFaceOperations
+    from nora.media.adapters.gallery_store import SqlGallery
+    from nora.media.app.gallery import GalleryReads
+    from nora.media.app.marks import MarkReads
+    from nora.media.app.one_look import OneLook
+    from nora.media.app.own_face import Gallery, OwnFaces
+
+    store = SqlGallery(engine, social_off=social_off, names_person=names_person)
+    look = None if references is None or blobs is None else OneLook(finder=finder, blobs=blobs)
+    return Gallery(
+        GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs),
+        MarkReads(store=store, posts=posts, look=look, references=references),
+        OwnFaces(store=store, posts=posts, look=look, references=references, told=told,
+                 operations=None if references is None or told is None else SqlFaceOperations(
+                     writes or engine, reads=engine, references=references, told=told,
+                     identity_ids=references.identity_ids)))
+
+
+def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:
+    """The loop beside Nora that has small copies made (only while `making`) and deletes them;
+    None without bytes."""
+    from nora.media.adapters.small_copy_maker import SmallCopyProcess
+    from nora.media.adapters.small_copy_store import SqlSmallCopies
+    from nora.media.app.small_copies import SmallCopies
+
+    if blobs is None:
+        return None
+    return SmallCopies(
+        store=SqlSmallCopies(engine, social_off=social_off), maker=SmallCopyProcess(),
+        blobs=blobs, metrics=metrics, making=making)

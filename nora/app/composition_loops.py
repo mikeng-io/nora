@@ -14,4 +14,10 @@ def area_loops(
 ) -> tuple[Any, ...]:
     """Each has a `run` that goes on until it is cancelled or has nothing more to do."""
     music = importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs)
-    return (music, *device_loops(cfg, engine, access, policy, managed, metrics))
+    # A small copy goes with its original also where none are made any more, so that this one runs
+    # hangs on custody alone.
+    copies = None if blobs is None else importlib.import_module("nora.media.wire").small_copies(
+        engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics,
+        making=cfg.media.small_copies)
+    return (music, *filter(None, (copies,)), *device_loops(
+        cfg, engine, access, policy, managed, metrics))

@@ -36,6 +36,7 @@ NO_NUDGE = {
     "memory/adapters/admission_store.py:_additional_deliveries":
         "the first delivery's nudge names the same unit and the same times",
     "memory/adapters/sightings.py:_hide": "hides the claim, so nothing falls due",
+    "memory/adapters/told_sightings.py:tell": "hides the claim; the one in its place is admitted",
     "memory/adapters/proactive_claims.py:claim": "takes the work",
     "memory/adapters/proactive_claims.py:_settle_claims":
         "the poller asks again after each look, at its own pace",

@@ -73,7 +73,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
-from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent
+from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent, is_sighting
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
     SKILL_PART,
@@ -289,7 +289,7 @@ class SqlAdmissionStore:
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
-        skill_rules: SkillRules | None = None,
+        skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
@@ -321,7 +321,6 @@ class SqlAdmissionStore:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
-        names = isinstance(data, CreateClaim) and data.part == SIGHTING_PART
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -391,8 +390,8 @@ class SqlAdmissionStore:
                 topics=topics,
                 before_lock=partial(
                     hold_nameable, unit=context.unit, claim=row, item=data.citations[0],
-                    consent=self._consent,
-                ) if names else None,
+                    consent=self._consent, provenance=data.provenance,
+                ) if is_sighting(data) and within is None else None,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
                     or confirmed_by is not None
@@ -400,6 +399,7 @@ class SqlAdmissionStore:
                 after_write=after_write if (
                     derive_about or revisions or scheduled or support_claim is not None
                 ) else None,
+                within=within,
             )
         except GraphWriteError as exc:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
@@ -593,7 +593,7 @@ def _serialize(
             valid_to=proposal.valid_to,
         )
         if proposal.part == SIGHTING_PART:
-            planes.update(proposal.provenance)
+            planes["trace"] = proposal.provenance["trace"]
     elif isinstance(proposal, CreateEntity):
         planes.update(name=proposal.name, aliases=list(proposal.aliases))
         if row.source_ref is not None:

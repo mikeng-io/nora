@@ -1,14 +1,16 @@
-"""A person's choice to be off or on recognition, and the port that erases what was learned."""
+"""What a person answered to being recognised, and the port that erases what was learned."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
 ChoiceState = Literal["off", "on"]
-ShownState = Literal["off", "on", "not_started"]
+ShownState = Literal["off", "on", "unanswered", "not_started"]
+#: Who set a choice that was made at the host for the person who asked.
+OPERATOR = "operator"
 
 
 @dataclass(frozen=True)
@@ -30,17 +32,35 @@ class LearnedErasure(Protocol):
         ...
 
 
+def _answers(
+    choices: Collection[RecognitionChoice], person_ids: Collection[str],
+) -> list[RecognitionChoice]:
+    """What counts of a person's stored choices: any no, else a yes of theirs or the operator."""
+    mine = [c for c in choices if c.person_id in person_ids]
+    return [c for c in mine if c.state == "off"] or [
+        c for c in mine if c.set_by in person_ids or c.set_by == OPERATOR]
+
+
+def answered(
+    choices: Collection[RecognitionChoice], person_ids: Collection[str],
+) -> ChoiceState | None:
+    """What a person said to being recognised, whose ids are all of `person_ids`. None: they have
+    not answered, which lets Nora do no more than a no."""
+    return next((c.state for c in _answers(choices, person_ids)), None)
+
+
 def shown_state(
-    choices: Sequence[RecognitionChoice], *, running: bool,
+    choices: Collection[RecognitionChoice], person_ids: Collection[str], *, running: bool,
 ) -> tuple[ShownState, datetime | None]:
-    """What the holder is shown: any id that is off keeps them off. Otherwise on while this
-    deployment recognises anyone, since the last time they turned it on, if they ever did."""
-    offs = [c.set_at for c in choices if c.state == "off"]
-    if offs:
-        return "off", min(offs)
+    """What the holder is shown: their no, since the first; else whether this deployment recognises
+    anyone at all; else that they have not answered, or their yes, since the last."""
+    said, since = answered(choices, person_ids), [
+        c.set_at for c in _answers(choices, person_ids)]
+    if said == "off":
+        return said, min(since)
     if not running:
         return "not_started", None
-    return "on", max((c.set_at for c in choices if c.state == "on"), default=None)
+    return (said, max(since)) if said else ("unanswered", None)
 
 
 class RecognitionChoices(Protocol):
