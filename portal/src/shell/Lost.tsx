@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { t } from "../i18n";
+import { useOwnName } from "./tab";
 
 /** An address the portal does not have. */
 export function NoPage() {
+  useOwnName(t("lost.title"));
   return (
     <main className="in">
       <h1>{t("lost.title")}</h1>

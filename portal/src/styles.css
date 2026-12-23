@@ -1480,11 +1480,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
-  /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. */
+  /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. Both weigh less than the
+     library's rules for a row under a pointer or a sliding finger, whose highlight they would cover. */
   .rail .lg-menu-item { min-height: 34px; font-weight: 500; }
-  .rail .lg-menu-item:has([aria-current]) { background: var(--p4); color: var(--copper-t); }
+  .rail .lg-menu-item:where(:has([aria-current])) { background: var(--p4); color: var(--copper-t); }
   .rail .lg-menu-separator { margin: 2px; border: 0; }
-  .rail .lg-menu-separator + .lg-menu-item { min-height: 40px; background: var(--petal-w); font-weight: 600; }
+  .rail .lg-menu-item:where(.lg-menu-separator + *) { min-height: 40px; background: var(--petal-w); font-weight: 600; }
   @media (max-height: 520px) { .rail .lg-menu { zoom: 1; } .rail .lg-menu-item { min-height: 28px; padding-block: 3px; } }
   .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; } .rail .lg-menu-icon img { width: 24px; height: 24px; margin: -2px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
