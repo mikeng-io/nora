@@ -31,6 +31,7 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.documents import DocumentAuthority, DocumentSummary, may_read
+from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, split_room
 from nora.domain.managed import (
     ManagedPerson,
@@ -44,6 +45,7 @@ from nora.domain.models import PersonRef
 from nora.domain.resource_registry import unit_address, workspace_address
 from nora.engagement.slot_keys import resolve_room
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
+from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed import ManagedServices
 from nora.people.wire import unit_rooms
@@ -406,3 +408,22 @@ def test_a_document_filed_in_a_portal_room_is_seen_by_its_holder_alone(tmp_path)
         assert not may_read(filed, other, rooms_named(policy, other))
     assert not may_read(filed, a_pass, frozenset(
         (p, c) for p, c in a_pass.rooms if shared(a_pass.unit, p, c)))
+
+
+async def test_a_write_names_the_portal_rooms_a_read_knows_and_no_others(access, tmp_path):
+    """One way of knowing the room: a former id and the handle a prompt shows lead to it too."""
+    policy = write_policy(tmp_path)
+    _, keys, direct = await RetrievalAccess(
+        access, LineagePolicy.from_policy(policy, access=access)).unit_room_index(PRIMARY)
+    writes = AdmissionIdentity(None, policy, access=access)
+    known = {ref: key for ref, key in keys.items() if ref.startswith(f"{PORTAL}:")}
+
+    assert known[f"{PORTAL}:{OLD}"] == f"{PORTAL}:{ADA}"
+    for ref, key in known.items():
+        room = await writes.room(ref, PRIMARY)
+        assert room is not None and (room.id, room.is_dm, room.location) == (key, True, False)
+        assert ref in direct
+        assert await writes.room(room_handle(key), PRIMARY, platform=PORTAL) == room
+    for ref in (f"{PORTAL}:{NOBODY}", f"{PORTAL}:{SUS}", ADA):
+        assert await writes.room(ref, PRIMARY) is None
+    assert await writes.room(f"{PORTAL}:{ADA}", "generated-affiliate") is None

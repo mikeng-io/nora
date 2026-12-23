@@ -141,9 +141,9 @@ async def test_a_whole_nora_rings_for_her_line_and_forgets_whose_sessions_she_en
         assert await _eventually(_people, []) == []
         http, person = app.deps.managed_session, f"nora-{uuid.uuid4().hex[:8]}"
         process: Any = SimpleNamespace(parts=SimpleNamespace(
-            shared=SimpleNamespace(managed=app.deps.managed_services)))
+            shared=SimpleNamespace(managed=app.deps.managed_services, ory=http)))
         cfg: Any = SimpleNamespace(identity=app.cfg.identity)
-        await _person(process, http, cfg, person, str(uuid.uuid4()))
+        await _person(process, cfg, person, str(uuid.uuid4()))
         published = await app.deps.managed_services.authority.publish()
         assert published.status.value == "complete", published
         sessions = KratosSessionAuthority(

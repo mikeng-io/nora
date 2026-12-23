@@ -184,11 +184,13 @@ class Process:
 
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
-            access: Any = None, lines: SqlTranscriptHistory | None = None,
-            asked_about: Any = None, custody: Custody | None = None, cards: Any = None) -> Process:
-    """One Nora process: its own slots and pipeline over the world's database; `lines` is its reader
-    of the portal room's lines, `asked_about` of what a message was asked about, `custody` what it
-    holds and reads files with, and `cards` what grounds a card while `[cards]` is on."""
+             access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
+             graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
+             cards: Any = None) -> Process:
+    """One Nora process: its own slots and pipeline over the world's database. It reads the portal
+    room's `lines`, what a message was `asked_about`, and files with `custody`; `graph` and
+    `graph_tools` are its pass's graph context and the registry's collaborators for the graph,
+    and `cards` what grounds a card while `[cards]` is on."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -198,12 +200,14 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     registry = ToolRegistry(
         display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
         cards=cards,
-        mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))})
+        mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))},
+        **(graph_tools or {}))
     media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=lines or SqlTranscriptHistory(world.engine), asked_about=asked_about,
+        portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph,
+        asked_about=asked_about,
         media_join=MediaJoin(
             store=media, screen=lambda _: None, metrics=metrics) if media else None)
     ingest = IngestPipeline(

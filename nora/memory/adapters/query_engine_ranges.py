@@ -22,6 +22,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     LESSON_TALLY,
     NORA_ACT,
     NORA_ACT_OUTCOME,
+    NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
@@ -305,6 +306,28 @@ async def stop_ids(
         s.unit == unit, s.intention_id.in_(intentions), s.state == "live",
     ))
     return {str(key): str(intention) for key, intention in rows}
+async def change_askers(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
+) -> dict[str, str]:
+    """Who called the pass that wrote each of these revisions, where the revision cites that
+    message; no message leaves. A matter that ended after its revision names nobody: what closed
+    it does not say who asked."""
+    e, i, m, o = EDGE.c, INTENTION.c, MESSAGES.c, NORA_PASS_OUTPUT.c
+    rows = await conn.execute(
+        sa.select(i.id, m.person_id).select_from(
+            INTENTION
+            .join(NORA_PASS_OUTPUT, (o.unit == i.unit) & (o["pass"] == i["pass"])
+                  & (o.output_kind == "started"))
+            .join(MESSAGES, (m.unit == i.unit) & (m.graph_id == o.content["by"].astext))
+            .join(EDGE, (e.unit == i.unit) & (e.src_id == i.id) & (e.dst_id == m.graph_id)
+                  & (e.type == "cites") & (e.state == "live")),
+        ).where(
+            i.unit == unit, i.id.in_(intentions), i.replaces.is_not(None),
+            i.occasion == "called", i.ended_at.is_(None) | (i.ended_at <= i.asserted_at),
+            m.is_nora == 0, m.person_id.is_not(None), graph_visible(MESSAGES),
+        ),
+    )
+    return {str(intention): str(person) for intention, person in rows}
 
 
 async def settled_candidates(

@@ -58,7 +58,7 @@ from nora.tag import Debounce
 
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
-from .portal_records import PortalRoomRecords
+from .portal_records import PortalRoomRecords, note_prompt
 from .slots import ConversationSlots, Key
 from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
@@ -228,6 +228,8 @@ class EngagementPipeline:
         """Render the called pass from assembled context identically for live and
         replay callers."""
         msg = ctx.message
+        if msg.platform == PORTAL:
+            note_prompt(ctx)
         convo = self._policy.conversation(msg.platform, msg.conversation_id)
         return await self._graph.prompt(
             "called", ctx, floor=floor, unit=convo.unit if convo else None,

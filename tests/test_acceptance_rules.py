@@ -70,6 +70,7 @@ RULE_TESTS = {
     "R-171": "test_what_nora_ended_is_refused_and_not_listed_though_the_issuer_still_holds_it",
     "R-172": "test_only_a_request_that_a_code_opened_is_told_and_so_is_its_end",
     "R-173": "test_whoever_holds_a_management_action_keeps_their_last_proof",
+    "R-174": "test_a_groups_matter_changed_in_the_web_app_stays_there_and_tells_only_who",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
