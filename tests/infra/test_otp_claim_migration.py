@@ -4,14 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import make_url
 
-from nora.infra.sql.migrations_runner import alembic_config, run_migrations
-
-pytestmark = pytest.mark.fresh_database
+from nora.infra.sql.migrations_runner import alembic_config
 
 _BEFORE = "0183_portal_operation"
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -39,7 +36,6 @@ def _nullable(conn: sa.Connection) -> bool:
 
 
 def test_a_request_without_its_code_survives_the_migration_down_and_up(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = sa.create_engine(make_url(clean_pg_url).set(drivername="postgresql+psycopg"))
     try:
         with engine.begin() as conn:

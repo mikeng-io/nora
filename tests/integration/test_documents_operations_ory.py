@@ -35,7 +35,6 @@ from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -236,7 +235,6 @@ async def _exercise_operations(
 async def test_documents_operations_lifecycle_revocation_and_keto_outage(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         with ory_stack() as stack:

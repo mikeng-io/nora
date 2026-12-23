@@ -29,8 +29,6 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 
 @pytest.fixture
 def run_tag(clean_pg_url, pg_template, tmp_path, example_config_path, monkeypatch):

@@ -93,7 +93,6 @@ async def test_a_source_shared_by_units_leaves_one_reading_outside_the_graph(eng
     assert await _read(engine, reference, "outsider") == []
 
 
-@pytest.mark.fresh_database
 async def test_a_reading_no_unit_was_admitted_to_is_never_placed_later(engine):
     def scope(*units):
         rooms = tuple(

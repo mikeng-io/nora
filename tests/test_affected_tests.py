@@ -1036,7 +1036,7 @@ def test_full_gate_stays_full_and_iteration_aliases_share_auto_selection():
         ["uv", "run", "ruff"], ["uv", "run", "mypy"], ["uv", "run", "lint-imports"],
     ]
     assert full[3] == "cd deploy/instagram-bridge && go vet ./... && go test ./..."
-    assert full[4] == "uv run python -m scripts.pytest_gate --workers 0"
+    assert full[4] == "NORA_TEST_LARGE_RUN=1 uv run python -m scripts.pytest_gate --workers 0"
     assert not any("affected_tests" in line for line in full)
 
     assert _dry_run("test-all") == [full[4]]

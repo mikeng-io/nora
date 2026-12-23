@@ -43,8 +43,6 @@ from tests.integration.subject.test_sdk_recorded_caller import (
     sdk_evidence as sdk_evidence,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 UNIT = "generated-unit"
 ROOM = ("signal", "g1")
 MODELS = ("generated-a", "generated-b")

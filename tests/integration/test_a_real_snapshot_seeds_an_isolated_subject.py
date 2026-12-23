@@ -40,6 +40,8 @@ from nora.subject import (
 )
 from tests.sandbox_fixtures import ROOM, Source, offline_subject, seed_source
 
+pytestmark = pytest.mark.own_postgres  # lists the server's databases
+
 BEFORE_MS = 1_752_000_000_000
 MINUTE = 60_000
 HOUR = 3_600_000

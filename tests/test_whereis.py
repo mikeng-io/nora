@@ -15,7 +15,6 @@ from nora.agent.room import Room
 from nora.agent.whereis import Circle, DisclosureGuard, Whereis, check_disclosure_invariant
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
@@ -61,7 +60,6 @@ def persons(tmp_path):
 
 @pytest.fixture
 async def store(clean_pg_url, persons):
-    run_migrations(clean_pg_url)
     s = registered_place_store(create_sql_engine(clean_pg_url), persons, room=GROUP,
                                person="miles_novak", circles=(CIRCLE_ID,))
     yield s

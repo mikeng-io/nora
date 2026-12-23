@@ -29,7 +29,6 @@ from nora.domain.computer_exports import (
 )
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing import FakeComputerExportStore
 
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
@@ -55,7 +54,6 @@ async def store(_pg_engine_scope, request):
         yield FakeComputerExportStore()
         return
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     yield SqlComputerExportStore(engine)
     await engine.dispose()
@@ -113,7 +111,6 @@ def test_a_link_row_without_its_url_is_refused_before_any_store():
 async def test_the_table_refuses_a_change_to_a_row(clean_pg_url):
     """Ownership is authorisation state: a mistaken UPDATE that moved a row
     to another room would hand that room the artifact."""
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         await SqlComputerExportStore(engine).record(_export())

@@ -47,7 +47,6 @@ from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
@@ -189,9 +188,7 @@ async def _texts(http: aiohttp.ClientSession, base: str) -> tuple[int, list[Any]
         return resp.status, sorted(item["text"] or "" for item in items)
 
 
-@pytest.mark.fresh_database
 async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         with ory_stack() as stack:

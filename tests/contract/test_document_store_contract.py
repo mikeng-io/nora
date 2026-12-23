@@ -14,7 +14,6 @@ import pytest
 from nora.domain.documents import DocumentExistsError, RevisionIn, handle_of, is_handle
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing import FakeDocumentStore
 
 SHA_A = "a" * 64
@@ -42,7 +41,6 @@ async def store(_pg_engine_scope, request):
         s = FakeDocumentStore()
     else:
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s = SqlDocumentStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()
@@ -280,7 +278,6 @@ async def test_the_table_refuses_a_bad_media_element_and_an_oversized_spec(
     from nora.infra.sql.schema import DOCUMENT_REVISION, DOCUMENTS
 
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     doc_id = uuid4()
     base = {
@@ -578,7 +575,6 @@ async def test_the_state_table_is_append_only_and_its_check_names_every_state(
     from nora.infra.sql.schema import DOCUMENT_STATE
 
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     s = SqlDocumentStore(engine)
     try:
@@ -645,7 +641,6 @@ async def test_a_revision_waits_for_a_delete_in_flight_and_then_refuses(_pg_engi
     from nora.infra.sql.schema import DOCUMENT_STATE
 
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     s = SqlDocumentStore(engine)
     try:
@@ -672,7 +667,6 @@ async def test_a_state_change_waits_for_a_revision_in_flight(_pg_engine_scope, r
     """SQL only: the other direction. A revision holds the lock; `set_state` waits for it
     rather than writing alongside it."""
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     s = SqlDocumentStore(engine)
     try:

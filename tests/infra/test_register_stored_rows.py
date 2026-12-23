@@ -38,8 +38,6 @@ from tests.infra.test_aggregate_registration import (
 from tests.infra.test_cognitive_graph_schema import PLANES as KIND_PLANES
 from tests.infra.test_item_registration import _SECOND, _UNIT, _registration, _Writer
 
-pytestmark = pytest.mark.fresh_database
-
 TABLES = (*BACKFILL_ITEM_SOURCES, *BACKFILL_AGGREGATE_FAMILIES)
 PLANES = (KIND_PLANES - {"id"}) | {"graph_id"}
 COMPARED = PLANES - {"asserted_at", *(name for name in PLANES if name.startswith("rev_"))}

@@ -36,7 +36,6 @@ from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority, KratosSessionOpener, managed_services
@@ -124,7 +123,6 @@ async def _seed(services: Any, http: aiohttp.ClientSession, stack: Any
 
 
 async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     policy = Policy(conversations=tuple(
@@ -163,7 +161,8 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
                             or "ChangeListener" in repr(t.get_coro())]
                 async with engine.connect() as conn:
                     listening = await conn.scalar(sa.text(
-                        "SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),
+                        "SELECT count(*) FROM pg_stat_activity WHERE application_name = :name "
+                        "AND datname = current_database()"),
                         {"name": LISTENER_NAME})
                 assert listening == 0
     finally:

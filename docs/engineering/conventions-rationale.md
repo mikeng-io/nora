@@ -882,17 +882,6 @@ operationally valuable text in it. Losing any of these wastes an afternoon.
   three rules of the next section (issue #113), each with its own gate under
   `tests/architecture/`.
 
-### Contract database scope
-
-- **The reasoning behind sharing a database across a contract module.** The
-  fixture to use now is chosen in `tests/README.md` (*Disposable PostgreSQL
-  reuse*); this records why. The shared `pg_url` fixture is function-scoped: `CREATE DATABASE` + the full
-  migration chain + `DROP`, every test. At ~30 database-backed tests that
-  degrades the container enough to fail an unrelated wall-clock test in another
-  directory — the cost lands nowhere near its cause. Build once per file and
-  `TRUNCATE` between tests; the isolation these suites need is "no rows from
-  the last test", not "no schema from the last test".
-
 ## Test structure — where a test lives, what it loads, where its fakes live
 
 Filed as issue #113 (2026-09-07) from the operator's own words: *"our test

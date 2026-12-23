@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.config import AnalyticsConfig
@@ -28,7 +27,6 @@ from tests.infra.test_window_mark import _SELF, _clear_stimuli, _scope
 
 MIDNIGHT = datetime(2026, 11, 4, tzinfo=UTC)
 # The backfill cursor tables are created in the test database.
-pytestmark = pytest.mark.fresh_database
 
 
 async def test_a_first_message_at_utc_midnight_wakes_and_the_day_before_stays_out(

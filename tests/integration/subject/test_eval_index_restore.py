@@ -75,7 +75,6 @@ from tests.integration.subject.eval_runner_support import (
     say,
 )
 
-pytestmark = pytest.mark.fresh_database
 MODEL = "generated.gguf@123456789abc"
 UNIT = "generated-unit"
 MESSAGE_ID = 1

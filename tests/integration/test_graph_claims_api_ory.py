@@ -44,7 +44,6 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
@@ -513,11 +512,9 @@ async def _assert_unit_parity_and_failures(
         assert b_keto["payload"] is None
 
 
-@pytest.mark.fresh_database
 async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         with ory_stack() as stack:

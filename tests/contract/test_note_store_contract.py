@@ -30,12 +30,11 @@ for one by accident would make several tests pass for the wrong reason.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -48,7 +47,6 @@ from nora.domain.notes import (
     StaleNoteHeadError,
 )
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.schema import (
     NOTE,
@@ -102,42 +100,8 @@ class _Harness:
 
 
 @pytest.fixture(scope="module")
-def _notes_db(pg_admin: Any) -> Iterator[str]:
-    """ONE database and ONE migration run for this whole file.
-
-    The shared function-scoped `pg_url` creates a database, runs the full
-    migration chain and drops the database **per test**, one full rebuild per
-    sql-param test. Churn of that size leaves the container degraded, and the
-    cost lands on unrelated tests: `tests/integration/test_latency.py` (a p95
-    budget on Nora's non-model overhead, one of the few tests that writes audit
-    rows to this same container) slows by an order of magnitude with such a file
-    present.
-
-    Isolation is preserved by truncating the four note tables between tests
-    (see the `notes` fixture) rather than by rebuilding the world. That is
-    cheaper by orders of magnitude and gives the same guarantee this suite
-    actually needs: no row written by one test is visible to the next.
-    """
-    dbname = "t_notes_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _notes_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture(params=["memory", "sql"])

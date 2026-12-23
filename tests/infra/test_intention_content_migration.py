@@ -1,12 +1,10 @@
 """Read and end a commitment created before the content migration."""
 
-import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.migrations_runner import sync_url_for
 
 
-@pytest.mark.fresh_database
 def test_an_intention_without_content_can_be_ended_and_indexed(clean_pg_url):
     with sa.create_engine(sync_url_for(clean_pg_url)).connect() as conn:
         with conn.begin():
