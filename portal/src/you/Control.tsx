@@ -76,6 +76,19 @@ function Rows<T extends { id: string }>({ of, children }: { of: T[]; children: (
   );
 }
 
+/** `useActHere` for things that stand beside each other: `under` holds those under way, each until its own answer. */
+function useEachHere() {
+  const { act, failure } = useActHere();
+  const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
+  const each = async (id: string, work: Parameters<typeof act>[0]) => {
+    setUnder((was) => new Set(was).add(id));
+    const done = await act(work);
+    setUnder((was) => new Set([...was].filter((one) => one !== id)));
+    return done;
+  };
+  return { each, under, failure };
+}
+
 /** Asks once more, with the keyboard on the answer that changes nothing. */
 function Ask({ note, yes, no, busy, onYes, onNo }: { note: string; yes: string; no: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   return (
@@ -155,12 +168,10 @@ function Passkeys() {
   const passkeys = useQuery(q.passkeys), client = useQueryClient();
   /** The one that is asked about, and whether it still is; false once they kept it. */
   const [asked, setAsked] = useState<{ id: string; now: boolean } | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const { act, busy, failure } = useActHere();
+  const { each, under, failure } = useEachHere();
   const remove = async (id: string, leaving: () => () => void) => {
     const away = leaving();
-    setRemoving(id);
-    if (await act(() => withProof(() => proposed.removePasskey(id)))) away();
+    if (await each(id, () => withProof(() => proposed.removePasskey(id)))) away();
     await client.invalidateQueries({ queryKey: q.passkeys.queryKey });
   };
   return (
@@ -170,9 +181,9 @@ function Passkeys() {
         <Rows of={all}>{(p, leaving) => (
           <>
             <Row mark={<KeyRound className="i" aria-hidden="true" />} id={`k-${p.id}`} name={p.label} line={t("you.added", { time: clock(p.added_at) })}>
-              {!(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
+              {!(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} disabled={under.has(p.id)} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
             </Row>
-            {asked?.id === p.id && asked.now && <Ask note={t("you.passkeyOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={busy && removing === p.id} onYes={() => void remove(p.id, leaving)} onNo={() => setAsked({ id: p.id, now: false })} />}
+            {asked?.id === p.id && asked.now && <Ask note={t("you.passkeyOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={under.has(p.id)} onYes={() => void remove(p.id, leaving)} onNo={() => setAsked({ id: p.id, now: false })} />}
           </>
         )}</Rows>
       )}</Held>
@@ -196,12 +207,10 @@ const mayDo = (kinds: string[] | null) => kinds === null ? t("you.mayAll") : kin
 
 function Clients() {
   const clients = useQuery(q.clients), client = useQueryClient();
-  const [ending, setEnding] = useState<string | null>(null);
-  const { act, busy, failure } = useActHere();
+  const { each, under, failure } = useEachHere();
   const end = async (id: string, leaving: () => () => void) => {
     const away = leaving();
-    setEnding(id);
-    if (await act(() => proposed.endClient(id))) away();
+    if (await each(id, () => proposed.endClient(id))) away();
     await client.invalidateQueries({ queryKey: q.clients.queryKey });
   };
   return (
@@ -212,7 +221,7 @@ function Clients() {
           <Row mark={<SquareTerminal className="i" aria-hidden="true" />} here={c.current} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })}
             line={[c.current && t("you.clientCurrent"), mayDo(c.kinds), t("you.added", { time: clock(c.approved_at) })].filter(Boolean).join(" · ")}
           >
-            <button className="b sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={busy && ending === c.id} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</button>
+            <button className="b sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={under.has(c.id)} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</button>
           </Row>
         )}</Rows>
       )}</Held>

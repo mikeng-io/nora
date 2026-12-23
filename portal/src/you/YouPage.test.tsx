@@ -686,6 +686,33 @@ test("the keyboard goes on to the next one, or to the heading, also where the li
   await sees(() => expect(document.activeElement?.textContent).toBe("Passkeys"));
 });
 
+test("of two that are ended at once, each stays pressed until its own answer", async () => {
+  const { sampleProposed } = await import("../api/sample/proposed");
+  const { client } = await open(off);
+  const when = "2026-12-01T00:00:00Z", ids = ["one", "two"], answers = new Map<string, () => void>();
+  vi.spyOn(sampleProposed, "clients").mockImplementation(async () => ({ outcome: "ok", when, payload: ids.map((id) => ({ id, claimed_name: id, kinds: null, approved_at: when, current: false })) }));
+  vi.spyOn(sampleProposed, "passkeys").mockImplementation(async () => ({ outcome: "ok", when, payload: ids.map((id) => ({ id, label: `Key ${id}`, added_at: when })) }));
+  const waits = (id: string) => new Promise<{ outcome: "rejected" }>((go) => { answers.set(id, () => go({ outcome: "rejected" })); });
+  vi.spyOn(sampleProposed, "endClient").mockImplementation(waits);
+  vi.spyOn(sampleProposed, "removePasskey").mockImplementation(waits);
+  await act(async () => { await client.invalidateQueries({ queryKey: ["clients"] }); await client.invalidateQueries({ queryKey: ["passkeys"] }); });
+  await sees(() => expect([row("Calls itself “two”").length, row("Key two").length]).toEqual([1, 1]));
+  const app = (id: string) => within(row(`Calls itself “${id}”`)[0], "End it")!, key = (id: string) => within(row(`Key ${id}`)[0], "Remove")!;
+  const both = async (of: (id: string) => HTMLButtonElement) => {
+    await sees(() => expect(answers.size).toBe(2));
+    await act(async () => answers.get("two")!());
+    await sees(() => expect(of("two").disabled).toBe(false));
+    expect(of("one").disabled).toBe(true);
+    await act(async () => answers.get("one")!());
+    await sees(() => expect(of("one").disabled).toBe(false));
+    answers.clear();
+  };
+  for (const id of ids) await press(app(id));
+  await both(app);
+  for (const id of ids) { await press(key(id)); await press(button("Remove it")); }
+  await both((id) => within(row(`Key ${id}`)[0], "Remove it") ?? key(id));
+});
+
 test("an app is shown by the name it gave itself, with each thing that it may do and no more", async () => {
   await open(off);
   await sees(() => expect(row("Calls itself “Trail notes”")).toHaveLength(1));
