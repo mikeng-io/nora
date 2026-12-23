@@ -279,6 +279,7 @@ class _Counted:
 
     def __init__(self, graph: _Graph) -> None:
         self.graph, self.questions, self.at_once, self.most = graph, 0, 0, 0
+        self.unanswered = 0
         self.real = HoldingChangeAudience(self, graph.ask)
 
     @asynccontextmanager
@@ -293,7 +294,19 @@ class _Counted:
 
     async def reach(self, person_id: str) -> Any:
         self.questions += 1
-        return await self.real.reach(A if int(person_id[1:]) % 2 == 0 else B)
+        self.unanswered += 1
+        try:
+            return await self.real.reach(A if int(person_id[1:]) % 2 == 0 else B)
+        finally:
+            self.unanswered -= 1
+
+    async def quiet(self, span: float) -> None:
+        """Return once `span` seconds passed with every question answered and none asked."""
+        while True:
+            answered, before = not self.unanswered, self.questions
+            await asyncio.sleep(span)
+            if answered and self.questions == before:
+                return
 
 
 async def test_a_pass_of_fifty_rows_asks_each_of_a_hundred_streams_once(
@@ -329,7 +342,8 @@ async def test_a_pass_of_fifty_rows_asks_each_of_a_hundred_streams_once(
         assert len(result.outcomes) == 50
         frames = await asyncio.wait_for(asyncio.gather(*(q.get() for q in queues)), 60)
         told = time.perf_counter() - started
-        await asyncio.sleep(timings.decide * 3)
+        # A later decision's answers may come after every stream was told by an earlier one.
+        await asyncio.wait_for(audience.quiet(timings.decide * 3), 60)
         assert all(frame == CONTENT for frame in frames)
         # Admission commits each row on its own, so the pass spans this many decision points.
         points = math.ceil(written / timings.decide) + 1
@@ -352,7 +366,7 @@ async def test_a_pass_of_fifty_rows_asks_each_of_a_hundred_streams_once(
         assert all(frame == CONTENT for frame in await asyncio.wait_for(
             asyncio.gather(*(queue.get() for queue in mine)), 60))
         told = time.perf_counter() - started
-        await asyncio.sleep(timings.decide * 3)
+        await asyncio.wait_for(audience.quiet(timings.decide * 3), 60)
         print(f"one row only A sees: {audience.questions} questions, A's 50 streams told "
               f"{told:.3f}s after the write began")
         assert audience.questions == 50  # one a stream of A, one commit
