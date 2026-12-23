@@ -680,10 +680,9 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream: documents, and each other audience whose reads are given: direct lines
-    with the direct access, holdings with the member graph, `music`, `people` and `places`.
-    `looked_at` is told of each browser holding a stream; its one listening connection lives as
-    long as the door."""
+    """The change stream: documents, direct lines with the direct access, holdings with the member
+    graph, and `music`, `people` and `places` when given. `looked_at` is told of each browser
+    holding a stream; its one listening connection lives as long as the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}

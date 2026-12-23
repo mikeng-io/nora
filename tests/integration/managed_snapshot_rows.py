@@ -79,8 +79,11 @@ REVISE = {
 APPEND = {
     "place_operation": lambda n: {
         "actor": "p", "id": _id("place-operation", n), "kind": "save_place",
-        "subject": "place:0123456789ab", "digest": f"{n:064x}", "outcome": "complete", "revision": n,
-    },
+        "subject": "place:0123456789ab", "digest": f"{n:064x}", "outcome": "complete",
+        "revision": n},
+    "notified_device_operation": lambda n: {
+        "actor": "p", "id": _id("device-operation", n), "kind": "add_notified_device",
+        "digest": f"{n:064x}", "device": _id("device", n), "outcome": "complete"},
     "managed_link_decision": lambda n: {
         "operation_id": f"generated-decision-{n}", "request_id": "generated-request-0",
         "effect_id": f"generated-effect-{n}", "evidence": {"generated": n}},
