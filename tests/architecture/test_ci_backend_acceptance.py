@@ -328,7 +328,7 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
     from scripts import ci_plan
 
-    # A release waits this long for the run, so every job at its limit still ends in time.
+    # A release waits this long for the run. Time spent waiting for a runner is not in the sum.
     assert sum(jobs[job]["timeout-minutes"] for job in (
         "classify", "complete-plan", "complete-shard", "complete-record", "complete-verdict",
     )) * 60 <= ci_plan._RELEASE_WAIT_SECONDS

@@ -381,7 +381,7 @@ def _covered(selected, node_file: str) -> bool:
     )
 
 
-def escape_lines(failed: list[str], selected, cause: str | None = None) -> list[str]:
+def escape_lines(failed: list[str], selected) -> list[str]:
     """Each post-merge failure and whether the merged diff's selection ran it.
 
     A test red on master that the diff's selection skipped is an escape — the
@@ -392,8 +392,6 @@ def escape_lines(failed: list[str], selected, cause: str | None = None) -> list[
         "### Escape report",
         f"failed tests: {len(failed)}, escapes (red, not selected): {len(escapes)}",
     ]
-    if cause:
-        lines.append(f"the change counts as selecting every test: {cause}")
     for node in failed:
         mark = "ESCAPED" if node in escapes else "selected"
         lines.append(f"- `{node}` — {mark}")
@@ -510,7 +508,7 @@ def _check_ledger(repo: Path, base: str) -> int:
 
 
 def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
-    """What the change under this run selects from the records its base had, and why ALL."""
+    """What the change under this run selects, as `ci_affected.selection_before` answers."""
     from scripts import ci_affected
 
     event_name = os.environ.get("GITHUB_EVENT_NAME")
@@ -534,9 +532,12 @@ def _escape_report(
     if not failed:
         return []
     try:
-        return escape_lines(failed, *selection())
+        selected, cause = selection()
     except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-        return ["### Escape report", f"unavailable: the change's selection failed ({exc})"]
+        selected, cause = affected_tests.ALL, str(exc)
+    if cause:
+        return ["### Escape report", f"unavailable: the change's selection is unknown ({cause})"]
+    return escape_lines(failed, selected)
 
 
 def _write_run_report(lines: list[str]) -> None:

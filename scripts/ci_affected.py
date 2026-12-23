@@ -17,6 +17,7 @@ PLAN_FILE = "plan.json"
 REPORTS = "backend-reports"
 SHARD_JOB = "affected-shard"
 PLAN_JOB = "affected-plan"
+DEPENDENCY_RECORD = "dependency record"
 FIXTURE_RECORD = "fixture record"
 
 
@@ -24,7 +25,7 @@ def _fetch_records(repo: Path, within: str | None = None) -> list[str]:
     """Install master's records for this tree; name each one that could not be fetched."""
     missing = []
     if testmon_record.fetch(repo, within=within) is None:
-        missing.append("dependency record")
+        missing.append(DEPENDENCY_RECORD)
     if testmon_record.fetch_fixtures(repo, within=within) is None:
         missing.append(FIXTURE_RECORD)
     return missing
@@ -97,11 +98,15 @@ def _all_cause(paths: list[str]) -> str:
 def selection_before(
     repo: Path, paths: list[str], base: str,
 ) -> tuple[list[str] | str, str | None]:
-    """What a pull request with this diff would select from the records `base` had, and why ALL."""
-    return _select(repo, paths, Sources(
+    """What a pull request with this diff would select from the records `base` had.
+
+    The second value says why the answer is a fallback to ALL, when it is one.
+    """
+    selection, cause = _select(repo, paths, Sources(
         fetch_records=functools.partial(_fetch_records, within=base),
         fetch_earlier=functools.partial(_fetch_earlier, within=base),
     ))
+    return selection, None if any(map(affected_tests._stays_all, paths)) else cause
 
 
 def _select(repo: Path, paths: list[str], sources: Sources) -> tuple[list[str] | str, str | None]:
@@ -109,7 +114,8 @@ def _select(repo: Path, paths: list[str], sources: Sources) -> tuple[list[str] |
     needing = [path for path in paths if affected_tests.needs_record(path)]
     if missing and needing:
         return affected_tests.ALL, f"{' and '.join(missing)} unavailable for {needing[0]}"
-    if FIXTURE_RECORD in missing:
+    if DEPENDENCY_RECORD in missing and FIXTURE_RECORD in missing:
+        # One run publishes both, so one missing alone is a failed download, not a new key.
         # Nothing here changes code a test runs, and what a test opens outlives a package bump.
         sources.fetch_earlier(repo)
     try:

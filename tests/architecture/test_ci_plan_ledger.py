@@ -591,15 +591,16 @@ def test_escape_report_marks_only_failures_the_selection_skipped():
     assert "`tests/unit/test_b.py::test_two` — selected" in report
     assert "`tests/architecture/test_meta.py::test_three` — selected" in report
     # positive control: a selected-all run escapes nothing
-    all_lines = "\n".join(ci_plan.escape_lines(failed, "ALL", "no record"))
+    all_lines = "\n".join(ci_plan.escape_lines(failed, "ALL"))
     assert "escapes (red, not selected): 0" in all_lines
-    assert "the change counts as selecting every test: no record" in all_lines
 
 
 @pytest.mark.parametrize(("event", "selected", "line"), [
     ("push", ["tests/other.py"], f"- `{NODE}` — ESCAPED"),
     ("push", [FILE], f"- `{NODE}` — selected"),
-    ("push", RuntimeError("no such commit"), "unavailable: the change's selection failed"),
+    ("push", RuntimeError("no such commit"),
+     "unavailable: the change's selection is unknown (no such commit)"),
+    ("push", "ALL", "unavailable: the change's selection is unknown (no record)"),
     ("schedule", ["tests/other.py"], None),
 ])
 def test_a_red_push_run_reports_whether_its_change_selected_each_failure(
@@ -614,7 +615,7 @@ def test_a_red_push_run_reports_whether_its_change_selected_each_failure(
     def reached(repo):
         if isinstance(selected, Exception):
             raise selected
-        return selected, None
+        return selected, "no record" if selected == "ALL" else None
 
     monkeypatch.setattr(ci_plan, "_change_reached", reached)
     assert ci_plan.main() == 1
