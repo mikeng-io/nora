@@ -62,7 +62,7 @@ class ManagementOperation:
     subject: str | None
     outcome: OperationOutcome
     reason: ManagementRejection | None = None
-    #: After an allow was taken back: which of the asked actions still stand; None is not told.
+    #: Which of the asked actions still stand, told once: None when no allow was taken back.
     still: tuple[str, ...] | None = None
     #: What stands for the subject on the resource now, as `statements` names it.
     revision: str | None = None

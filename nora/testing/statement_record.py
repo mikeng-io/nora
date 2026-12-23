@@ -76,7 +76,8 @@ class FakeStatementRecord:
         for statement in before ^ self.statements:
             changed.setdefault(statement.resource, set()).add(statement.action)
         self.told += [statement_change(place, actions) for place, actions in changed.items()]
-        for subject in narrow:
+        for subject in {statement.subject for statement in before ^ self.statements}.intersection(
+                narrow):
             self.blocks.setdefault(subject, operation_id)
         return complete()
 

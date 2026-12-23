@@ -115,10 +115,11 @@ one's exact name and shape.
   statement of theirs there that the same rule shows: a page counts holders and never
   cuts one.
 - *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
-  *retract* takes back what somebody wrote of it, a management action included. After an
+  *retract* takes back what somebody wrote of it, a management action included. Once an
   allow was taken back, the answer names each asked action that something still allows, and
-  not what or where. The [notice](conventions.md#live-changes) of a changed statement goes only
-  to those who may read such a statement there, when it is written and when it is in force.
+  not what or where; a record read back does not. The [notice](conventions.md#live-changes) of
+  a changed statement goes only to those who may read such a statement there, when it is
+  written and when it is in force.
 
 ## Telling Nora something
 

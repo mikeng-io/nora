@@ -23,6 +23,7 @@ from nora.domain.access_contract import (
     ResourceAddress,
     ResourceKind,
     SourceKind,
+    Statement,
     Subject,
 )
 from nora.domain.api import Caller, CallerKind
@@ -35,6 +36,7 @@ from nora.domain.managed import (
     Verdict,
     complete,
     room_scope_id,
+    split_room_scope_id,
     unavailable,
 )
 from nora.domain.managed_ports import (
@@ -45,7 +47,14 @@ from nora.domain.managed_ports import (
 )
 from nora.domain.management import OperationError, Scope, ScopeKind
 from nora.domain.observations import object_handle
-from nora.domain.resource_registry import Conversation, PolicyRegistry
+from nora.domain.resource_registry import (
+    Conversation,
+    PolicyRegistry,
+    room_address,
+    space_address,
+    unit_address,
+    workspace_address,
+)
 from nora.domain.rollup import room_key
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.domain.statement_record import StatementRecord
@@ -143,12 +152,12 @@ class ShownStatement:
 NOTHING_STANDS = "nothing"
 
 
-def revision_of(rows: Iterable[HeldStatement]) -> str:
-    """Names what `rows` say, one subject's readable statements on one resource: a change to any
+def revision_of(statements: Iterable[Statement]) -> str:
+    """Names what `statements` say, one subject's readable ones on one resource: a change to any
     action, effect or kind of source there is another revision."""
     lines = sorted({
-        f"{row.statement.action.value}|{row.statement.effect.value}|"
-        f"{row.statement.source.kind.value}" for row in rows
+        f"{item.action.value}|{item.effect.value}|{item.source.kind.value}"
+        for item in statements
     })
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:32] if lines else NOTHING_STANDS
 
@@ -177,6 +186,17 @@ def scope_of(address: ResourceAddress) -> Scope | None:
         return Scope(ScopeKind.ROOM, room_scope_id(platform, rest))
     except (ValueError, ManagedError):
         return None
+
+
+def id_named(scope: Scope) -> str:
+    """The id of the resource `scope_of` made `scope` from, also once it is gone."""
+    if scope.kind is ScopeKind.WORKSPACE:
+        return resource_id(workspace_address(scope.id))
+    if scope.kind is ScopeKind.UNIT:
+        return resource_id(unit_address(scope.id))
+    named = split_room_scope_id(scope.id)
+    return resource_id(
+        space_address(*named) if scope.kind is ScopeKind.SPACE else room_address(*named))
 
 
 def _settings(entry: Conversation | None) -> RoomSettings | None:
@@ -416,12 +436,12 @@ def shown_on(
     holder with all of its sources."""
     readable = readable_actions(asked, reach)
     grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
-    own: dict[Subject, list[HeldStatement]] = {}
+    own: dict[Subject, list[Statement]] = {}
     for row in rows:
         statement = row.statement
         if statement.resource == asked.address and statement.action in readable:
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
-            own.setdefault(row.holder, []).append(row)
+            own.setdefault(row.holder, []).append(statement)
     revisions = {holder: revision_of(held) for holder, held in own.items()}
     shown = []
     for (holder, action, effect), held in grouped.items():

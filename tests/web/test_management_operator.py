@@ -158,8 +158,11 @@ async def test_privileged_request_revalidates_live_session_and_authority(
     elif failure == "identity-disabled":
         await services.registry.set_state(external_id="generated-operator", active=False)
     else:
+        elsewhere = await services.topology.address_of(OTHER)
+        operator = Identity("generated-operator")
         await services.statements.change(
-            narrow=(Identity("generated-operator"),), operation_id="generated-revocation")
+            add=(Statement(operator, Action.SPEAK, elsewhere, Effect.DENY, authored()),),
+            narrow=(operator,), operation_id="generated-revocation")
     assert (await send(surface)).status == expected
     assert not any(
         st.subject == Identity("generated-member")

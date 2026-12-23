@@ -54,6 +54,28 @@ from nora.people.domain.statement_record import StatementRecord
 StepEffect = Callable[[], Awaitable[Outcome]]
 StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
 
+#: The source of a place on a room's member list that an authored grant gave: by hand, or by
+#: the import of an installation's files.
+MEMBER_BY_HAND = "authored"
+
+#: The management action a scoped operation requires of an OPERATOR actor,
+#: revalidated live at commitment against the target scope.
+_REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
+    {
+        "grant_access": Action.MANAGE_GRANTS,
+        "revoke_access": Action.MANAGE_GRANTS,
+        "delegate": Action.DELEGATE,
+        "revoke_delegation": Action.DELEGATE,
+        "register_account": Action.MANAGE_MEMBERS,
+        "update_profile": Action.MANAGE_MEMBERS,
+    }
+)
+
+#: The kinds `AuthorityService` owns — reconcile routes on this.
+_AUTHORITY_KINDS = frozenset(
+    {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
+)
+
 
 async def _publication_refusal(
     store: BindingStore, *, people: Iterable[str | None], payload: object,
@@ -174,6 +196,12 @@ async def _record(
     return record if outcome.status is OutcomeStatus.COMPLETE else outcome
 
 
+def _steps_for(op: Operation) -> tuple[str, ...]:
+    if op.kind in ("delegate", "revoke_delegation"):
+        return ("record", "publish")
+    return ("record", "binding", "publish")
+
+
 async def _step_done(store: BindingStore, record: OperationRecord, step: str) -> None:
     steps = dict(record.steps)
     steps[step] = "done"
@@ -196,6 +224,11 @@ async def _finish(
 
 def _pending(record: OperationRecord, step: str) -> bool:
     return record.steps.get(step) != "done"
+
+
+def _unrecorded(record: OperationRecord) -> bool:
+    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
+    return any(_pending(record, step) for step in record.steps if step != "publish")
 
 
 async def _fail(

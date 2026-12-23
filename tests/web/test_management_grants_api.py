@@ -11,6 +11,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,23 +29,37 @@ from nora.domain.access_contract import (
     authored,
     derived_from,
 )
-from nora.domain.api import Caller, CallerKind
+from nora.domain.api import Caller, CallerKind, OperationAnswer
 from nora.domain.authentication import SessionProof
 from nora.domain.changes import decode_change, encode_change
-from nora.domain.managed import AccessQuestion, Outcome, PersonLifecycle, Verdict, unavailable
+from nora.domain.managed import (
+    AccessQuestion,
+    OperationJournalState,
+    OperationRecord,
+    Outcome,
+    PersonLifecycle,
+    Verdict,
+    unavailable,
+)
 from nora.people import GrantOperations, ManagingChangeAudience, named_viewable_rooms
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
 from nora.people.app.management_reach import scope_of
+from nora.people.app.session_operations import ManagementOperation
+from nora.policy import load_policy
 from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
+from nora.testing.statement_record import FakeStatementRecord
 from tests.web.test_management_reach_api import (
     ADMINS,
+    CHANNEL,
     FAMILY,
+    GUILD,
     HALL,
     HOME,
     NORTH,
     ROSTER,
+    SIDE,
     SOUTH,
     SPACE,
     UNKNOWN,
@@ -56,6 +71,7 @@ from tests.web.test_management_reach_api import (
     _h,
     _seeded,
     ids_of,
+    policy_text,
 )
 
 OPERATIONS = "/v1/management/operations"
@@ -93,6 +109,18 @@ class _Grants(_CountingGrants):
         await self.let_through.wait()
         return (unavailable("store-down") if self.writes_down
                 else await super().rebuild(registry, statements))
+
+
+class _Record(FakeStatementRecord):
+    """Nora's record, whose next changes can be lost once they are journaled."""
+
+    lose = 0
+
+    async def change(self, **changed: Any) -> Outcome:
+        if self.lose:
+            self.lose -= 1
+            raise RuntimeError("statement timeout")
+        return await super().change(**changed)
 
 
 @dataclass
@@ -138,6 +166,17 @@ class Desk:
         result, = await self.world.authority.check_many((AccessQuestion(scope, person, action),))
         return result.verdict
 
+    def loses(self, changes: int) -> None:
+        assert isinstance(self.world.statements, _Record)
+        self.world.statements.lose = changes
+
+    async def submit(
+        self, person: str, asked: StatementAsked,
+    ) -> OperationAnswer[ManagementOperation]:
+        """What the operation itself answers, past the door."""
+        return await self.grants.submit(
+            Caller(CallerKind.PERSON, person_id=person, session_id=f"sess-{person}"), asked)
+
     def stands(self, person: str, action: Action, place: ResourceAddress,
                effect: Effect = Effect.ALLOW) -> bool:
         return Statement(Identity(person), action, place, effect, authored()) \
@@ -161,7 +200,7 @@ def _proved(world: World, person: str, *, second_factor: bool = True) -> None:
 
 @pytest.fixture
 async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
-    world = await _seeded(tmp_path, bindings=_Gate(), grants=_Grants())
+    world = await _seeded(tmp_path, bindings=_Gate(), grants=_Grants(), statements=_Record())
     await world.person("second", "Second")
     for person in (*ADMINS, "members", "second"):
         _proved(world, person)
@@ -169,7 +208,7 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
         world.bindings, world.statements, world.grants, world.topology,
         FakeIdentityRegistry(), FakeLinkRequests())
     world.authority = services.authority
-    grants = GrantOperations(services=services, reads=world.reads, sessions=world.sessions)
+    grants = GrantOperations(services=services, sessions=world.sessions)
     door = build_public_door(
         routes=public_routes(
             bindings=world.bindings, sessions=world.sessions, topology=world.topology,
@@ -236,6 +275,32 @@ async def test_taking_back_what_a_member_list_holds_says_it_still_stands_and_not
     shut = await desk.ask("roomadmin", "grant", "deny", "bob", "view speak", HALL)
     assert _said(shut) == ("complete", None) and shut["payload"]["still"] is None
     assert await desk.may("bob", Action.VIEW, HALL) is Verdict.DENIED
+
+
+async def test_still_is_told_once_and_only_of_an_allow_that_was_taken_back(desk: Desk) -> None:
+    # Speak never stood for bob himself, though anyone may: nothing was taken back.
+    body = await desk.ask("roomadmin", "retract", "allow", "bob", "speak", HALL)
+    assert _said(body) == ("complete", None) and body["payload"]["still"] is None
+    # What a member list holds is named for somebody suspended too: it is theirs again after.
+    await desk.world.bindings.set_lifecycle(
+        person_id="bob", lifecycle=PersonLifecycle.SUSPENDED)
+    op = str(uuid4())
+    body = await desk.ask("roomadmin", "retract", "allow", "bob", "view speak", HALL, op=op)
+    assert _said(body) == ("complete", None) and body["payload"]["still"] == ["speak", "view"]
+    read = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("roomadmin"))
+    assert (await read.json())["payload"] == {**body["payload"], "still": None, "revision": None}
+
+
+async def test_closing_what_was_never_open_to_anyone_blocks_nobody(desk: Desk) -> None:
+    grants = desk.world.grants
+    assert isinstance(grants, _Grants)
+    grants.writes_down = True  # so a block, once written, would stay
+    for person, kind, effect, subject, action in (
+            ("unitadmin", "retract", "allow", "anyone", "view"),
+            ("unitadmin", "retract", "allow", "bob", "speak")):
+        await desk.ask(person, kind, effect, subject, action, NORTH)
+    assert await desk.world.statements.blocked_subjects() == frozenset()
+    assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.ALLOWED
 
 
 async def test_a_place_is_opened_to_anyone_and_closed_again_and_never_denied_them(
@@ -401,6 +466,61 @@ async def test_a_management_action_goes_only_to_somebody_who_can_prove_themselve
             "complete", None)
 
 
+async def test_lifting_a_deny_of_a_management_action_asks_the_same_of_its_subject(
+    desk: Desk,
+) -> None:
+    await desk.world.add(
+        _allow("carol", Action.MANAGE_MEMBERS, HOME),
+        Statement(Identity("carol"), Action.MANAGE_MEMBERS, FAMILY, Effect.DENY, authored()))
+    lift = functools.partial(
+        desk.ask, "unitdelegate", "retract", "deny", "carol", "manage_members", FAMILY)
+    assert _said(await lift()) == ("rejected", "subject_without_second_factor")
+    assert await desk.may("carol", Action.MANAGE_MEMBERS, FAMILY) is Verdict.DENIED
+    desk.world.sessions.second_factors.add("carol")
+    assert _said(await lift()) == ("complete", None)
+    assert await desk.may("carol", Action.MANAGE_MEMBERS, FAMILY) is Verdict.ALLOWED
+
+
+async def test_nothing_is_done_for_a_session_that_has_ended(desk: Desk) -> None:
+    asked = StatementAsked(
+        uuid4(), "grant", Effect.ALLOW, Identity("bob"), frozenset({Action.VIEW}),
+        desk.rid[SOUTH], NOTHING)
+    journaled = len(desk.world.bindings.operations)
+    desk.world.sessions.end("sess-unitadmin")  # after the door let the request in
+    assert (await desk.submit("unitadmin", asked)).outcome.value == "unavailable"
+    assert len(desk.world.bindings.operations) == journaled
+    _proved(desk.world, "unitadmin")
+    token = "token-unitadmin"  # noqa: S105 — synthetic test fixture
+    desk.world.sessions.by_token[token] = replace(
+        desk.world.sessions.by_token[token], active=True)
+    assert (await desk.submit("unitadmin", asked)).outcome.value == "complete"
+
+
+async def test_nothing_is_changed_on_a_place_that_is_gone_and_what_was_done_there_reads_the_same(
+    desk: Desk,
+) -> None:
+    given = functools.partial(
+        desk.ask, "spaceadmin", "grant", "allow", "bob", "view", SIDE, op=str(uuid4()),
+        revision=NOTHING)
+    first = await given()
+    assert _said(first) == ("complete", None)
+    desk.world.directory.channels[GUILD] = {CHANNEL: "hall"}  # reached still, as retired
+    assert _said(await desk.ask("spaceadmin", "retract", "allow", "bob", "view", SIDE,
+                                revision=first["payload"]["revision"])) == (
+        "denied", "not_allowed")
+    assert desk.stands("bob", Action.VIEW, SIDE)
+    # Gone from the registry altogether, and the caller's second factor with it.
+    path = desk.world.tmp / "without-the-space.toml"
+    path.write_text(policy_text(other_unit=False, second_space=False).replace(
+        f'guild = "{GUILD}"', 'guild = "900000000000000009"'))
+    desk.world.topology._policy = load_policy(path)
+    gone = scope_of(SIDE)
+    assert gone is not None and await desk.world.topology.address_of(gone) is None
+    for _ in range(2):
+        assert (await given())["payload"] == {**first["payload"], "revision": None}
+        desk.world.sessions.second_factors.discard("spaceadmin")
+
+
 async def test_a_change_needs_fresh_proof(desk: Desk) -> None:
     body = {"id": str(uuid4()), "kind": "grant", "effect": "allow", "subject": "bob",
             "actions": ["speak"], "resource": desk.rid[NORTH], "revision": NOTHING}
@@ -431,10 +551,9 @@ async def test_somebody_without_a_second_factor_is_told_so_before_a_proof_is_ask
     assert _said(refused) == ("denied", "no_second_factor")
     assert refused["payload"]["id"] == op and refused["payload"]["recorded_at"] is None
     # And when it is taken off just after the door had asked.
-    late = await desk.grants.submit(
-        Caller(CallerKind.PERSON, person_id="unitadmin", session_id="sess-unitadmin"),
-        StatementAsked(UUID(op), "grant", Effect.ALLOW, Identity("bob"),
-                       frozenset({Action.SPEAK}), desk.rid[NORTH], NOTHING))
+    late = await desk.submit("unitadmin", StatementAsked(
+        UUID(op), "grant", Effect.ALLOW, Identity("bob"), frozenset({Action.SPEAK}),
+        desk.rid[NORTH], NOTHING))
     assert late.payload is not None and late.payload.reason == "no_second_factor"
     assert len(desk.world.bindings.operations) == journaled
     _proved(desk.world, "unitadmin")  # the same id, once there is a proof to give
@@ -477,6 +596,24 @@ async def test_the_last_who_may_delegate_in_a_unit_cannot_be_taken_away(desk: De
     assert await desk.may("wsadmin", Action.DELEGATE, WORK) is Verdict.DENIED
 
 
+async def test_an_unfinished_removal_is_done_before_anybody_counts_who_is_left(
+    desk: Desk,
+) -> None:
+    await desk.world.add(_allow("second", Action.DELEGATE, HOME))
+    desk.loses(1)
+    assert _said(await desk.ask("second", "retract", "allow", "wsadmin", "delegate", HOME)) == (
+        "incomplete", None)
+    assert desk.stands("wsadmin", Action.DELEGATE, HOME)
+    leave = functools.partial(desk.ask, "second", "retract", "allow", "second", "delegate", HOME,
+                              confirmed=True)
+    desk.loses(9)  # who will be left cannot be told while the first is not recorded
+    assert _said(await leave()) == ("unavailable", None)
+    desk.loses(0)
+    assert _said(await leave()) == ("rejected", "last_administrator")
+    assert not desk.stands("wsadmin", Action.DELEGATE, HOME)
+    assert await desk.may("second", Action.DELEGATE, WORK) is Verdict.ALLOWED
+
+
 async def test_giving_up_ones_own_last_management_action_is_said_twice(desk: Desk) -> None:
     async def leave(person: str, action: str, place: ResourceAddress, **more: Any) -> Any:
         return _said(await desk.ask(person, "retract", "allow", person, action, place, **more))
@@ -488,6 +625,14 @@ async def test_giving_up_ones_own_last_management_action_is_said_twice(desk: Des
     assert await desk.may("unitdelegate", Action.DELEGATE, FAMILY) is Verdict.DENIED
     # One of several is no last one.
     assert await leave("wsadmin", "manage_members", HOME) == ("complete", None)
+
+
+async def test_who_gave_up_what_let_them_read_a_statement_gets_no_revision_of_it(
+    desk: Desk,
+) -> None:
+    body = await desk.ask("unitdelegate", "retract", "allow", "unitdelegate", "delegate", FAMILY,
+                          confirmed=True)
+    assert _said(body) == ("complete", None) and body["payload"]["revision"] is None
 
 
 # --- several at once, and again -----------------------------------------------
@@ -507,6 +652,37 @@ async def test_two_administrators_at_once_do_not_overwrite_each_other_unseen(des
             is not desk.stands("bob", Action.SPEAK, NORTH, Effect.DENY))
 
 
+async def test_an_unfinished_removal_is_not_undone_by_somebody_who_never_saw_it(
+    desk: Desk,
+) -> None:
+    seen, op = await desk.revision("unitadmin", "bob", NORTH), str(uuid4())
+    desk.loses(1)
+    assert _said(await desk.ask("unitadmin", "retract", "allow", "bob", "view", NORTH, op=op)) == (
+        "incomplete", None)
+    again = functools.partial(
+        desk.ask, "wsadmin", "grant", "allow", "bob", "view", NORTH, revision=seen)
+    assert _said(await again()) == ("rejected", "stale_revision")
+    read = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
+    assert (await read.json())["payload"]["outcome"] == "complete"
+    assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.DENIED
+
+
+async def test_a_roster_that_can_no_longer_be_recorded_holds_up_nobodys_change(
+    desk: Desk,
+) -> None:
+    await desk.world.bindings.record_operation(OperationRecord(
+        "op-roster", "sync_membership", OperationJournalState.PENDING,
+        MappingProxyType({"record": "pending", "binding": "pending", "publish": "pending"}),
+        snapshot=MappingProxyType({
+            "kind": "sync_membership", "target_scope": {"kind": "room", "id": NORTH.key},
+            "members": [], "complete": True, "collection": "", "observed_ms": 1,
+            "service": "bridge", "sync_source": ROSTER})))
+    assert _said(await desk.ask("unitadmin", "grant", "allow", "bob", "speak", NORTH)) == (
+        "complete", None)
+    left, = await desk.world.bindings.incomplete_operations()
+    assert left.operation_id == "op-roster"
+
+
 async def test_a_revision_tells_nothing_of_statements_the_reader_may_not_read(
     desk: Desk,
 ) -> None:
@@ -515,6 +691,13 @@ async def test_a_revision_tells_nothing_of_statements_the_reader_may_not_read(
     await desk.world.add(_allow("carol", Action.MANAGE_MEMBERS, FAMILY))
     assert await desk.revision("unitadmin", "carol", FAMILY) == seen
     assert await desk.revision("wsadmin", "carol", FAMILY) != whole
+    # Nor does the operation itself tell of it, by refusing or by what it answers.
+    stale = await desk.ask(
+        "unitadmin", "grant", "allow", "carol", "view", FAMILY, revision="unseen")
+    assert _said(stale) == ("rejected", "stale_revision") and stale["payload"]["revision"] == seen
+    given = await desk.ask("unitadmin", "grant", "allow", "carol", "view", FAMILY, revision=seen)
+    assert _said(given) == ("complete", None)
+    assert given["payload"]["revision"] == await desk.revision("unitadmin", "carol", FAMILY)
     # A page that shows some actions only names the revision of all that may be read.
     page = await _getter(desk.client)(
         f"/v1/management/subjects?within={desk.rid[FAMILY]}&action=manage_members&person=carol",
@@ -612,9 +795,9 @@ async def test_what_cannot_be_checked_is_unavailable_and_what_may_have_begun_unc
     journaled = len(gate.operations)
     grants.down = True
     assert _said(await ask()) == ("unavailable", None)
-    grants.down, desk.world.reads.down = False, True
+    grants.down, desk.world.statements.down = False, True
     assert _said(await ask()) == ("unavailable", None)
-    desk.world.reads.down, gate.journal_down = False, True
+    desk.world.statements.down, gate.journal_down = False, True
     with caplog.at_level(logging.INFO):
         assert _said(await ask()) == ("uncertain", None)
     assert "journal down" not in caplog.text and "bob" not in caplog.text

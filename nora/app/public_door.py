@@ -389,8 +389,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition,
-        grants=GrantOperations(
-            services=managed, reads=parts.statement_reads, sessions=parts.sessions),
+        grants=GrantOperations(services=managed, sessions=parts.sessions),
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

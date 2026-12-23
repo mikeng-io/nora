@@ -446,7 +446,9 @@ async def test_the_scoped_profile_service_honors_a_pending_authority_revocation(
     store = services.bindings
     await _person(services)
     await _operator(services)
+    elsewhere = await services.topology.address_of(SIBLING)
     await services.statements.change(
+        add=(Statement(Identity(OPERATOR), Action.SPEAK, elsewhere, Effect.DENY, authored()),),
         narrow=(Identity(OPERATOR),), operation_id="generated-revoke-op")
     result = await services.scoped_profile.apply(_operation())
     assert result.status is OutcomeStatus.UNAVAILABLE

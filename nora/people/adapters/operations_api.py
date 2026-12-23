@@ -103,11 +103,11 @@ class ManagementOperationItem(BaseModel):
     reason: ManagementRejection | None = None
     #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
     recorded_at: datetime | None = None
-    #: Only after an allow was taken back: the asked actions something allows even so, not what
-    #: or where; null when that could not be told.
+    #: Once an allow was taken back: the asked actions something allows even so, not what or
+    #: where. Null when none was, before it is in force, and in a record read back.
     still: list[_ActionName] | None = None
     #: What stands for the subject there now, for the next change. Null in a record read back,
-    #: and when it could not be told or is not the caller's to read.
+    #: before it is in force, and after changing what the caller manages themselves.
     revision: str | None = None
 
 

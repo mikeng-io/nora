@@ -27,8 +27,9 @@ class StatementRecord(Protocol):
         narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
-        """Apply `release`, `add` and narrowing blocks for `narrow` in one transaction, telling
-        whoever may read what really changed. Repeating the same change is harmless."""
+        """Apply `release` and `add` in one transaction, telling whoever may read what really
+        changed, and block each subject of `narrow` of whom something did: a change that finds
+        nothing to change blocks nobody. Repeating the same change is harmless."""
         ...
 
     async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
