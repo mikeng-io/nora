@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.changes import media_lost
 from nora.domain.live import LiveSet
 from nora.domain.rollup import SocialFact, SocialInput
 from nora.domain.social_stream import (
@@ -31,6 +32,7 @@ from nora.domain.social_stream import (
     cursor_is_bad,
 )
 from nora.infra.sql.blob_refs import held_elsewhere
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_revocations import graph_visible, visible_media
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import (
@@ -769,6 +771,7 @@ class SqlSocialStreamStore(SocialItemWrites):
         naming them recorded before `deleted_at` (`now`, read before the
         deletion), never for one recorded after."""
         async with self._engine.begin() as conn:
+            await tell_media(conn, media_lost, holds_any(text_array([sha256])))
             await conn.execute(sa.insert(BLOB_TOMBSTONE).values(
                 sha256=sha256, kind="story_frame", reason=reason, deleted_at=deleted_at,
             ))

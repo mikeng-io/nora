@@ -11,10 +11,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import media_changed, media_lost
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import (
-    HIDING_STATES,
     PLACE_STATE,
     BackfillEnd,
     ItemState,
@@ -27,8 +27,10 @@ from nora.domain.social_stream import (
 )
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.gallery_notices import tell_media
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.held_media import social_item_hidden
 from nora.infra.sql.item_registration import DEFAULT_EMISSION_POLICY, SqlItemRegistration
 from nora.infra.sql.schema import (
     SOCIAL_ITEM,
@@ -70,17 +72,8 @@ def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
     )
 
 
-def social_item_hidden(
-    network: Any, item_id: Any, *, at: datetime | None = None,
-) -> sa.ColumnElement[bool]:
-    """A source removal applies across the copies of one logical post."""
-    st = SOCIAL_ITEM_STATE.c
-    where: list[Any] = [
-        st.network == network, st.item_id == item_id, st.source_state.in_(HIDING_STATES),
-    ]
-    if at is not None:
-        where.append(sa.func.coalesce(st.occurred_at, st.recorded_at) <= at)
-    return sa.exists().where(*where)
+def _the_item(network: str, item_id: str) -> tuple[sa.ColumnElement[bool], ...]:
+    return SOCIAL_ITEM.c.network == network, SOCIAL_ITEM.c.item_id == item_id
 
 
 class SocialItemWrites:
@@ -121,13 +114,19 @@ class SocialItemWrites:
             if (reg := self._registration) is None:
                 wrote = bool((await conn.execute(stmt)).rowcount)
             else:
+                added: list[str] = []
                 for unit in await reg.scope.person_units(person) or (None,):
                     inserted = await reg.insert_once(
                         conn, SOCIAL_ITEM, stmt, unit=unit, identities=(person,),
                         occurred_at=item.taken_at, cues=graph_item_cues(item.caption),
                         platform=item.network, event_kind=item.kind,
                     )
-                    wrote |= inserted is not None
+                    if inserted is not None:
+                        wrote = True
+                        added += filter(None, (unit,))
+                await tell_media(
+                    conn, media_changed, *_the_item(item.network, item.item_id),
+                    SOCIAL_ITEM.c.unit.in_(added))
         return wrote
 
     async def record_poll(
@@ -203,6 +202,7 @@ class SocialItemWrites:
     ) -> None:
         """Append that an item is gone or hidden."""
         async with self._engine.begin() as conn:
+            await tell_media(conn, media_lost, *_the_item(network, item_id))
             await self._append_item_state(
                 conn, network, item_id, {"source_state": state, "reason": reason},
             )
@@ -239,6 +239,8 @@ class SocialItemWrites:
                 network=network, item_id=item_id, person=person, units=list(units),
                 origin=origin, outcome=outcome, calls=calls, at=at, reason=reason, faces=faces,
             ).returning(p.recorded_at))).scalar_one()
+            if outcome == "ok":
+                await tell_media(conn, media_changed, *_the_item(network, item_id))
             if first_read:
                 await self._raise_reading(conn, network, item_id, landed)
 

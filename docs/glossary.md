@@ -327,6 +327,7 @@
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | instructions for getting one kind of thing done, whose name and when-to-load line are always shown and whose body loads on a call, never from a message |  | [design/agent/skills.md](design/agent/skills.md) |
 | skill catalogue | the skills one pass may load: the authored skills admitted to its occasion and the learned skills of its unit that scope allows |  | [design/agent/skills.md](design/agent/skills.md) |
+| small copy | a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be |  | [design/media/custody.md](design/media/custody.md) |
 | social action adapter | a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |

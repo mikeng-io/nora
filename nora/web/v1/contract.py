@@ -322,8 +322,9 @@ def _add_contract_query_paths(
         body_schema: dict[str, Any] = (
             body_refs[0] if len(body_refs) == 1 else {"oneOf": body_refs}
         )
+        # An empty page fits every collection's shape, so no answer fits exactly one.
         resp_schema: dict[str, Any] = (
-            resp_refs[0] if len(resp_refs) == 1 else {"oneOf": resp_refs}
+            resp_refs[0] if len(resp_refs) == 1 else {"anyOf": resp_refs}
         )
         paths[f"/v1/{contract.value}/queries"] = {
             "post": {

@@ -17,7 +17,7 @@ from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
-from nora.app.persons_cli import RecognitionCliError, add_persons_subcommand, turn_on_again
+from nora.app.persons_cli import RecognitionCliError, add_persons_subcommand, turn_on_for
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
 from nora.app.service_credentials import add_auth_subcommand
@@ -631,7 +631,7 @@ async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
 async def cmd_recognise(args: argparse.Namespace) -> int:
     cfg = _config(args)
     try:
-        print(await turn_on_again(cfg, _database_url(cfg), _persons(cfg), args.person_id))
+        print(await turn_on_for(cfg, _database_url(cfg), _persons(cfg), args.person_id))
     except RecognitionCliError as exc:
         raise CliError(str(exc)) from exc
     return 0

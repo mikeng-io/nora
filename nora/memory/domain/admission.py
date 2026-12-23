@@ -47,7 +47,7 @@ from nora.memory.domain.review_admission import (
     claim_evidence_refusal,
     review_operation,
 )
-from nora.memory.domain.sightings import SightingRefusal, misplaced_sighting
+from nora.memory.domain.sightings import SightingRefusal, is_sighting, misplaced_sighting
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -313,10 +313,10 @@ class _Admission:
         if sourced_row:
             if not sources:
                 raise _RefusalError("missing_evidence", "citations")
-            self._reasoning(data.basis, data.reasoning, data.confidence, grounding)
-        if isinstance(data, CreateIntention) and base and base.trigger != data.trigger and (
-            not evidence
-        ):
+            self._reasoning(
+                data.basis, data.reasoning, data.confidence, grounding, said=is_sighting(data))
+        if (isinstance(data, CreateIntention) and base and base.trigger != data.trigger
+                and not evidence):
             raise _RefusalError("trigger_without_evidence", "citations")
         date_moves = 0
         if isinstance(data, CreateIntention) and base is not None:
@@ -469,7 +469,7 @@ class _Admission:
         basis: str,
         reasoning: str | None,
         confidence: str | None,
-        evidence: tuple[RowFacts, ...],
+        evidence: tuple[RowFacts, ...], *, said: bool = False,
     ) -> None:
         if (basis == "inferred" and reasoning not in get_args(graph.Reasoning)) or (
             basis != "inferred" and reasoning is not None
@@ -479,7 +479,7 @@ class _Admission:
             basis != "inferred" and confidence is not None
         ):
             raise _RefusalError("invalid_confidence", "confidence")
-        if reasoning == "told" and not any(
+        if reasoning == "told" and not said and not any(
             row.kind == "item"
             and row.source in _SPEECH_SOURCES
             and isinstance(row.author, IdentityAuthor)

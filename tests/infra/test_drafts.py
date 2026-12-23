@@ -311,7 +311,7 @@ async def test_somebody_elses_draft_and_a_missing_one_answer_the_same(world):
     draft, op = await world.propose(), str(uuid4())
 
     def _same(body: Any) -> Any:
-        return {**body, "when": None, "payload": body["payload"] and {
+        return {**body, "when": None, "trace": None, "payload": body["payload"] and {
             **body["payload"], "subject": None, "recorded_at": None}}
 
     theirs = _same(await world.approve(draft, BEN, op))

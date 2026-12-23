@@ -44,11 +44,14 @@ class FoundFace:
 @dataclass(frozen=True, slots=True)
 class FaceResult:
     """`fingerprint` names the matcher that answered; vectors with different fingerprints are
-    never compared. `truncated` says more faces were found than were measured."""
+    never compared. `width` and `height` are the oriented picture's, which the boxes are in.
+    `truncated` says more faces were found than were measured."""
 
     status: FaceStatus
     faces: tuple[FoundFace, ...] = ()
     fingerprint: str = ""
+    width: int = 0
+    height: int = 0
     truncated: bool = False
     reason: FaceUnavailable | None = None
 
@@ -56,6 +59,8 @@ class FaceResult:
         answered = self.status != "unavailable"
         if answered != bool(self.fingerprint) or answered == (self.reason is not None):
             raise ValueError("an answer names its matcher; only unavailable has a reason")
+        if answered != (self.width > 0 and self.height > 0):
+            raise ValueError("an answer says how large the picture is")
         if (self.status == "ok") != bool(self.faces):
             raise ValueError("ok carries faces and nothing else does")
 

@@ -3,7 +3,7 @@ person, and turning off together with erasing what was learned, in one transacti
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -11,21 +11,26 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema_recognition import PERSON_CONSENT
-from nora.people.domain.recognition import ChoiceState, LearnedErasure, RecognitionChoice
+from nora.people.domain.recognition import (
+    ChoiceState,
+    LearnedErasure,
+    RecognitionChoice,
+    answered,
+)
 
 _RECOGNITION = "recognition"
 _C = PERSON_CONSENT.c
 
 
 async def _set(conn: AsyncConnection, person_id: str, state: ChoiceState, set_by: str) -> None:
-    """Store `state` for `person_id`; one already in that state keeps when it was set."""
+    """Store `state` for `person_id`; the same said again by the same one keeps when it was set."""
     await conn.execute(
         pg_insert(PERSON_CONSENT)
         .values(person_id=person_id, consent=_RECOGNITION, state=state, set_by=set_by)
         .on_conflict_do_update(
             index_elements=["person_id", "consent"],
             set_={"state": state, "set_by": set_by, "set_at": sa.func.clock_timestamp()},
-            where=_C.state != state,
+            where=sa.or_(_C.state != state, _C.set_by != set_by),
         )
     )
 
@@ -40,19 +45,26 @@ class SqlRecognitionChoice:
     async def choices(self, person_ids: Sequence[str]) -> tuple[RecognitionChoice, ...]:
         """Every stored choice under any of `person_ids`; none means the person never chose."""
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(
-                sa.select(_C.person_id, _C.state, _C.set_by, _C.set_at)
-                .where(_C.consent == _RECOGNITION, _C.person_id.in_(list(person_ids)))
-                .order_by(_C.person_id)
-            )).all()
+            return await self._choices(conn, person_ids)
+
+    @staticmethod
+    async def _choices(
+        conn: AsyncConnection, person_ids: Collection[str],
+    ) -> tuple[RecognitionChoice, ...]:
+        rows = (await conn.execute(
+            sa.select(_C.person_id, _C.state, _C.set_by, _C.set_at)
+            .where(_C.consent == _RECOGNITION, _C.person_id.in_(sorted(person_ids)))
+            .order_by(_C.person_id)
+        )).all()
         return tuple(RecognitionChoice(r.person_id, r.state, r.set_by, r.set_at) for r in rows)
 
-    async def off_among(self, conn: AsyncConnection, person_ids: Sequence[str]) -> frozenset[str]:
-        """Which of `person_ids` are off, in one read on the caller's connection."""
-        rows = await conn.scalars(sa.select(_C.person_id).where(
-            _C.consent == _RECOGNITION, _C.state == "off", _C.person_id.in_(list(person_ids)),
-        ))
-        return frozenset(rows)
+    async def agreed(
+        self, conn: AsyncConnection, people: Collection[tuple[str, ...]],
+    ) -> frozenset[tuple[str, ...]]:
+        """Which of `people`, each given by all their ids, said yes to being recognised, in one
+        read on the caller's connection."""
+        choices = await self._choices(conn, {i for ids in people for i in ids})
+        return frozenset(ids for ids in people if answered(choices, ids) == "on")
 
     async def record_off(self, conn: AsyncConnection, person_id: str, *, set_by: str) -> None:
         """Record `person_id` off inside the caller's transaction, which already holds the lock."""

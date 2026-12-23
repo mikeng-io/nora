@@ -1,5 +1,5 @@
 """Leaving a unit erases what was learned of the person there, and linking an identity to one that
-is off erases what was learned of either: told by the managed store, inside the transaction that
+said no erases what was learned of either: told by the managed store, inside the transaction that
 ended the membership or made the link."""
 
 from __future__ import annotations
@@ -25,13 +25,13 @@ async def _family(conn: AsyncConnection, person_id: str) -> tuple[str, ...]:
 
 
 class _Choices(Protocol):
-    async def off_among(
-        self, conn: AsyncConnection, person_ids: Sequence[str],
-    ) -> Collection[str]: ...
+    async def agreed(
+        self, conn: AsyncConnection, people: Collection[tuple[str, ...]],
+    ) -> Collection[tuple[str, ...]]: ...
 
 
 class LinkErasure:
-    """A person gained a former id: when any of their ids is off, all of them are."""
+    """A person gained a former id: unless they still said yes, nothing stays learned of them."""
 
     def __init__(self, choices: _Choices, erasers: Sequence[LearnedErasure]) -> None:
         self._choices = choices
@@ -40,7 +40,7 @@ class LinkErasure:
     async def __call__(self, conn: AsyncConnection, person_id: str) -> None:
         ids = await _family(conn, person_id)
         await lock_people(conn, ids)
-        if await self._choices.off_among(conn, ids):
+        if not await self._choices.agreed(conn, (ids,)):
             for eraser in self._erasers:
                 await eraser.erase(conn, ids, unit=None)
 

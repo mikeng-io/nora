@@ -76,6 +76,7 @@ from nora.infra.sql.schema_documents import (
 )
 from nora.infra.sql.schema_drafts import DRAFTS as DRAFTS
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS as FILE_UPLOADS
+from nora.infra.sql.schema_gallery import SMALL_COPY as SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_LISTS as MUSIC_LISTS
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_DECISION as MANAGED_LINK_DECISION,
@@ -127,8 +128,10 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_otp import (
     UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
 )
+from nora.infra.sql.schema_recognition import FACE_OPERATION as FACE_OPERATION
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
+from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE

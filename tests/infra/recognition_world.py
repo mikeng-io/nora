@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
@@ -25,6 +26,7 @@ from nora.domain.social_stream import SocialItem
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_STIMULUS
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.ingest.comprehension import MediaComprehension
@@ -83,6 +85,31 @@ def policy_of(members: Mapping[str, Sequence[str]]) -> Policy:
     return Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
 
 
+async def refuse(references: SqlFaceReferences, person: str, sha256: str) -> None:
+    """*Not me*, at the store."""
+    ids = await references.identity_ids(person)
+    assert ids
+    async with references._engine.begin() as conn:
+        await lock_people(conn, ids)
+        await references.refuse(conn, ids, sha256)
+
+
+async def matched(references: SqlFaceReferences, unit: str) -> list[Any]:
+    """The unit's references that naming may compare a face with."""
+    held = await references.held(unit)
+    people = await references.standings(unit, {ref.person_id for ref in held})
+    return [ref for ref in held if people[ref.person_id].standing == "nameable"]
+
+
+async def remove(references: SqlFaceReferences, person: str, reference: UUID) -> Any:
+    """The person removes a reference, at the store."""
+    ids = await references.identity_ids(person)
+    assert ids
+    async with references._engine.begin() as conn:
+        await lock_people(conn, ids)
+        return await references.remove(conn, ids, reference)
+
+
 @dataclass
 class World:
     engine: AsyncEngine
@@ -110,6 +137,14 @@ class World:
         self.media_objects = SqlMediaObjectStore(self.engine, metrics=self.metrics)
         self.items = SqlHeldItems(self.engine, opted_out=frozenset())
         self.choices = SqlRecognitionChoice(self.engine)
+
+    @classmethod
+    async def agreed(cls, engine: AsyncEngine, *people: str) -> World:
+        """A world in which `people`, or else everybody, said yes to being recognised."""
+        world = cls(engine)
+        for person in people or sorted({p for who in MEMBERS.values() for p in who}):
+            await world.choices.turn_on((person,), set_by=person)
+        return world
 
     # -- what the areas are wired with ------------------------------------------------------
 
