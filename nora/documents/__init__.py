@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nora.documents import wire as wire
     from nora.documents.adapters.api import (
+        DocumentBlobRef as DocumentBlobRef,
+    )
+    from nora.documents.adapters.api import (
         documents_blob_route as documents_blob_route,
     )
     from nora.documents.adapters.api import (
@@ -35,13 +38,21 @@ if TYPE_CHECKING:
         encode_blob_key as encode_blob_key,
     )
     from nora.documents.app.media import (
+        RASTER_MEDIA_TYPES as RASTER_MEDIA_TYPES,
+    )
+    from nora.documents.app.media import (
         is_full_sha as is_full_sha,
     )
     from nora.documents.app.media import (
         load_document_picture as load_document_picture,
     )
+    from nora.documents.app.media import (
+        sniff_raster as sniff_raster,
+    )
 
-_API_EXPORTS = frozenset({"documents_route", "documents_operations_route", "documents_blob_route"})
+_API_EXPORTS = frozenset({
+    "DocumentBlobRef", "documents_route", "documents_operations_route", "documents_blob_route",
+})
 _CHANGES_EXPORTS = frozenset({
     "RestoreResult",
     "StateChangeResult",
@@ -49,9 +60,11 @@ _CHANGES_EXPORTS = frozenset({
     "restore_revision",
 })
 _MEDIA_EXPORTS = frozenset({
+    "RASTER_MEDIA_TYPES",
     "encode_blob_key",
     "is_full_sha",
     "load_document_picture",
+    "sniff_raster",
 })
 
 

@@ -1663,6 +1663,29 @@
     "title": "MessageAttachment",
     "type": "object"
    },
+   "MessageCard": {
+    "description": "The part of a line of hers a person can use, in the shape a document has: `{blocks, root}`\nwith a `Card` as its root, and the pictures it names. A record in it is an id alone: each is\nread by its own route, as its reader may see it then.",
+    "properties": {
+     "blobs": {
+      "items": {
+       "$ref": "#/components/schemas/DocumentBlobRef"
+      },
+      "title": "Blobs",
+      "type": "array"
+     },
+     "spec": {
+      "additionalProperties": true,
+      "title": "Spec",
+      "type": "object"
+     }
+    },
+    "required": [
+     "spec",
+     "blobs"
+    ],
+    "title": "MessageCard",
+    "type": "object"
+   },
    "MessageItem": {
     "description": "One line of the direct room that was read: the viewer's or Nora's.",
     "properties": {
@@ -1683,6 +1706,17 @@
       },
       "title": "Attachments",
       "type": "array"
+     },
+     "card": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageCard"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "id": {
       "title": "Id",

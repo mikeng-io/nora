@@ -21,12 +21,15 @@ from nora.computer import (
     is_export_blob_key,
 )
 from nora.conversation import (
+    CardPictureReads,
     DirectAccess,
     DirectChangeAudience,
     OwedTurns,
     PortalLines,
     TranscriptRows,
     bridge_event_operations_route,
+    card_pictures_blob_route,
+    is_card_key,
     message_operations_route,
     messages_route,
 )
@@ -586,16 +589,19 @@ def live_changes(
     return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
 
 
-def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `files` blob route for two owners, chosen by key shape; each checks access."""
+def _files_blobs(
+    documents: BlobRoute, *others: tuple[Callable[[str], bool], BlobRoute],
+) -> BlobRoute:
+    """One `files` blob route for its owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        owner = exports if is_export_blob_key(key) else documents
+        owner = next((route for is_its_key, route in others if is_its_key(key)), documents)
         return await owner.handler(caller, key)
 
+    routes = (documents, *(route for _, route in others))
     return replace(
         documents,
-        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
+        media_types=tuple(dict.fromkeys(kind for route in routes for kind in route.media_types)),
         handler=_get,
     )
 
@@ -609,6 +615,7 @@ def public_blobs(
     blobs: CheckedBlobs | None = None,
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
+    card_pictures: CardPictureReads | None = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
@@ -622,11 +629,13 @@ def public_blobs(
     route = documents_blob_route(
         store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
     )
+    others: list[tuple[Callable[[str], bool], BlobRoute]] = []
     if exports is not None:
-        route = _documents_blobs(
-            route,
-            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
-        )
+        others.append((is_export_blob_key, computer_exports_blob_route(
+            store=exports, named_rooms=named_rooms, blobs=blobs)))
+    if card_pictures is not None:
+        others.append((is_card_key, card_pictures_blob_route(card_pictures)))
+    route = _files_blobs(route, *others) if others else route
     return (route, *sounds)
 
 

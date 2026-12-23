@@ -8,12 +8,17 @@ from nora.conversation.adapters.bridge_event import ENVELOPE_MAX_BYTES as ENVELO
 from nora.conversation.adapters.bridge_event import (
     bridge_event_operations_route as bridge_event_operations_route,
 )
+from nora.conversation.adapters.card_pictures import (
+    card_pictures_blob_route as card_pictures_blob_route,
+)
 from nora.conversation.adapters.owed_turns import SqlOwedTurns as SqlOwedTurns
 from nora.conversation.adapters.portal_message import SqlPortalLines as SqlPortalLines
 from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
 )
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
+from nora.conversation.app.card_pictures import CardPictureReads as CardPictureReads
+from nora.conversation.domain.cards import is_card_key as is_card_key
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows

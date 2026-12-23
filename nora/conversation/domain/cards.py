@@ -1,0 +1,103 @@
+"""A card on a line of hers in a portal room (docs/design/web/cards.md): what the line keeps of
+it, where it names records, and the key its pictures are read by."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
+
+RecordKind = Literal["thread", "person", "place", "document", "offer", "draft"]
+
+_SHA256_CHARS = 64
+_HEX = frozenset("0123456789abcdef")
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    """A checked card: its specification, every record in it named by the id the API gives that
+    record, and the content hashes of the pictures it names."""
+
+    spec: dict[str, Any]
+    media: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NamedRecord:
+    """A place in a card that names a record: `held[key]` is its handle or id."""
+
+    kind: RecordKind
+    path: str
+    held: Any
+    key: Any
+
+    @property
+    def name(self) -> str:
+        return str(self.held[self.key])
+
+
+def named_records(spec: Mapping[str, Any]) -> Iterator[NamedRecord]:
+    """Every record a checked card names, in reading order."""
+    stack: list[tuple[Mapping[str, Any], str]] = [(spec["root"], "/root")]
+    while stack:
+        node, where = stack.pop()
+        kind, props, at = node["type"], node.get("props") or {}, f"{where}/props"
+        if kind == "Open":
+            yield NamedRecord(props["kind"], f"{at}/id", props, "id")
+        elif kind == "Offer":
+            yield NamedRecord("offer", f"{at}/id", props, "id")
+        elif kind == "Draft":
+            yield NamedRecord("draft", f"{at}/id", props, "id")
+        elif kind == "Compare" and "offer" in props:
+            yield NamedRecord("offer", f"{at}/offer", props, "offer")
+        elif kind == "Map":
+            for index in range(len(props.get("ids", ()))):
+                yield NamedRecord("place", f"{at}/ids/{index}", props["ids"], index)
+            for index in range(len(props.get("people", ()))):
+                yield NamedRecord("person", f"{at}/people/{index}", props["people"], index)
+        children = node.get("children") or ()
+        stack.extend((children[i], f"{where}/children/{i}")
+                     for i in range(len(children) - 1, -1, -1))
+
+
+def card_record(card: Card) -> dict[str, Any]:
+    """What a line keeps of its card in `raw_json`."""
+    return {"card": {"spec": card.spec, "media": list(card.media)}}
+
+
+def read_card(raw_json: str | None) -> Card | None:
+    """The card a line keeps, or None."""
+    raw = json.loads(raw_json) if raw_json else {}
+    held = raw.get("card") if isinstance(raw, dict) else None
+    if not isinstance(held, dict) or not isinstance(held.get("spec"), dict):
+        return None
+    return Card(held["spec"], tuple(str(sha) for sha in held.get("media", ())))
+
+
+def encode_card_key(row_id: int, sha256: str) -> str:
+    """An opaque key naming a line and a picture of its card. It grants nothing."""
+    return encode_cursor({"v": 1, "c": row_id, "h": sha256})
+
+
+def decode_card_key(token: str) -> tuple[int, str] | None:
+    """`(row_id, sha256)` for a well-formed key of a card's picture, else None."""
+    try:
+        data = decode_cursor(token)
+    except InvalidCursorError:
+        return None
+    if set(data) != {"v", "c", "h"} or type(data["v"]) is not int or data["v"] != 1:
+        return None
+    row_id, sha256 = data["c"], data["h"]
+    if type(row_id) is not int or not 0 < row_id < 2**31:
+        return None
+    if not isinstance(sha256, str) or len(sha256) != _SHA256_CHARS or not set(sha256) <= _HEX:
+        return None
+    return row_id, sha256
+
+
+def is_card_key(token: str) -> bool:
+    """Whether `token` is shaped as the key of a card's picture, so its owner answers for it."""
+    return decode_card_key(token) is not None

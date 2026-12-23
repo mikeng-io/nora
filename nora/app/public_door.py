@@ -37,7 +37,7 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import CardPictureReads, SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -390,7 +390,9 @@ def public_door(parts: DoorParts) -> web.Application:
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music)
+                         music=parts.music, card_pictures=CardPictureReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs))
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,

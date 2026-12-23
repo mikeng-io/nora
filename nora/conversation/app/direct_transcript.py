@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.agent.egress import mask_coordinates
+from nora.agent.egress import mask_coordinates, text_fragments
+from nora.conversation.domain.cards import Card, read_card
 from nora.conversation.domain.direct_transcript import (
     AnswerState,
     DirectAccess,
@@ -86,6 +87,8 @@ class ShownMessage:
     reply_to: ShownReply | None = None
     #: On the person's own portal lines; None on every other line.
     answer: AnswerState | None = None
+    #: On a portal line of hers that carries one.
+    card: Card | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -96,6 +99,17 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
         return None
     text = mask_coordinates(row.body) if row.body else ""
     return None if text and screen(text) else text
+
+
+def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
+    """The card of a portal line of hers whose words are shown, unless the screen stops it."""
+    if hit.platform != PORTAL or not hit.row.is_nora or not shown_text(hit, screen):
+        return None
+    card = read_card(hit.row.raw_json)
+    if card is None:
+        return None
+    said = tuple(text_fragments(card.spec))
+    return None if any(map(screen, (*said, "\n".join(said)))) else card
 
 
 def _kept(part: str | None, said: str | None) -> str | None:
@@ -212,6 +226,7 @@ class DirectTranscriptReads:
             attachments=attachments,
             reply_to=replies.get(row.id),
             answer=answers.get(row.id),
+            card=shown_card(hit, self._screen),
         )
 
     async def _replies(
