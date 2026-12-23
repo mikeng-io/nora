@@ -117,7 +117,7 @@ function Row({ song, at, words, busy, done, mark, add }: { song: Song; at: numbe
   return (
     <li ref={row} className={done ? "song done" : "song"} style={{ "--i": Math.min(at, 10) } as React.CSSProperties}>
       <Cover song={song} free />
-      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.by)}</span></div>
+      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.artist)}</span></div>
       {busy && <button className="ib" aria-disabled={done} onClick={() => void take(true)} aria-label={t("music.sooner", { title: song.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
       <button className="ib take" aria-disabled={done} onClick={() => void take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: song.title })} title={t(done ? "music.added" : "music.addShort")}>
         {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}

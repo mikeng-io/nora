@@ -113,7 +113,7 @@ function ThreadRow({ thread: th, first, last }: { thread: ThreadItem; first: boo
           </span>
           <span className="meta">
             <Avatars people={th.people} />
-            <span>{th.room ?? names(th.people)}</span>
+            <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
             {((offer && !offer.mine) || invite?.open) && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

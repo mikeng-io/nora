@@ -27,7 +27,7 @@ from nora.domain.api import (
 )
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, ComputerExportStore, export_ref
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, RoomRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -46,7 +46,7 @@ class ExportItem(BaseModel):
     media_type: str
     size: int
     platform: str
-    room: str | None = None
+    room: RoomRef | None = None
     created_at: datetime
     revised: bool
 
@@ -73,7 +73,7 @@ def _item_fields(view: ExportView) -> dict[str, Any]:
         "media_type": export.media_type,
         "size": export.size_bytes,
         "platform": export.platform,
-        "room": view.room,
+        "room": RoomRef(id=view.room.id, name=view.room.name) if view.room else None,
         "created_at": export.created_at,
         "revised": export.revised,
     }

@@ -95,6 +95,15 @@ def decode_cursor(token: str) -> dict[str, Any]:
     return parsed
 
 
+@dataclass(frozen=True)
+class NamedRoom:
+    """A shared room the reader may view now, under the id the rooms list gives it; `name` is None
+    when it cannot be told."""
+
+    id: str
+    name: str | None
+
+
 class SignInStepName(StrEnum):
     """Closed set of unauthenticated sign-in steps on the public door."""
 

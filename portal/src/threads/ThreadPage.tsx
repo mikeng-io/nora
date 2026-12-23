@@ -62,7 +62,7 @@ export function ThreadPage({ id }: { id: string }) {
           <div className="meta" style={{ margin: "12px 0 28px" }}>
             <Avatars people={head.people} />
             <span>{names(head.people)}</span>
-            {head.room && <span className="tag">{head.room}</span>}
+            {head.room && <span className="tag">{head.room.name ?? t("room.unnamed")}</span>}
             {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
             {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}

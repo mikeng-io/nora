@@ -53,6 +53,8 @@ from nora.web.v1 import (
     CollectionRoute,
     OperationKindSpec,
     OperationRoute,
+    PersonRef,
+    RoomRef,
     SubCollectionRoute,
 )
 
@@ -80,24 +82,17 @@ class DocumentQueryParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    query: Annotated[str, Field(min_length=1, max_length=DOCUMENT_QUERY_MAX)]
+    words: Annotated[str, Field(min_length=1, max_length=DOCUMENT_QUERY_MAX)]
     state: ListedState = "active"
 
-    @field_validator("query")
+    @field_validator("words")
     @classmethod
     def _searchable(cls, value: str) -> str:
         if not normalize_query(value):
-            raise ValueError("query must not be blank")
+            raise ValueError("words must not be blank")
         if "\x00" in value:
-            raise ValueError("query holds a character no stored text can hold")
+            raise ValueError("words hold a character no stored text can hold")
         return value
-
-
-class DocumentCreator(BaseModel):
-    """Who asked for a document, shown only when the viewer may already see them."""
-
-    id: str
-    name: str
 
 
 class DocumentItem(BaseModel):
@@ -108,9 +103,10 @@ class DocumentItem(BaseModel):
     revision: int
     state: DocumentState
     created_at: datetime
-    updated_at: datetime
-    created_by: DocumentCreator | None = None
-    room: str | None = None
+    changed_at: datetime
+    #: Who asked for it, only when the viewer may already see them.
+    created_by: PersonRef | None = None
+    room: RoomRef | None = None
     platform: str
 
 
@@ -135,7 +131,7 @@ class DocumentRevisionItem(BaseModel):
     revision: int
     title: str
     recorded_at: datetime
-    written_by: Literal["person", "nora"]
+    author: Literal["person", "nora"]
 
 
 class DocumentRevisionDetail(DocumentRevisionItem):
@@ -154,9 +150,9 @@ def _summary_fields(shown: Shown[Any], summary: DocumentSummary) -> dict[str, An
         "revision": summary.revision,
         "state": summary.state,
         "created_at": summary.created_at,
-        "updated_at": summary.updated_at,
-        "created_by": DocumentCreator(id=creator.id, name=creator.name) if creator else None,
-        "room": shown.room,
+        "changed_at": summary.updated_at,
+        "created_by": PersonRef(id=creator.id, name=creator.name) if creator else None,
+        "room": RoomRef(id=shown.room.id, name=shown.room.name) if shown.room else None,
         "platform": summary.platform,
     }
 
@@ -187,7 +183,7 @@ def _revision_fields(entry: RevisionRecord | StoredRevision) -> dict[str, Any]:
         "revision": entry.revision,
         "title": entry.title,
         "recorded_at": entry.recorded_at,
-        "written_by": "person" if entry.written_by.startswith(_PORTAL_WRITER) else "nora",
+        "author": "person" if entry.written_by.startswith(_PORTAL_WRITER) else "nora",
     }
 
 
@@ -263,7 +259,7 @@ def documents_route(
         result = await reads.list_documents(
             _viewer_id(request),
             state=request.params.state,
-            query=request.params.query,
+            query=request.params.words,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )

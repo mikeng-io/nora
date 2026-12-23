@@ -1,5 +1,5 @@
 import type { Schemas, ThreadDetail, ThreadRow } from "../client";
-import { ago, at, HOUR, nextWeekday, people, rooms, UNIT } from "./common";
+import { ago, at, HOUR, nextWeekday, people, roomRef, rooms, UNIT } from "./common";
 import { sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
@@ -20,8 +20,8 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
 function whole(thread: Open): ThreadDetail {
   const due = thread.next.map((n) => n.next_delivery_at).filter((d): d is string => !!d).sort()[0] ?? null;
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
-  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id])?.name ?? null;
-  return { ending: null, ended_at: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room, next_delivery_at: due };
+  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
+  return { ending: null, ended_at: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room), next_delivery_at: due };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {

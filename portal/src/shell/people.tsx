@@ -8,7 +8,9 @@ import { useMe } from "./session";
 
 export { hue };
 
-type Person = { id: string; name: string };
+/** `name` is null when Nora cannot tell it. */
+type Person = { id: string; name: string | null };
+export const nameOf = ({ name }: Pick<Person, "name">) => name ?? t("manage.unnamed");
 
 /** Draws everyone as they chose to be drawn. */
 export function useLooks() {
@@ -23,8 +25,8 @@ export function Avatar({ person, large = false, alone = false, look }: { person:
   const shown = look ?? chosen;
   return (
     <span
-      className={large ? "av lg" : "av"} style={{ "--h": shown?.hue ?? hue(person.id) } as React.CSSProperties} title={person.name}
-      {...(alone ? { role: "img", "aria-label": person.name } : { "aria-hidden": true })}
+      className={large ? "av lg" : "av"} style={{ "--h": shown?.hue ?? hue(person.id) } as React.CSSProperties} title={nameOf(person)}
+      {...(alone ? { role: "img", "aria-label": nameOf(person) } : { "aria-hidden": true })}
       dangerouslySetInnerHTML={{ __html: face(person.id, shown, uid) }}
     />
   );
@@ -45,7 +47,7 @@ export const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", ty
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
 export function namesOf(people: Pick<Person, "id" | "name">[], me: string | undefined, inside = false): string {
-  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
+  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : nameOf(p))));
   return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
 }
 export function useNames(): (people: Pick<Person, "id" | "name">[], inside?: boolean) => string {

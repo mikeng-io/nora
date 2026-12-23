@@ -17,6 +17,7 @@ from uuid import UUID
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
+    NamedRoom,
     Page,
     Read,
     ReadOutcome,
@@ -36,7 +37,9 @@ from nora.domain.computer_exports import (
     sniff_export_type,
 )
 from nora.domain.documents import RoomKey
+from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
+from nora.domain.rollup import room_key
 
 log = logging.getLogger("nora.computer.exports")
 
@@ -58,10 +61,10 @@ NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 @dataclass(frozen=True)
 class ExportView:
-    """One export with the room name this viewer may be told."""
+    """One export with the room this viewer may be told."""
 
     export: ComputerExport
-    room: str | None
+    room: NamedRoom | None
 
 
 @dataclass(frozen=True)
@@ -234,10 +237,11 @@ class ExportReads:
         return loaded, found, after
 
     def _view(self, export: ComputerExport, rooms: frozenset[RoomKey]) -> ExportView:
-        label = None
-        if self._room_label is not None and _room_of(export) in rooms:
-            label = self._room_label(*_room_of(export)) or None
-        return ExportView(export, label)
+        room = _room_of(export)
+        if room not in rooms:
+            return ExportView(export, None)
+        name = self._room_label(*room) or None if self._room_label is not None else None
+        return ExportView(export, NamedRoom(room_handle(room_key(*room)), name))
 
     async def list_exports(
         self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,

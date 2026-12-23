@@ -27,7 +27,7 @@ export async function own(): Promise<Read<Me>> {
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name }, operator: sampled } };
 }
 
 export const q = {
@@ -40,10 +40,10 @@ export const q = {
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
-  documentSearch: (query: string) =>
+  documentSearch: (words: string) =>
     queryOptions({
-      queryKey: ["documents", "search", query],
-      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+      queryKey: ["documents", "search", words],
+      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor: null, limit: 25, state: "active" } })),
     }),
   document: (id: string) =>
     queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),

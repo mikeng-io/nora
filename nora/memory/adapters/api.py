@@ -12,11 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from nora.domain.api import (
     CallerKind,
     ContractName,
+    NamedRoom,
     Page,
     Read,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.memory.app.api_reads import ActivePerson
 from nora.memory.app.subject_claims import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ClaimPart,
@@ -30,7 +32,7 @@ from nora.memory.app.subject_claims import (
     TextScreen,
     ViewerAccess,
 )
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -57,19 +59,12 @@ class ClaimListParams(BaseModel):
         return value
 
 
-class ClaimSourceAuthor(BaseModel):
-    """An active person who spoke a message cited as a claim's source."""
-
-    id: str
-    name: str
-
-
 class ClaimSource(BaseModel):
     """One visible message supporting a claim; never carries a room key or graph id."""
 
     text: str
-    said_at: datetime
-    said_by: ClaimSourceAuthor | None = None
+    sent_at: datetime
+    sent_by: PersonRef | None = None
 
 
 class ClaimItem(BaseModel):
@@ -83,12 +78,21 @@ class ClaimItem(BaseModel):
     reasoning: ClaimReasoning | None = None
     asserted_at: datetime
     prediction: str | None = None
-    window_end: datetime | None = None
+    #: When what a guess expects should have happened by.
+    until: datetime | None = None
     verdict: ClaimVerdict | None = None
     disputed_at: datetime | None = None
-    room: str | None = None
+    room: RoomRef | None = None
     from_direct_room: bool
     sources: list[ClaimSource]
+
+
+def person_ref(person: ActivePerson) -> PersonRef:
+    return PersonRef(id=person.id, name=person.name)
+
+
+def room_ref(room: NamedRoom | None) -> RoomRef | None:
+    return RoomRef(id=room.id, name=room.name) if room is not None else None
 
 
 def _to_item(shown: ShownClaim) -> ClaimItem:
@@ -101,20 +105,16 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         reasoning=shown.reasoning,
         asserted_at=shown.asserted_at,
         prediction=shown.prediction,
-        window_end=shown.window_end,
+        until=shown.window_end,
         verdict=shown.verdict,
         disputed_at=shown.disputed_at,
-        room=shown.room,
+        room=room_ref(shown.room),
         from_direct_room=shown.from_direct_room,
         sources=[
             ClaimSource(
                 text=src.text,
-                said_at=src.said_at,
-                said_by=(
-                    ClaimSourceAuthor(id=src.said_by.id, name=src.said_by.name)
-                    if src.said_by is not None
-                    else None
-                ),
+                sent_at=src.said_at,
+                sent_by=person_ref(src.said_by) if src.said_by is not None else None,
             )
             for src in shown.sources
         ],

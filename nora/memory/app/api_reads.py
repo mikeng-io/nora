@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates
-from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
+from nora.domain.api import NamedRoom, Read, ReadOutcome, Scope, ScopeKind
+from nora.domain.identity import room_handle
 from nora.domain.lineage import split_room
 from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
@@ -118,17 +119,17 @@ class ReleaseGuard:
         masked = mask_coordinates(raw)
         return None if self._screen(masked) else masked
 
-    def room_name(
+    def room(
         self, origin_room: str | None, rooms: Collection[RoomKey], label: RoomLabel | None,
-    ) -> str | None:
-        """The name of the room a row came from, only when it is one of the viewer's `rooms`."""
-        if label is None or not origin_room:
+    ) -> NamedRoom | None:
+        """The room a row came from, only when it is one of the viewer's `rooms`."""
+        if not origin_room:
             return None
         platform, conversation_id = split_room(origin_room)
         if platform is None or (platform, conversation_id) not in rooms:
             return None
-        name = label(platform, conversation_id)
-        return self.safe_text(name) if name else None
+        name = label(platform, conversation_id) if label is not None else ""
+        return NamedRoom(room_handle(origin_room), self.safe_text(name) if name else None)
 
     async def active_people(self, raw_ids: Iterable[str]) -> dict[str, ActivePerson]:
         """Each raw id that resolves to an active, published person, under its canonical id."""

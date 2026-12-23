@@ -76,7 +76,7 @@ export function RoomPage({ id }: { id: string }) {
                         <FileText className="i" aria-hidden="true" />
                         <div>
                           <b>{d.title}</b>
-                          <div className="small soft">{t("documents.updated", { time: clock(d.updated_at) })}</div>
+                          <div className="small soft">{t("documents.updated", { time: clock(d.changed_at) })}</div>
                         </div>
                       </Link>
                     </li>

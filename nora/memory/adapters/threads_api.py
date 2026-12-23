@@ -18,10 +18,15 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
+from nora.memory.adapters.api import (
+    ClaimListParams,
+    _map_page_read,
+    _viewer_id,
+    person_ref,
+    room_ref,
+)
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
-    ActivePerson,
     RoomLabel,
     TextScreen,
     now_utc,
@@ -38,18 +43,11 @@ from nora.memory.app.threads import (
     ThreadReads,
     ThreadState,
 )
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 
 class ThreadListParams(ClaimListParams):
     """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims."""
-
-
-class ThreadPerson(BaseModel):
-    """An active person in a thread."""
-
-    id: str
-    name: str
 
 
 class ThreadRow(BaseModel):
@@ -58,7 +56,7 @@ class ThreadRow(BaseModel):
     id: str
     text: str | None = None
     at: datetime | None = None
-    by: ThreadPerson | None = None
+    by: PersonRef | None = None
     part: str | None = None
     reasoning: str | None = None
     state: ClaimState | None = None
@@ -70,7 +68,7 @@ class ThreadNext(BaseModel):
 
     id: str
     text: str | None = None
-    people: list[ThreadPerson]
+    people: list[PersonRef]
     next_delivery_at: datetime | None = None
 
 
@@ -100,14 +98,14 @@ class ThreadItem(BaseModel):
 
     id: str
     unit: str
-    room: str | None = None
+    room: RoomRef | None = None
     kind: ThreadKind
     text: str | None = None
     state: ThreadState
     reasoning: str | None = None
     asserted_at: datetime | None = None
     items_since: int | None = None
-    people: list[ThreadPerson]
+    people: list[PersonRef]
     next_delivery_at: datetime | None = None
     next: list[ThreadNext]
     changed_at: datetime
@@ -122,25 +120,21 @@ class ThreadDetail(ThreadItem):
     happened: list[ThreadClosed | ThreadDeed]
 
 
-def _person(person: ActivePerson) -> ThreadPerson:
-    return ThreadPerson(id=person.id, name=person.name)
-
-
 def _row(row: ShownRow) -> ThreadRow:
     return ThreadRow(
-        id=row.id, text=row.text, at=row.at, by=_person(row.by) if row.by else None, part=row.part,
-        reasoning=row.reasoning, state=row.state, items_since=row.items_since,
+        id=row.id, text=row.text, at=row.at, by=person_ref(row.by) if row.by else None,
+        part=row.part, reasoning=row.reasoning, state=row.state, items_since=row.items_since,
     )
 
 
 def _header(shown: ShownThread) -> dict[str, Any]:
     return {
-        "id": shown.id, "unit": shown.unit, "room": shown.room, "kind": shown.kind,
-        "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
+        "id": shown.id, "unit": shown.unit, "room": room_ref(shown.room),
+        "kind": shown.kind, "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
         "asserted_at": shown.asserted_at, "items_since": shown.items_since,
-        "people": [_person(p) for p in shown.people],
+        "people": [person_ref(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,
-        "next": [ThreadNext(id=n.id, text=n.text, people=[_person(p) for p in n.people],
+        "next": [ThreadNext(id=n.id, text=n.text, people=[person_ref(p) for p in n.people],
                             next_delivery_at=n.next_delivery_at) for n in shown.next],
         "ending": shown.ending, "ended_at": shown.ended_at,
     }

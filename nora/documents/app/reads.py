@@ -17,6 +17,7 @@ from nora.documents.app.media import (
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
+    NamedRoom,
     Page,
     Read,
     ReadOutcome,
@@ -39,10 +40,12 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
+from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
+from nora.domain.rollup import room_key
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -163,7 +166,7 @@ class Shown(Generic[T]):
 
     stored: T
     created_by: CreatorView | None
-    room: str | None
+    room: NamedRoom | None
 
 
 @dataclass(frozen=True)
@@ -253,12 +256,16 @@ class DocumentReads:
         creator = creators.get(summary.created_by)
         if creator is not None and creator.via is not None and not creator.via & _scopes(rooms):
             creator = None
-        return Shown(stored, creator.view if creator else None, self._room_name(rooms, summary))
+        return Shown(stored, creator.view if creator else None, self._named_room(rooms, summary))
 
-    def _room_name(self, rooms: frozenset[RoomKey], summary: DocumentSummary) -> str | None:
-        if self._room_label is None or (summary.platform, summary.conversation_id) not in rooms:
+    def _named_room(
+        self, rooms: frozenset[RoomKey], summary: DocumentSummary,
+    ) -> NamedRoom | None:
+        room = (summary.platform, summary.conversation_id)
+        if room not in rooms:
             return None
-        return self._room_label(summary.platform, summary.conversation_id) or None
+        name = self._room_label(*room) or None if self._room_label is not None else None
+        return NamedRoom(room_handle(room_key(*room)), name)
 
     async def _visible_creators(
         self,
@@ -337,7 +344,7 @@ class DocumentReads:
                 raise _Unsettled
             return Page(
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),
-                order="updated_at desc,id",
+                order="changed_at desc,id",
                 next_cursor=encode_document_cursor(sliced.next) if sliced.next else None,
             )
 
