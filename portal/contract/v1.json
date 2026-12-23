@@ -1818,7 +1818,7 @@
     "type": "object"
    },
    "MusicEntry": {
-    "description": "A song on the list: `id` is its place on the list, `song` the song and its sound's key.\nNobody added the one Nora picked.",
+    "description": "A song on the list: `id` is its place on the list, `song` the song and its sound's key,\n`picture` its picture's, which may not be there. Nobody added the one Nora picked.",
     "properties": {
      "added_by": {
       "anyOf": [
@@ -1847,6 +1847,10 @@
       "title": "Id",
       "type": "string"
      },
+     "picture": {
+      "title": "Picture",
+      "type": "string"
+     },
      "seconds": {
       "title": "Seconds",
       "type": "integer"
@@ -1864,7 +1868,8 @@
      "id",
      "song",
      "title",
-     "seconds"
+     "seconds",
+     "picture"
     ],
     "title": "MusicEntry",
     "type": "object"

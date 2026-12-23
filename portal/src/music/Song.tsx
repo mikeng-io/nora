@@ -14,23 +14,22 @@ export const length = (seconds: number) => {
 /** What is said of a song under its title, without what is not known. */
 export const noted = (...said: (string | null | undefined)[]) => said.filter(Boolean).join(" · ");
 
-/** A song's cloth: in the colour of whoever added it, in Nora's where she picked it, and in ink while it is nobody's (`free`). */
+/**
+ * A song's cloth: in the colour of whoever added it, in Nora's where she picked it, and in ink while it is nobody's (`free`).
+ * The picture people know the song by is laid over it once it is there; without one the cloth stays.
+ */
 export function Cover({ song, free = false, children }: { song: Any; free?: boolean; children?: ReactNode }) {
   const { warp, second, weft } = cloth(`${song.title}\n${song.by}`);
   const by = free ? null : song.added_by;
+  const [there, setThere] = useState(false), src = pictureOf(song.picture);
   return (
     <span className={by ? "cloth one" : free ? "cloth" : "cloth hers"} style={by ? { "--h": hue(by.id) } as React.CSSProperties : undefined}>
       <svg viewBox={`0 0 ${THREADS} ${THREADS}`} aria-hidden="true"><path d={weft} /><path d={warp} /><path d={second} /></svg>
+      {src && <img className={there ? "pic there" : "pic"} src={src} alt="" loading="lazy" decoding="async" onLoad={() => setThere(true)} />}
       {by && <Avatar person={by} />}
       {children}
     </span>
   );
-}
-
-/** The picture people know a song by, laid over its cloth once it is there; without one the cloth stays. */
-export function Picture({ of }: { of: Song }) {
-  const [there, setThere] = useState(false), src = pictureOf(of.picture);
-  return src && <img className={there ? "pic there" : "pic"} src={src} alt="" decoding="async" onLoad={() => setThere(true)} />;
 }
 
 /** Who added a song. */

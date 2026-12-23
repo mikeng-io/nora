@@ -58,3 +58,18 @@ test("what was played says how long it is, whose it is and who added it, and a p
   await act(async () => root.unmount());
   at.remove();
 });
+
+test("the song that plays, those that come next and those that were played all show their pictures", async () => {
+  player = null;
+  const at = document.body.appendChild(document.createElement("div")), root = createRoot(at);
+  const client = new QueryClient({ defaultOptions: { queries: { networkMode: "always", retry: false } } });
+  client.setQueryData(q.rooms.queryKey, { payload: { items: [{ id: "r", platform: "signal", unit: "u", name: "Barbecue" }] } } as never);
+  vi.spyOn(music, "played").mockImplementation(((unit: string) => ({ queryKey: ["music-songs", unit], queryFn: async () => sampleMusic.songs() })) as never);
+  await act(async () => root.render(<QueryClientProvider client={client}><MusicPage /></QueryClientProvider>));
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  const shown = (where: string) => [at.querySelectorAll(`${where} .cloth`).length, at.querySelectorAll(`${where} .pic`).length];
+  // Of the two that come next in the sample, and the two played, every one has a picture.
+  expect([shown(".mus-song"), shown(".strung"), shown(".shelf")]).toEqual([[1, 1], [2, 2], [2, 2]]);
+  await act(async () => root.unmount());
+  at.remove();
+});
