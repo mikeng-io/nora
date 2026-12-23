@@ -27,11 +27,8 @@ def _msg(conv="g1", body="hello", ts=1) -> NormalizedMessage:
 
 @pytest.fixture
 async def make_store(clean_pg_url):
-    """Factory, not a bare store: the retention window is construction-time
-    policy, so a test that needs a small window builds a store with one rather
-    than reaching into a private attribute.
-
-    Every store built here shares this test's own database (`clean_pg_url`)."""
+    """Factory, not a bare store: the retention window is construction-time policy, so a
+    test that needs a small one builds a store with it. All share this test's database."""
     created = []
 
     def _make(*, max_per_conversation=500, metrics=None):

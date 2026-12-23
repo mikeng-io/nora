@@ -1,8 +1,10 @@
 """The shared test server keeps runs apart, reuses only a current template and cleans up."""
 
+import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import psycopg
@@ -11,13 +13,15 @@ from psycopg import sql
 
 from tests.conftest import _pg_database
 from tests.infra import postgres_servers as servers
+from tests.infra.postgres_guard import UPKEEP, refusal
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
 def admin(pg_admin):
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
+    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True,
+                         application_name=f"{UPKEEP}lifecycle") as conn:
         yield conn
 
 
@@ -140,8 +144,9 @@ def test_a_run_that_ends_drops_its_template(_pg_container, admin):
 
 
 def test_the_sweep_retires_an_unused_template_and_keeps_a_used_one(admin):
-    names = {"tpl_generated_old": time.time() - servers._TEMPLATE_UNUSED_SECONDS - 60,
-             "tpl_generated_new": time.time()}
+    mark = uuid.uuid4().hex
+    names = {f"tpl_{mark}_old": time.time() - servers._TEMPLATE_UNUSED_SECONDS - 60,
+             f"tpl_{mark}_new": time.time()}
     try:
         for name, used_at in names.items():
             _create(admin, name)
@@ -155,7 +160,7 @@ def test_the_sweep_retires_an_unused_template_and_keeps_a_used_one(admin):
 
 
 def test_a_build_that_died_is_never_taken_for_a_template(pg_admin, admin, monkeypatch):
-    key = "feedc0de" + "0" * 16
+    key = uuid.uuid4().hex[:24]
     built = []
 
     def migrate(_admin, name):
@@ -211,3 +216,92 @@ def test_a_server_that_stops_answering_is_an_error(monkeypatch):
     monkeypatch.setattr(servers.psycopg, "connect", refuse)
     with pytest.raises(RuntimeError, match=r"generated is exited .*generated crash"):
         servers._connect(Stopped(), "localhost", 1)
+
+
+@pytest.mark.parametrize("statement", [
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+    "SELECT 1 FROM pg_locks WHERE classid = hashtext(:ns)::oid AND pid <> pg_backend_pid()",
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = :name",
+    "SELECT datname FROM pg_database",
+    "SELECT datname FROM pg_database WHERE starts_with(datname, 'nora_e6_')",
+    "SELECT datname FROM pg_database WHERE datname LIKE 'nora_e6_%'",
+    "SELECT wal_bytes FROM pg_stat_wal",
+    "ALTER SYSTEM SET autovacuum_naptime = '1s'",
+    'CREATE DATABASE "generated_eval"',
+    "CREATE ROLE reader LOGIN",
+])
+def test_a_statement_about_the_whole_server_is_refused(statement):
+    assert refusal(statement)
+
+
+@pytest.mark.parametrize("statement", [
+    "SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'",
+    "SELECT 1 FROM pg_locks WHERE database = "
+    "(SELECT oid FROM pg_database WHERE datname = current_database())",
+    "SELECT pid FROM pg_stat_activity WHERE :held = ANY(pg_blocking_pids(pid))",
+    "SELECT 1 FROM pg_database WHERE datname = :name",
+    "SELECT datname FROM pg_database WHERE datname ~ :pattern",
+    'CREATE DATABASE "t_0a1b2c3d_generated" TEMPLATE "t_0a1b2c3d_template"',
+    "SELECT 1",
+])
+def test_a_statement_about_one_database_or_backend_is_allowed(statement):
+    assert refusal(statement) is None
+
+
+_GUARDED = """
+import asyncpg, psycopg, pytest, sqlalchemy as sa
+from nora.infra.sql.engine import create_sql_engine, create_sync_engine, sync_url_for
+
+WIDE = "SELECT count(*) FROM pg_stat_activity"
+
+async def through_the_engine(url):
+    engine = create_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            await conn.scalar(sa.text(WIDE))
+    finally:
+        await engine.dispose()
+
+async def through_the_sync_engine(url):
+    engine = create_sync_engine(sync_url_for(url))
+    try:
+        with engine.connect() as conn:
+            conn.scalar(sa.text(WIDE))
+    finally:
+        engine.dispose()
+
+async def through_psycopg(url):
+    with psycopg.connect(url.replace("+asyncpg", "")) as conn:
+        conn.execute(WIDE)
+
+async def through_asyncpg(url):
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        await conn.fetch(WIDE)
+    finally:
+        await conn.close()
+
+@pytest.mark.parametrize("read", [
+    through_the_engine, through_the_sync_engine, through_psycopg, through_asyncpg])
+async def test_swallowed(clean_pg_url, read):
+    try:
+        await read(clean_pg_url)
+    except Exception:
+        pass
+
+async def test_the_next_test_is_not_blamed(clean_pg_url):
+    pass
+"""
+
+
+def test_a_refusal_fails_the_test_through_every_driver_even_when_swallowed(tmp_path):
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\nasyncio_mode = auto\nmarkers = own_postgres: generated\n")
+    for mark, expected in (("", "5 passed, 4 errors in"),
+                           ("\npytestmark = pytest.mark.own_postgres\n", "5 passed in")):
+        (tmp_path / "test_generated.py").write_text(_GUARDED + mark)
+        run = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-W", "ignore", "-p", "no:cacheprovider",
+             "-p", "tests.conftest"], cwd=tmp_path, capture_output=True, text=True, timeout=90,
+            env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""})
+        assert expected in run.stdout, run.stdout[-3000:] + run.stderr[-1000:]

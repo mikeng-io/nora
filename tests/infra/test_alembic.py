@@ -10,7 +10,6 @@ There are no per-revision batch-rebuild tests: Postgres has no batch mode.
 from __future__ import annotations
 
 import json
-import uuid
 
 import pytest
 import sqlalchemy as sa
@@ -96,8 +95,8 @@ def test_the_x_db_override_redirects_the_target(pg_admin):
     database, so it makes its own."""
     import psycopg
 
-    scratch = "t_" + uuid.uuid4().hex
-    target = "t_" + uuid.uuid4().hex
+    scratch = pg_admin.database_name()
+    target = pg_admin.database_name()
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{scratch}"')
         conn.execute(f'CREATE DATABASE "{target}"')

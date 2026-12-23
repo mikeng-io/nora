@@ -1,15 +1,7 @@
-"""Shared fixtures.
-
-The record store is PostgreSQL, so DB-touching tests run against a
-REAL Postgres — never a mock, never an in-memory shim that would answer every
-query the same way. Every run on this machine shares one server and makes its
-own databases there (`tests/infra/postgres_servers.py`); a module marked
-`own_postgres`, and the timing contracts, get a server of the run's own. Each
-test that takes `clean_pg_url` or `pg_url` gets a fresh copy of the migrated
-template.
-
-The server is joined lazily on the first request, so the pure-unit majority of
-the suite (which uses `FakeRecordStore`) pays nothing for it.
+"""Shared fixtures. The record store is PostgreSQL, so a test that touches it runs on a real
+one, never on a mock or an in-memory shim that would answer every query the same way. The
+server is joined on the first request; a test on `FakeRecordStore` pays nothing for it
+(`tests/README.md`, Test PostgreSQL).
 """
 
 from __future__ import annotations
@@ -47,6 +39,7 @@ pytest_plugins = ["scripts.pytest_gate"]
 collect_ignore = sorted(path.removeprefix("tests/") for path in NAMED_TEST_FILES)
 
 _SPAN_EXPORT_THREADS = pytest.StashKey[set[threading.Thread]]()
+_PG_SERVERS = pytest.StashKey[PgServers]()
 
 
 def _span_export_threads() -> set[threading.Thread]:
@@ -70,6 +63,12 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
         if leaked:
             threads = ", ".join(sorted(thread.name for thread in leaked))
             pytest.fail(f"OpenTelemetry span export thread still alive after teardown: {threads}")
+        servers = item.config.stash.get(_PG_SERVERS, None)
+        if servers is not None and servers.guard is not None and (
+            refused := servers.guard.take()
+        ):
+            # The refusal raised too, but the code under test may have handled it.
+            pytest.fail("Shared test PostgreSQL: " + "\n".join(refused))
 
 # The deployment's Postgres image, read from `deploy/postgres/image` — the one
 # place the digest-pinned reference is stated. `docker-compose.yml`'s `db`
@@ -220,8 +219,9 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
 
 
 @pytest.fixture(scope="session")
-def _pg_servers() -> Iterator[PgServers]:
+def _pg_servers(pytestconfig: pytest.Config) -> Iterator[PgServers]:
     servers = PgServers(image_for_ci(PG_IMAGE))
+    pytestconfig.stash[_PG_SERVERS] = servers
     try:
         yield servers
     finally:

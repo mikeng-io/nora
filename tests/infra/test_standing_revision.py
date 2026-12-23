@@ -1,20 +1,7 @@
-"""`standing_revision` — the chain behind the head, and the as-of read over it.
+"""`standing_revision`: the chain behind the head, and the as-of read over it.
 
-Single-store file, not a contract suite: `read_as_of` is SQL-only on purpose.
-`InMemoryStandingStore` implements the `StandingStore` PORT, and history is not
-on that port — the fold path reads the head and writes the head, and giving the
-fake a revision table would be building a second implementation of something
-with one real consumer. `tests/contract/test_standing_store_contract.py` stays
-the gate for everything both implementations do share, and this file covers the
-half that is the SQL store's alone.
-
-The database is MODULE-scoped, truncated between tests.
-
-**What these tests are really about is that the append is not decoration.** A
-revision table that exists, is written, and is never read back correctly is
-worse than none — it reads as history while answering the wrong instant. So
-every test here either writes twice and asks which position a moment between
-them saw, or asserts the append happens at all.
+SQL-only: history is not on the `StandingStore` port. Each test writes twice and asks which
+position an instant between them saw, or asserts that the append happens at all.
 """
 
 from __future__ import annotations

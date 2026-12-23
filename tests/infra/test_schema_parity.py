@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-import uuid
 from pathlib import Path
 
 import pytest
@@ -618,7 +617,7 @@ def test_a_deliberate_column_type_drift_is_caught(clean_pg_url, pg_admin):
     if it reports nothing, `compare_type` is not doing what the opts claim and
     the new test is decoration.
     """
-    dbname = "t_" + uuid.uuid4().hex
+    dbname = pg_admin.database_name()
     import psycopg
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')
@@ -665,7 +664,7 @@ def test_a_deliberate_drift_is_caught(clean_pg_url, pg_admin):
     """The red-on-revert probe: drop the CHECK and flip the index to ASC,
     then confirm the two catalogue reads the gate relies on both report the
     drift — i.e. reverting the schema this way turns the gate red."""
-    dbname = "t_" + uuid.uuid4().hex
+    dbname = pg_admin.database_name()
     import psycopg
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')

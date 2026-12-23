@@ -26,6 +26,8 @@ from psycopg import errors, sql
 from testcontainers.core.docker_client import DockerClient
 from testcontainers.postgres import PostgresContainer
 
+from tests.infra.postgres_guard import UPKEEP, SharedServerGuard
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = "/var/lib/postgresql"
 SETTINGS = (
@@ -39,7 +41,7 @@ USER = DATABASE = "test"
 PASSWORD = "test"  # noqa: S105 — a throwaway server on loopback
 
 _LABEL = "nora.test-postgres"
-_RUN = "nora-test-run"
+_RUN = f"{UPKEEP}run"
 # Resolved at import: a test may patch HOME before the first database is asked for.
 _MACHINE_LOCK = Path.home() / ".cache" / "nora-test-postgres.lock"
 _RUN_LOCKS = 0x4E4F5241
@@ -47,7 +49,7 @@ _TEMPLATE_LOCKS = 0x4E4F5242
 _READY_SECONDS = 90
 _TEMPLATE_UNUSED_SECONDS = 2 * 60 * 60
 #: A database a test named itself carries no token; only age and disuse can retire it.
-_UNNAMED_UNUSED_SECONDS = 24 * 60 * 60
+_UNNAMED_UNUSED_SECONDS = 6 * 60 * 60
 _OWNED = re.compile(r"t_([0-9a-f]{8})_")
 
 
@@ -221,7 +223,7 @@ def source_key(root: Path = ROOT) -> str:
     # them as an input of every database test (docs/engineering/test-selection.md).
     if os.environ.get("CI") and (commit := os.environ.get("GITHUB_SHA")):
         return hashlib.sha256(commit.encode()).hexdigest()[:24]
-    digest = hashlib.sha256((root / "uv.lock").read_bytes())
+    digest = hashlib.sha256((root / "uv.lock").read_bytes() + Path(__file__).read_bytes())
     migrations = root / "nora/infra/sql"
     files = {*(root / "nora").rglob("*.py"),
              *(path for path in migrations.rglob("*")
@@ -282,6 +284,7 @@ class PgServers:
         self._own: PostgresContainer | None = None
         self._shared: tuple[SharedPostgres, psycopg.Connection] | None = None
         self._templates: dict[str, str] = {}
+        self.guard: SharedServerGuard | None = None
 
     def own(self) -> PostgresContainer:
         if self._own is None:
@@ -297,6 +300,8 @@ class PgServers:
     def shared(self) -> SharedPostgres:
         if self._shared is None:
             self._shared = join_shared_server(self._image, self.run)
+            self.guard = SharedServerGuard(self._shared[0].port)
+            self.guard.install()
         return self._shared[0]
 
     def template(self, admin: PgAdmin) -> str:
@@ -315,6 +320,8 @@ class PgServers:
         return name
 
     def close(self) -> None:
+        if self.guard is not None:
+            self.guard.remove()
         try:
             if self._shared is not None:
                 shared, connection = self._shared

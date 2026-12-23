@@ -97,11 +97,14 @@ Test PostgreSQL:
   unmigrated database for bootstrap properties. `pg_module_url` is one migrated
   copy per module; its users reset their own tables and dispose their engines, and
   `DATABASE_URL` is not exported.
-- Other runs are on the server too. A query over `pg_locks` or `pg_stat_activity`
-  names its own backend or `current_database()`. A module that changes server
-  settings, uses a fixed database name, compares the server's list of databases or
-  measures the server's work sets `pytestmark = pytest.mark.own_postgres` and gets
-  a server of the run's own; the timing modules get one without the marker.
+- Other runs are on the server too, so a statement that could see or touch them
+  fails the test (`tests/infra/postgres_guard.py`), even when the code under test
+  handles the error. A query over `pg_locks`, `pg_stat_activity` or `pg_database`
+  names its own backend, one database or `current_database()`; a database or role
+  gets a generated name. A module that is about the server itself sets
+  `pytestmark = pytest.mark.own_postgres` and gets a server of the run's own; the
+  timing modules get one without the marker. The guard reads this process only: a
+  child process a test starts is not covered.
 - Make targets use `python -m scripts.pytest_gate`: file-grouped workers per
   job, capped by `NORA_TEST_MAX_WORKERS` (two by default; a CI job may set its
   own), followed by a serial phase for the timing modules declared in that
