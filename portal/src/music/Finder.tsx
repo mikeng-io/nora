@@ -3,6 +3,7 @@ import { ArrowUpToLine, Check, Plus, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
+import { composing } from "../shell/keys";
 import { ReadNotice } from "../threads/ReadNotice";
 import { music, type Song } from "./data";
 import { carry } from "./motion";
@@ -11,9 +12,6 @@ import { Cover, length, noted } from "./Song";
 export const SEARCH = "music-search";
 export const NEXT = "music-next";
 export type AddSong = (song: string, first?: boolean) => Promise<boolean>;
-
-/** A key that belongs to the characters being composed, as Chinese is, and not to the page. Safari says so only by its number. */
-const composing = (e: { isComposing: boolean; keyCode: number }) => e.isComposing || e.keyCode === 229;
 
 /** A character of Chinese, Japanese or Korean, where one is a word and may be a whole title. */
 const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
