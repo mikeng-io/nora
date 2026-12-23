@@ -115,7 +115,8 @@ async def test_only_the_reports_own_words_leave(monkeypatch: pytest.MonkeyPatch)
     everything = body + json.dumps(headers).encode()
     for secret in (b"generated-", b"203.0.113.9", socket.gethostname().encode()):
         assert secret not in everything
-    assert set(headers) == {"Host", "Accept", "Accept-Encoding", "Content-Length", "Content-Type",
+    # The HTTP library sends `Accept` on some machines only; nothing beyond these may go.
+    assert set(headers) <= {"Host", "Accept", "Accept-Encoding", "Content-Length", "Content-Type",
                             "Content-Encoding", "User-Agent", "X-Sentry-Auth"}
 
 
