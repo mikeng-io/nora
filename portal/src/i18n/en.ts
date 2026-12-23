@@ -89,7 +89,7 @@ export const en = {
   "read.options": "The options",
   "read.words": "The words",
   "read.this": "This",
-  "read.extra": "What you can answer here",
+  "read.extra": "The ways to answer",
   "read.partly": "There is more than could be shown here.",
   "read.room": "This room",
   "read.nora": "Nora's state",
