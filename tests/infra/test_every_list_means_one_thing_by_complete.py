@@ -47,6 +47,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "queues"): "answers the whole list in one page",
     ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
+    ("graph", "offers"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
 }
 

@@ -20,7 +20,7 @@ from urllib.parse import unquote
 import aiohttp
 from aiohttp import web
 
-from nora.access import EmptyPersons
+from nora.access import EmptyPersons, IdentityAccess
 from nora.app.api import (
     build_public_door,
     live_changes,
@@ -37,9 +37,10 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlDrafts, SqlOwedTurns, SqlPortalLines
+from nora.conversation import Picks, SqlDrafts, SqlOwedTurns, SqlPicks, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
-from nora.domain.managed import ObservationFreshness
+from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
@@ -56,6 +57,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
 from nora.people import (
     AccountSessions,
@@ -65,6 +67,7 @@ from nora.people import (
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
+    viewer_scopes,
 )
 
 if TYPE_CHECKING:
@@ -139,6 +142,8 @@ class DoorParts:
     drafts: SqlDrafts
     #: Whether a Nora on this database says approved drafts.
     drafts_sent: bool
+    offer_holders: OfferHolders
+    picks: Picks
     music: Any = None
     owned: tuple[Close, ...] = ()
 
@@ -344,6 +349,7 @@ def _parts(
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
         drafts=SqlDrafts(engine), drafts_sent=cfg.cards.enabled,
+        offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
@@ -361,16 +367,32 @@ def _key(cfg: Config, name: str) -> str | None:
     return value
 
 
+async def may_speak(access: IdentityAccess, person: str, room: tuple[str, str]) -> bool:
+    """Whether `person` may speak in a room now; raises when it cannot be told."""
+    verdict = (await access.check(
+        scope=Scope(ScopeKind.ROOM, room_scope_id(*room)), person_id=person,
+        permit="speak")).verdict
+    if verdict is Verdict.UNAVAILABLE:
+        raise LookupError("room access unavailable")
+    return verdict is Verdict.ALLOWED
+
+
 def public_door(parts: DoorParts) -> web.Application:
     """The public door over `parts`: every person route, the sign-in steps, unavailable without
     `sign_in`, and the change stream, whose listener opens and closes with the door. It records
     a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
+    viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+    label = functools.partial(room_label, parts.policy)
+    offers = OfferReads(
+        graph=parts.thread_graph(viewer_access), bindings=managed.bindings,
+        viewer_access=viewer_access, screen=parts.screen, holders=parts.offer_holders,
+        room_label=label, may_speak=functools.partial(may_speak, access))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
-        room_label=functools.partial(room_label, parts.policy), presence=parts.presence,
+        room_label=label, presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy),
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
@@ -378,7 +400,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health, drafts=parts.drafts,
+        recorded_health=parts.recorded_health, drafts=parts.drafts, offers=offers,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -391,6 +413,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, drafts=parts.drafts, drafts_sent=parts.drafts_sent,
+        offers=offers, picks=parts.picks,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

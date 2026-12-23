@@ -2011,7 +2011,7 @@ CONSTRAINT ck_platform_observation_graph_inferred_detail CHECK (((basis = 'infer
 CONSTRAINT ck_platform_observation_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_platform_observation_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_platform_observation_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
-CONSTRAINT ck_platform_observation_kind CHECK ((source_kind = ANY (ARRAY['reaction'::text, 'message_metadata'::text, 'poll'::text, 'room'::text, 'membership'::text, 'pin'::text, 'artifact'::text]))),
+CONSTRAINT ck_platform_observation_kind CHECK ((source_kind = ANY (ARRAY['reaction'::text, 'message_metadata'::text, 'poll'::text, 'room'::text, 'membership'::text, 'pin'::text, 'artifact'::text, 'offer'::text]))),
 CONSTRAINT ck_platform_observation_op CHECK ((operation = ANY (ARRAY['create'::text, 'revise'::text, 'withdraw'::text, 'add'::text, 'remove'::text, 'clear'::text, 'snapshot'::text]))),
 CONSTRAINT ck_platform_observation_timeq CHECK ((time_quality = ANY (ARRAY['upstream'::text, 'bridge_local'::text, 'unknown'::text]))),
 CONSTRAINT ck_platform_observation_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((payload IS NOT NULL) AND (coverage IS NOT NULL))))
@@ -2583,6 +2583,7 @@ CREATE INDEX idx_otp_challenge_person ON public.otp_challenge USING btree (perso
 CREATE INDEX idx_otp_challenge_waiting ON public.otp_challenge USING btree (expires_at) WHERE (code_hash IS NULL);
 CREATE INDEX idx_platform_object_state_room ON public.platform_object_state USING btree (platform, account_key, conversation_id, source_kind);
 CREATE INDEX idx_platform_observation_object ON public.platform_observation USING btree (platform, account_key, conversation_id, source_kind, object_ref, id);
+CREATE INDEX idx_platform_observation_pick ON public.platform_observation USING btree (event_id) WHERE (source_kind = 'offer'::text);
 CREATE INDEX idx_platform_observation_target ON public.platform_observation USING btree (source_kind, target_message_id);
 CREATE INDEX idx_platform_observation_unresolved ON public.platform_observation USING btree (platform, account_key, conversation_id, target_key) WHERE (target_message_id IS NULL);
 CREATE INDEX idx_presence_corridors_build_subject ON public.presence_corridors USING btree (build_id, subject_id);

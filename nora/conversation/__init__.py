@@ -14,6 +14,8 @@ from nora.conversation.adapters.drafts_api import (
 from nora.conversation.adapters.drafts_api import drafts_route as drafts_route
 from nora.conversation.adapters.drafts_store import SqlDrafts as SqlDrafts
 from nora.conversation.adapters.owed_turns import SqlOwedTurns as SqlOwedTurns
+from nora.conversation.adapters.picks_api import pick_operations_route as pick_operations_route
+from nora.conversation.adapters.picks_store import SqlPicks as SqlPicks
 from nora.conversation.adapters.portal_message import SqlPortalLines as SqlPortalLines
 from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
@@ -27,6 +29,7 @@ from nora.conversation.domain.drafts import Draft as Draft
 from nora.conversation.domain.drafts import DraftReason as DraftReason
 from nora.conversation.domain.drafts import Drafts as Drafts
 from nora.conversation.domain.drafts import StoredState as StoredState
+from nora.conversation.domain.picks import Picks as Picks
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
 
 

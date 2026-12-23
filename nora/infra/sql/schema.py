@@ -4461,7 +4461,7 @@ PLATFORM_OBSERVATION = sa.Table(
                         name="uq_platform_observation_source"),
     sa.CheckConstraint(
         "source_kind IN ('reaction','message_metadata','poll','room','membership',"
-        "'pin','artifact')",
+        "'pin','artifact','offer')",
         name="ck_platform_observation_kind"),
     sa.CheckConstraint(
         "operation IN ('create','revise','withdraw','add','remove','clear',"
@@ -4494,6 +4494,12 @@ IDX_PLATFORM_OBSERVATION_UNRESOLVED = sa.Index(
 IDX_PLATFORM_OBSERVATION_TARGET = sa.Index(
     "idx_platform_observation_target",
     PLATFORM_OBSERVATION.c.source_kind, PLATFORM_OBSERVATION.c.target_message_id,
+)
+
+# A pick is read back by the operation that made it.
+IDX_PLATFORM_OBSERVATION_PICK = sa.Index(
+    "idx_platform_observation_pick", PLATFORM_OBSERVATION.c.event_id,
+    postgresql_where=sa.text("source_kind = 'offer'"),
 )
 
 PLATFORM_OBJECT_STATE = sa.Table(

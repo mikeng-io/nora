@@ -73,7 +73,9 @@ manages.
 ## Offers
 
 An offer puts a fixed set of options to named people about one open intention. It
-is fixed when it is sent: changing an option is a new offer, which replaces it.
+is fixed when it is sent: changing an option is a new offer, which replaces it, and
+the old one names the new. A **choice** is between options of its own. An
+**invitation** asks who comes, and its options are always going, maybe and no.
 
 A **pick** is the person's own explicit item: they chose this option, of this
 offer, then. It needs no reading, because the option was settled before they
@@ -85,6 +87,9 @@ chose it.
   code closes it with the head as witness. A pass interprets nothing.
 - A pick may be changed while the offer is open. The latest stands, and the
   earlier one is kept.
+- An offer is open while the intention that waits for it is, and until the time it was
+  given, if any. Its thread carries it while it is open. A pick after that changes
+  nothing, and a person who may see the matter still reads what was picked.
 - A pick belongs to the room of the matter. The portal says who will see it before
   it is made. Only a person the offer is put to, who may speak there, can pick.
 - The portal shows a pick as recorded, which it is. What Nora does about it

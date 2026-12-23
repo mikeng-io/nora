@@ -68,7 +68,7 @@ SUBAGENT_TOOLS: frozenset[str] = frozenset(
 )
 
 #: What puts something to people to answer in the portal: built only while `[cards]` is on.
-CARD_TOOLS: frozenset[str] = frozenset({"draft_create"})
+CARD_TOOLS: frozenset[str] = frozenset({"draft_create", "offer_create"})
 VIDEO_TOOLS: frozenset[str] = frozenset({"video_create"})
 
 DOCUMENT_TOOLS: frozenset[str] = frozenset(

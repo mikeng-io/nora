@@ -1,4 +1,5 @@
-"""Reads admitted site by site: backfill and wake bookkeeping, replay as-of, series completion.
+"""Reads admitted site by site: backfill and wake bookkeeping, replay as-of, series completion,
+offers.
 
 Each admitted site names its statement and the fingerprint of the function that owns it, so
 any edit to that function fails the gate until the site is reviewed and pinned again.
@@ -331,6 +332,42 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
          "the series count."),
     )
 }
+_PICKS = "nora.conversation.adapters.picks_store"
+_HOLDER = "nora.memory.adapters.offer_holder"
+#: An offer's reads beside the member read: ids and one yes or no for it to admit, and what a
+#: pick's own transaction checks.
+OFFER_SITES: dict[Site, tuple[str, str]] = {
+    Site(_PICKS, "_find", "9af2b6e12ca86ab15712"): (
+        "28eb8af6a87064417f03",
+        "Reads one person's own visible pick by its operation id, with the offer it was made "
+        "on; returns their own option and its time.",
+    ),
+    Site(_PICKS, "_head", "f4afb83926bf265b7e12"): (
+        "7af585e49cedaff2f3cf",
+        "Reads one live, visible offer head by exact unit and id inside the pick's "
+        "transaction; its options and the people asked decide the pick and are never "
+        "returned.",
+    ),
+    Site(_HOLDER, "SqlOfferHolders.holder", "342dd8813c66a03366ca"): (
+        "89dfaa7968962b1035dc",
+        "Runs the holder selection for one offer; returns one intention id, which the member "
+        "read then admits or not.",
+    ),
+    Site(_HOLDER, "SqlOfferHolders.waiting", "9c0b7d253bd07e33a935"): (
+        "f70cf3999510c8c05dcd",
+        "Lists the visible open intentions of one unit that wait on a predicate, bounded; "
+        "returns pairs of ids, which the member read then admits or not.",
+    ),
+    Site(_HOLDER, "_holder", "2a0d7a234061f50b10a8"): (
+        "3de9d9f775e29ce86d85",
+        "Selects the id and state of the visible intention of one unit that waits for one "
+        "offer.",
+    ),
+    Site(_HOLDER, "hold_open", "b9cafe93cc2e5ad1d057"): (
+        "325ead0c5a89cb013398",
+        "Share-locks that row inside a pick's transaction; returns whether it is open.",
+    ),
+}
 _WAKE = "nora.memory.adapters.wake_claims"
 WAKE_SITES: dict[Site, tuple[str, str]] = {
     Site(_WAKE, "spent_triggers", "4ca434d4783648219b42"): (
@@ -381,7 +418,7 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("nora.memory.adapters.review_grades", "check_grade",
          "9d829b6a1a03017a859f"): "d79cad7000ab44264bbe",
 }
-REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | WAKE_SITES
+REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | OFFER_SITES | WAKE_SITES
 
 
 def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -389,7 +426,7 @@ def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | N
     owner, proof = REVIEWED_SITES[site]
     assert node_fingerprint(site.module, site.symbol, load) == owner == entry["owner"], site
     assert entry["proof"] == proof, site
-    if site in AS_OF_SITES | SERIES_SITES:
+    if site in AS_OF_SITES | SERIES_SITES | OFFER_SITES:
         assert entry["guard"] == "guarded", site
     elif entry["guard"] != "guarded":
         excuse = WAKE_EXCUSE if site in WAKE_SITES else BACKFILL_EXCUSE

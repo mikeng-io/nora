@@ -236,10 +236,13 @@ settings. It records and she acts:
   an answer, it reads `working` until her lease on it ends (`[bridges]
   lease_seconds`), and then it is answered.
 
+- **Offers.** With `[cards] enabled = true`, Nora can put a choice to people of a room,
+  and the door takes their picks. The door records a pick itself; the Nora that is
+  running ends the intention once everyone asked has picked.
 - **Drafts.** With `[cards] enabled = true`, Nora can propose the words for another
   room, the door serves them to the person who asked, and the Nora that is running
   sends them once that person approves. It is off by default and needs `[api.public]`
-  enabled: without the door nobody could approve one. Off, she has no such tool, her
+  enabled: without the door nobody could approve one. Off, she has neither tool, her
   other tools and instructions are unchanged, and the door still shows a person their
   earlier drafts but takes no approval. A draft waits 24 hours; an approved one that
   has not left within 10 minutes is reported as not sent.

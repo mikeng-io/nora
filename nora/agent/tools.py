@@ -132,6 +132,7 @@ _ORDER = [
     "message_send",
     "gif_search",
     "draft_create",
+    "offer_create",
     "subagent_create",
     "subagent_list",
     "subagent_read",

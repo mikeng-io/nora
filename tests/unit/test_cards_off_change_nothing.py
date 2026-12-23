@@ -1,5 +1,5 @@
-"""`[cards]` off: nothing Nora is told differs by a word from a Nora without drafts, and turning it
-on adds one tool to a called turn and changes no other."""
+"""`[cards]` off: nothing Nora is told differs by a word from a Nora without cards, and turning it
+on adds its two tools to a called turn and changes no other."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from nora.config_cards import CardsConfig, check_cards
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
-TOOL = "draft_create"
+TOOLS = {"draft_create", "offer_create"}
 #: How each pass asks for its tools.
 PASSES: dict[str, dict[str, Any]] = {
     "called": {"engagement": True}, "called, tools deferred": {"engagement": True, "defer": True},
@@ -41,21 +41,22 @@ def _told(registry: ToolRegistry, **asked: Any) -> tuple[dict[str, Any], str, di
 
 
 @pytest.mark.parametrize("asked", PASSES.values(), ids=PASSES)
-def test_no_pass_hears_of_drafts_while_cards_are_off(asked):
+def test_no_pass_hears_of_cards_while_cards_are_off(asked):
     told = _told(_registry(None), **asked)
-    assert "draft" not in " ".join((str(sorted(told[0])), told[1], str(told[2])))
+    text = " ".join((str(sorted(told[0])), told[1], str(told[2])))
+    assert not any(tool in text for tool in TOOLS)
     assert told == _told(ToolRegistry(), **asked)
 
 
 @pytest.mark.parametrize("asked", PASSES.values(), ids=PASSES)
-def test_turning_cards_on_adds_one_tool_to_a_called_turn_and_changes_no_other(asked):
+def test_turning_cards_on_adds_its_tools_to_a_called_turn_and_changes_no_other(asked):
     off, on = _told(_registry(None), **asked), _told(_registry(object()), **asked)
     called = asked.get("engagement", False) and not asked.get("fire_turn", False)
-    assert set(on[0]) - set(off[0]) == ({TOOL} if called else set())
-    assert {name: spec for name, spec in on[0].items() if name != TOOL} == off[0]
-    lines = [line for line in on[1].splitlines() if TOOL not in line]
+    assert set(on[0]) - set(off[0]) == (TOOLS if called else set())
+    assert {name: spec for name, spec in on[0].items() if name not in TOOLS} == off[0]
+    lines = [line for line in on[1].splitlines() if not any(tool in line for tool in TOOLS)]
     assert lines == off[1].splitlines()
-    assert {name: n for name, n in on[2].items() if name != TOOL} == off[2]
+    assert {name: n for name, n in on[2].items() if name not in TOOLS} == off[2]
 
 
 def test_cards_are_off_until_set_and_need_the_door_that_serves_them():
