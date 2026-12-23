@@ -134,7 +134,7 @@ parameter inherits the unit default:
   unit's next local midnight resets the cap: its stimuli remain durable and join
   any pass woken by another source.
 - **Trigger-first batch claim.** Every admitted pass claims the qualifying
-  primary trigger group's stimuli first (oldest first), and only then fills any
+  primary trigger group's stimuli first (oldest first, due looks last), and only then fills any
   remaining batch capacity oldest-first across other pending and ride-along
   stimuli, preserving direct-room separation. A saturated ride-along backlog
   cannot crowd out the stimulus that admitted the pass.
