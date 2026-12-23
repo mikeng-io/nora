@@ -950,7 +950,7 @@ class WorkRunner:
         hold = CURRENT_HOLD.get()
         if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
             # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
-            raise HoldLost(hold.room)
+            raise HoldLost
         # A vetoed turn is terminal the same way a silent one is — the guards
         # refused, and a re-run would pay a model call to refuse again.
         if disposition in ("message_send", "recovered", "silent", "vetoed"):
@@ -960,7 +960,7 @@ class WorkRunner:
             state, result = "intentional_skip", {"admission": disposition}
         elif hold is not None and hold.lost:
             # Stopped because a peer may hold the room: reparked by `_dispatch`, never counted.
-            raise HoldLost(hold.room)
+            raise HoldLost
         else:
             # llm_error/handler_error: retried while attempts remain; the
             # started-action fence above keeps a reclaim from replaying a
