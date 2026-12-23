@@ -78,11 +78,22 @@ class StayRow(EpisodeRow):
     saved_id: str | None = None
     saved_name: str | None = None
     street: str | None = None
+    ongoing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class TripRow(EpisodeRow):
     id: str
+
+
+@dataclass(frozen=True, slots=True)
+class TripTime:
+    """One trip to read the line of, through one target."""
+
+    trip_id: str
+    target: EpisodeTarget
+    from_ms: int
+    to_ms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,8 +119,7 @@ class PastDayStore(Protocol):
         """Whose trip it is, and when it began and ended; it admits nobody by itself."""
         ...
 
-    async def line(
-        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int,
-    ) -> tuple[PresenceFix, ...]:
-        """The admitted positions the targets' circles saw in the closed interval, oldest first."""
+    async def lines(self, trips: Sequence[TripTime]) -> dict[str, tuple[PresenceFix, ...]]:
+        """Per trip, the admitted positions its circles saw from its first to its last, oldest
+        first."""
         ...

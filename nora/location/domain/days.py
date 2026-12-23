@@ -6,17 +6,18 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
-from typing import Literal
 from zoneinfo import ZoneInfo
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.domain.observations import object_handle
 from nora.domain.past_days import AudienceSpan, EpisodeRow, Episodes, RoomKey, StayRow, TripRow
+from nora.domain.presence import PresenceFix, haversine_distance_m
 from nora.domain.rollup import StaySpan, colocations
 from nora.location.domain.places import place_handle
+from nora.location.domain.positions import PlaceName, StayingNow
 
 MAX_WINDOW = timedelta(days=31)
 HOUR_MS = 3_600_000
@@ -25,6 +26,9 @@ HOUR_MS = 3_600_000
 SETTLING_MS = HOUR_MS
 #: How far around a window its trips and their places are looked for.
 MARGIN_MS = 24 * HOUR_MS
+
+#: How far from its centre a stay in progress still reaches a newer position, at the least.
+REACH_M = 150.0
 
 Interval = tuple[int, int]
 
@@ -69,15 +73,6 @@ class Allowed:
 
 
 @dataclass(frozen=True, slots=True)
-class PlaceName:
-    """A place in words. Without an id it is only the street Nora looked up."""
-
-    id: str | None
-    name: str
-    kind: Literal["home", "saved"] | None
-
-
-@dataclass(frozen=True, slots=True)
 class ShownStay:
     id: str
     person: PastPerson
@@ -99,6 +94,8 @@ class ShownTrip:
     from_ms: int
     to_ms: int
     grants: tuple[Grant, ...]
+    #: The positions received on the way, where they were asked for.
+    line: tuple[PresenceFix, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,10 +115,11 @@ class PastDays:
     unread: frozenset[str]
 
 
-def day_start(at: datetime, timezone: str) -> datetime:
-    """When the calendar day of `at` began in the installation's timezone."""
+def day_bounds(day: date, timezone: str) -> tuple[datetime, datetime]:
+    """The calendar day in the installation's timezone, 23 or 25 hours where a clock changes."""
     zone = ZoneInfo(timezone)
-    return datetime.combine(at.astimezone(zone).date(), time.min, tzinfo=zone)
+    return (datetime.combine(day, time.min, tzinfo=zone),
+            datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone))
 
 
 def merged(intervals: Iterable[Interval]) -> tuple[Interval, ...]:
@@ -325,6 +323,22 @@ def together(
         for found in colocations("", tuple(spans.values()), homes={}, radius_m=radius_m,
                                  min_overlap_ms=min_overlap_ms, as_of_ms=0)
     )
+
+
+def staying_now(
+    person: PastPerson, rows: Iterable[StayRow], grants: tuple[Grant, ...],
+    at: tuple[float, float], at_ms: int,
+) -> StayingNow | None:
+    """The newest stay that holds the position received at `at_ms`: it was computed with it, or
+    is still in progress and reaches it, with no longer gap than a stay may have."""
+    held = [row for row in rows if row.ended_ms >= at_ms or (
+        row.ongoing and at_ms - row.ended_ms <= DWELL_CAP_MS and (
+            haversine_distance_m(row.lat, row.lng, *at) <= max(row.radius_m, REACH_M)))]
+    stays = _person_stays(person, held, grants)
+    # Nothing is said of now by a part that access cut off before the stay's own end.
+    newest = next((s for s in reversed(stays) if s.to_ms == s.row.ended_ms), None)
+    return None if newest is None else StayingNow(
+        newest.place, datetime.fromtimestamp(newest.from_ms / 1000, tz=UTC))
 
 
 @dataclass(frozen=True, slots=True)

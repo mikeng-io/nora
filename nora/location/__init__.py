@@ -17,10 +17,10 @@ if TYPE_CHECKING:
         positions_route as positions_route,
     )
     from nora.location.adapters.days_api import DaySources as DaySources
-    from nora.location.adapters.days_api import day_routes as day_routes
+    from nora.location.adapters.days_api import map_routes as map_routes
 
 _API_EXPORTS = frozenset({"Coordinate", "PositionItem", "PositionReading", "positions_route"})
-_DAY_EXPORTS = frozenset({"DaySources", "day_routes"})
+_DAY_EXPORTS = frozenset({"DaySources", "map_routes"})
 
 
 def __getattr__(name: str) -> Any:

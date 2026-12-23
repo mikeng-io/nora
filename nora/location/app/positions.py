@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Protocol
 
 from nora.agent.whereis import STALE_AFTER_MS
 from nora.domain.api import (
@@ -19,11 +21,12 @@ from nora.domain.managed import CheckResult, PersonLifecycle, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
-from nora.domain.presence import PositionTarget, PresencePositionsStore
+from nora.domain.presence import MemberPositionData, PositionTarget, PresencePositionsStore
 from nora.location.domain.positions import (
     AdmittedPerson,
     PersonPosition,
     RoomKey,
+    StayingNow,
     admitted_people,
     resolve_person_position,
 )
@@ -32,10 +35,21 @@ log = logging.getLogger("nora.location.positions")
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _POSITIONS_SOURCE = "presence.positions"
+_STAYS_SOURCE = "presence.stays"
 
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 CurrentCircles = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
 LocationUnit = Callable[[str, str], str | None]
+
+
+class Staying(Protocol):
+    async def __call__(
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
+        placed: Sequence[PersonPosition],
+    ) -> Mapping[str, StayingNow]:
+        """The stay each of the newest positions is in, by person."""
+        ...
 
 
 def _now_utc() -> datetime:
@@ -58,6 +72,7 @@ class PositionReads:
         current_circles: CurrentCircles,
         location_unit: LocationUnit,
         clock: Callable[[], datetime] = _now_utc,
+        staying: Staying | None = None,
     ) -> None:
         self._store = store
         self._bindings = bindings
@@ -65,6 +80,7 @@ class PositionReads:
         self._current_circles = current_circles
         self._location_unit = location_unit
         self._clock = clock
+        self._staying = staying
 
     async def snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
         """Everyone `viewer` may see on the map now, asked anew on every call."""
@@ -117,6 +133,24 @@ class PositionReads:
             )
         return names, targets
 
+    async def _stays_now(
+        self, viewer: str, admitted: dict[str, AdmittedPerson], names: dict[str, str],
+        targets: list[PositionTarget], fetched: Mapping[str, MemberPositionData],
+        observed_at: datetime,
+    ) -> tuple[Mapping[str, StayingNow], bool]:
+        """The stays the positions are in, and whether that failed: a position stands without."""
+        if self._staying is None:
+            return {}, False
+        placed = [resolve_person_position(
+            target.person_id, names[target.person_id], circles=target.circles,
+            data=fetched.get(target.person_id), observed_at=observed_at,
+            stale_after_ms=STALE_AFTER_MS) for target in targets]
+        try:
+            return await self._staying(viewer, admitted, names, targets, fetched, placed), False
+        except Exception as exc:  # noqa: BLE001 — never log coordinates or ids
+            log.error("%s read failed: error=%s", _STAYS_SOURCE, type(exc).__name__)
+            return {}, True
+
     async def list_positions(self, viewer: str) -> Read[Page[PersonPosition]]:
         """List current positions for every person `viewer` may see now, capped at
         `MAX_PAGE_LIMIT` and revalidated against rooms, circles and rosters before release."""
@@ -126,6 +160,8 @@ class PositionReads:
             ordered_before = sorted(before)[:MAX_PAGE_LIMIT]
             names, targets = await self.resolve_targets(ordered_before, before)
             fetched = await self._store.read_positions(targets)
+            staying, unread = await self._stays_now(
+                viewer, before, names, targets, fetched, observed_at)
             after = await self.snapshot_access(viewer)
             if set(after) - set(before):
                 raise _Unsettled
@@ -141,13 +177,18 @@ class PositionReads:
                 if after[person_id].units != before[person_id].units:
                     raise _Unsettled
             items = tuple(
-                resolve_person_position(
-                    person_id,
-                    names[person_id],
-                    circles=after[person_id].circles,
-                    data=fetched.get(person_id),
-                    observed_at=observed_at,
-                    stale_after_ms=STALE_AFTER_MS,
+                replace(
+                    resolve_person_position(
+                        person_id,
+                        names[person_id],
+                        circles=after[person_id].circles,
+                        data=fetched.get(person_id),
+                        observed_at=observed_at,
+                        stale_after_ms=STALE_AFTER_MS,
+                    ),
+                    # A stay is told only through the very access that it was read with.
+                    staying=staying.get(person_id)
+                    if after[person_id] == before[person_id] else None,
                 )
                 for person_id in page_ids
             )
@@ -162,6 +203,8 @@ class PositionReads:
                 observed_at=observed_at,
                 source=_POSITIONS_SOURCE,
                 scope=_SELF_SCOPE,
+                failed_sources=(_STAYS_SOURCE,) if unread else (),
+                complete=not unread,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed; never log coordinates or ids
             log.error("%s read failed: error=%s", _POSITIONS_SOURCE, type(exc).__name__)

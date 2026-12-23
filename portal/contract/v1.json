@@ -242,7 +242,7 @@
    },
    "Coordinate": {
     "additionalProperties": false,
-    "description": "Geographic coordinate, returned only by the map read (`presence` `positions`).",
+    "description": "Geographic coordinate, returned only by the map read.",
     "properties": {
      "accuracy_m": {
       "title": "Accuracy M",
@@ -3202,6 +3202,18 @@
       "title": "Person Id",
       "type": "string"
      },
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The place of the stay that `position` is in, by the rule of `presence` `stays`. Null where no name is known or may be told, and for somebody in no stay."
+     },
      "position": {
       "anyOf": [
        {
@@ -3221,6 +3233,20 @@
       ],
       "title": "Sharing",
       "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Since when they stay there, as far back as the signed-in person may see it, 31 days at most; null for somebody in no stay. Where stays could not be read, `from` names them as failed.",
+      "title": "Since"
      }
     },
     "required": [
@@ -3862,6 +3888,10 @@
       "default": null,
       "description": "Null where no name is known, and where the place belongs to a circle that the signed-in person does not share: the two are not told apart."
      },
+     "point": {
+      "$ref": "#/components/schemas/Coordinate",
+      "description": "The middle of the stay, for the map to draw it at, with or without a place; `accuracy_m` is how far the stay reached around it."
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -3877,6 +3907,7 @@
     "required": [
      "id",
      "person",
+     "point",
      "since",
      "until"
     ],
@@ -4543,7 +4574,7 @@
    },
    "TimeTogether": {
     "additionalProperties": false,
-    "description": "A time the people named stayed at one place together. It names only people the signed-in\nperson may see, and does not say that somebody else was there.",
+    "description": "A time the people named stayed at one place together. It names only people the signed-in\nperson may see, and does not say that somebody else was there. Moving together is not in it.",
     "properties": {
      "id": {
       "title": "Id",
@@ -4616,6 +4647,22 @@
       "title": "Kind",
       "type": "string"
      },
+     "line": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Coordinate"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The positions received, in order, and none between: of a trip read by id, and of every trip where one `date` is asked for. Null in a list of any other window.",
+      "title": "Line"
+     },
      "person": {
       "$ref": "#/components/schemas/PersonRef"
      },
@@ -4649,78 +4696,6 @@
      "kind"
     ],
     "title": "Trip",
-    "type": "object"
-   },
-   "TripDetail": {
-    "additionalProperties": false,
-    "description": "One chosen trip with its line: the positions received, in order, and none between.",
-    "properties": {
-     "from_place": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PlaceRef"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "kind": {
-      "description": "How they travelled. Always `unknown` until Nora works it out.",
-      "enum": [
-       "driving",
-       "train",
-       "unknown"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
-     "line": {
-      "items": {
-       "$ref": "#/components/schemas/Coordinate"
-      },
-      "title": "Line",
-      "type": "array"
-     },
-     "person": {
-      "$ref": "#/components/schemas/PersonRef"
-     },
-     "since": {
-      "format": "date-time",
-      "title": "Since",
-      "type": "string"
-     },
-     "to_place": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PlaceRef"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "until": {
-      "format": "date-time",
-      "title": "Until",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "person",
-     "since",
-     "until",
-     "kind",
-     "line"
-    ],
-    "title": "TripDetail",
     "type": "object"
    },
    "accounts.item": {
@@ -8210,7 +8185,7 @@
      "payload": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/TripDetail"
+        "$ref": "#/components/schemas/Trip"
        },
        {
         "type": "null"
@@ -8252,7 +8227,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[TripDetail]",
+    "title": "ReadEnvelope[Trip]",
     "type": "object"
    },
    "trips.list": {
@@ -13809,9 +13784,27 @@
   },
   "/v1/presence/stays": {
    "get": {
-    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Without a window it is today so far; `since` and `until` ask for another, at most 31 days long. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
     "operationId": "list_stays",
     "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
      {
       "in": "query",
       "name": "since",
@@ -13976,9 +13969,27 @@
   },
   "/v1/presence/times-together": {
    "get": {
-    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Without a window it is today so far; `since` and `until` ask for another, at most 31 days long. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
     "operationId": "list_times-together",
     "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
      {
       "in": "query",
       "name": "since",
@@ -14143,9 +14154,27 @@
   },
   "/v1/presence/trips": {
    "get": {
-    "description": "How people moved between stays, newest first, without a line: one trip read by id has it. Without a window it is today so far; `since` and `until` ask for another, at most 31 days long. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
     "operationId": "list_trips",
     "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
      {
       "in": "query",
       "name": "since",

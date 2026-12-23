@@ -72,6 +72,8 @@ async def test_a_past_day_names_who_stayed_where_and_how_they_moved(
     street = await world.place("bob", label="A Street")
     await world.stay("bob", hour(-3), hour(9), place=home)
     trip = await world.trip("bob", hour(9.5), hour(10))
+    # What only another circle received on the way is no part of the line.
+    await world.fixes("bob", hour(9.75), hour(9.75), circle="c2")
     await world.stay("bob", hour(10.5), hour(12), place=street)
     client = await aiohttp_client(world.app())
 
@@ -82,6 +84,7 @@ async def test_a_past_day_names_who_stayed_where_and_how_they_moved(
     assert early["place"] == {
         "id": place_handle("c1", "p1"), "name": "Bob's", "kind": "home"}
     assert early["person"] == {"id": "bob", "name": "Bob"}
+    assert early["point"] == {"latitude": SPOT[0], "longitude": SPOT[1], "accuracy_m": 50.0}
     # Cut to the window, in the installation's own offset.
     assert (early["since"], early["until"]) == (
         "2026-12-18T00:00:00+08:00", "2026-12-18T09:00:00+08:00")
@@ -90,11 +93,14 @@ async def test_a_past_day_names_who_stayed_where_and_how_they_moved(
     (listed,) = body["payload"]["items"]
     assert (listed["from_place"]["name"], listed["to_place"]["name"], listed["kind"]) == (
         "Bob's", "A Street", "unknown")
-    assert "line" not in listed
+    assert listed["line"] is None
     _, body = await _get(client, f"trips/{trip}")
     assert body["payload"]["id"] == trip
     line = [(at["latitude"], at["longitude"]) for at in body["payload"]["line"]]
     assert line == [ROAD, ROAD]
+    # One day by its date is drawn at once, every trip with its line.
+    _, by_day = await _get(client, "trips", date="2026-12-18")
+    assert by_day["payload"]["items"] == [body["payload"]]
 
 
 async def test_without_a_window_it_is_today_in_the_installations_timezone(
@@ -344,17 +350,11 @@ async def test_access_lost_while_reading_releases_nothing(
 
 
 async def test_a_stay_still_going_on_is_shown_until_its_last_position(
-    aiohttp_client: Any, world: World, engine: Any,
+    aiohttp_client: Any, world: World,
 ) -> None:
     await world.place("bob", kind="home", label="Bob's", saved_in="c1", saved_id="p1")
     await world.fixes("bob", hour(20), NOW - timedelta(minutes=10))
-    async with engine.begin() as conn:
-        await conn.execute(sa.text("DELETE FROM rollup_fold_state WHERE subject_id = 'bob'"))
-    await world.computed("bob", ongoing={
-        "subject_id": "bob", "person_id": "bob", "circle_id": "c1",
-        "started_ts": int(hour(20).timestamp() * 1000), "lat": SPOT[0], "lng": SPOT[1],
-        "ended_ts": int((NOW - timedelta(minutes=10)).timestamp() * 1000),
-        "radius_m": 50.0, "fix_count": 9, "address": None})
+    await world.staying("bob", hour(20), NOW - timedelta(minutes=10))
     _, payload = await _ask(aiohttp_client, world)
     assert _spans(payload) == [("bob", hour(20), hour(24))]
     assert payload is not None and payload["items"][0]["place"]["name"] == "Bob's"
@@ -369,21 +369,26 @@ async def test_one_day_takes_as_many_statements_for_forty_stays_as_for_one(
     def _count(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
         seen.append(statement)
 
-    async def ask() -> tuple[int, int, int]:
-        seen.clear()
-        _, payload = await _ask(aiohttp_client, world, person="bob", limit="200")
-        assert payload is not None
-        episodes = [s for s in seen if "presence_stays" in s or "rollup_fold_state" in s]
-        return len(payload["items"]), len(episodes), len(seen)
+    client = await aiohttp_client(world.app())
 
-    await world.stay("bob", hour(0.1), hour(0.2))
-    one = await ask()
+    async def ask(path: str) -> tuple[int, int, int]:
+        seen.clear()
+        _, body = await _get(client, path, date="2026-12-18", person="bob", limit="200")
+        episodes = [s for s in seen if "presence_stays" in s or "rollup_fold_state" in s]
+        return len(body["payload"]["items"]), len(episodes), len(seen)
+
+    async def half_hour(n: int) -> None:
+        await world.stay("bob", hour(n / 2), hour(n / 2 + 0.2))
+        await world.trip("bob", hour(n / 2 + 0.3), hour(n / 2 + 0.4))
+
+    await half_hour(0)
+    one = [await ask(path) for path in ("stays", "trips")]
     for n in range(1, 40):
-        await world.stay("bob", hour(n / 2), hour(n / 2 + 0.25))
-    many = await ask()
-    assert (one[0], many[0]) == (1, 40)
-    assert one[1:] == many[1:]
-    assert many[1] == 2
+        await half_hour(n)
+    many = [await ask(path) for path in ("stays", "trips")]
+    assert [(a[0], b[0]) for a, b in zip(one, many, strict=True)] == [(1, 40), (1, 40)]
+    assert [a[1:] for a in one] == [b[1:] for b in many]
+    assert {b[1] for b in many} == {2}
 
 
 async def test_pages_follow_one_another_and_a_cursor_keeps_its_question(
@@ -412,10 +417,12 @@ async def test_a_window_is_refused_when_it_is_too_long_or_ends_before_it_starts(
     for since, until in ((DAY, DAY), (DAY - timedelta(days=31, seconds=1), DAY)):
         assert (await _get(client, "stays", since=since.isoformat(),
                            until=until.isoformat()))[0] == 400
-    assert (await _get(client, "stays", since="yesterday"))[0] == 400
+    for asked in ({"since": "yesterday"}, {"since": DAY.isoformat()},
+                  {**WINDOW, "date": "2026-12-18"}, {"date": "18 December"}):
+        assert (await _get(client, "stays", **asked))[0] == 400
 
 
-async def test_only_one_chosen_trip_can_carry_a_coordinate(
+async def test_only_the_map_read_can_carry_a_coordinate(
     aiohttp_client: Any, world: World,
 ) -> None:
     client = await aiohttp_client(world.app())
@@ -433,7 +440,9 @@ async def test_only_one_chosen_trip_can_carry_a_coordinate(
 
     answers = {f'schemas/{name}"' for name in reaching("Coordinate")}
     assert {path for path, methods in document["paths"].items()
-            if any(name in json.dumps(methods) for name in answers)} == {"/v1/presence/trips/{id}"}
+            if any(name in json.dumps(methods) for name in answers)} == {
+        "/v1/presence/positions", "/v1/presence/stays", "/v1/presence/trips",
+        "/v1/presence/trips/{id}"}
 
 
 async def test_a_day_ahead_is_empty_and_read(aiohttp_client: Any, world: World) -> None:

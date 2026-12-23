@@ -41,7 +41,8 @@ follows the same moment.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
-Everyone's routes are never drawn together.
+Everyone's routes are never drawn together: that is a rule of the page, which is given
+the lines of the whole day.
 
 **The ground is drawn in one of two ways**, chosen on the device: from straight above,
 or standing up with its buildings and hills. What lies on it is the same in both. Around
@@ -71,8 +72,8 @@ opened by a link, so an answer of Nora's can open the map at what it says.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the
-  [map read](../location/README.md#the-map-read): the current position and the line of a
-  trip. The portal keeps it only while the page is open. Nora's words and her context
+  [map read](../location/README.md#the-map-read): the current position, the point
+  of a stay and the line of a trip. The portal keeps it only while the page is open. Nora's words and her context
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.

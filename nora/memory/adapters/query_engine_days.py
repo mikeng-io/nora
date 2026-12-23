@@ -1,5 +1,5 @@
 """Past days for the portal's map: stays and trips of the current build, each with what one
-location circle's own positions saw of it, and the line of one trip.
+location circle's own positions saw of it, and the lines of trips.
 
 The map read mints the targets from who may see whom; a statement opens no person, circle or
 unit that they do not name, and none is written per stay (location/README.md «The map read»).
@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.mobility import Stay
-from nora.domain.past_days import Episodes, EpisodeTarget, StayRow, TripRow
+from nora.domain.past_days import Episodes, EpisodeTarget, StayRow, TripRow, TripTime
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_from_json
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -39,8 +39,8 @@ _POLL_GAP_MS = 900_000
 _AT_PLACE_M = 150.0
 #: More than any window's: past it the answer would be partial, so there is none.
 _MOST_ROWS = 20_000
-# ponytail: a trip is closed after three hours; at one position a second that is 10,800.
-_MOST_POINTS = 11_000
+# ponytail: a day of ten people, each four hours on the way at a position every three seconds.
+_MOST_POINTS = 50_000
 
 
 class SqlPastDays:
@@ -85,22 +85,20 @@ class SqlPastDays:
             row = (await conn.execute(_trip(trip_id))).first()
         return None if row is None else (row.subject_id, row.started_ts, row.ended_ts)
 
-    async def line(
-        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int,
-    ) -> tuple[PresenceFix, ...]:
-        if not targets:
-            return ()
+    async def lines(self, trips: Sequence[TripTime]) -> dict[str, tuple[PresenceFix, ...]]:
+        if not trips:
+            return {}
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(_line(targets, from_ms, to_ms))).all()
+            rows = (await conn.execute(_lines(trips))).all()
         if len(rows) > _MOST_POINTS:
-            raise RuntimeError("too many positions in one trip")
-        return tuple(
-            PresenceFix(
+            raise RuntimeError("too many positions in one answer")
+        lines: dict[str, list[PresenceFix]] = {}
+        for r in rows:
+            lines.setdefault(r.trip_id, []).append(PresenceFix(
                 circle_id=r.circle_id, person_id=r.person_id, ts=r.ts, lat=r.lat, lng=r.lng,
                 accuracy_m=r.accuracy_m, wire_state=WireState(r.wire_state),
-                recorded_at=r.recorded_at)
-            for r in rows
-        )
+                recorded_at=r.recorded_at))
+        return {trip: tuple(line) for trip, line in lines.items()}
 
 
 def _columns(name: str, columns: Sequence[tuple[str, Any, list[Any]]]) -> Any:
@@ -244,17 +242,22 @@ def _trip(trip_id: str) -> sa.Select[Any]:
     ).limit(1)
 
 
-def _line(targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int) -> sa.Select[Any]:
-    asked, fix = _asked("asked", targets), PRESENCE_FIXES.c
+def _lines(trips: Sequence[TripTime]) -> sa.Select[Any]:
+    rows = [(t.trip_id, subject, t.target.circle_id, t.target.unit, t.from_ms, t.to_ms)
+            for t in trips for subject in t.target.subject_ids]
+    names = ("trip_id", "subject_id", "circle_id", "unit", "from_ms", "to_ms")
+    asked = _columns("asked", [
+        (name, sa.BigInteger if name.endswith("_ms") else sa.Text, [row[i] for row in rows])
+        for i, name in enumerate(names)])
+    fix = PRESENCE_FIXES.c
     return sa.select(
-        fix.circle_id, fix.person_id, fix.ts, fix.lat, fix.lng, fix.accuracy_m, fix.wire_state,
-        fix.recorded_at,
-    ).ext(distinct_on(fix.ts)).select_from(asked.join(PRESENCE_FIXES, sa.and_(
+        asked.c.trip_id, fix.circle_id, fix.person_id, fix.ts, fix.lat, fix.lng, fix.accuracy_m,
+        fix.wire_state, fix.recorded_at,
+    ).ext(distinct_on(asked.c.trip_id, fix.ts)).select_from(asked.join(PRESENCE_FIXES, sa.and_(
         fix.circle_id == asked.c.circle_id, fix.person_id == asked.c.subject_id,
-        fix.unit == asked.c.unit,
-    ))).where(
-        fix.ts.between(from_ms, to_ms), admitted_fix(), graph_visible(PRESENCE_FIXES),
-    ).order_by(fix.ts, fix.id).limit(_MOST_POINTS + 1)
+        fix.unit == asked.c.unit, fix.ts.between(asked.c.from_ms, asked.c.to_ms),
+    ))).where(admitted_fix(), graph_visible(PRESENCE_FIXES)).order_by(
+        asked.c.trip_id, fix.ts, fix.id).limit(_MOST_POINTS + 1)
 
 
 def _common(row: Any) -> dict[str, Any]:
@@ -271,5 +274,5 @@ def _stay(row: Any) -> StayRow:
         **_common(row), lat=row.lat, lng=row.lng, radius_m=row.radius_m,
         home=row.source_kind == "home", saved_id=row.saved_place_id if mine else None,
         saved_name=row.saved_name,
-        street=row.label if row.saved_place_id is None else None,
+        street=row.label if row.saved_place_id is None else None, ongoing=row.ongoing,
     )

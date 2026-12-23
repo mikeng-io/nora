@@ -4,18 +4,25 @@ viewer may see were, through the audience recorded for that time and the one now
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
-from nora.domain.past_days import EpisodeTarget, PastDayStore, RecordedAudiences
-from nora.domain.presence import PresenceFix, PresencePositionsStore, WireState
+from nora.domain.mobility import DWELL_CAP_MS
+from nora.domain.past_days import EpisodeTarget, PastDayStore, RecordedAudiences, TripTime
+from nora.domain.presence import (
+    MemberPositionData,
+    PositionTarget,
+    PresencePositionsStore,
+    WireState,
+)
 from nora.location.app.positions import LocationUnit, PositionReads
 from nora.location.domain.days import (
     MARGIN_MS,
+    MAX_WINDOW,
     Allowed,
     DayCursor,
     PastDays,
@@ -25,8 +32,10 @@ from nora.location.domain.days import (
     ShownTrip,
     allowed_times,
     past_days,
+    staying_now,
     together,
 )
+from nora.location.domain.positions import AdmittedPerson, PersonPosition, StayingNow
 
 log = logging.getLogger("nora.location.days")
 
@@ -36,6 +45,8 @@ AnyShown = TypeVar("AnyShown", ShownStay, ShownTrip, ShownTogether)
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _NOT_SHARED = frozenset({WireState.SHARING_OFF, WireState.UNAVAILABLE})
 ORDER = "since desc,id"
+#: A position older than this says nothing of where somebody is staying now.
+_NOW_WITHIN = timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,12 +62,6 @@ class DaySources:
     together_min_ms: int
 
 
-@dataclass(frozen=True, slots=True)
-class TripLine:
-    trip: ShownTrip
-    line: tuple[PresenceFix, ...]
-
-
 class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """What the read needs could not be told, or changed while it ran."""
 
@@ -67,6 +72,10 @@ def _now_utc() -> datetime:
 
 def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
+
+
+def _target_order(target: EpisodeTarget) -> tuple[str, str, str]:
+    return target.person_id, target.circle_id, target.unit
 
 
 class PastDayReads:
@@ -91,10 +100,10 @@ class PastDayReads:
 
     async def trips(
         self, viewer: str, *, since: datetime, until: datetime, person: str | None,
-        cursor: str | None, limit: int,
+        cursor: str | None, limit: int, lines: bool = False,
     ) -> Read[Page[ShownTrip]]:
         return await self._page("presence.trips", viewer, since, until, person, cursor, limit,
-                                lambda days: days.trips)
+                                lambda days: days.trips, fill=self._drawn if lines else None)
 
     async def times_together(
         self, viewer: str, *, since: datetime, until: datetime, person: str | None,
@@ -110,9 +119,9 @@ class PastDayReads:
         return await self._page("presence.times-together", viewer, since, until, None, cursor,
                                 limit, met, asked_of=person)
 
-    async def trip(self, viewer: str, *, trip_id: str) -> Read[TripLine]:
+    async def trip(self, viewer: str, *, trip_id: str) -> Read[ShownTrip]:
         """One trip with its line. One the viewer may not see is not told from none."""
-        async def work(now: datetime) -> tuple[TripLine | None, bool]:
+        async def work(now: datetime) -> tuple[ShownTrip | None, bool]:
             people, unsure = await self._people(viewer)
             found = await self._sources.episodes.trip(trip_id)
             if found is None:
@@ -129,20 +138,62 @@ class PastDayReads:
                 if days.unread:
                     raise _Unsettled
                 return None, False
-            line = await self._sources.episodes.line(
-                [EpisodeTarget(owner.person_id, owner.subject_ids, g.circle_id, g.unit)
-                 for g in trip.grants], trip.from_ms, trip.to_ms)
-            if not line:
-                raise _Unsettled
+            (drawn,) = await self._drawn([trip])
             await self._recheck(viewer, people, {owner.person_id})
-            return TripLine(trip, line), False
+            return drawn, False
 
         return await self._answer("presence.trips", work)
+
+    async def staying(
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
+        placed: Sequence[PersonPosition],
+    ) -> dict[str, StayingNow]:
+        """The stay each newest position is in, through the audience of the stay's own time."""
+        now = self._clock()
+        recent = {p.person_id: p.position for p in placed if p.position is not None
+                  and now - p.position.taken_at < _NOW_WITHIN}
+        everyone, _ = await self._sharing(admitted, names, targets, read)
+        people = {k: p for k, p in everyone.items() if k in recent}
+        if not people:
+            return {}
+        oldest = min(_ms(position.taken_at) for position in recent.values())
+        found = await self._sources.episodes.episodes(sorted({
+            EpisodeTarget(p.person_id, p.subject_ids, circle, unit)
+            for p in people.values() for circle in p.circles for _, unit in p.rooms
+        }, key=_target_order), oldest, _ms(now), margin_ms=DWELL_CAP_MS + 1)
+        if not found.stays:
+            return {}
+        start = max(min(row.started_ms for row in found.stays), _ms(now - MAX_WINDOW))
+        spans = await self._sources.audiences(
+            sorted({room for p in people.values() for room, _ in p.rooms}), start, _ms(now) + 1)
+        asker = everyone.get(viewer) or await self._asker(viewer)
+        out: dict[str, StayingNow] = {}
+        for person_id, person in people.items():
+            position = recent[person_id]
+            staying = staying_now(
+                person, (row for row in found.stays if row.person_id == person_id),
+                allowed_times(asker, person, spans).grants,
+                (position.latitude, position.longitude), _ms(position.taken_at))
+            if staying is not None:
+                out[person_id] = staying
+        return out
+
+    async def _drawn(self, trips: Sequence[ShownTrip]) -> list[ShownTrip]:
+        """The trips with their lines, read together."""
+        lines = await self._sources.episodes.lines([
+            TripTime(t.id, EpisodeTarget(
+                t.person.person_id, t.person.subject_ids, g.circle_id, g.unit), t.from_ms, t.to_ms)
+            for t in trips for g in t.grants])
+        if any(not lines.get(t.id) for t in trips):
+            raise _Unsettled
+        return [replace(t, line=lines[t.id]) for t in trips]
 
     async def _page(
         self, source: str, viewer: str, since: datetime, until: datetime, person: str | None,
         cursor: str | None, limit: int, pick: Callable[[PastDays], Sequence[AnyShown]],
         asked_of: str | None = None,
+        fill: Callable[[Sequence[AnyShown]], Awaitable[Sequence[AnyShown]]] | None = None,
     ) -> Read[Page[AnyShown]]:
         start, end = _ms(since), _ms(until)
         asked = f"{source}|{start}|{end}|{person or asked_of or ''}"
@@ -152,7 +203,6 @@ class PastDayReads:
             people, unsure = await self._people(viewer)
             chosen = {k: p for k, p in people.items() if person is None or k == person}
             days = await self._days(people, viewer, chosen, start, end, now)
-            await self._recheck(viewer, people, set(chosen))
             partial = bool(days.unread) or any(
                 (person or asked_of) in (None, one) for one in unsure)
             items = sorted(pick(days), key=lambda item: (-item.from_ms, item.id))
@@ -160,9 +210,12 @@ class PastDayReads:
                 raise _Unsettled
             if after is not None:
                 items = [i for i in items if (-i.from_ms, i.id) > (-after.from_ms, after.id)]
-            page = items[:limit]
+            page: Sequence[AnyShown] = items[:limit]
             follows = DayCursor(asked, page[-1].from_ms, page[-1].id).token() if len(
                 items) > limit else None
+            if fill is not None:
+                page = await fill(page)
+            await self._recheck(viewer, people, set(chosen))
             return Page(items=tuple(page), order=ORDER, next_cursor=follows,
                         complete=not partial), partial
 
@@ -173,6 +226,12 @@ class PastDayReads:
         admitted = await self._positions.snapshot_access(viewer)
         names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
         read = await self._store.read_positions(targets) if targets else {}
+        return await self._sharing(admitted, names, targets, read)
+
+    async def _sharing(
+        self, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
+    ) -> tuple[dict[str, PastPerson], frozenset[str]]:
         people: dict[str, PastPerson] = {}
         unsure: set[str] = set()
         for target in targets:
@@ -215,7 +274,7 @@ class PastDayReads:
         targets = sorted({
             EpisodeTarget(p.person_id, p.subject_ids, g.circle_id, g.unit)
             for p in chosen.values() for g in allowed[p.person_id].grants
-        }, key=lambda t: (t.person_id, t.circle_id, t.unit))
+        }, key=_target_order)
         found = await self._sources.episodes.episodes(
             targets, start, min(end, _ms(now)), margin_ms=MARGIN_MS)
         return past_days(chosen, allowed, found, from_ms=start, to_ms=end, now_ms=_ms(now))

@@ -49,7 +49,7 @@ from nora.infra.sql.schema import (
     ROLLUP_FOLD_STATE,
     SOURCE_HEALTH,
 )
-from nora.location import DaySources, day_routes
+from nora.location import DaySources, map_routes
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
@@ -152,6 +152,16 @@ class World:
                 build_id=self.build, subject_id=person_id, pos_recorded_ms=0, pos_rank=0,
                 pos_id=0, logical_now_ms=ms(until), frontier_ts=0, open_stay=ongoing))
 
+    async def staying(self, person_id: str, start: datetime, last: datetime) -> None:
+        """A stay at `SPOT` in progress since `start`, computed as far as `last`."""
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.delete(ROLLUP_FOLD_STATE).where(
+                ROLLUP_FOLD_STATE.c.subject_id == person_id))
+        await self.computed(person_id, ongoing={
+            "subject_id": person_id, "person_id": person_id, "circle_id": "c1",
+            "started_ts": ms(start), "ended_ts": ms(last), "lat": SPOT[0], "lng": SPOT[1],
+            "radius_m": 50.0, "fix_count": 9, "address": None})
+
     async def polled(self, at: datetime, circle: str = "c1") -> None:
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(SOURCE_HEALTH).values(
@@ -252,8 +262,8 @@ async def build_world(
     async def circles() -> Mapping[str, frozenset[str]]:
         return dict(world.circles)
 
-    world.routes = day_routes(
-        sources=DaySources(
+    world.routes = map_routes(
+        past_days=DaySources(
             episodes=episodes or SqlPastDays(engine), audiences=partial(audience_over, engine),
             timezone="Asia/Hong_Kong", kept=timedelta(days=30), together_radius_m=150.0,
             together_min_ms=600_000),

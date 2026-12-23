@@ -40,6 +40,23 @@ class CurrentPosition:
 
 
 @dataclass(frozen=True, slots=True)
+class PlaceName:
+    """A place in words. Without an id it is only the street Nora looked up."""
+
+    id: str | None
+    name: str
+    kind: Literal["home", "saved"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class StayingNow:
+    """The stay somebody's newest position is in, as the viewer may see it."""
+
+    place: PlaceName | None
+    since: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class PersonPosition:
     """One viewer-visible person's current sharing state and optional admitted position."""
 
@@ -47,6 +64,7 @@ class PersonPosition:
     name: str
     sharing: SharingState
     position: CurrentPosition | None
+    staying: StayingNow | None = None
 
 
 def admitted_people(
