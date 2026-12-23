@@ -11,7 +11,8 @@ links:
 Code is grouped by **area**, one package per subject designed under `docs/design/`
 ([ADR 0037](../adr/0037-code-is-grouped-by-area-and-depends-inward.md)), in three layers
 importing inward ([rules](../../nora/AGENTS.md), enforced in `pyproject.toml`). The design
-bundles say what each area does and why; this file says where the code is.
+bundles say what each area does and why, and [the system](../design/system/README.md) how its
+processes connect; this file says where the code is.
 
 | layer | holds | may import |
 |---|---|---|
@@ -35,7 +36,7 @@ another only through its root. New code goes to its area.
 | `social/` | web search and fetch, the social networks |
 | `computer/` | the computer unit, its sessions, the browser, artifacts |
 | `documents/` | structured documents the portal renders |
-| `agenda/` | gatherings, reminders, wakes |
+| `agenda/` | empty: reminders, triggers and watches are in `memory/`, and `app/` fires them |
 | `voice/` | voice channels, speech, music |
 | `subagents/` | delegated agent work |
 
