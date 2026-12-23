@@ -3,6 +3,7 @@ redirect leads, and only a JPEG of a sane size is taken."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import aiohttp
@@ -10,7 +11,13 @@ import pytest
 from aiohttp import web
 
 from nora.infra.music.ytdlp_source import YtDlpSource
-from nora.music.adapters.sound import MOST_PICTURE_BYTES, PICTURES_KEPT, SourceSounds
+from nora.music.adapters import sound
+from nora.music.adapters.sound import (
+    MOST_PICTURE_BYTES,
+    PICTURES_AT_ONCE,
+    PICTURES_KEPT,
+    SourceSounds,
+)
 
 JPEG = b"\xff\xd8\xff" + b"p" * 40_000
 
@@ -89,3 +96,30 @@ async def test_what_is_not_a_small_jpeg_from_that_host_is_no_picture(
     async with aiohttp.ClientSession() as session:
         assert await SourceSounds(_Local(base), session).picture(_locator(name)) is None
     assert set(asked) == {name}
+
+
+async def test_a_host_that_hangs_is_given_up_and_never_asked_for_more_than_a_few_at_once(
+    aiohttp_server: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waiting = most = 0
+
+    async def _hang(request: web.Request) -> web.StreamResponse:
+        nonlocal waiting, most
+        waiting += 1
+        most = max(most, waiting)
+        try:
+            await asyncio.sleep(30)
+        finally:
+            waiting -= 1
+        raise AssertionError("it was waited for")
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", _hang)
+    base = str((await aiohttp_server(app)).make_url("/"))
+    assert sound._PICTURE_FETCH.total == 8
+    monkeypatch.setattr(sound, "_PICTURE_FETCH", aiohttp.ClientTimeout(total=0.3))
+    async with aiohttp.ClientSession() as session:
+        source = SourceSounds(_Local(base), session)
+        got = await asyncio.wait_for(asyncio.gather(*(
+            source.picture(_locator(f"song{n}")) for n in range(PICTURES_AT_ONCE + 4))), 10)
+    assert (set(got), most) == ({None}, PICTURES_AT_ONCE)

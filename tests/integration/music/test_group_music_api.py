@@ -347,6 +347,8 @@ async def test_a_found_songs_picture_is_for_its_unit_alone_and_not_there_when_th
         absent.status, _stable(await absent.json()))
     assert absent.status == 404
     assert (await client.get(there)).status == 401
+    # For whoever is not in the unit, the source is not even asked.
+    assert world.source.pictured == [track(1).locator, track(2).locator]
 
 
 async def test_somebody_removed_while_a_picture_is_fetched_is_not_sent_it(

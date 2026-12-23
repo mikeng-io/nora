@@ -45,6 +45,8 @@ _INPUT_GUARD = ("-protocol_whitelist", "file", "-format_whitelist", "mov,matrosk
 #: The most a picture may weigh, and how many are kept in memory; one is usually ~10 KB.
 MOST_PICTURE_BYTES = 128 * 1024
 PICTURES_KEPT = 200
+#: How many are fetched at once: a host that hangs must not take the connections sign-in uses.
+PICTURES_AT_ONCE = 16
 _PICTURE_FETCH = aiohttp.ClientTimeout(total=8)
 _JPEG = b"\xff\xd8\xff"
 
@@ -137,6 +139,7 @@ class SourceSounds:
         self._session = session
         self._ffmpeg = ffmpeg
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
+        self._fetching_pictures = asyncio.Semaphore(PICTURES_AT_ONCE)
 
     async def find(self, words: str, limit: int) -> Sequence[FoundTrack]:
         if words.startswith(("http://", "https://")):
@@ -170,7 +173,7 @@ class SourceSounds:
 
     async def _fetch_picture(self, url: str) -> bytes | None:
         try:
-            async with self._session.get(
+            async with self._fetching_pictures, self._session.get(
                 url, allow_redirects=False, timeout=_PICTURE_FETCH,
             ) as got:
                 # For a song without one, the source answers 404 with a grey picture.

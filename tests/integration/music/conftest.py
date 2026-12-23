@@ -39,6 +39,7 @@ class Source:
     like_these: list[FoundTrack] = field(default_factory=list)
     asked: int = 0
     pictures: dict[str, bytes] = field(default_factory=dict)
+    pictured: list[str] = field(default_factory=list)
 
     async def find(self, words: str, limit: int) -> Sequence[FoundTrack]:
         self.asked += 1
@@ -49,6 +50,7 @@ class Source:
         return self.like_these
 
     async def picture(self, locator: str) -> bytes | None:
+        self.pictured.append(locator)
         return self.pictures.get(locator)
 
 
