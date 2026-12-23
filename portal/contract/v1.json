@@ -4314,6 +4314,17 @@
       "title": "Changed At",
       "type": "string"
      },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "ended_at": {
       "anyOf": [
        {
@@ -4493,6 +4504,17 @@
       "format": "date-time",
       "title": "Changed At",
       "type": "string"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "ended_at": {
       "anyOf": [

@@ -18,10 +18,11 @@ def from_elsewhere(row: RowFacts | None, context: PassContext) -> bool:
 
 
 def as_said_there(
-    base: RowFacts, asked: RowFacts, context: PassContext, rows: Mapping[str, RowFacts],
+    base: RowFacts, context: PassContext, rows: Mapping[str, RowFacts],
 ) -> tuple[PassContext, dict[str, RowFacts]]:
     """The pass and its rows with the request placed in the matter's room, to decide scope by.
     Any other row of the portal room keeps its own, so citing one still refuses the change."""
+    asked = rows[context.asked or ""]
     placed = replace(asked, origin_room=base.origin_room, room_is_dm=False,
                      exposure=base.exposure, lineage=base.lineage)
     return (replace(context, room=base.origin_room, room_is_dm=False),

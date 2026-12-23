@@ -334,14 +334,11 @@ class AdmissionService:
             if isinstance(proposal, (Revise, Retire)) and from_elsewhere(
                 rows.get(proposal.base), context,
             ):
-                base, asked = rows[proposal.base], rows.get(context.asked or "")
-                if refusal := await self._not_theirs_to_ask(base, context):
+                base = rows[proposal.base]
+                if refusal := (await self._not_theirs_to_ask(base, context)
+                               or _unfit_request(data, rows.get(context.asked or ""), base)):
                     return refusal, ()
-                if asked is None or asked.id not in data.citations:
-                    return Refusal("missing_evidence", "citations"), ()
-                if refusal := _private_words(data, asked, base):
-                    return refusal, ()
-                place, rows = as_said_there(base, asked, context, rows)
+                place, rows = as_said_there(base, context, rows)
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
@@ -593,8 +590,7 @@ class AdmissionService:
             return Unavailable(proposal.id, exc.commit_uncertain)
 
     async def _not_theirs_to_ask(self, row: RowFacts, context: PassContext) -> Refusal | None:
-        """Only a request changes a group room's matter from a portal room, and only its
-        speaker's: reflection there, and a matter of no room or of a direct one, does not."""
+        """Only a request by a group room's speaker changes that room's matter from a portal."""
         portal, room = context.portal_room, row.origin_room
         if context.occasion != "called" or portal is None or room is None or row.room_is_dm:
             return Refusal("scope_widening", "origin_room")
@@ -623,9 +619,12 @@ class AdmissionService:
         return None
 
 
-def _private_words(data: ProposalFields, asked: RowFacts, base: RowFacts) -> Refusal | None:
-    """Words this pass read and the matter's room may not hear; the request's own may pass, and
-    the matter's."""
+def _unfit_request(
+    data: ProposalFields, asked: RowFacts | None, base: RowFacts,
+) -> Refusal | None:
+    """The change cites its request and repeats nothing else its room may not hear."""
+    if asked is None or asked.id not in data.citations:
+        return Refusal("missing_evidence", "citations")
     theirs = "\n".join(filter(None, (asked.words, base.words)))
     said = {name: getattr(data, name, None)
             for name in ("content", "condition", "drop_when", "trigger")}
