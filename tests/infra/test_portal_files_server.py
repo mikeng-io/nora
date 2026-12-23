@@ -19,6 +19,12 @@ from scripts.ci_images import image_for_ci
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy/portal/compose.yaml"
+CONFIG = ROOT / "deploy/portal/Caddyfile"
+POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; "
+    "worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; "
+    "form-action 'self'; frame-ancestors 'none'")
 PAGE = "<!doctype html><title>the portal's page</title>"
 FILES = {
     "index.html": PAGE,
@@ -88,6 +94,7 @@ class Portal:
     port: int
     door: Door
     container: str
+    image: str
 
     def connect(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
@@ -101,10 +108,12 @@ class Portal:
         connection.close()
         return answer
 
-    def logs(self) -> str:
-        done = subprocess.run(["docker", "logs", self.container], capture_output=True,  # noqa: S603
-                              text=True, check=True)
-        return done.stdout + done.stderr
+    def docker(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["docker", *args], capture_output=True, text=True)  # noqa: S603
+
+    def inside(self, command: str) -> subprocess.CompletedProcess[str]:
+        """Runs a shell line in the file server's own container, as its own user."""
+        return self.docker("exec", self.container, "sh", "-c", command)
 
 
 @pytest.fixture(scope="module")
@@ -119,12 +128,15 @@ def portal(tmp_path_factory):
     door = Door()
     threading.Thread(target=door.serve_forever, daemon=True).start()
     name = f"nora-portal-test-{uuid.uuid4().hex[:10]}"
-    service = yaml.safe_load(COMPOSE.read_text())["services"]["portal"]
+    images = {service: image_for_ci(given["image"]) for service, given
+              in yaml.safe_load(COMPOSE.read_text())["services"].items()}
     override = folder / "override.yaml"
     override.write_text(
-        f"services:\n  portal:\n    image: {image_for_ci(service['image'])}\n"
-        f"    container_name: {name}\n    ports: !override ['127.0.0.1::8080']\n"
-        "    extra_hosts: ['host.docker.internal:host-gateway']\n")
+        # Only here is the server on `outside` too: its door runs on this host, not beside it.
+        f"services:\n  portal:\n    image: {images['portal']}\n    container_name: {name}\n"
+        "    networks: [outside]\n    extra_hosts: ['host.docker.internal:host-gateway']\n"
+        f"  portal-relay:\n    image: {images['portal-relay']}\n"
+        f"    container_name: {name}-relay\n    ports: !override ['127.0.0.1::8080']\n")
     compose = ["docker", "compose", "-p", name, "-f", str(COMPOSE), "-f", str(override)]
     env = {**os.environ, "PORTAL_FILES": str(files),
            "NORA_PUBLIC_DOOR": f"host.docker.internal:{door.server_port}"}
@@ -135,9 +147,9 @@ def portal(tmp_path_factory):
         return done.stdout
 
     try:
-        run("up", "-d", "--wait", "portal")
-        port = int(run("port", "portal", "8080").rsplit(":", 1)[1])
-        yield Portal(port, door, name)
+        run("up", "-d", "--wait")
+        port = int(run("port", "portal-relay", "8080").rsplit(":", 1)[1])
+        yield Portal(port, door, name, images["portal"])
     finally:
         run("down", "-v")
         door.shutdown()
@@ -147,22 +159,37 @@ def portal(tmp_path_factory):
 def test_the_portal_is_off_and_apart_from_the_rest_of_nora():
     root = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     alone = yaml.safe_load(COMPOSE.read_text())
-    service = alone["services"]["portal"]
+    server, relay = alone["services"]["portal"], alone["services"]["portal-relay"]
     assert "portal" not in root["services"] and alone["name"] == "nora-portal"
-    assert service["networks"] == ["portal"] and not alone["networks"]["portal"]
-    assert all(port.startswith("127.0.0.1:") for port in service["ports"])
+    assert server["networks"] == ["inside"] and "ports" not in server
+    assert all(port.startswith("127.0.0.1:") for port in relay["ports"])
+    assert (COMPOSE.parent / server["volumes"][0].split(":")[0]).samefile(CONFIG)
+
+
+def test_the_file_servers_network_leads_to_the_host_by_no_address(portal):
+    door = f"http://host.docker.internal:{portal.door.server_port}/v1/system/health"
+    reach = f"wget -T 3 -qO- {door}"
+    assert portal.inside(reach).returncode == 0  # the test's own second network does lead there
+    alone = portal.docker(
+        "run", "--rm", "--network", f"{portal.container}_inside",
+        "--add-host", "host.docker.internal:host-gateway", portal.image, "sh", "-c",
+        f"wget -T 3 -qO- http://portal:8080/ && ! {reach}")
+    assert (alone.returncode, alone.stdout) == (0, PAGE), alone.stderr
+
+
+def test_the_server_can_change_nothing_and_cannot_be_told_to(portal):
+    assert portal.inside("id -u").stdout.strip() == "65532"
+    for folder in ("/srv", "/etc/caddy", "/"):
+        assert "Read-only file system" in portal.inside(f"touch {folder}/new").stderr
+    assert "refused" in portal.inside("wget -T 3 -qO- http://127.0.0.1:2019/config/").stderr
 
 
 @pytest.mark.parametrize("path", ["/", "/threads/no-such-thread", "/worker.js",
-                                  "/assets/index-1a2b3c4d.js", "/assets/gone-00000000.js"])
+                                  "/assets/index-1a2b3c4d.js", "/assets/gone-00000000.js",
+                                  "/v1/breaks"])
 def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     headers = portal.get(path).headers
-    policy = dict(rule.split(" ", 1) for rule in headers["Content-Security-Policy"].split("; "))
-    assert {name: policy[name] for name in (
-        "default-src", "script-src", "object-src", "base-uri", "frame-ancestors")} == {
-        "default-src": "'self'", "script-src": "'self'", "object-src": "'none'",
-        "base-uri": "'self'", "frame-ancestors": "'none'"}
-    assert policy["worker-src"] == "'self' blob:"  # the map's workers
+    assert headers["Content-Security-Policy"] == POLICY
     assert headers["X-Frame-Options"] == "DENY"
     assert headers["Strict-Transport-Security"] == "max-age=31536000"
     assert headers["X-Content-Type-Options"] == "nosniff"
@@ -208,14 +235,17 @@ def test_an_address_of_the_api_reaches_the_door_and_never_the_page(portal, path)
     assert answer.headers.get_all("Cache-Control") == ["private, no-store"]
 
 
-def test_the_door_is_given_the_caller_as_the_request_named_them(portal):
+def test_the_door_is_given_what_the_browser_says_and_no_address_a_caller_made_up(portal):
     sent = {"Cookie": "ory_kratos_session=made-up; theme=dark", "Origin": "https://portal.example",
-            "Host": "portal.example", "Sec_Fetch_Site": "same-origin",
-            "Cf_Connecting_Ip": "203.0.113.7", "X_Forwarded_For": "203.0.113.7"}
-    got = json.loads(portal.get("/v1/system/health", **sent).body)["headers"]
-    for name in ("cookie", "origin", "host", "sec-fetch-site", "cf-connecting-ip"):
-        assert got[name] == next(v for k, v in sent.items() if k.lower().replace("_", "-") == name)
-    assert got["x-forwarded-for"].split(", ")[0] == "203.0.113.7"
+            "Host": "portal.example", "Sec_Fetch_Site": "same-origin"}
+    forged = dict.fromkeys(("X_Forwarded_For", "X_Forwarded_Host", "X_Forwarded_Proto",
+                            "X_Forwarded_Port", "Forwarded", "X_Real_Ip", "True_Client_Ip",
+                            "Cf_Connecting_Ip"), "203.0.113.7")
+    got = json.loads(portal.get("/v1/system/health", **sent, **forged).body)["headers"]
+    assert {name.replace("-", "_"): got[name.lower()] for name in
+            ("Cookie", "Origin", "Host", "Sec-Fetch-Site")} == sent
+    assert "203.0.113.7" not in json.dumps(got)
+    assert (got["x-forwarded-host"], got["x-forwarded-proto"]) == ("portal.example", "http")
 
 
 def test_a_live_change_arrives_while_the_stream_stays_open(portal):
@@ -245,9 +275,11 @@ def test_an_upload_reaches_the_door_while_it_is_being_sent(portal):
 
 def test_a_fault_is_logged_without_the_address_that_was_asked_for(portal):
     assert portal.get("/people/made-up-person").status == 200
+    assert portal.get("/assets/made-up-file.js").status == 404
     answer = portal.get("/v1/breaks/made-up-person?for=made-up-name",
                         X_Forwarded_For="203.0.113.7", Cookie="secret=made-up-cookie")
     assert answer.status == 502 and PAGE not in answer.body
-    logs = portal.logs()
-    assert '"status":502' in logs  # the fault itself is there
+    told = portal.docker("logs", portal.container)
+    logs = told.stdout + told.stderr
+    assert '"status":502' in logs and '"status":404' not in logs  # the fault itself is there
     assert not [word for word in ("made-up", "203.0.113.7", "breaks") if word in logs]

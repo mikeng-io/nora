@@ -9,9 +9,7 @@ services:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: nora-portal
     restart: unless-stopped
-    # Its own network: what faces the internet reaches the door, and nothing else of Nora's.
-    networks: [portal]
-    ports: ["127.0.0.1:3401:8080"]
+    networks: [inside]
     environment:
       - NORA_PUBLIC_DOOR=${NORA_PUBLIC_DOOR:?set NORA_PUBLIC_DOOR to the host:port of nora public-door}
     volumes:
@@ -41,5 +39,31 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
+  # Publishes the port, since nothing on `inside` can. It forwards bytes and reads none of them.
+  portal-relay:
+    image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+    container_name: nora-portal-relay
+    restart: unless-stopped
+    networks: [inside, outside]
+    ports: ["127.0.0.1:3401:8080"]
+    command: ["TCP-LISTEN:8080,fork,reuseaddr", "TCP:portal:8080"]
+    depends_on:
+      portal: {condition: service_healthy}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
 networks:
-  portal: {}
+  # The file server, the relay and the door. Internal gives no way out to the internet; `isolated`
+  # (Docker Engine 28+) also takes the host's address off it, so no port of the host is reached.
+  inside:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outside: {}

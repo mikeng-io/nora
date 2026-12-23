@@ -3,10 +3,6 @@
 	admin off
 	auto_https off
 	persist_config off
-	# The tunnel in front is on a private address; the caller's address it names is passed on.
-	servers {
-		trusted_proxies static private_ranges
-	}
 	# Requests are not logged. A fault is, without the request, because its address may name a person.
 	log {
 		format filter {
@@ -15,10 +11,30 @@
 	}
 }
 
+# What every page, file and error of this server carries. Libraries of the portal write styles
+# into the page, so styles alone may be inline.
+(guarded) {
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Frame-Options DENY
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		Permissions-Policy "microphone=(self), camera=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=()"
+		Cache-Control no-store
+	}
+}
+
 http://:8080 {
 	# The door sets its own headers. Files, uploads and live changes pass as they arrive.
 	@door path /v1 /v1/* /.well-known/*
 	handle @door {
+		# Anyone can write these, so what arrives is dropped and Caddy says anew what it saw itself.
+		request_header -X-Forwarded-*
+		request_header -Forwarded
+		request_header -X-Real-Ip
+		request_header -True-Client-Ip
+		request_header -Cf-Connecting-*
 		reverse_proxy {$NORA_PUBLIC_DOOR}
 	}
 
@@ -27,17 +43,7 @@ http://:8080 {
 		route {
 			root /srv
 			encode
-
-			header {
-				# Libraries of the portal write styles into the page, so styles alone may be inline.
-				Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-				X-Frame-Options DENY
-				Strict-Transport-Security "max-age=31536000"
-				X-Content-Type-Options nosniff
-				Referrer-Policy same-origin
-				Permissions-Policy "microphone=(self), camera=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=()"
-				Cache-Control no-store
-			}
+			import guarded
 
 			# Only what is there may be kept: a file missing under a hashed name is asked for again.
 			@hashed {
@@ -59,5 +65,12 @@ http://:8080 {
 			rewrite @page /index.html
 			file_server
 		}
+	}
+
+	# Above all the door being away. A missing file has the headers from the route.
+	handle_errors 5xx {
+		import guarded
+		# Raised again, because Caddy does not log a fault that was answered here.
+		error {err.status_code}
 	}
 }
