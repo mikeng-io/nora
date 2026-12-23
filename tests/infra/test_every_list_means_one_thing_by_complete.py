@@ -45,6 +45,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "queues"): "answers the whole list in one page",
+    ("files", "media", "marks"): "answers the whole list in one page",
+    ("files", "references"): "answers the whole list in one page",
     ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
@@ -191,7 +193,7 @@ class _HeldPosts:
     rows = tuple(PostMedium(
         key=MediumKey(uuid4(), 1), unit=UNIT, graph_id=f"post-{n}", network="generated",
         poster="alice", shared_at=ago(hours=n), sha256=f"{n}" * 64, media_type="image/webp",
-        size=9, small=None, width=None, height=None, seconds=None) for n in (1, 2, 3))
+        size=9, in_post=1, small=None, width=None, height=None, seconds=None) for n in (1, 2, 3))
 
     async def page(
         self, _unit: str, _chosen: Any, *, after: Any, limit: int, texts: bool,

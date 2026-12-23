@@ -101,9 +101,9 @@ class SmallCopy:
 
 @dataclass(frozen=True, slots=True)
 class PostMedium:
-    """One held medium of a post shared at `shared_at`. The original's measures, upright, are known
-    once it was looked at for a small copy, whether or not one could be made. `caption` and
-    `reading` are as they are stored, and only where they were asked for."""
+    """One held medium of a post shared at `shared_at` with `in_post` media, held or not. The
+    original's measures, upright, are known once it was looked at for a small copy, whether or not
+    one could be made. `caption` and `reading` are as they are stored, and only where asked for."""
 
     key: MediumKey
     unit: str
@@ -114,6 +114,7 @@ class PostMedium:
     sha256: str
     media_type: str
     size: int
+    in_post: int
     small: SmallCopy | None
     width: int | None
     height: int | None
@@ -149,4 +150,11 @@ class GalleryStore(Protocol):
 
     async def medium(self, key: MediumKey) -> PostMedium | None:
         """One medium with its caption and reading."""
+        ...
+
+    async def showing(
+        self, unit: str, pictures: Collection[str],
+    ) -> tuple[tuple[PostMedium, ...], bool]:
+        """The unit's media whose bytes are one of `pictures`, newest first, and whether that is
+        all of them, as in `page`."""
         ...

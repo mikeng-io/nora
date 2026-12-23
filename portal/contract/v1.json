@@ -878,6 +878,50 @@
     "title": "ExportItem",
     "type": "object"
    },
+   "FaceReferenceItem": {
+    "description": "One picture the caller's face was learned from.",
+    "properties": {
+     "confirmed": {
+      "description": "Whether the caller said themselves that it shows them.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "learned_from_at": {
+      "description": "When the picture was posted.",
+      "format": "date-time",
+      "title": "Learned From At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when there is none, or when the caller may not see the picture."
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "unit",
+     "learned_from_at",
+     "confirmed"
+    ],
+    "title": "FaceReferenceItem",
+    "type": "object"
+   },
    "Holding": {
     "description": "One row of what Nora holds, as the signed-in person may see it: an item (what was said,\nshared or seen), an aggregate (what code counted or put together), a claim or an\nintention.",
     "properties": {
@@ -1623,6 +1667,35 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MarkBox": {
+    "description": "Where a face is, in fractions of the picture's width and height as it is shown upright.",
+    "properties": {
+     "height": {
+      "title": "Height",
+      "type": "number"
+     },
+     "width": {
+      "title": "Width",
+      "type": "number"
+     },
+     "x": {
+      "title": "X",
+      "type": "number"
+     },
+     "y": {
+      "title": "Y",
+      "type": "number"
+     }
+    },
+    "required": [
+     "x",
+     "y",
+     "width",
+     "height"
+    ],
+    "title": "MarkBox",
+    "type": "object"
+   },
    "MediaCopy": {
     "description": "The small copy: a WebP still, upright, at most 640 pixels on its long side.",
     "properties": {
@@ -1929,6 +2002,68 @@
      "people"
     ],
     "title": "MediaItem",
+    "type": "object"
+   },
+   "MediaMark": {
+    "description": "One face in a picture, or somebody named in the post whose face was not found. An\n`unnamed` face never says why it has no name. Given to a person's own session only.",
+    "properties": {
+     "at_second": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The moment in a video; null for a picture, and in a video for now.",
+      "title": "At Second"
+     },
+     "box": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MarkBox"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when the face was not found again, as always in a video."
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null for `unnamed`."
+     },
+     "state": {
+      "description": "`recognised`: Nora is sure of who it is. `maybe_you`: it may be the caller, and nobody else is told so. Other states may come; show one you do not know as its `person` says.",
+      "enum": [
+       "recognised",
+       "maybe_you",
+       "unnamed"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "MediaMark",
     "type": "object"
    },
    "MediaPerson": {
@@ -2769,6 +2904,45 @@
     "title": "PagePayload[ExportItem]",
     "type": "object"
    },
+   "PagePayload_FaceReferenceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/FaceReferenceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[FaceReferenceItem]",
+    "type": "object"
+   },
    "PagePayload_Holding_": {
     "properties": {
      "complete": {
@@ -2923,6 +3097,45 @@
      "complete"
     ],
     "title": "PagePayload[MediaItem]",
+    "type": "object"
+   },
+   "PagePayload_MediaMark_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MediaMark"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MediaMark]",
     "type": "object"
    },
    "PagePayload_MessageItem_": {
@@ -3313,6 +3526,32 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PersonRef": {
+    "description": "A person by Nora's own id; `name` is null when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
     "type": "object"
    },
    "PlacedStatementItem": {
@@ -6669,6 +6908,62 @@
     ],
     "type": "object"
    },
+   "media_marks.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MediaMark_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MediaMark]]",
+    "type": "object"
+   },
    "message_operations.message": {
     "additionalProperties": false,
     "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
@@ -7558,6 +7853,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[PositionItem]]",
+    "type": "object"
+   },
+   "references.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_FaceReferenceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[FaceReferenceItem]]",
     "type": "object"
    },
    "resources.item": {
@@ -9848,6 +10199,107 @@
     ]
    }
   },
+  "/v1/files/media/{id}/marks": {
+   "get": {
+    "operationId": "list_media_marks",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media_marks.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media_marks.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "marks",
+    "x-nora-contract": "files",
+    "x-nora-kind": "sub_list",
+    "x-nora-name": "media_marks",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "x-nora-parent": "media"
+   }
+  },
   "/v1/files/operations": {
    "post": {
     "operationId": "submit_document_operations",
@@ -10280,6 +10732,110 @@
     ],
     "x-nora-contract": "files",
     "x-nora-kind": "query",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/references": {
+   "get": {
+    "description": "The pictures Nora learned the caller's own face from in one unit, newest first. Another person's are never listed. Given to a person's own session only.",
+    "operationId": "list_references",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/references.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/references.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "references",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "references",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

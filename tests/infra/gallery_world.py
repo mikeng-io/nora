@@ -18,13 +18,14 @@ from PIL import Image
 from nora.agent.lineage import LineagePolicy
 from nora.app.api import build_public_door
 from nora.domain.authentication import PersonSession
+from nora.domain.faces import FoundFace
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.sightings import Sighting
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media import media_blob_route, media_route
+from nora.media import gallery_routes, media_blob_route
 from nora.media import wire as media_wire
 from nora.media.adapters.small_copy_maker import SmallCopyProcess
 from nora.media.adapters.small_copy_process import RefusedError, shrink
@@ -34,9 +35,11 @@ from nora.media.domain.face_references import LearnedFace
 from nora.media.domain.small_copies import LONG_SIDE, MOST_PIXELS, CannotBeMadeError, MadeCopy
 from nora.memory import MemberPosts, wire
 from nora.people import ViewerScopes
+from nora.testing.faces import FakeFaceFinder
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.recognition_world import FAMILY, FRIENDS, MEMBERS, World
+from tests.unit.face_fixtures import axis
 
 __all__ = ["FAMILY", "FRIENDS", "GalleryWorld", "gallery_world", "still"]
 
@@ -71,6 +74,17 @@ class SmallCopyHere(SmallCopyProcess):
         except RefusedError as refused:
             raise CannotBeMadeError(refused.size) from refused
         return MadeCopy(copy, *small, *size)
+
+
+class _References:
+    """The world's references as they are asked for, with the standings a test may set."""
+
+    def __init__(self, world: GalleryWorld) -> None:
+        self._world = world
+
+    def __getattr__(self, name: str) -> Any:
+        return self._world._standings if name == "standings" else getattr(
+            self._world.world.references, name)
 
 
 class GalleryWorld:
@@ -118,16 +132,18 @@ class GalleryWorld:
         lineage = LineagePolicy.from_policy(self.world.policy, access=self.access)
         self.graph = wire.graph_query_engine(
             self.engine, self.access, lineage, viewer_access=self.ask)
-        reads = media_wire.gallery(
+        gallery = media_wire.gallery(
             self.engine, blobs=self.blobs, social_off=self.access.social_off_ids,
             screen=lambda text: "refused" if "unsayable" in text else None,
-            names_person=wire.names_person,
+            names_person=wire.names_person, finder=self.world.finder,
+            references=_References(self) if self.recognition else None,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
                 screen=lambda text: None,
                 standings=self._standings if self.recognition else None))
+        self.routes = gallery_routes(gallery)
         self.http = await self.client(build_public_door(
-            routes=(media_route(reads),), blobs=(media_blob_route(reads),),
+            routes=self.routes, blobs=(media_blob_route(gallery.reads),),
             metrics=self.world.metrics, bindings=self.bindings, sessions=self.sessions))
 
     async def _standings(self, unit: str, people: Any) -> Any:
@@ -165,11 +181,33 @@ class GalleryWorld:
     async def name(self, item: str, person: str, unit: str = FRIENDS) -> None:
         """Nora recognised `person` in the post, near a reference she holds of them."""
         picture = f"{PEOPLE.index(person) + 1:064x}"
-        await self.world.references.replace(unit, person, [LearnedFace(
-            vector=(0.1,) * 128, matcher="generated", picture_sha256=picture, source="old",
-            source_at=self.world.now, quality={"width": 96})])
+        await self.learn(person, picture, unit=unit)
         assert await self.world.sightings.record(unit, [Sighting(
             await self.world.graph_id(item, unit), person, picture, "generated")]) == 1
+
+    async def learn(
+        self, person: str, *pictures: str, unit: str = FRIENDS,
+        vector: tuple[float, ...] | None = None, matcher: str = FakeFaceFinder.fingerprint,
+    ) -> None:
+        """Nora holds a reference of `person` from each of `pictures`, the newest first."""
+        await self.world.references.replace(unit, person, [LearnedFace(
+            vector=vector or axis(PEOPLE.index(person)), matcher=matcher, picture_sha256=picture,
+            source="old", source_at=self.world.now - timedelta(days=n), quality={"width": 96},
+        ) for n, picture in enumerate(pictures)])
+
+    def pictured(
+        self, *faces: tuple[tuple[int, int, int, int], tuple[float, ...]],
+        size: tuple[int, int] = (1000, 800), **saved: Any,
+    ) -> bytes:
+        """A new generated picture in which exactly these faces, each a box and its numbers, are
+        found. It is `size` upright."""
+        self._posts += 1
+        data = still(*(saved.pop("stored", size)), colour=(self._posts * 9 % 256, 90, 10), **saved)
+        self.world.finder.faces[data] = tuple(FoundFace(
+            box=box, score=0.95, size=min(box[2:]), sharpness=100.0, turn=0.0, vector=vector)
+            for box, vector in faces)
+        self.world.finder.sizes[data] = size
+        return data
 
     async def copies(self, *, times: int = 1, **changes: Any) -> SmallCopies:
         """Nora's own process makes and deletes what is due."""
@@ -193,10 +231,10 @@ class GalleryWorld:
         for key in self.blobs.put_at:
             self.blobs.put_at[key] -= hours * 3600
 
-    async def sighting(self) -> str:
+    async def sighting(self, person: str = "bea") -> str:
         async with self.engine.connect() as conn:
-            return (await conn.execute(
-                sa.select(CLAIM.c.id).where(CLAIM.c.part == "sighting"))).scalar_one()
+            return (await conn.execute(sa.select(CLAIM.c.id).where(
+                CLAIM.c.part == "sighting", sa.any_(CLAIM.c.identities) == person))).scalar_one()
 
     # -- what a member reads --------------------------------------------------------------
 
@@ -220,6 +258,14 @@ class GalleryWorld:
 
     async def one(self, key: str, viewer: str = "cy") -> Any:
         return await (await self.http.get(f"/v1/files/media/{key}", **self._as(viewer))).json()
+
+    async def marks(self, key: str, viewer: str = "cy") -> Any:
+        return await (await self.http.get(
+            f"/v1/files/media/{key}/marks", **self._as(viewer))).json()
+
+    async def references(self, viewer: str = "cy", unit: str = FRIENDS) -> Any:
+        return await (await self.http.get(
+            "/v1/files/references", params={"unit": unit}, **self._as(viewer))).json()
 
     async def bytes(self, key: str, viewer: str = "cy") -> tuple[int, bytes, Any]:
         response = await self.http.get(f"/v1/files/blobs/{key}", **self._as(viewer))

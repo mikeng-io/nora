@@ -3,7 +3,7 @@ It takes no lock, and asks who turned social reading off before it opens a conne
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql.gallery_notices import holds_any, text_array
 from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
@@ -50,7 +51,7 @@ def _row(row: Any) -> PostMedium:
     return PostMedium(
         key=MediumKey(UUID(row.id), row.position), unit=row.unit, graph_id=row.graph_id,
         network=row.network, poster=row.person, shared_at=row.taken_at, sha256=row.sha256,
-        media_type=row.media_type, size=row.size,
+        media_type=row.media_type, size=row.size, in_post=row.in_post,
         small=SmallCopy(row.small_sha256, row.width, row.height) if row.state == "kept" else None,
         width=row.original_width, height=row.original_height, seconds=row.seconds,
         caption=told.get("caption") or None,
@@ -119,3 +120,15 @@ class SqlGallery:
             row = (await conn.execute(self._with_copy(m).add_columns(*_texts(m)).where(
                 m.c.position == key.position))).one_or_none()
         return None if row is None else _row(row)
+
+    async def showing(
+        self, unit: str, pictures: Collection[str],
+    ) -> tuple[tuple[PostMedium, ...], bool]:
+        wanted = text_array(pictures)
+        ours = (_I.unit == unit, holds_any(wanted))
+        off, unknown = await self._off(*ours)
+        m = shown_media(off | unknown, *ours)
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(self._with_copy(m).where(
+                m.c.sha256 == sa.any_(wanted)).order_by(m.c.taken_at.desc(), m.c.id, m.c.position))
+            return tuple(_row(row) for row in rows), not unknown

@@ -429,7 +429,7 @@ def public_routes(
         recorded_health=recorded_health,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
-    routes.extend((_media().media_route(gallery),) if gallery is not None else ())
+    routes.extend(_media().gallery_routes(gallery) if gallery is not None else ())
     return tuple(routes)
 
 
@@ -642,7 +642,7 @@ def public_blobs(
             store=exports, named_rooms=named_rooms, blobs=blobs)))
     if gallery is not None:
         media = _media()
-        others.append((media.is_media_blob_key, media.media_blob_route(gallery)))
+        others.append((media.is_media_blob_key, media.media_blob_route(gallery.reads)))
     return (_files_blobs(route, *others) if others else route, *sounds)
 
 

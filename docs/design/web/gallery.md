@@ -23,21 +23,28 @@ rooms may be shown, and their own direct rooms' pictures, which nobody else sees
 thing, room, time or words. A picture whose bytes have expired leaves it.
 
 The list shows small copies, under the same access as the picture. Opening one shows the
-picture and its reading at once. Its marks are a read of their own, because a possible match
-takes time to work out; if that fails, the names already known still show, and only the possible
-match says it could not look, never that nobody matched. There is a mark on each person or thing named:
+picture and its reading at once. Its marks are a read of their own, because finding the faces
+again takes time; if that fails, the names already known still show, without their places, and the
+answer says that she could not look, never that nobody was there. Each face found has a mark at its
+place, and so does each thing named:
 
 | the mark says | when | who sees it |
 |---|---|---|
-| **confirmed** | that person said so | anyone who may see the picture |
-| **recognised** | Nora is sure and nobody has confirmed it | anyone who may see the picture |
+| **recognised** | Nora is sure of who it is | anyone who may see the picture |
+| **confirmed** | that person said so | only that person; everybody else sees *recognised* |
 | **maybe you** | a possible match, worked out as the picture opens | only that person |
+| nothing: it has no name | any other face | anyone who may see the picture |
 
 - **How sure is said in words, never as a percentage.** A likeness is a distance between
   numbers, not a chance of being right, and a figure would be read as one.
-- A face with no name is not marked. The person looking may mark it as their own,
-  under the same [rules](../media/recognition.md#where-references-come-from).
-- One person's possible match looks to everyone else like any unnamed face.
+- The person looking may say that a face with no name is their own, under the same
+  [rules](../media/recognition.md#where-references-come-from).
+- **Nobody is told why a face has no name.** Somebody who turned recognition off, refused the name
+  or is only a possible match looks to everyone else like a face never recognised.
+- Somebody named whose face was not found again has a mark without a place, unless they may be in
+  another picture of the same post.
+- **A video shows its names without places**, because no video is searched for faces when it is
+  opened.
 - **Who hears that the gallery changed** follows who may see the picture: a room's picture, those
   who may view the room; a direct room's, its owner; a recorded post, those who may view a room it
   may be shown in. A change to references is told to their person alone.

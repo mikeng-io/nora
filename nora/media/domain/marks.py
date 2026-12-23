@@ -1,0 +1,100 @@
+"""The marks on one picture: each face found in it, and whose it may be said to be. Whatever may be
+told to nobody else leaves no sign in what everybody is told."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from nora.domain.api import encode_cursor
+from nora.domain.faces import FaceResult
+from nora.media.domain.face_decision import decide
+from nora.media.domain.faces import Face, MatcherSettings, Reference
+from nora.media.domain.gallery import MediumKey
+
+MarkState = Literal["recognised", "maybe_you", "unnamed"]
+
+
+@dataclass(frozen=True, slots=True)
+class Box:
+    """A place in a picture, in fractions of its width and height as it is shown upright."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True, slots=True)
+class Mark:
+    """One face, or a named person whose face was not found; `person` is their canonical id."""
+
+    id: str
+    state: MarkState
+    person: str | None
+    box: Box | None
+
+
+def _id(key: MediumKey, **which: object) -> str:
+    return encode_cursor({"v": 1, "m": str(key.post), "p": key.position, **which})
+
+
+def _box(raw: tuple[int, int, int, int], found: FaceResult) -> Box:
+    """The part of a found box that lies in the picture: a finder's may reach past its edge."""
+    x, y, w, h = raw
+    left, top = min(max(x, 0), found.width), min(max(y, 0), found.height)
+    right, bottom = min(max(x + w, left), found.width), min(max(y + h, top), found.height)
+    return Box(left / found.width, top / found.height,
+               (right - left) / found.width, (bottom - top) / found.height)
+
+
+def names_only(key: MediumKey, named: Collection[str]) -> tuple[Mark, ...]:
+    """A mark without a place for each of `named`. Its id holds only its turn, never a person."""
+    return tuple(Mark(_id(key, n=n), "recognised", person, None)
+                 for n, person in enumerate(sorted(named)))
+
+
+def _given(
+    faces: Sequence[Face], references: Mapping[str, Sequence[Reference]], people: Collection[str],
+    matcher: str,
+) -> dict[int, str]:
+    """Which face `decide` gives to which of `people`, sure or possible, by its index."""
+    held = [ref for person in people for ref in references.get(person, ())]
+    return {
+        answer.faces[0][1]: answer.nearest.person
+        for answer in decide(faces, held, MatcherSettings(matcher=matcher))
+        if answer.nearest is not None
+    }
+
+
+def place(
+    key: MediumKey, found: FaceResult, faces: Sequence[Face], *, named: Collection[str],
+    viewer: str | None, references: Mapping[str, Sequence[Reference]], alone: bool,
+) -> tuple[tuple[Mark, ...], bool]:
+    """The marks of a picture that was looked at, and whether every comparison could be made.
+
+    `named` are the people a live sighting names in the post, `viewer` the person looking when a
+    possible match may be told them, `references` by person, and `alone` whether the post has no
+    other medium in which a named person may be instead."""
+    matcher = found.fingerprint
+    # Only the named are compared for everybody: another's references, there or not, would move
+    # who is nearest to a face, and so tell that Nora knows one she may not name.
+    own = [] if viewer is None or viewer in named else [viewer]
+    held = {person: [ref for ref in references.get(person, ()) if ref.face.matcher == matcher]
+            for person in (*named, *own)}
+    recognised = _given(faces, held, named, matcher)
+    rest = [face for face in faces if face.index not in recognised]
+    maybe = _given(rest, held, own, matcher)
+    marks = tuple(Mark(
+        _id(key, f=index, b=list(face.box)),
+        "recognised" if index in recognised else "maybe_you" if index in maybe else "unnamed",
+        recognised.get(index) or maybe.get(index), _box(face.box, found),
+    ) for index, face in enumerate(found.faces))
+    if alone:
+        marks += names_only(key, set(named) - set(recognised.values()))
+    # Nobody is compared with numbers another matcher made. Somebody named has some, so none that
+    # can be compared is a comparison not made; the person looking may truly have none.
+    compared = all(held[person] for person in named) and all(
+        len(held[person]) == len(references.get(person, ())) for person in own)
+    return marks, not found.truncated and (compared or not faces)

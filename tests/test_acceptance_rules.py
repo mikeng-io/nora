@@ -59,7 +59,7 @@ RULE_TESTS = {
     "R-156": "test_tagging_everyone_engages_under_its_own_reason",
     "R-157": "test_a_sentence_a_reply_guard_blocks_is_blocked_as_a_poll_option",
     "R-159": "test_linking_an_id_that_is_off_erases_what_was_learned_of_either",
-    "R-160": "test_a_possible_match_claims_nothing_and_shows_nothing",
+    "R-160": "test_a_possible_match_is_shown_to_that_person_alone",
     "R-161": "test_recognition_cannot_be_enabled_with_a_matcher_not_known_to_be_on_this_machine",
     "R-162": "test_it_turns_off_the_sender_under_every_id_and_nobody_else",
     "R-163": "test_it_refuses_where_people_sign_in_and_for_an_unknown_person",

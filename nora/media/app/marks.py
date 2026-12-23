@@ -1,0 +1,216 @@
+"""Read use cases for the marks on a picture and for a person's own references. A possible match is
+worked out as the picture is opened, told to that person alone and kept nowhere: nothing here logs
+a hash, a name, a place in a picture or how many faces it has."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from nora.domain.api import Page, Read
+from nora.domain.faces import FaceResult
+from nora.media.app.face_look import measured
+from nora.media.app.gallery import (
+    GalleryReads,
+    Named,
+    NotVisible,
+    PostAuthority,
+    Unsettled,
+    answered,
+    now_utc,
+    posters,
+)
+from nora.media.app.one_look import OneLook
+from nora.media.domain.face_references import FaceReference, as_reference
+from nora.media.domain.faces import Face, Reference
+from nora.media.domain.gallery import GalleryStore, PostMedium, SmallCopy, decode_medium
+from nora.media.domain.marks import Box, MarkState, names_only, place
+from nora.media.domain.recognition import HeldItem, PersonStanding
+
+log = logging.getLogger("nora.media.gallery")
+
+_MARKS_SOURCE = "files.media_marks"
+_REFERENCES_SOURCE = "files.references"
+_MARKS_ORDER = "face"
+_REFERENCES_ORDER = "learned_from_at desc,id"
+
+
+class UnitReferences(Protocol):
+    """The references a unit holds, and what decides whether they may be used now."""
+
+    async def held(self, unit: str) -> tuple[FaceReference, ...]: ...
+
+    async def standings(
+        self, unit: str, person_ids: set[str],
+    ) -> Mapping[str, PersonStanding]: ...
+
+    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]: ...
+
+
+@dataclass(frozen=True)
+class ShownMark:
+    id: str
+    state: MarkState
+    person: Named | None
+    box: Box | None
+
+
+@dataclass(frozen=True)
+class OwnReference:
+    """One of the caller's own references; `picture` is the medium it came from and its small
+    copy, while they may see it."""
+
+    held: FaceReference
+    picture: tuple[PostMedium, SmallCopy] | None
+
+
+@dataclass(frozen=True)
+class _Looked:
+    """What was found for one medium before its names were read. `found` is None when it was not
+    looked at, `viewer` when no possible match may be told, `settled` false when that is unknown."""
+
+    medium: PostMedium
+    found: FaceResult | None
+    references: Mapping[str, Sequence[Reference]]
+    viewer: Named | None
+    settled: bool
+
+
+class MarkReads:
+    """`look` and `references` are None while recognition is off: the names already known, and no
+    places, are all that is told."""
+
+    def __init__(
+        self, *, store: GalleryStore, posts: PostAuthority, look: OneLook | None,
+        references: UnitReferences | None, clock: Callable[[], datetime] = now_utc,
+    ) -> None:
+        self._store = store
+        self._posts = posts
+        self._look = look
+        self._references = references
+        self._clock = clock
+
+    async def marks(self, viewer: str | None, ref: str) -> Read[Page[ShownMark]]:
+        """The faces of one picture as `viewer` may be told of them, then the people named in the
+        post who were not found. Access is asked again after the look. Without a viewer, who
+        asks may read neither these nor references."""
+        key = decode_medium(ref)
+
+        async def _work() -> tuple[Page[ShownMark], bool]:
+            asked = await self._store.medium(key) if key is not None else None
+            if viewer is None or key is None or asked is None:
+                raise NotVisible
+
+            async def _looked() -> tuple[_Looked, ...]:
+                looked = await self._looked(viewer, asked)
+                now = await self._store.medium(key)
+                return () if now is None or now.sha256 != asked.sha256 else (looked,)
+
+            seen = await self._posts.read(
+                viewer, asked.unit, _looked, lambda found: posters([row.medium for row in found]))
+            if seen is None or not seen.loaded or asked.graph_id not in seen.posts:
+                raise NotVisible
+            [looked] = seen.loaded
+            named: dict[str, Named] = {p.id: p for p in seen.posts[asked.graph_id].named}
+            if looked.found is None or not seen.named:
+                marks, complete = names_only(key, named), False
+            else:
+                marks, complete = place(
+                    key, looked.found, _faces(asked, looked.found), named=named,
+                    viewer=looked.viewer.id if looked.viewer else None,
+                    references=looked.references, alone=asked.in_post == 1)
+            people = {**({looked.viewer.id: looked.viewer} if looked.viewer else {}), **named}
+            complete = complete and looked.settled and seen.complete
+            return Page(items=tuple(
+                ShownMark(m.id, m.state, people[m.person] if m.person else None, m.box)
+                for m in marks), order=_MARKS_ORDER, complete=complete), complete
+
+        return await answered(_MARKS_SOURCE, self._clock(), _work)
+
+    async def _looked(self, viewer: str, medium: PostMedium) -> _Looked:
+        nothing = _Looked(medium, None, {}, None, False)
+        if self._look is None or self._references is None:
+            return nothing
+        found = await self._look.at(medium)
+        if found is None or (medium.width is not None and (
+                medium.width, medium.height) != (found.width, found.height)):
+            return nothing  # Turned another way than the picture is shown, its places mean nothing.
+        try:
+            references = await _by_person(self._references, medium.unit)
+        except Exception as exc:  # noqa: BLE001 - nothing to compare with is not looked at
+            log.warning("files.media: references not read: %s", type(exc).__name__)
+            return nothing
+        try:
+            me = await self._posts.nameable(medium.unit, viewer)
+            if me is not None and medium.sha256 in await self._references.refusals(me.ids):
+                me = None
+        except Exception as exc:  # noqa: BLE001 - no possible match is told on a doubt
+            log.warning("files.media: a possible match not settled: %s", type(exc).__name__)
+            return _Looked(medium, found, references, None, False)
+        return _Looked(medium, found, references, me, True)
+
+    async def references(self, viewer: str | None, unit: str) -> Read[Page[OwnReference]]:
+        """The viewer's own references in `unit`, newest first; somebody off or gone has none."""
+
+        async def _work() -> tuple[Page[OwnReference], bool]:
+            references = self._references
+            if viewer is None:
+                raise NotVisible
+            if references is None:
+                raise Unsettled
+
+            async def _own() -> tuple[list[FaceReference], tuple[PostMedium, ...], bool]:
+                me = await self._posts.nameable(unit, viewer)
+                mine = [] if me is None else [
+                    ref for ref in await references.held(unit) if ref.person_id in me.ids]
+                if not mine:
+                    return [], (), True
+                return mine, *await self._store.showing(
+                    unit, {ref.face.picture_sha256 for ref in mine})
+
+            seen = await self._posts.read(
+                viewer, unit, _own, lambda found: posters(found[1]), naming=False)
+            if seen is None:
+                raise NotVisible
+            mine, rows, every = seen.loaded
+            pictures: dict[str, tuple[PostMedium, SmallCopy]] = {}
+            for row in rows:
+                if row.graph_id in seen.posts and row.small is not None:
+                    pictures.setdefault(row.sha256, (row, row.small))
+            mine.sort(key=lambda ref: str(ref.id))
+            mine.sort(key=lambda ref: ref.face.source_at, reverse=True)
+            return Page(items=tuple(
+                OwnReference(ref, pictures.get(ref.face.picture_sha256)) for ref in mine),
+                order=_REFERENCES_ORDER, complete=every), every
+
+        return await answered(_REFERENCES_SOURCE, self._clock(), _work)
+
+
+async def _by_person(references: UnitReferences, unit: str) -> dict[str, list[Reference]]:
+    """The unit's references of whoever may be matched now, under their canonical id."""
+    held = await references.held(unit)
+    people = await references.standings(unit, {ref.person_id for ref in held})
+    found: dict[str, list[Reference]] = {}
+    for ref in held:
+        person = people[ref.person_id]
+        if person.standing == "nameable":
+            found.setdefault(person.ids[0], []).append(as_reference(ref, person.ids[0]))
+    return found
+
+
+def _faces(medium: PostMedium, found: FaceResult) -> list[Face]:
+    item = HeldItem(network=medium.network, item_id=medium.graph_id, poster=medium.poster,
+                    taken_at=medium.shared_at, media=(), copies={})
+    return measured(found.faces, item, picture=medium.sha256, matcher=found.fingerprint,
+                    poster=medium.poster, truncated=found.truncated)
+
+
+@dataclass(frozen=True)
+class Gallery:
+    """Everything the public door reads of the gallery."""
+
+    reads: GalleryReads
+    marks: MarkReads

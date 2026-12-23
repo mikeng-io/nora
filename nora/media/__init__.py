@@ -5,6 +5,6 @@ from nora.media.adapters.face_references import (
 from nora.media.adapters.face_references import SqlFaceReferences as SqlFaceReferences
 from nora.media.adapters.gallery_api import is_media_blob_key as is_media_blob_key
 from nora.media.adapters.gallery_api import media_blob_route as media_blob_route
-from nora.media.adapters.gallery_api import media_route as media_route
-from nora.media.app.gallery import GalleryReads as GalleryReads
+from nora.media.adapters.marks_api import gallery_routes as gallery_routes
+from nora.media.app.marks import Gallery as Gallery
 from nora.media.wire import media_delivery_impl as media_delivery_impl

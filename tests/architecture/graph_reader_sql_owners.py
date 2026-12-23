@@ -295,6 +295,7 @@ WRITE_SQL_OWNERS = {
     ("nora.media.adapters.gallery_store", "SqlGallery._off"),
     ("nora.media.adapters.gallery_store", "SqlGallery.page"),
     ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.showing"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),

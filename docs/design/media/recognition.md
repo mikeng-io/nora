@@ -157,7 +157,18 @@ exposure.
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
   see, against their own references only, and shown to that person alone. It leaves no trace in a
-  message, log, metric or trace, and no outside client receives it.
+  message, log, metric or trace, and no outside client receives it: only a person's own session
+  reads the marks on a picture.
+- **Where it is worked out follows from that.** What passes between Nora and the
+  [public door](../api/callers.md#two-doors-one-api) is stored, so she cannot answer this for the
+  door. The door asks the matcher itself, about a picture it may already read, and forgets the
+  answer with the request.
+- **Naming goes first.** The door has at most one picture at the matcher, waits only briefly for
+  its turn and never asks twice. When it cannot look, the names already known are the answer, and
+  it says that it could not look.
+- **What everybody is told of a face depends on nobody who is not named.** The faces in an opened
+  picture are compared, for everybody, only with the references of the people its post already
+  names. So no answer changes because somebody else is known, only possible, refused or off.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
@@ -166,7 +177,7 @@ exposure.
 
 ## The matcher is replaceable
 
-Find and compare for faces sit behind one port. The default runs on the deployment's own
+Find and compare for faces sit behind one port, which Nora and the public door each hold. The default runs on the deployment's own
 hardware, so no face leaves it. Only the
 [cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
 may bind a managed face service instead, under these rules:

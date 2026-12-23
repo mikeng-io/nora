@@ -48,7 +48,8 @@ def readable(opted_out: Collection[str]) -> list[sa.ColumnElement[bool]]:
 def held_media(opted_out: Collection[str], *which: Any) -> sa.Subquery:
     """One row per held medium of each readable copy that `which` selects, in the item's own
     order."""
-    kept = sa.func.unnest(sa.func.string_to_array(_I.media_ref, ",")).table_valued(
+    media = sa.func.string_to_array(_I.media_ref, ",")
+    kept = sa.func.unnest(media).table_valued(
         sa.column("sha256", sa.Text), with_ordinality="position",
     ).render_derived()
     t = BLOB_TOMBSTONE.c
@@ -56,7 +57,7 @@ def held_media(opted_out: Collection[str], *which: Any) -> sa.Subquery:
     return sa.select(
         _I.id, _I.network, _I.item_id, _I.person, _I.taken_at, _I.unit, _I.graph_id,
         _I.recorded_at, kept.c.sha256, kept.c.position, MEDIA_OBJECTS.c.media_type,
-        MEDIA_OBJECTS.c.size,
+        MEDIA_OBJECTS.c.size, sa.func.cardinality(media).label("in_post"),
     ).select_from(SOCIAL_ITEM.join(kept, sa.true()).join(
         MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == kept.c.sha256,
     )).where(

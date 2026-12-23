@@ -49,6 +49,13 @@ Standings = Callable[[str, Collection[str]], Awaitable[Mapping[str, _Standing]]]
 
 
 @dataclass(frozen=True)
+class NameablePerson(ActivePerson):
+    """Somebody who may be named in a unit now; `ids` is every id they are known by."""
+
+    ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PostPeople:
     """Who posted, or None when they can no longer be named, and who is named in it."""
 
@@ -84,17 +91,20 @@ class MemberPosts:
         self._guard = ReleaseGuard(
             source="files.media", bindings=bindings, screen=screen, clock=clock)
 
-    async def nameable_ids(self, unit: str, person_id: str) -> tuple[str, ...]:
-        """Every id of a person who may be named in `unit` now, else none: off, away and
-        unknown are alike, and are asked about alike. Raises when it cannot be read."""
+    async def nameable(self, unit: str, person_id: str) -> NameablePerson | None:
+        """A person who may be named in `unit` now, else None: off, away and unknown are
+        alike, and are asked about alike. Raises when it cannot be read."""
         if self._standings is None:
-            return ()
+            return None
         async with asyncio.timeout(self._timeout):
             found = (await self._standings(unit, (person_id,)))[person_id]
             active = await self._guard.active_people((person_id,))
         if found.standing == "unreadable":
             raise Unsettled
-        return found.ids if found.standing == "nameable" and active else ()
+        if found.standing != "nameable" or not active:
+            return None
+        person = active[person_id]
+        return NameablePerson(person.id, person.name, found.ids)
 
     async def read(
         self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],

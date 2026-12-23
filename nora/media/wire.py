@@ -295,9 +295,15 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
     return VideoWiring(video_desk=video_desk)
 
 
+def face_finder(cfg):
+    """The face recogniser service, as `[media.recognition]` names it."""
+    from nora.media.adapters.face_finder import HttpFaceFinder
+
+    return HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds)
+
+
 def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
     """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
-    from nora.media.adapters.face_finder import HttpFaceFinder
     from nora.media.adapters.held_items import SqlHeldItems
     from nora.media.adapters.learning_lock import LearningLock
     from nora.media.adapters.learning_process import LearnApart
@@ -309,8 +315,7 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
 
     items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
     look = FaceLook(
-        finder=HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds), blobs=blobs,
-        frames=FfmpegFrames(),
+        finder=face_finder(cfg), blobs=blobs, frames=FfmpegFrames(),
     )
     naming = FaceNaming(
         look=look, items=items, references=references, sightings=sightings, metrics=metrics,
@@ -326,15 +331,22 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
     )
 
 
-def gallery(engine, *, posts, screen, blobs, social_off, names_person) -> Any:
-    """The gallery's reads for the public door, which makes no copy: `posts` is memory's answer
-    to who may see and be named, `names_person` its rule for narrowing a list to one person."""
+def gallery(
+    engine, *, posts, screen, blobs, social_off, names_person, references, finder,
+) -> Any:
+    """The gallery for the public door, which makes no copy: `posts` is memory's answer to who may
+    see and be named, `names_person` its rule for narrowing a list to one person. `references` is
+    None while recognition is off, and then `finder` is asked about no picture."""
     from nora.media.adapters.gallery_store import SqlGallery
     from nora.media.app.gallery import GalleryReads
+    from nora.media.app.marks import Gallery, MarkReads
+    from nora.media.app.one_look import OneLook
 
-    return GalleryReads(
-        store=SqlGallery(engine, social_off=social_off, names_person=names_person),
-        posts=posts, screen=screen, blobs=blobs)
+    store = SqlGallery(engine, social_off=social_off, names_person=names_person)
+    look = None if references is None or blobs is None else OneLook(finder=finder, blobs=blobs)
+    return Gallery(
+        GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs),
+        MarkReads(store=store, posts=posts, look=look, references=references))
 
 
 def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:

@@ -139,7 +139,7 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
-    #: The gallery's reads, given the portal's member access.
+    #: The gallery, given the portal's member access.
     gallery: Callable[[Any], Any] | None = None
     owned: tuple[Close, ...] = ()
 
@@ -319,7 +319,8 @@ def _parts(
     def _gallery(viewer: Any) -> Any:
         return wires["media"].gallery(
             engine, blobs=shared.blobs, social_off=access.social_off_ids, screen=screen,
-            names_person=memory.names_person,
+            names_person=memory.names_person, references=references,
+            finder=wires["media"].face_finder(cfg.media.recognition),
             posts=MemberPosts(
                 graph=_thread_graph(viewer), viewer_access=viewer, screen=screen,
                 bindings=shared.managed.bindings,
