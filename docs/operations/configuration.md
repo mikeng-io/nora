@@ -650,6 +650,8 @@ in the same region, because X-Ray refuses spans for one that is not there.
 - **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
   That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work
   stands. A stream's own span ends with the stream, so it leaves with the next answer.
+- **About 0.5 GB for a thousand replies,** by one measurement of 0.5 MB for a reply. Most of it is the
+  text of SQL statements, which shows the slow one.
 - **No words leave.** A span says which call it was, how long it took, how many tokens it used and
   how it ended, with ids. What people wrote, what Nora said and the text of errors stay behind.
 

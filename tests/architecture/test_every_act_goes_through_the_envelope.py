@@ -173,6 +173,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'random',
  're',
  'redis',
+ 'requests',  # The trace exporter's client, handed to it with a signature; Nora sends nothing by it.
  'resource',
  'secrets',
  'sentry_sdk',
