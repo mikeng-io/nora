@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -12,6 +12,7 @@ import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
+import { wanted } from "../gate/way";
 import { Glaze } from "./Glaze";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
@@ -62,8 +63,21 @@ export function Frame() {
     if (error) { if (!(error instanceof SignedOut)) { doubt(); recall(); } }
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
-  if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
+  // Whoever comes after somebody who left starts from nothing. A link opened here first, or a session that ended by itself, goes on where it was.
+  const shown = useRef(false);
+  useEffect(() => { shown.current ||= person !== null; }, [person]);
+  if (error instanceof SignedOut) return <ToSignIn ended={person !== null} left={person === null && shown.current} />;
   return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
+}
+
+/** Leaves for the sign-in page, in the place of the page that could not open: Back would only lead here again. */
+function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
+  const router = useRouter();
+  useEffect(() => {
+    const next = left ? undefined : wanted(router.state.location.href);
+    void router.navigate({ to: "/sign-in", search: next ? { next } : {}, state: { ended }, replace: true });
+  }, []);
+  return null;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */

@@ -3,6 +3,7 @@ import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
+import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
@@ -29,7 +30,15 @@ const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 const root = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <><Weave /><Outlet /></>; } });
 
 /* Without signing in: sign-in, approving a client, and the fixed legal text. */
-const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", staticData: { called: "signin.go" }, component: SignIn });
+const signIn = createRoute({
+  getParentRoute: () => root,
+  path: "/sign-in",
+  staticData: { called: "signin.go" },
+  validateSearch: (s: Record<string, unknown>): { next?: string } => { const next = wanted(s.next); return next ? { next } : {}; },
+  component: function Door() {
+    return <SignIn next={signIn.useSearch().next} />;
+  },
+});
 const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, component: Approve });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });

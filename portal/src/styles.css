@@ -1051,10 +1051,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .row1 .lg-segmented { --lg-tab-width: 76px; }
 .rail .lg-segmented { --lg-tab-width: calc((var(--rail) - 34px) / 3); }
 .gate .lg-segmented { --lg-tab-width: min(180px, calc((100vw - 48px) / 2)); }
+.proof .lg-segmented { --lg-tab-width: min(234px, calc((100vw - 88px) / 2)); }
 .addf .lg-segmented { --lg-tab-width: 142px; }
 .mtop .lg-segmented { --lg-tab-width: 48px; --lg-control-size: 40px; font-weight: 600; }
 @container (max-width: 759px) { .addf .lg-segmented { --lg-tab-width: calc((100cqw - 40px) / 2); } .mtop .word { display: none; } }
-.row1 a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.row1 a:not(.b) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
 .row1 b { font-weight: 550; }
 .row1 .tile:has(.brand) { background: color-mix(in oklab, var(--p4) 60%, var(--raised)); }
 .leave { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bad-w); }
@@ -1068,12 +1069,23 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gate .mark { padding: 0; font-size: 32px; }
 .brand { width: 20px; height: 20px; fill: var(--brand); }
 .gate .code { padding: 12px; border-radius: 10px; background: var(--p4); text-align: center; font-size: 22px; letter-spacing: .04em; }
-/* beside the way in, what is behind it: a plan as one thread, from the top of the page off its foot */
-.story { display: none; }
+.gate .box > .note { margin: 0; }
+.legal { margin-top: 16px; }
+.gate .legal { text-align: center; }
+/* before the way in, or beside it, what is behind it: a plan as one thread, from the top of the page off its foot */
+.gate.split { width: 100%; max-width: 408px; margin: 0 auto; align-content: start; place-items: stretch; gap: 24px; padding-block: clamp(24px, 6dvh, 112px) 220px; }
+.gate.split > .box > .mark, .story ol { display: none; }
+.story { display: grid; gap: 14px; }
+.story .mark { margin: 0 0 18px; }
+.story h1 { font-size: clamp(36px, 11vw, 46px); line-height: 1.06; letter-spacing: calc(-.03em * var(--tight)); }
+.story h1:lang(zh) { font-size: clamp(30px, 8.8vw, 40px); line-height: 1.25; }
+.gist { color: var(--soft); text-wrap: pretty; }
 @media (min-width: 960px) {
-  .gate.split { grid-template-columns: minmax(0, 1.1fr) minmax(440px, 1fr); padding: 0; place-items: stretch; }
+  .gate.split > .box > .mark { display: flex; }
+  .story .mark, .gist { display: none; }
+  .gate.split { max-width: none; align-content: stretch; gap: 0; grid-template-columns: minmax(0, 1.1fr) minmax(440px, 1fr); padding: 0; }
   .gate.split > .box { place-self: center; }
-  .story { position: relative; display: grid; align-content: center; gap: 56px; padding: 64px clamp(48px, 8vw, 128px); overflow: hidden; }
+  .story { position: relative; align-content: center; gap: 56px; padding: 64px clamp(48px, 8vw, 128px); overflow: hidden; }
   .story h1 > span { display: inline-block; overflow: hidden; padding: .04em .02em .14em 0; margin-bottom: -.14em; white-space: pre; }
   .story h1 > span > span { display: inline-block; animation: up .7s var(--in) both; }
   .story li { animation: told .5s var(--at) var(--in) both; }
@@ -1091,7 +1103,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .story li:last-child::before { display: none; }
 }
 .gate .mark img { width: 48px; height: 48px; }
-.prose { max-width: 640px; margin: 0 auto; padding: 48px 24px; display: grid; gap: 12px; }
+.prose { max-width: 640px; margin: 0 auto; padding: 48px 24px 320px; display: grid; gap: 12px; }
 .prose h2 { margin: 16px 0 4px; }
 
 /* Circle: the city fills the page, and what is said about it floats over it */
@@ -1768,6 +1780,8 @@ section > .kept:first-child { margin-top: 0; }
 
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
+/* A step of security, and not one more setting. */
+.lg-modal-card:has(.proof) .lg-modal-bar .lg-sheet-title { font: 650 20px/1.2 var(--display); }
 .proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
