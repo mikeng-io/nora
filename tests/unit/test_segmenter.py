@@ -117,7 +117,8 @@ def test_a_drive_that_falls_silent_for_half_a_day_ends_where_it_was_last_seen():
 
 def test_a_stay_whose_newest_positions_were_forgotten_goes_on():
     _, _, segmenter = _fold(_rest(0, 20 * 60, HERE))
-    left = [f for f in segmenter.held if f.ts <= 10 * _HOUR]
+    left = [f for f in segmenter.held if f.ts <= 5 * _HOUR]
+    assert left
     resumed = _segmenter(segmenter.open_stay, left)
     assert resumed.add(_fix(20 * 60 + 30, HERE)) == ([], [])
     assert resumed.open_stay is not None
