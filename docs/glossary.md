@@ -385,6 +385,7 @@
 | ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
