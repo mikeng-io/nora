@@ -414,11 +414,10 @@ def build_contract_document(
     add_blob_paths(paths, schemas, blobs)
     if changes is not None:
         add_changes_path(paths, schemas, changes)
-    close_operation_kind_names(schemas, operations)
 
     return {
         "openapi": "3.1.0",
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
-        "components": {"schemas": schemas},
+        "components": {"schemas": close_operation_kind_names(schemas, operations)},
     }
