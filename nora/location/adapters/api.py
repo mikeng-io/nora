@@ -40,7 +40,8 @@ class Coordinate(BaseModel):
 
     latitude: float
     longitude: float
-    accuracy_m: float
+    #: Null where it is not known.
+    accuracy_m: float | None
 
 
 class PositionReading(BaseModel):

@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
   Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -33,7 +33,7 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -106,7 +106,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step: null } } : l)); };
 
 async function answer(said: Said, own: string) {
   const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
@@ -145,7 +145,7 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
   void answer({ text, about, reply_to }, own);
   return { line: own, at };
@@ -318,15 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async doctrine(): Promise<Read<Doctrine>> {
-    return read({
-      sections: [
-        { title: "Who she is", text: "Nora is an assistant for groups and for one person at a time. She keeps track of what is going on and follows up when she said she would." },
-        { title: "How she speaks", text: "Briefly and plainly. She says when something is a guess, and she does not repeat what someone said in one room in another." },
-        { title: "When she acts", text: "When someone asks her, when something she promised is due, or when something she holds changes in a way that matters to the people it concerns." },
-      ],
-    });
   },
   async tools(): Promise<Read<Tool[]>> {
     return read([

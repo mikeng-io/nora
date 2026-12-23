@@ -98,6 +98,12 @@ class Stay(BaseModel):
         "When they left, or the last position there: a stay that goes on is not marked."))
 
 
+class TripPoint(Coordinate):
+    """One position received on the way."""
+
+    taken_at: datetime
+
+
 class Trip(BaseModel):
     """One trip between two stays, whole even where it passes the end of the window."""
 
@@ -111,7 +117,7 @@ class Trip(BaseModel):
     until: datetime
     kind: Literal["driving", "train", "unknown"] = Field(description=(
         "How they travelled. Always `unknown` until Nora works it out."))
-    line: list[Coordinate] | None = Field(None, description=(
+    line: list[TripPoint] | None = Field(None, description=(
         "The positions received, in order, and none between: of a trip read by id, and of every "
         "trip where one `date` is asked for. Null in a list of any other window."))
 
@@ -170,7 +176,8 @@ def map_routes(
             id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
             to_place=place_ref(shown.to_place), since=at(shown.from_ms), until=at(shown.to_ms),
             kind="unknown", line=None if shown.line is None else [
-                Coordinate(latitude=fix.lat, longitude=fix.lng, accuracy_m=fix.accuracy_m or 0.0)
+                TripPoint(latitude=fix.lat, longitude=fix.lng, accuracy_m=fix.accuracy_m,
+                          taken_at=at(fix.ts))
                 for fix in shown.line])
 
     def met(shown: ShownTogether) -> TimeTogether:

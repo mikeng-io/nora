@@ -53,8 +53,7 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection intake/unplaced-events",
     "collection management/admission-projections", "collection management/client-sign-ins",
     "collection presence/activity", "collection presence/places",
-    "collection system/doctrine", "collection system/queues", "collection system/skills",
-    "collection system/tools",
+    "collection system/queues",
     "kind intake/approval", "kind intake/correction", "kind intake/event",
     "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
@@ -71,7 +70,7 @@ _FILTERS = frozenset({"unit", "room", "person", "resource", "within", "since", "
                       "state", "cursor", "limit"})
 _IDS = frozenset({"id", "subject", "unit", "room", "person", "resource", "within"})
 _LONGEST_ID = 128
-_NO_PLURAL = frozenset({"activity", "doctrine", "health", "media", "people"})
+_NO_PLURAL = frozenset({"activity", "health", "media", "people"})
 #: Another word for something the vocabulary names already, and the word to use.
 _OTHER_WORDS: Mapping[str, str] = {
     "display_name": "name", "q": "words", "query": "words", "search": "words",

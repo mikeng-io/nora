@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps", "Your choices"];
-const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
+const HERS = ["What she can use", "Her skills", "Her lessons"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
 type Say = { late: string[][]; nothing: string[]; unread: string[] };
@@ -303,7 +303,7 @@ test("without the sample, a read that no route serves says so", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.doctrine.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  await expect((q.lessons.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

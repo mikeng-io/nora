@@ -99,6 +99,8 @@ async def test_a_past_day_names_who_stayed_where_and_how_they_moved(
     assert body["payload"]["id"] == trip
     line = [(at["latitude"], at["longitude"]) for at in body["payload"]["line"]]
     assert line == [ROAD, ROAD]
+    assert [at["taken_at"] for at in body["payload"]["line"]] == [
+        "2026-12-18T09:30:00+08:00", "2026-12-18T10:00:00+08:00"]
     # One day by its date is drawn at once, every trip with its line.
     _, by_day = await _get(client, "trips", date="2026-12-18")
     assert by_day["payload"]["items"] == [body["payload"]]
@@ -590,7 +592,10 @@ async def test_only_the_map_read_can_carry_a_coordinate(
             found, grown = found | more, bool(more)
         return found
 
-    answers = {f'schemas/{name}"' for name in reaching("Coordinate")}
+    # A point of a trip's line is a coordinate with its time.
+    held = {name for name, schema in schemas.items() if "latitude" in schema.get("properties", {})}
+    assert held == {"Coordinate", "TripPoint"}
+    answers = {f'schemas/{name}"' for one in held for name in reaching(one)}
     assert {path for path, methods in document["paths"].items()
             if any(name in json.dumps(methods) for name in answers)} == {
         "/v1/presence/positions", "/v1/presence/stays", "/v1/presence/trips",
