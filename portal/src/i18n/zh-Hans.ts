@@ -225,7 +225,7 @@ export const hans: Catalogue = {
   "talk.step.working": "Nora 正在处理",
   "talk.step.reading": "正在阅读",
   "talk.step.looking": "正在查找",
-  "talk.step.drafting": "正在起草给聊天室的话",
+  "talk.step.drafting": "正在聊天室里说",
   "talk.step.writing": "正在撰写",
   "talk.suggest.whyHarbour": "为什么选 Harbour Lane？",
   "talk.suggest.late": "告诉大家我会晚到 20 分钟",

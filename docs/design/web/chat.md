@@ -127,6 +127,9 @@ one of four plain words, or in none.
 - A change of step is announced as a change of the answer is. A step that cannot be
   recorded is left out and the last word stands until the next change: it never holds
   up her turn or ends it.
+- The page shows a step long enough to be read; of those that come and go sooner only the
+  last is shown. Of several messages that wait, the step is that of the one she is on.
+  While her lines cannot be read, no step is shown.
 
 A message appears whole.
 

@@ -17,15 +17,17 @@ export type Answering = { line: string; part: [from: number, to: number] | null 
 
 /** Where the answer that a line of theirs is owed stands. It never says why one ended. */
 export type AnswerState = Schemas["MessageAnswer"]["state"];
+/** What she is doing about a line while she works on it. */
+export type AnswerStep = NonNullable<Schemas["MessageAnswer"]["step"]>;
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
+export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
 export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
 const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
-  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about, card });
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: answer?.step ?? null, about, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {

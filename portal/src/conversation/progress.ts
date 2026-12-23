@@ -1,19 +1,18 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { PortalLine } from "../api/messages";
-import type { Progress } from "../api/proposed";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import type { AnswerStep, PortalLine } from "../api/messages";
 import { q } from "../api/queries";
+import { useOffline } from "../shell/online";
 
-export type Step = NonNullable<Progress>["step"] | "taken" | "working";
+export type Step = AnswerStep | "taken" | "working";
 
-/** Where the answers still owed stand, all together: she is on one, or has them and is not on any yet. */
-export function owed(lines: Pick<PortalLine, "answer">[]): "working" | "taken" | null {
-  const stands = (state: PortalLine["answer"]) => lines.some((l) => l.answer === state);
-  return stands("working") ? "working" : stands("waiting") ? "taken" : null;
+/** What she is at, of all the answers still owed: the step she is on, or that she is on one where no word fits, or that she has them and is on none yet. */
+export function doing(lines: Pick<PortalLine, "answer" | "step">[]): Step | null {
+  const on = lines.findLast((l) => l.answer === "working");
+  return on ? on.step ?? "working" : lines.some((l) => l.answer === "waiting") ? "taken" : null;
 }
 
-/** Which step she is at, or, where that is not said, whether she is on what was said to her. */
+/** What she is at now. While that cannot be read, it is not known. */
 export function useProgress(): Step | null {
-  const step = useQuery(q.progress).data?.payload?.step ?? null;
-  const { data } = useInfiniteQuery(q.portalLines);
-  return step ?? owed(data?.pages[0]?.payload?.lines ?? []);
+  const { data, isError } = useInfiniteQuery(q.portalLines), offline = useOffline();
+  return isError || offline ? null : doing(data?.pages[0]?.payload?.lines ?? []);
 }

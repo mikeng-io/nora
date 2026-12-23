@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
-import { owed } from "./progress";
+import type { PortalLine } from "../api/messages";
+import { doing } from "./progress";
 
-const lines = (...states: (Parameters<typeof owed>[0][number]["answer"])[]) => states.map((answer) => ({ answer }));
-test("she is on it while any answer is being worked on, has it while any waits, and else nothing is said", () => {
-  expect(owed(lines("answered", "working", "waiting"))).toBe("working");
-  expect(owed(lines("ended", "waiting", null))).toBe("taken");
-  expect(owed(lines("answered", "ended", "unknown", null))).toBeNull();
-  expect(owed([])).toBeNull();
+const lines = (...all: [PortalLine["answer"], PortalLine["step"]?][]) => all.map(([answer, step = null]) => ({ answer, step }));
+test("the step is that of the answer she is on, whichever others wait, and one that is over has none", () => {
+  expect(doing(lines(["answered"], ["working", "looking"], ["waiting"]))).toBe("looking");
+  expect(doing(lines(["working"], ["waiting"]))).toBe("working");
+  expect(doing(lines(["ended"], ["waiting"], [null]))).toBe("taken");
+  expect(doing(lines(["answered", "writing"], ["ended", "reading"], ["unknown", "looking"], [null]))).toBeNull();
+  expect(doing([])).toBeNull();
 });
