@@ -83,15 +83,15 @@ scales on demand.
      write routes may call them. The bridge task has a database role that sees only its own tables.
 5. **Direct per-room intake, single Engagement SQS FIFO queue, and event-driven waking.**
    - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
-     order, it posts normalized events sequentially per room to **`intake`**, a
-     Lambda function of the API ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). Intake
-     commits the message or edit to PostgreSQL (~50 ms) and returns immediately — preserving strict
+     order, it posts normalized events sequentially per room to **`intake`** on the private door
+     ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). Intake commits the event
+     and the work it owes to PostgreSQL (~50 ms), sends the wake and returns — preserving strict
      per-room arrival order without an Ingest SQS queue or a second cold-start hop, while never
      waiting on an in-flight model turn (`docs/design/platform/README.md`).
-   - Work is recorded in PostgreSQL first. After the commit a **wake** is sent: "there is work of
-     this kind under this key, due then". It carries no content and decides nothing, so a wake too
-     many finds nothing and ends. Each wake has an id of its own, so the queue never takes a second
-     one for a repeat. At home it nudges the loop that exists.
+   - Work is recorded in PostgreSQL first. After the commit, and before any answer leaves, a
+     **wake** is sent: "there is work of this kind under this key, due then". It carries no content
+     and decides nothing, so a wake too many finds nothing and ends. Each wake has an id of its own,
+     so the queue never takes a second one for a repeat. At home it nudges the loop that exists.
    - Every intake event sends its wake onto **one Engagement SQS FIFO queue**
      (`MessageGroupId = room_id`), because intake cannot know yet whether a reply is needed. The
      durable `bridge_work` rows remain the authority for retry and outage waiting, so SQS
@@ -146,11 +146,13 @@ scales on demand.
      (`docs/design/security/README.md`).
 8. **Neon or Aurora PostgreSQL Serverless v2, with direct `asyncpg` connections (no pooler, no RDS
    Proxy).**
-   - The operator is considering Neon because it is free at small scale, and wants Aurora offered
-     as an option (2026-12-22). This ADR proposes that whoever deploys Nora chooses. On Neon,
-     Nora receives an ordinary PostgreSQL address. Functions outside the private network
-     reach Aurora through its internet gateway, which accepts short-lived AWS sign-ins and no
-     password, so Aurora needs a change in how Nora connects, kept in an adapter.
+   - The operator is considering Neon because it is free at small scale, and wants Aurora offered as
+     an option (2026-12-22). This ADR proposes that whoever deploys Nora chooses. On Neon, Nora
+     receives an ordinary PostgreSQL address. Functions outside the private network reach Aurora
+     through its internet gateway, which accepts short-lived AWS sign-ins and no password, so Aurora
+     needs a change in how Nora connects, kept in an adapter. The gateway takes the place of private
+     access for the whole cluster, so Kratos, Keto and the bridges would need AWS sign-ins too.
+     Whether Ory can use them is not established; Probe 2 settles it before Aurora is offered.
    - On Neon she uses the direct address: its transaction pooler carries neither `LISTEN` nor
      session locks. Neon also suspends an idle database and drops its connections, so nothing
      may depend on a connection staying open.
@@ -224,13 +226,17 @@ scales on demand.
   mistake in those permissions exposes them where a private network would not.
 - **Nora can stop answering before the month ends.** At 30 calls and 10 reflections a day the
   estimate on Bedrock is $107 of model calls a month, above the trial's limit.
+- **Long work is cut shorter.** A reflection or a job gets 25 minutes, against 60 at home. A job
+  that needs more ends unfinished.
 - **Some things come later than at home.** Work whose wake was lost waits for the sweep, up to an
-  hour. A reply on the web app can show 15 seconds late, and an open page keeps the database awake.
+  hour. A reply on the web app can show up to 15 seconds late, and an open page keeps the database
+  awake.
 - **Prerequisite core work before serverless passes.** Slim composition entrypoints (splitting
-  `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, connections
-  that close after use and verify the server, migrations as a deploy step, a narrow database role
-  for the bridges, health checks that leave the database asleep, the spending limit, and
-  configurable vector widths where the chosen embedder needs them.
+  `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, connections that
+  close after use and verify the server, migrations as a deploy step, a narrow database role for the
+  bridges, health checks that leave the database asleep, the wake after each commit, a sign-in
+  request recorded before its answer, the spending limit, and configurable vector widths where the
+  chosen embedder needs them.
 - **Regional and language constraints on Bedrock.** Nova Multimodal Embeddings currently pins the
   embedding Region to `us-east-1` (or GovCloud), and Nova/Ergo quality on Traditional Chinese and
   Cantonese mixed chats is unverified until replay evals run.
@@ -275,7 +281,7 @@ Two comparisons stay open for measurement rather than premature rejection:
 - **Single Fargate core + MicroVM computer** as the low-churn operational baseline against full
   serverless passes. The lane itself is serverless; this is only what it is measured against.
 
-Nothing is created on AWS without a cost estimate and the operator's yes (operator, 2026-12-22).
+Nothing is created on AWS without a cost estimate and the operator's yes (operator, 2026-12-23).
 Three bounded probes gate moving the AWS bindings from `proposed` to `accepted`:
 1. **Local two-process probe (zero AWS cost):** hold a room slot in process A while running a
    reflection write, proactive pass, and peer cold boot in process B to verify the lease and
