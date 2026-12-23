@@ -77,7 +77,7 @@ function untilNow(track: Track, newest: Heard | null): Track {
  */
 export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, "places" | "coming" | "failed"> = PARTS): Week {
   const shares = (p: { id: string }) => !sharers || sharers.some((s) => s.person.id === p.id);
-  const who = (p: Schemas["PersonRef"]): Person => sharers?.find((s) => s.person.id === p.id)?.person ?? { id: p.id, name: nameOf(p) };
+  const who = (p: Schemas["PersonRef"]): Person => sharers?.find((s) => s.person.id === p.id)?.person ?? { id: p.id, name: nameOf(p, true) };
   const rank = (tr: Track) => sharers?.findIndex((s) => s.person.id === tr.person.id) ?? 0;
   const places = new Map(read.places.map((p) => [p.id, p]));
   const placeOf = (id: string) => places.get(id);

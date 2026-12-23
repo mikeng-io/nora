@@ -124,6 +124,9 @@ test("the menu says who is where from the live positions alone, beside every pag
   await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
   await vi.waitFor(() => act(async () => expect([menu().match(/Somebody/g)?.length, words().match(/Somebody/g)?.length]).toEqual([3, 3])), 3_000);
   expect(/Theo|null|person-|\[object/.test(menu() + [...box.querySelectorAll(".panel [data-row^=person-]")].map((row) => row.textContent).join())).toBe(false);
+  // Large at the start of a line, and not within one.
+  await act(async () => page.moment.pickPlace("place-studio"));
+  await says("Here now: somebody");
 });
 
 test("an answer to an invitation keeps the keyboard where it was, with the answer on it", async () => {
@@ -381,6 +384,8 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
   await vi.waitFor(() => act(async () => expect(client.getQueryData<{ payload: { items: { id: string; revision: number }[] } }>(["map", "places"])!.payload.items.find((p) => p.id === "place-coffee")!.revision).toBe(9)), 3_000);
+  // It is read, and drawn a turn later.
+  await act(async () => void (await new Promise((go) => setTimeout(go, 20))));
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect([page.moment.view.get().place, words().includes("Tide Tea")]).toEqual([null, false])), 3_000);
 });

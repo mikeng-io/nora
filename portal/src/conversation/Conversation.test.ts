@@ -110,7 +110,8 @@ beforeEach(() => {
   [more, asked] = [{}, []];
   [puts, holds] = [[], () => [200, {}]];
 });
-afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+// A file still on its way ends with its writer, or it would be noted on the device in the middle of the next test.
+afterEach(async () => { vi.restoreAllMocks(); const { writtenBy } = await import("./unsent"); await act(async () => { root?.unmount(); writtenBy(null); }); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("a line of hers is answered by its button, unless she said nothing in it", async () => {
   const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }, { id: "2", author: "nora", text: null, files: 1 }]);

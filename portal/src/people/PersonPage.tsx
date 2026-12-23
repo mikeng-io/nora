@@ -62,7 +62,7 @@ export function PersonPage({ id }: { id: string }) {
           <div className="top of-person">
             <Avatar person={person} large />
             <div>
-              <h1>{nameOf(person)}</h1>
+              <h1>{mine ? person.name ?? t("nav.you") : nameOf(person)}</h1>
               {track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
             {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>

@@ -100,6 +100,12 @@ test("on one's own page the answer is still asked for, the page has one's name a
   expect([all("h1"), all(".top button")]).toEqual([["Ines"], []]);
 });
 
+test("one's own page is headed You where Nora cannot tell one's name", async () => {
+  const nameless = { id: "person-you", name: null, self: true, look: null };
+  await open("person", "person-you", { before: ({ routes }) => void routes.unshift(["GET", /\/identities\/person-you$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: nameless }))]) });
+  await sees(() => expect(all("h1")).toEqual(["You"]));
+});
+
 test("a person is read by themselves, so one missing from a list that came short is not called not there", async () => {
   await open("person", "person-theo", { before: answers(/\/identities$/, "ok", [{ id: "person-you", name: "Ines", self: true, look: null }], false) });
   expect([all("h1"), all(".nothing")]).toEqual([["Theo"], []]);

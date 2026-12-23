@@ -139,7 +139,7 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
         </div>
       ))}
       {week.tracks(0).filter((tr) => shows("people") || tr.person.id === v.who).map(({ person }) => (
-        <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={person.name} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
+        <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={names([person])} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
           <span className="live" />
           <i className="hd" />
           <Avatar person={person} />
