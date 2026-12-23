@@ -276,7 +276,8 @@ change of access made in Nora can show here up to a minute late.
 `[platforms]` entry, her work on messages where one of them has `mode = "bridge"`, `[presence]`,
 and online activity where Discord or `[online]` is on. Social reading is not among them yet.
 Everyone signed in may read it, and [sees less of it](../design/web/status.md#who-sees-what) than
-whoever holds a management action. Her work on messages is what `/health` calls `bridge`. The
+whoever holds a management action. Her work on messages is what `/health` calls `bridge`: that they
+are taken up and worked on, not that her model answers. While the model fails it still reads `ok`. The
 door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
 the `source_health` rows: the list looks one day back, so a state older than that has
 `since: null`, and a part's interruptions go back 90 days.

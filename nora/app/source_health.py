@@ -105,9 +105,11 @@ async def record_messages(
 
 
 async def record_messages_forever(
-    health: Callable[[], Awaitable[dict[str, Any]]], recorder: AdapterHealthRecorder,
+    health: Callable[[], Awaitable[dict[str, Any]]], recorder: AdapterHealthRecorder, *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:
     """A task of its own, so neither the end of the work nor a platform that hangs stops it."""
     while True:
+        # First, for nothing has failed yet at a start, and one start after another would say `up`.
+        await sleep(SAMPLE_SECONDS)
         await record_messages(health, recorder)
-        await asyncio.sleep(SAMPLE_SECONDS)

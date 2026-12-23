@@ -359,8 +359,7 @@ class App:
         deps.background.spawn(bridge.run())
         # Inspection ticks beside the reader and stops on the same _stop.
         deps.background.spawn(bridge.inspect_forever())
-        # No bridged platform, no such part (`recorded_parts`).
-        if bridge.redis is not None and deps.health_recorder is not None:
+        if deps.health_recorder is not None:
             deps.background.spawn(record_messages_forever(bridge.health, deps.health_recorder))
 
     async def _adopt_pending(self) -> None:

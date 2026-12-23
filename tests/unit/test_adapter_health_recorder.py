@@ -215,3 +215,31 @@ async def test_a_reading_of_her_work_that_cannot_be_written_does_not_hold_or_end
     async with asyncio.timeout(30):
         await record_messages(health, rec)
     assert metrics.get("nora_errors_total", stage="source_health", platform="messages") == 1
+
+
+async def test_a_start_says_nothing_of_her_work_before_it_had_time_to_fail():
+    """Else a process that starts and ends again and again would be told of as working."""
+    rec, log = _recorder()
+    slept, woken, asked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def sleep(seconds):
+        assert seconds == source_health.SAMPLE_SECONDS
+        slept.set()
+        await woken.wait()
+        woken.clear()
+
+    async def health():
+        asked.set()
+        return {"ok": True, "streams": [], "detail": ""}
+
+    task = asyncio.ensure_future(record_messages_forever(health, rec, sleep=sleep))
+    async with asyncio.timeout(30):  # only ends a hang
+        await slept.wait()
+        assert not asked.is_set() and log.rows == []
+        slept.clear()
+        woken.set()
+        await slept.wait()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert log.outcomes("messages") == ["up"]

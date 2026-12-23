@@ -7,7 +7,7 @@ Neither read asks a bridge, a collector or another process anything. The private
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -69,7 +69,8 @@ class HealthHistory(Protocol):
     """The record's reads; either raises when the store cannot be read."""
 
     async def present(
-        self, parts: Sequence[RecordedPart], *, now_ms: int) -> dict[str, PartNow]: ...
+        self, parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
+    ) -> dict[str, PartNow]: ...
 
     async def past(
         self, part: RecordedPart, *, since_ms: int, now_ms: int, limit: int) -> PartPast: ...
@@ -122,8 +123,8 @@ class RecordedHealthPart(BaseModel):
     rest is null."""
 
     id: str = Field(
-        description="`platform.<name>`, `messages` (whether she works on them), `positions` or "
-        "`activity`.")
+        description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
+        "not whether her model answers), `positions` or `activity`.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")
@@ -163,8 +164,7 @@ def _at(ms: int | None) -> datetime | None:
 
 def _item(part: RecordedPart, now: PartNow, *, manages: bool) -> RecordedHealthPart:
     if not manages:
-        now = PartNow(now.state, since_ms=(
-            now.since_ms if part.everyone == "state_and_since" else None))
+        now = PartNow(now.state, since_ms=now.since_ms)
     return RecordedHealthPart(
         id=part.id, state=now.state, reason=now.reason, since=_at(now.since_ms),
         last_event_at=None, recorded_since=_at(now.recorded_since_ms),
@@ -185,6 +185,12 @@ def recorded_health_route(
 
     def _shown(manages: bool) -> tuple[RecordedPart, ...]:
         return tuple(part for part in health.parts if manages or part.everyone != "nothing")
+
+    async def _present(
+        parts: tuple[RecordedPart, ...], manages: bool, at: datetime,
+    ) -> dict[str, PartNow]:
+        state_only = () if manages else tuple(p.id for p in parts if p.everyone == "state")
+        return await health.history.present(parts, now_ms=_ms(at), state_only=state_only)
 
     def _asked(request: ReadRequest, manages: bool) -> RecordedPart | None:
         return next((part for part in _shown(manages) if part.id == request.item_id), None)
@@ -219,7 +225,7 @@ def recorded_health_route(
 
         async def _read(manages: bool) -> Read[Page[RecordedHealthPart]]:
             parts = _shown(manages)
-            found = await health.history.present(parts, now_ms=_ms(observed_at))
+            found = await _present(parts, manages, observed_at)
             return _ok(observed_at, Page(items=tuple(
                 _item(part, found[part.id], manages=manages) for part in parts), order="id"))
 
@@ -231,7 +237,7 @@ def recorded_health_route(
         async def _read(manages: bool) -> Read[RecordedHealthPart]:
             if (part := _asked(request, manages)) is None:
                 return _nothing(observed_at)
-            found = await health.history.present((part,), now_ms=_ms(observed_at))
+            found = await _present((part,), manages, observed_at)
             return _ok(observed_at, _item(part, found[part.id], manages=manages))
 
         return await _released(request, observed_at, _read)

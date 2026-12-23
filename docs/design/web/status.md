@@ -78,7 +78,8 @@ So a part shows them only what is about Nora and about no person.
 - **A part is judged by whether its source answered, never by a person's account.** While a source
   answers, whoever links, unlinks, leaves or hides an account changes nothing here, or everybody
   would be told of it. While it fails, one of them can move the state, because a source that nobody
-  uses is not asked.
+  uses is not asked. Where people are has one exception: a circle that nobody is left in reads as
+  failing, so the last one to leave it does show.
 - **What could not be asked, or not be told, is not said to work.** Nothing is recorded then, and
   the part is soon one that nobody can check.
 - **What cannot be checked is never shown as working**, and neither is an answer that has itself grown
@@ -100,11 +101,12 @@ So a part shows them only what is about Nora and about no person.
 A platform's part says whether she is connected there. A message that arrived is then taken up and
 worked on by herself, and that can stop while every connection is well: people write, she receives it,
 and nobody is answered. So whether she works on messages is a part of its own. It is well while
-what reads and works on them runs and reaches what it needs, and down when it does not or has
-ended. Whether it runs is recorded by something that goes on without it, or its end would go unsaid.
+messages are taken up and worked on, and down when that has ended or cannot reach where they wait and
+are kept. It is recorded by something that goes on without it, or its end would go unsaid.
 
-It says that she is able to work on messages, not that one message was answered. An installation
-none of whose platforms has a bridge of its own does not have this part.
+It does not say that her model answers, nor that anybody got an answer. While the model fails, every
+message fails and this part still reads as working: the way to her model is a part of its own. An
+installation none of whose platforms has a bridge of its own does not have this part.
 
 ## The days before
 
