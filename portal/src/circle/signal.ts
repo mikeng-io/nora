@@ -96,10 +96,10 @@ export function placed(person: string, ms = nowMs()): boolean {
   return down === null && ms <= nowMs() && heard.get(person)?.stale === false;
 }
 
-/** Whether someone may still be on a leg whose end is not known: their newest position is fresh, and bears it out. */
-export function goesOn(person: string, l: Leg): boolean {
+/** Whether someone may still be on a leg whose end is not known. Null when their newest position is elsewhere: they left, and nobody saw when. */
+export function goesOn(person: string, l: Leg): boolean | null {
   const newest = signal.get().heard.get(person);
-  return placed(person) && !!newest && bears(l, newest.place);
+  return newest && !bears(l, newest.place) ? null : placed(person);
 }
 
 /** When someone was last seen, once their signal has gone. */

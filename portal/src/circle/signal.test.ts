@@ -86,8 +86,9 @@ test("the newest position decides over what the record says of the same moment",
   expect([whereabouts(week, track, NOW, true).line, goesOn("p", track.legs[2]!)]).toEqual(["away", true]);
   // Some 600 m from the place the record still has them at.
   heard(2990, { place: [0.0154, 0] });
-  expect([whereabouts(week, track, NOW, true), goesOn("p", track.legs[2]!)]).toEqual([{ line: "Seen just now", age: "" }, false]);
-  expect(whereabouts(week, track, NOW, false).age).toMatch(/^From .*, last seen /);
+  expect([whereabouts(week, track, NOW, true), goesOn("p", track.legs[2]!)]).toEqual([{ line: "Seen just now", age: "" }, null]);
+  // They are gone from there, and when they left is not known.
+  expect(whereabouts(week, track, NOW, false)).toEqual({ line: "away", age: expect.stringMatching(/^From \d\d:\d\d, end unknown$/) });
 });
 
 test("the age is told wherever the position is", () => {

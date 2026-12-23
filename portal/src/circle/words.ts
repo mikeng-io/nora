@@ -64,10 +64,11 @@ const minutes = (ms: number, least = 0, [soon, ago] = ["circle.justNow", "circle
   return count < 1 ? t(soon) : t(ago, { count });
 };
 
-/** From when to when; since when while it is known to go on `still`; or up to when it was last seen going on. */
-export function spanOf(l: { from: number; to: number }, until: number, still: boolean): string {
+/** From when to when; since when while it is known to go on `still`; or up to when it was last seen going on, unless that was elsewhere. */
+export function spanOf(l: { from: number; to: number }, until: number, still: boolean | null): string {
   const from = hourMinute(l.from);
   if (l.to <= until) return t("circle.span", { from, to: hourMinute(l.to) });
+  if (still === null) return t("circle.spanFrom", { from });
   return !still || until < nowMs() - patience() ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
 }
 

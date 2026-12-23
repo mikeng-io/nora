@@ -34,6 +34,8 @@ const settled = () => vi.waitFor(() => act(async () => expect(client.isFetching(
 type Positions = { payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null }[] } };
 /** What was read of where people are, changed as if Nora had answered so. */
 const positions = (to: (read: Positions["payload"]) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload); return now; }));
+/** Takes somebody out of what was read of a day. */
+const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", what, date], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
 /** The proposed reads, with one of them failing or changed. */
 const sample = async () => ({ ...(await import("../api/sample/proposed")), ...(await import("../api/sample/days")), ...(await import("../api/client")) });
 const quiet = (page: Page, to: Parameters<Page["moment"]["change"]>[0]) => act(async () => page.moment.change(to));
@@ -96,6 +98,10 @@ test("the menu says who is where from the live positions alone, beside every pag
   // A position says how old it is, here as on the map.
   await positions((read) => { const { position } = read.items.find((p) => p.person.id === people.theo.id)!; position!.driving = true; position!.taken_at = new Date(Date.now() - 40.5 * 60_000).toISOString(); });
   await vi.waitFor(() => act(async () => expect(menu()).toContain("Theo40 min agoDriving")), 3_000);
+  // Nora may not be able to tell a name.
+  await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
+  await vi.waitFor(() => act(async () => expect([menu().match(/Somebody without a name/g)?.length, words().match(/Somebody without a name/g)?.length]).toEqual([3, 3])), 3_000);
+  expect(/Theo|null|person-|\[object/.test(box.textContent!)).toBe(false);
 });
 
 test("beside Circle the menu leaves it to the page to say that positions cannot be read", async () => {
@@ -164,7 +170,7 @@ test("of places that were read only in part, none is said to be missing", async 
 
 test("while the places are not read an event says nothing of where it is, and never a place's id", async () => {
   const page = await load(), { sampleProposed, Unavailable } = await sample();
-  vi.spyOn(sampleProposed, "mapPlaces").mockRejectedValue(new Unavailable());
+  vi.spyOn(sampleProposed, "mapPlaces").mockRejectedValue(new Unavailable(new Date().toISOString()));
   await show(page);
   await says("Football");
   await says("Your places can't be read right now.");
@@ -236,7 +242,7 @@ test("that nobody was at a place is said only when the day of everyone who share
   await positions((read) => { read.items.find((p) => p.person.id === people.ravi.id)!.sharing = "not_sharing"; });
   await says("Nobody was here at 12:00");
   // And someone who shares, of whom the day has nothing at all.
-  for (const what of ["stays", "trips"]) await act(async () => void client.setQueryData(["map", what, page.moment.dateOf(-1)], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== people.theo.id) } })));
+  await nothingOf(people.theo.id, page.moment.dateOf(-1));
   await says("Can't tell who was here at 12:00");
 });
 
@@ -252,7 +258,7 @@ test("who has just come to a place is told, and not that no visit was seen", asy
 
 test("a part of a day that fails is told once, as a part", async () => {
   const page = await load(), { sampleProposed, Unavailable } = await sample();
-  const [trips, together] = (["trips", "together"] as const).map((read) => vi.spyOn(sampleProposed, read).mockRejectedValue(new Unavailable()));
+  const [trips, together] = (["trips", "together"] as const).map((read) => vi.spyOn(sampleProposed, read).mockRejectedValue(new Unavailable(new Date().toISOString())));
   await show(page);
   for (const [heal, others] of [[together, 1], [trips, 0]] as const) {
     await says("Part of this day can't be read right now.");
@@ -262,6 +268,29 @@ test("a part of a day that fails is told once, as a part", async () => {
     await settled();
   }
   await vi.waitFor(() => act(async () => expect(box.querySelectorAll(".panel .note").length).toBe(0)), 3_000);
+});
+
+test("somebody whose name cannot be told has a word for it everywhere, the day bar included", async () => {
+  const page = await load();
+  await show(page);
+  await says("Theo");
+  await settled();
+  // Known by their position alone, as everyone is where no day is served.
+  await nothingOf(people.theo.id, page.moment.dateOf(0));
+  await positions((read) => { read.items.find((p) => p.person.id === people.theo.id)!.person.name = null; });
+  await says("Somebody without a name");
+  expect([...box.querySelectorAll(".lane b")].map((b) => b.textContent)).toEqual(["I", "S", "M"]);
+});
+
+test("a stay that runs past a position elsewhere has no known end, in the day and at the place", async () => {
+  const page = await load(), { samplePlace } = await sample();
+  await show(page, { who: people.you.id });
+  await says("Since 12:50");
+  const [longitude, latitude] = samplePlace("coffee").at;
+  await positions((read) => { Object.assign(read.items.find((p) => p.person.id === people.you.id)!.position!, { coordinate: { latitude, longitude }, driving: false }); });
+  await says("Flat 12From 12:50, end unknown");
+  await quiet(page, { who: null, place: "place-flat" });
+  await says("From 12:50, end unknown");
 });
 
 test("a day that cannot be read, or only in part, says so and is not told as an empty one", async () => {

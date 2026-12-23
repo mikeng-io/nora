@@ -375,13 +375,13 @@ function PlaceView({ place }: { place: MapPlace }) {
       const { person } = track, until = knownUntil(person.id);
       return known(track).filter((l) => l.place === place.id).map((l) => ({ person, from: l.from, until: Math.min(l.to, until), goes: l.to > until, still: goesOn(person.id, l) }));
     });
-    const groups: { from: number; to: number; until: number; still: boolean; people: Person[] }[] = [];
+    const groups: { from: number; to: number; until: number; still: boolean | null; people: Person[] }[] = [];
     for (const { person, from, until, goes, still } of stays.sort((a, b) => a.from - b.from)) {
-      const g = groups.find((x) => from < x.until && until > x.from) ?? groups[groups.push({ from, to: until, until, still: false, people: [] }) - 1]!;
+      const g = groups.find((x) => from < x.until && until > x.from) ?? groups[groups.push({ from, to: until, until, still: null, people: [] }) - 1]!;
       g.until = Math.max(g.until, until);
       // While one of them may still be there, the visit has no end.
       g.to = goes ? Infinity : Math.max(g.to, until);
-      g.still ||= goes && still;
+      if (goes) g.still ||= still ?? g.still;
       if (!g.people.some((p) => p.id === person.id)) g.people.push(person);
     }
     return groups.reverse().map((g) => ({ ...g, day }));
