@@ -39,7 +39,8 @@ of its own: a person can stop only what they can find.
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
   listed under the id of its anchor's current revision; the id of an earlier
-  revision still reaches it, so the address holds when the anchor is revised. An
+  revision still reaches it, so the address holds when the anchor is revised. The thread also
+  gives its anchor's own id, which the graph opens to show how it came about. An
   address that reaches no thread the viewer may see is
   [nothing found](../api/conventions.md#answers).
 - **Of one room.** The list may be asked for the threads whose anchor came from one shared room

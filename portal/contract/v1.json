@@ -3817,6 +3817,10 @@
    "ThreadDetail": {
     "description": "A thread with what it rests on and what happened.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -3992,6 +3996,7 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",
@@ -4008,6 +4013,10 @@
    "ThreadItem": {
     "description": "One matter going on in a unit, as the signed-in person may see it.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -4162,6 +4171,7 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",

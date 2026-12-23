@@ -350,6 +350,7 @@ async def test_an_earlier_revision_reaches_the_same_thread(world, scenario):
     old = await reads.get_thread(A, thread_id=thread_address(UNIT, keys["plan"]))
     new = await reads.get_thread(A, thread_id=thread_address(UNIT, keys["revised"]))
     assert _dump(old, detail=True) == _dump(new, detail=True)
+    assert old.payload.anchor == keys["revised"]
     assert [n.text for n in new.payload.next] == ["Book a table"]
     assert any(getattr(event, "outcome", None) for event in new.payload.happened)
 

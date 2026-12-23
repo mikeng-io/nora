@@ -105,6 +105,8 @@ class ThreadItem(BaseModel):
 
     id: str
     unit: str
+    #: The row it is about, by the id `graph` `holdings` gives it.
+    anchor: str
     room: str | None = None
     kind: ThreadKind
     text: str | None = None
@@ -144,8 +146,8 @@ def _row(row: ShownRow) -> ThreadRow:
 
 def _header(shown: ShownThread) -> dict[str, Any]:
     return {
-        "id": shown.id, "unit": shown.unit, "room": shown.room, "kind": shown.kind,
-        "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
+        "id": shown.id, "unit": shown.unit, "anchor": shown.anchor, "room": shown.room,
+        "kind": shown.kind, "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
         "asserted_at": shown.asserted_at, "items_since": shown.items_since,
         "people": [_person(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,

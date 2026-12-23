@@ -130,6 +130,7 @@ class ShownDeed:
 class ShownThread:
     id: str
     unit: str
+    anchor: str
     room: str | None
     kind: ThreadKind
     text: str | None
@@ -280,7 +281,7 @@ class ThreadReads:
         account = anchor.kind == "intention" and not is_open(anchor)
         rests = draft.rests if detail else ()
         return ShownThread(
-            id=draft.key.address, unit=draft.unit,
+            id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
             room=self._guard.room_name(anchor.origin_room, draft.rooms, self._room_label),
             kind="intention" if anchor.kind == "intention" else "situation",
             text=self._text(anchor), state="open" if is_open(anchor) else "settled",

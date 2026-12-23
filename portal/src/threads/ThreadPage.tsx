@@ -78,7 +78,7 @@ export function ThreadPage({ id }: { id: string }) {
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("thread.askToChange")}
                   </button>}
-                  <Link className="b" to="/graph" search={{ tell: id }} viewTransition>
+                  <Link className="b" to="/graph" search={{ tell: detail.anchor }} viewTransition>
                     <Arches />
                     {t("graph.how")}
                   </Link>
