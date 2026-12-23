@@ -100,8 +100,8 @@ def _page(read: Read[Page[T]], project: Any) -> Read[Page[ItemT]]:
 
 
 def _own_session(caller: Caller) -> str | None:
-    """The person of a session of their own; None for a client sign-in, which carries none. No
-    outside client may hold a possible match, or what was learned of a face."""
+    # A client sign-in carries no session, and no outside client may hold a possible match, or
+    # what was learned of a face.
     return caller.person_id if caller.session_id is not None else None
 
 

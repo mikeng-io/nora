@@ -73,10 +73,8 @@ def place(
     viewer: str | None, references: Mapping[str, Sequence[Reference]], alone: bool,
 ) -> tuple[tuple[Mark, ...], bool]:
     """The marks of a picture that was looked at, and whether every comparison could be made.
-
-    `named` are the people a live sighting names in the post, `viewer` the person looking when a
-    possible match may be told them, `references` by person, and `alone` whether the post has no
-    other medium in which a named person may be instead."""
+    `named` are those the post's live sightings name, `viewer` who looks if a possible match may
+    be told them, and `alone` whether a named person can be in no other medium of the post."""
     matcher = found.fingerprint
     # Only the named are compared for everybody: another's references, there or not, would move
     # who is nearest to a face, and so tell that Nora knows one she may not name.
