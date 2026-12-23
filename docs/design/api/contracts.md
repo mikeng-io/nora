@@ -102,7 +102,8 @@ document](conventions.md#versions) holds each one's shape.
   [map read](../location/README.md#the-map-read). A saved place's own point is returned with it.
 - *Places* are those people saved for the units the caller belongs to, and the provider's of
   the circles the caller shares now. Any other does not exist for them: not in the list, not by
-  its id, and not in what an operation on it answers.
+  its id, and not in what an operation on it answers. An operation changes a unit's place alone;
+  the provider's is no such place to it.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
   what was interrupted before. It is told from readings of the source itself and never from
@@ -134,7 +135,7 @@ document](conventions.md#versions) holds each one's shape.
 
 Everything a person does that Nora should know of is one `intake` operation that
 records an [item](../cognition/graph.md#five-kinds) as theirs: a message, a pick, a
-stop, an approved draft, a dispute, a request to forget, a place they keep. Where code can settle it, such
+stop, an approved draft, a dispute, a request to forget. Where code can settle it, such
 as a [stop](../web/threads.md#what-a-person-can-do), it has taken effect when the
 operation completes. Where it needs meaning, it is recorded and Nora takes it up: the
 operation is complete once that record is durable, and what she does about it is read

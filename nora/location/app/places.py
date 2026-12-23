@@ -77,10 +77,12 @@ def _after(cursor: str | None) -> str:
 
 def _residents(
     copies: Iterable[ProvidedPlace], homes: Mapping[tuple[CircleScope, str], frozenset[str]],
+    reach: CircleReach,
 ) -> list[str]:
-    """Who lives at a place, over every unit's copy the viewer may see."""
-    return sorted({person for row in copies
-                   for person in homes.get((row.scope, row.place_id), frozenset())})
+    """Who lives at a place and may be told, over every unit's copy the viewer may see."""
+    return sorted({
+        person for row in copies
+        for person in homes.get((row.scope, row.place_id), frozenset()) & reach.people[row.scope]})
 
 
 class PlaceReads:
@@ -119,51 +121,32 @@ class PlaceReads:
         return Saver(person.person_id, person.display_name or person.person_id,
                      await self.units(person.person_id))
 
-    async def _of_units(self, viewer: str) -> list[ShownPlace]:
-        before = await self.units(viewer)
-        rows = await self._store.of_units(before)
-        savers = {known: await self.saver(known) for known in {row.saved_by for row in rows}}
-        after = await self.units(viewer)
-        if not after <= before:
-            raise _AccessMovedError
-        return [shown_to(viewer, row, savers[row.saved_by]) for row in rows if row.unit in after]
-
-    async def _provided(self, viewer: str) -> list[ShownPlace]:
-        before, admitted = await self._admitted(viewer)
-        if not before.people:
-            return []
-        found = await self._store.provided(frozenset(before.people))
+    async def _shown(self, viewer: str) -> list[ShownPlace]:
+        units, (circles, admitted) = await self.units(viewer), await self._admitted(viewer)
+        saved = await self._store.of_units(units)
+        savers = {known: await self.saver(known) for known in {row.saved_by for row in saved}}
+        provided = await self._store.provided(frozenset(circles.people))
         names, targets = await self._positions.position_targets(sorted(admitted), admitted)
         ids = {target.person_id: target.identity_ids for target in targets}
-        after = await self.circles(viewer)
-        if not after.people.keys() <= before.people.keys():
-            raise _AccessMovedError
-        rows = [row for row in found if row.scope in after.people]
-        # Whose home a place is comes last, so nobody who stopped sharing meanwhile is named.
         homes = await self._store.homes_of({
-            scope: tuple(Resident(p, ids[p]) for p in sorted(after.people[scope]) if p in ids)
-            for scope in {row.scope for row in rows}})
+            scope: tuple(Resident(p, ids[p]) for p in sorted(circles.people[scope]) if p in ids)
+            for scope in {row.scope for row in provided}})
+        # Asked once more, last: only what is still allowed is told.
+        reach, now = await self.circles(viewer), await self.units(viewer)
+        if not (now <= units and reach.people.keys() <= circles.people.keys()):
+            raise _AccessMovedError
+        shown = [shown_to(viewer, row, savers[row.saved_by]) for row in saved if row.unit in now]
         copies: dict[str, list[ProvidedPlace]] = {}
-        for row in sorted(rows, key=lambda row: row.unit):
-            copies.setdefault(row.id, []).append(row)
-        shown = []
+        for copy in sorted(provided, key=lambda row: row.unit):
+            if copy.scope in reach.people:
+                copies.setdefault(copy.id, []).append(copy)
         for place, held in copies.items():
-            first, residents = held[0], _residents(held, homes)
+            first, residents = held[0], _residents(held, homes, reach)
             shown.append(ShownPlace(
                 id=place, name=first.name, lat=first.lat, lng=first.lng, radius_m=first.radius_m,
-                room=after.room_of(first.scope), kind="home" if residents else "saved",
+                room=reach.room_of(first.scope), kind="home" if residents else "saved",
                 people=tuple((person, names[person]) for person in residents)))
-        return shown
-
-    async def _shown(self, viewer: str) -> list[ShownPlace]:
-        return sorted([*await self._of_units(viewer), *await self._provided(viewer)],
-                      key=lambda place: place.id)
-
-    async def sees_provided(self, viewer: str, place_id: str) -> bool:
-        """Whether a provider's place with this id is one `viewer` may see."""
-        reach = await self.circles(viewer)
-        rows = await self._store.provided(frozenset(reach.people))
-        return any(row.id == place_id for row in rows)
+        return sorted(shown, key=lambda place: place.id)
 
     async def list(
         self, viewer: str, *, cursor: str | None, limit: int,
@@ -240,10 +223,8 @@ class PlaceOperations:
         if place is not None and may_alter(
                 ask.kind, actor, place, await self._reads.saver(place.saved_by)):
             return await self._store.alter(actor, ask, place.unit)
-        # A provider's place they see is not theirs either; any other does not exist for them.
-        seen = place is not None or await self._reads.sees_provided(actor, ask.subject or "")
         return await self._store.reject(
-            self._refused(actor, ask, "not_yours" if seen else "no_such_place"))
+            self._refused(actor, ask, "no_such_place" if place is None else "not_yours"))
 
     def _refused(self, actor: str, ask: PlaceAsk, reason: PlaceReason) -> PlaceRecord:
         return PlaceRecord(

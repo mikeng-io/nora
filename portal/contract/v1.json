@@ -7526,7 +7526,7 @@
    },
    "place_operations.rename_place": {
     "additionalProperties": false,
-    "description": "Gives a place the caller saved another name.",
+    "description": "Gives a place the caller saved another name. One the provider holds is no such place here,\nas it is for `remove_place`: it is changed at the provider.",
     "properties": {
      "id": {
       "format": "uuid",

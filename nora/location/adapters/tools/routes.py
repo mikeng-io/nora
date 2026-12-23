@@ -177,6 +177,16 @@ def _make__place_by_name(deps):
     link_carry = deps.link_carry
 
     async def by_name(name: str) -> dict:
+        saved = await unit_places_here(deps)
+        if saved is None:
+            _record(metrics, "place_read", "unavailable")
+            return {"status": "unavailable", "note": _PLACE_READ_UNAVAILABLE}
+        own = next((p for p in saved if name_key(p.name) == name_key(name)), None)
+        if own is not None:  # A name people saved never goes to a public search.
+            _record(metrics, "place_read", "ok")
+            return {"status": "ok", "name": own.name, "note": (
+                "Somebody here saved this place under that name, and nothing public is known of "
+                "it. For the way there, pass the name to route_search.")}
         # Screen identifiers, coordinates and people before the call and Google's name and address
         # on return.
         result = await _screen_and_resolve_place(
@@ -317,7 +327,8 @@ def _make_place_list(deps):
             told["saved_by_people"] = by_people
             note += (
                 " saved_by_people are places somebody here saved and named, not the household's "
-                "own; pass one of those names to route_search the same way."
+                "own; pass one of those names to route_search the same way, and never search "
+                "for one."
             )
         return {"status": "ok", **told, "note": note}
 
@@ -454,18 +465,20 @@ async def _route__bind_places(c):
     return (False, None, None)
 
 
-async def _route__unit_places(c):
-    """Let a place saved for the unit fill a name nothing else holds; none when that is unread."""
-    if c.saved is None:
-        return
+async def _route__unit_places(c) -> bool:
+    """Fill a free name with a unit's place; False when whose name it is can't be told."""
+    places = await c.unit_places()
+    if places is None:
+        return False
     open_names = {name_key(str(place)) for place in (c.origin, c.destination)} - {*c.ref_places}
     own = {
         name_key(p.name): c.Place(
             place_id=f"saved:{p.id}", name=p.name, address=p.name, lat=p.lat, lng=p.lng)
-        for p in await c.unit_places() or () if name_key(p.name) in open_names
+        for p in places if name_key(p.name) in open_names
     }
     if own:
         c.local_places = {**own, **(c.local_places or {})}
+    return not own or c.saved is not None
 
 
 async def _route__resolve_places(c):
@@ -503,7 +516,11 @@ async def _route__resolve_places(c):
                 )
                 for p in c.saved
             }
-    await _route__unit_places(c)
+    if not await _route__unit_places(c):
+        _record(c.metrics, "route_search", "unavailable")
+        return (True, None, {"status": "unavailable", "note": (
+            "I couldn't check the saved places just now. Say you couldn't look, not that there is "
+            "no way to get there.")})
     c.ref_places = {k: v for k, v in c.ref_places.items() if k not in (c.local_places or {})}
     if c.ref_places:
         c.local_places = {**(c.local_places or {}), **c.ref_places}

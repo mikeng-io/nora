@@ -201,6 +201,15 @@ class _Saved:
     async def snapshot_access(self, _viewer: str) -> dict[str, Any]:
         return {}
 
+    async def position_targets(self, _ids: Any, _admitted: Any) -> tuple[dict[str, str], list[Any]]:
+        return {}, []
+
+    async def provided(self, _scopes: Any) -> tuple[Any, ...]:
+        return ()
+
+    async def homes_of(self, _residents: Any) -> dict[Any, Any]:
+        return {}
+
 
 async def _places(_env: dict[str, Any]) -> list[Page]:
     async def units(_person: str) -> tuple[str, ...]:

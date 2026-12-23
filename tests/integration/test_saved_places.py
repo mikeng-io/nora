@@ -287,7 +287,7 @@ async def test_that_somebody_lives_at_a_place_never_shows_to_who_does_not_share_
     # The saved place says the same to who may know: nothing of who lives there.
     assert {**items["Corner house"], "revision": None} == corner
 
-    # Nor by trying: the household's Home does not exist for cleo, whose name for one is free.
+    # Nor by trying: whose Home it is, or that there is one, no operation says to anybody.
     for kind, more in (("rename_place", {"name": "Mine"}), ("remove_place", {})):
         real = await world.do("cleo", alter(kind, items["Home"]["id"], 1, **more))
         assert said(real) == said(await world.do("cleo", alter(kind, GONE, 1, **more)))
@@ -319,7 +319,7 @@ async def test_a_provider_place_is_of_its_circle_and_nobodys_to_change(world: Wo
     for body in (alter("rename_place", library["id"], 1, name="Mine"),
                  alter("remove_place", library["id"], 1)):
         _, answer = await world.do("ada", body)
-        assert (answer["outcome"], answer["payload"]["reason"]) == ("denied", "not_yours")
+        assert (answer["outcome"], answer["payload"]["reason"]) == ("rejected", "no_such_place")
 
 
 def _leave_the_circle(world: World) -> None:
@@ -382,6 +382,8 @@ async def test_circles_that_cannot_be_read_are_unavailable_and_end_no_stream(
     after = await world.places.audience.reach("ada")
     assert after is not None and before is not None and after.lost_since(before)
     assert caplog.records == []  # a look every ten seconds says it once nowhere
+    _, unknown = await world.do("ada", alter("remove_place", GONE, 1))
+    assert unknown["payload"]["reason"] == "no_such_place"  # no operation asks for a circle
     # A unit's place needs no circle, and where no room has location on nobody asks for one.
     assert (await world.do("ada", save()))[1]["outcome"] == "complete"
     world.units[ROOM] = None

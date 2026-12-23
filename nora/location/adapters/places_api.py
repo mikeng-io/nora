@@ -109,7 +109,8 @@ class SavePlaceOperation(_Op):
 
 
 class RenamePlaceOperation(_Op):
-    """Gives a place the caller saved another name."""
+    """Gives a place the caller saved another name. One the provider holds is no such place here,
+    as it is for `remove_place`: it is changed at the provider."""
 
     kind: Literal["rename_place"]
     subject: Ref

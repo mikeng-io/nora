@@ -77,8 +77,8 @@ unit, without revealing that a guarded place exists.
 
 - **The operator's and the provider's name always wins.** A person's place is found only under a
   name that none of the places permitted in the room holds, and under none while those cannot be
-  read. Two people's places of one unit never have one name, written in any case: the second is
-  refused.
+  read. A name people saved never goes to a public lookup. Two people's places of one unit never
+  have one name, written in any case: the second is refused.
 - **Only who saved a place may rename or remove it.** Once they no longer belong to the unit,
   anybody in the unit may remove it and nobody may rename it. A removed place is gone from
   Nora's own resolution in the same moment.

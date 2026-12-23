@@ -99,7 +99,9 @@ async def test_no_saved_place_fills_a_name_while_the_households_cannot_be_read(
     persons: Any,
 ) -> None:
     route, places, routes = _tools(persons, (_own("Home"),), unread=True)
-    assert await _found(route, routes, "Home") is None
+    assert (await route(origin="Home", destination=PUBLIC))["status"] == "unavailable"
+    assert routes.calls == []  # nor does the saved name go to the public lookup
+    assert await _found(route, routes, "Library") is None
     assert (await places())["status"] == "unavailable"
 
 
@@ -137,9 +139,36 @@ async def test_a_place_saved_later_than_the_clock_is_not_there_yet(persons: Any)
 
 
 async def test_unread_places_are_not_told_as_none(persons: Any) -> None:
-    _, places, _ = _tools(persons, None, provider={"c-1": ("Home",)})
+    route, places, routes = _tools(persons, None, provider={"c-1": ("Home",)})
     told = await places()
     assert told["status"] == "unavailable" and "names" not in told
+    assert (await route(origin="Gym", destination=PUBLIC))["status"] == "unavailable"
+    assert routes.calls == []
+
+
+async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
+    persons: Any,
+) -> None:
+    class _Public(_Routes):
+        async def place_read(self, name: str) -> dict[str, Any]:
+            self.calls.append({"name": name})
+            return {"status": "not_found"}
+
+    async def of_unit(unit: str) -> tuple[UnitPlace, ...]:
+        return (_own("Climbing hall", unit),)
+
+    routes = _Public()
+    specs = build_tool_specs(
+        store=None, conversation_id="g", conversation_type="group", persons=persons,
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)),
+        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
+        clock=lambda: NOW)
+    read = next(spec.call for spec in specs if spec.name == "place_read")
+    told = await read(name="climbing HALL")
+    assert (told["status"], told["name"], routes.calls) == ("ok", "Climbing hall", [])
+    assert "1.0" not in str(told)
+    await read(name=PUBLIC)
+    assert len(routes.calls) == 1
 
 
 async def test_a_doubtful_roster_finds_nothing(persons: Any) -> None:
