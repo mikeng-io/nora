@@ -11,12 +11,12 @@ export function Pane({ title, note, children }: { title?: string; note?: string;
   );
 }
 
-/** One thing in a pane: its mark, what it is, and what can be done with it. */
+/** One thing in a pane: its mark, what it is, and what can be done with it. With an `id` its line has one too, for what tells its buttons from those of the next. */
 export function Row({ mark, name, id, line, here = false, children }: { mark: ReactNode; name: string; id?: string; line: ReactNode; here?: boolean; children?: ReactNode }) {
   return (
     <div className="row1">
       <span className="tile" data-here={here || undefined}>{mark}</span>
-      <div><b id={id}>{name}</b><div className="small soft">{line}</div></div>
+      <div><b id={id}>{name}</b><div className="small soft" id={id && `${id}-line`}>{line}</div></div>
       {children}
     </div>
   );

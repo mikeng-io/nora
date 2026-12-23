@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { proposed } from "../api/proposed";
 import { people } from "../api/sample/common";
+import { announce } from "../api/sample/state";
 import { useLiveChanges } from "../shell/live";
 import { present } from "../shell/session";
 import { CardView } from "./CardView";
@@ -11,7 +12,7 @@ import { CardView } from "./CardView";
 let box: HTMLElement, root: Root;
 const compared = (...options: object[]) => ({ blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Compare", props: { offer: "offer-dinner", options } }] } });
 async function open(spec: unknown) {
-  const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} />; };
+  const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} message="m1" />; };
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient()}><Live /></QueryClientProvider>));
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
@@ -39,4 +40,35 @@ test("a closed offer takes nothing more, and says so", async () => {
   await open(compared());
   await shows(() => expect(buttons().map((b) => b[3])).toEqual([true, true]));
   expect(box.textContent).toContain("closed");
+});
+
+const DRAFT = { id: "d", room: "Sunday hikers", said_as: "Ines", text: "I'll be late.", open_until: "2999-01-01T09:00:00Z", state: "waiting", reason: null } as const;
+const drafted = (more: object) => vi.spyOn(proposed, "draft").mockResolvedValue({ outcome: "ok", when: "2026-12-20T09:00:00Z", payload: { ...DRAFT, ...more } });
+const draftCard = { blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Draft", props: { id: "d" } }] } };
+
+test("a draft shows the words as the room will hear them, and once they were approved it takes no second yes", async () => {
+  const draft = drafted({});
+  vi.spyOn(proposed, "approveDraft").mockImplementation(async () => { draft.mockResolvedValue({ outcome: "ok", when: "2026-12-20T09:00:00Z", payload: { ...DRAFT, state: "approved" } }); announce("conversation"); await vi.waitFor(() => expect(box.textContent).toContain("On its way")); return { outcome: "complete" }; });
+  document.body.append(box);
+  await open(draftCard);
+  await shows(() => expect(box.querySelector("blockquote")?.textContent).toBe("Ines: I'll be late."));
+  await act(async () => { box.querySelector("button")!.focus(); box.querySelector("button")!.click(); });
+  await shows(() => expect([box.querySelector("[role=status]")!.textContent, box.querySelector("button")]).toEqual(["On its way", null]));
+  expect(document.activeElement).toBe(box.querySelector("[role=status]"));
+  box.remove();
+});
+
+test.each([
+  [{ state: "uncertain" }, "This may have arrived. Nora won't send it a second time."],
+  [{ state: "sent" }, "Sent"],
+  [{ state: "lapsed", reason: "replaced" }, "Newer words took its place, so it was not sent."],
+  [{ state: "refused", reason: "guard" }, "Nora may not say this there, so it was not sent."],
+  [{ open_until: "2020-01-01T09:00:00Z" }, "Its time passed, so it was not sent."],
+  [{ text: null }, "Nora can't say these words there."],
+  [{ room: null, state: "sent" }, "To a room you can't see now, from you"],
+])("a draft that is %o cannot be sent, and says why", async (more, says) => {
+  drafted(more);
+  await open(draftCard);
+  await shows(() => expect(box.textContent).toContain(says));
+  expect(box.querySelector("button")).toBeNull();
 });

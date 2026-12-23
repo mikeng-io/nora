@@ -81,7 +81,7 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       put(el, x + 8, y - 11);
       const fits = width > 759 && x + widthOf(el) + 12 < right;
       el.toggleAttribute("data-bare", !fits);
-      const on = !quiet && x > left && x < right - 24 && y < height - room.bottom && over - y > 14 && (fits || g.lanes[Number(el.dataset.lane)]!.by !== null);
+      const on = !quiet && x > left && x < right - 24 && y < height - room.bottom && over - y > 24 && (fits || g.lanes[Number(el.dataset.lane)]!.by !== null);
       if (on) over = y;
       shown(el, on);
     });

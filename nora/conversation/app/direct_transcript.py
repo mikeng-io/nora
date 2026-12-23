@@ -11,11 +11,11 @@ from typing import Literal
 
 from nora.agent.egress import has_coordinates, mask_coordinates
 from nora.conversation.domain.direct_transcript import (
-    AnswerState,
     DirectAccess,
     DirectRoomName,
     OwedTurn,
     OwedTurns,
+    ShownAnswer,
     TranscriptRows,
 )
 from nora.conversation.domain.portal_message import answered_turn, read_envelope
@@ -48,7 +48,7 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "graph.messages"
 _ANSWERS = "graph.messages.answers"
-_ORDER = "said_at desc,id"
+_ORDER = "sent_at desc,id"
 _MAX_MS = 2**62
 #: How far the clocks of the processes that write a room's lines may differ.
 _CLOCK_SLACK_MS = 60_000
@@ -81,12 +81,11 @@ class ShownMessage:
     text: str | None
     said_at: datetime
     said_by: Literal["nora", "person"]
-    person_id: str | None
     platform: str
     attachments: tuple[Attachment, ...]
     reply_to: ShownReply | None = None
     #: On the person's own portal lines; None on every other line.
-    answer: AnswerState | None = None
+    answer: ShownAnswer | None = None
     #: On a portal line of hers that carries one.
     card: Card | None = None
 
@@ -124,13 +123,13 @@ def _kept(part: str | None, said: str | None) -> str | None:
     return part if part is not None and said and contains_source_span(part, said) else None
 
 
-def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> AnswerState:
+def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> ShownAnswer:
     """Where a line's answer stands, by its newest turn and the turns her shown lines answer."""
     if turn is None:
-        return "unknown"
+        return ShownAnswer("unknown")
     if not turn.ended:
-        return "working" if turn.working else "waiting"
-    return "answered" if turn.id in answering else "ended"
+        return ShownAnswer("working", turn.step) if turn.working else ShownAnswer("waiting")
+    return ShownAnswer("answered" if turn.id in answering else "ended")
 
 
 @dataclass(frozen=True)
@@ -212,8 +211,8 @@ class DirectTranscriptReads:
         if result.verdict is not Verdict.ALLOWED:
             raise _Unsettled
 
-    def _shown(self, viewer: str, hit: RecordHit, replies: dict[int, ShownReply],
-               answers: Mapping[int, AnswerState], cards: Mapping[int, Card],
+    def _shown(self, hit: RecordHit, replies: dict[int, ShownReply],
+               answers: Mapping[int, ShownAnswer], cards: Mapping[int, Card],
                ) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
@@ -229,7 +228,6 @@ class DirectTranscriptReads:
             text=text or None,
             said_at=datetime.fromtimestamp(row.ts / 1000, tz=UTC),
             said_by="nora" if row.is_nora else "person",
-            person_id=None if row.is_nora else viewer,
             platform=hit.platform,
             attachments=attachments,
             reply_to=replies.get(row.id),
@@ -252,7 +250,7 @@ class DirectTranscriptReads:
 
     async def _answers(
         self, owners: frozenset[str], hits: list[RecordHit],
-    ) -> tuple[dict[int, AnswerState], bool]:
+    ) -> tuple[dict[int, ShownAnswer], bool]:
         """The person's portal lines' answers, and whether their turns and her lines were read."""
         said = {h.row.id: h.row.ts for h in hits if h.platform == PORTAL and not h.row.is_nora}
         mine = frozenset(said)
@@ -275,7 +273,7 @@ class DirectTranscriptReads:
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
                 log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
         if turns is None:
-            return dict.fromkeys(mine, "unknown"), False
+            return dict.fromkeys(mine, ShownAnswer("unknown")), False
         return {row_id: _answer(turns.get(row_id), answering) for row_id in mine}, True
 
     async def list_messages(
@@ -316,7 +314,7 @@ class DirectTranscriptReads:
             last = taken[-1].row if taken else None
             return Page(
                 items=tuple(s for h in taken
-                            if (s := self._shown(viewer, h, replies, answers, cards)) is not None),
+                            if (s := self._shown(h, replies, answers, cards)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),

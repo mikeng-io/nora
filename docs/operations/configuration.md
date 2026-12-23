@@ -308,7 +308,7 @@ gaps of the past are told as `unknown`.
 |---|---|
 | unset | rows are never removed; it tells of up to 90 days |
 | 90 or more | the same 90 days, and the table stops growing |
-| fewer than 90 | each sweep moves a part's `recorded_since` up; nothing is said of the days before it, neither that a part worked nor that it did not |
+| fewer than 90 | each sweep moves a part's `first_recorded_at` up; nothing is said of the days before it, neither that a part worked nor that it did not |
 
 ## Model endpoints
 

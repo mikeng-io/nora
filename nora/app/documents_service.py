@@ -113,6 +113,15 @@ def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
     return ""
 
 
+def primary_room(policy: Policy, platform: str, conversation_id: str) -> str:
+    """Return the id a room is registered under, given any of its ids; one that no allowed room
+    has is its own."""
+    for convo in policy.rooms():
+        if convo.platform == platform and conversation_id in convo.ids:
+            return convo.primary_id or min(convo.ids)
+    return conversation_id
+
+
 _T = TypeVar("_T")
 
 
@@ -711,6 +720,7 @@ __all__ = [
     "PublishResult",
     "ReadResult",
     "StateResult",
+    "primary_room",
     "room_label",
     "room_names_audience",
     "rooms_named",

@@ -5,6 +5,7 @@ import type { LngLat } from "../api/proposed";
 import type { Ground } from "../circle/ground";
 import { cameraFor, lngLat, merc, type Camera, type Insets } from "./frame";
 import { hex } from "./gl";
+import { middleOf } from "./extent";
 import { AttributionControl, extent, Map as LibreMap, type Extent } from "./library";
 import { cityStyle, paperOf } from "./paper";
 import { Routes, type Route } from "./routes";
@@ -34,20 +35,21 @@ export class City {
   private still: boolean;
   private credit: number;
 
-  /** The city around a point, once it is known how far its streets reach. */
-  static async open(el: HTMLElement, centre: LngLat, dark: boolean, ground: Ground, onHands: () => void) {
-    return new City(el, centre, await extent(), dark, ground, onHands);
+  /** The installation's own city, once it is known how far its streets reach. `named` is what a screen reader calls the map. */
+  static async open(el: HTMLElement, dark: boolean, ground: Ground, named: string, onHands: () => void) {
+    const reach = await extent();
+    return new City(el, middleOf(reach), reach, dark, ground, named, onHands);
   }
 
-  private constructor(el: HTMLElement, private centre: LngLat, private reach: Extent, private dark: boolean, private ground: Ground, onHands: () => void) {
-    this.camera = { ...merc(centre), zoom: 13.6, ...this.stance() };
+  private constructor(el: HTMLElement, private centre: LngLat, private reach: Extent, private dark: boolean, private ground: Ground, named: string, onHands: () => void) {
+    this.camera = { ...merc(centre), zoom: 11.5, ...this.stance() };
     this.still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.map = new LibreMap({
       container: el,
       style: cityStyle({ dark, words: true, reach }),
       center: centre, zoom: this.camera.zoom, pitch: this.camera.pitch, bearing: this.camera.bearing,
       maxPitch: 68, minZoom: 1.5, maxZoom: 18.5,
-      attributionControl: false, fadeDuration: this.still ? 0 : 160,
+      locale: { "Map.Title": named }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
       canvasContextAttributes: { antialias: true },
     });
     this.map.addControl(new AttributionControl({ compact: true }), "top-right");
@@ -96,16 +98,42 @@ export class City {
   /** The space the page's own panels cover. */
   setRoom(room: Insets) { this.room = room; }
 
+  /** What a screen reader calls the map from here on. */
+  name(named: string) { this.map.getCanvas().setAttribute("aria-label", named); }
+
   get held() { return this.aim !== null; }
 
-  frame(points: LngLat[], { closest = 16, pitch = TILT, bearing = TURN, margin = 72 } = {}) {
-    if (!points.length) return;
+  frame(points: LngLat[], { closest = 16, pitch = TILT, bearing = TURN } = {}) {
+    if (points.length) this.go(this.over(points, closest, pitch, bearing));
+  }
+
+  /** How near the ground is once all of these are in view. */
+  zoomOver(points: LngLat[]) { return this.over(points, 16).zoom; }
+
+  private over(points: LngLat[], closest: number, pitch = TILT, bearing = TURN): Camera {
     const { clientWidth: w, clientHeight: h } = this.map.getContainer();
     const r = this.room;
-    const roomy = { top: r.top + margin, right: r.right + margin, bottom: r.bottom + margin, left: r.left + margin };
+    // A picture stands around its spot, so a little of what is free is left at each side, and never much of a small space.
+    const margin = Math.max(30, Math.min(64, 0.08 * (w - r.left - r.right)));
     const seen = this.stance(pitch, bearing);
-    this.go(cameraFor(points, w, h, roomy, closest, seen.pitch, seen.bearing));
+    return cameraFor(points, w, h, { top: r.top + margin, right: r.right + margin, bottom: r.bottom + margin, left: r.left + margin }, closest, seen.pitch, seen.bearing);
   }
+
+  /** What the page leaves free of the map, in its own pixels. */
+  get free() {
+    const { clientWidth: w, clientHeight: h } = this.map.getContainer(), r = this.room;
+    return { left: r.left, top: r.top, right: w - r.right, bottom: h - r.bottom };
+  }
+
+  /** Which way from the middle of the map a point lies, on the screen; null while it is near enough to be drawn where it is. */
+  toward(at: LngLat): number | null {
+    const c = this.read(), p = merc(at), turn = (-c.bearing * Math.PI) / 180, [dx, dy] = [p.x - c.x, p.y - c.y];
+    if (Math.hypot(dx, dy) * 512 * 2 ** c.zoom < 2 * this.map.getContainer().clientHeight) return null;
+    return Math.atan2(dx * Math.sin(turn) + dy * Math.cos(turn), dx * Math.cos(turn) - dy * Math.sin(turn));
+  }
+
+  /** Come near enough to the ground to choose a spot on it. */
+  near() { this.follow(this.middle(), Math.max(16, this.map.getZoom())); }
 
   /** Keep someone in the middle while they move. */
   follow(at: LngLat, zoom?: number) {
@@ -153,7 +181,7 @@ export class City {
     const [c, a, p, r] = [this.camera, this.aim, this.padding, this.room];
     const px = 512 * 2 ** c.zoom;
     const turn = ((a.bearing - c.bearing + 540) % 360) - 180;
-    const far = Math.max(Math.abs(a.x - c.x) * px, Math.abs(a.y - c.y) * px, Math.abs(a.zoom - c.zoom) * 400, Math.abs(a.pitch - c.pitch) * 8, Math.abs(turn) * 8, Math.abs(r.left - p.left), Math.abs(r.bottom - p.bottom));
+    const far = Math.max(Math.abs(a.x - c.x) * px, Math.abs(a.y - c.y) * px, Math.abs(a.zoom - c.zoom) * 400, Math.abs(a.pitch - c.pitch) * 8, Math.abs(turn) * 8, ...(["left", "right", "top", "bottom"] as const).map((side) => Math.abs(r[side] - p[side])));
     if (far < 0.05) return;
     this.camera = { x: mix(c.x, a.x, u), y: mix(c.y, a.y, u), zoom: mix(c.zoom, a.zoom, u), pitch: mix(c.pitch, a.pitch, u), bearing: c.bearing + turn * u };
     this.padding = { top: mix(p.top, r.top, u), right: mix(p.right, r.right, u), bottom: mix(p.bottom, r.bottom, u), left: mix(p.left, r.left, u) };
@@ -263,9 +291,10 @@ export class City {
       const day = daylight(sun);
       const high = Math.min(1, Math.max(0, sun.altitude / 0.45));
       const warm = (from: number, to: number) => Math.round(mix(from, to, high));
-      const colour = day > 0.05 ? `rgb(255 ${warm(226, 255)} ${warm(196, 255)})` : "#9DB0DC";
+      // By night the light is the moon's. On light paper that is only a breath of blue, for the page is not dark.
+      const colour = day > 0.05 ? `rgb(255 ${warm(226, 255)} ${warm(196, 255)})` : this.dark ? "#9DB0DC" : "#E6E9F4";
       this.map.setLight({
-        anchor: "map", color: colour, intensity: this.dark ? 0.14 + 0.14 * day : 0.42 - 0.12 * day * high,
+        anchor: "map", color: colour, intensity: this.dark ? 0.14 + 0.14 * day : day > 0.05 ? 0.42 - 0.12 * day * high : 0.24,
         position: [1.4, (sun.azimuth * 180) / Math.PI, Math.min(72, Math.max(20, 90 - (sun.altitude * 180) / Math.PI))],
       });
     });

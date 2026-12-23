@@ -5,6 +5,7 @@ import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 import { MERMAID_PLAIN } from "../../../app/src/lib/documents/catalog";
+import { placed } from "./ticks";
 
 const text = (max: number) => z.string().min(1).max(max);
 const whole = (pattern: string, says: string) => z.string().regex(new RegExp(`^(?:${pattern})(?![\\s\\S])`), says);
@@ -180,7 +181,7 @@ function bounded(root: unknown): boolean {
 export function parseBlocks(input: unknown, where: Where): Root | null {
   if (!bounded((input as { root?: unknown } | null)?.root)) return null;
   const read = checks[where].safeParse(input);
-  return read.success ? (read.data.root as Root) : null;
+  return read.success ? placed(read.data.root as Root) : null;
 }
 
 export const catalog = defineCatalog(schema, {

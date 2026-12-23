@@ -95,7 +95,7 @@ class Door:
 
     async def hers(self, who: str = PERSON) -> list[dict[str, Any]]:
         body = await (await self.get("/v1/graph/messages?room=portal", who)).json()
-        return [i for i in (body["payload"] or {"items": []})["items"] if i["said_by"] == "nora"]
+        return [i for i in (body["payload"] or {"items": []})["items"] if i["author"] == "nora"]
 
 
 async def _door(world: World, aiohttp_client: Any, *, screen: Any = lambda _text: None) -> Door:

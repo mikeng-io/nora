@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
@@ -32,8 +33,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
-    const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
-    return paged(holderList(within, { named: q, cursor, limit }));
+    const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
+    return paged(holderList(within, { named: words, cursor, limit }));
   }],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
@@ -49,14 +50,17 @@ export const routes: [string, RegExp, Handler][] = [
     return json(found ? ok(found) : nothing());
   }],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
-  ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],
+  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { query: string };
-    return json(merged.documentSearch(body.query));
+    const body = (await r.json()) as { words: string; state: string };
+    return json(merged.documentSearch(body.words, body.state));
   }],
+  ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
+  ["GET", /^\/v1\/files\/exports$/, () => json(files())],
+  ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
     if (op.kind !== "end_session") {
@@ -73,9 +77,18 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as Parameters<typeof sampleSay>[0] & { kind: string };
+    const { kind, ...said } = (await r.json()) as { id: string; kind: "message" } & Parameters<typeof sampleSay>[0] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    if ("subject" in said) {
+      if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+      const { id, unit, subject } = said;
+      const known = merged.held().some((c) => c.id === subject) && !(kind === "dispute" && sampleState.hidden.has(subject));
+      const done = sampleState.intake.get(id) ?? { outcome: known ? "complete" as const : "rejected" as const, reason: known ? null : "no_such_claim" as const };
+      sampleState.intake.set(id, done);
+      if (done.outcome === "complete") { sampleState.hidden.add(subject); announce("you"); }
+      return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
+    }
     const { line, at } = sampleSay(said);
-    return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
+    return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
   ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],

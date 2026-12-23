@@ -47,7 +47,74 @@ test("nothing is shown of a picture that could not be read whole", async () => {
   nora.begin(matter());
   nora.silent = "shapes";
   const { page } = await look();
+  await pass(3_000);
   expect(page.getCurrentResult()).toMatchObject({ data: undefined, isError: true });
+});
+
+test("a part of the first read that fails once or twice is asked for again, and the picture is whole", async () => {
+  nora.begin(matter());
+  let failed = 0;
+  nora.broken = (asked) => "open" in asked && failed++ < 2;
+  const { page } = await look();
+  await pass(3_000);
+  const graph = page.getCurrentResult().data!.graph.get();
+  expect([failed >= 2, graph.whole, graph.knots.length]).toEqual([true, true, 6]);
+});
+
+test("a part of the first read that gets no answer at all is asked three times, not more", async () => {
+  nora.begin(matter());
+  let tries = 0;
+  nora.broken = (asked) => "open" in asked && !!++tries;
+  // Silence, which the cache would else ask over by itself.
+  nora.silence = true;
+  await look();
+  await pass(20_000);
+  expect(tries).toBe(3);
+});
+
+test("a part of the first read that cannot be had leaves the rest drawn and said to lack something, and is asked for later", async () => {
+  // The newest slice is the one without an end.
+  nora.begin([...matter(), said("older", 40)]);
+  nora.broken = (asked) => "since" in asked && !asked.until;
+  const { page } = await look();
+  await pass(3_000);
+  const held = page.getCurrentResult().data!;
+  expect(held.graph.get().whole).toBe(false);
+  expect(ids(held.graph.get().knots)).toContain("older");
+  expect(ids(held.graph.get().knots)).not.toContain("asked");
+  nora.broken = null;
+  await pass(130_000);
+  expect(held.graph.get().whole).toBe(true);
+  expect(ids(held.graph.get().knots)).toContain("asked");
+});
+
+test.each([["soon", 0], ["late", 10_000]])("in two units, where one cannot be read and the other answers %s, the other is drawn", async (_, lag) => {
+  nora.begin([...matter(), said("elsewhere", 3)]);
+  Object.assign(nora, { units: { elsewhere: "other" }, takes: 100, broken: (asked: { unit: string }) => asked.unit === "unit", lag: (asked: { unit: string }) => (asked.unit === "other" ? lag : 0) });
+  const { page } = await look(memory("unit", "other"));
+  await pass(30_000);
+  const graph = page.getCurrentResult().data!.graph.get();
+  expect([ids(graph.knots), graph.whole]).toEqual([["elsewhere"], false]);
+});
+
+test("where nothing answers in any unit, that is said after one round, however many units there are", async () => {
+  nora.begin(matter());
+  nora.silent = "shapes";
+  const units = Array.from({ length: 6 }, (_, i) => `unit ${i}`), { page } = await look(memory(...units));
+  await pass(2_100);
+  expect(page.getCurrentResult().isError).toBe(true);
+  await pass(60_000);
+  // The round, the one that was taken up as each of it failed, and what asks whether there is anything before; three times each.
+  expect(nora.shapes.length).toBeLessThanOrEqual(3 * (2 * SLICES + 1 + units.length));
+});
+
+test("that somebody may not read a part is not asked over", async () => {
+  nora.begin(matter());
+  nora.shut = 0;
+  const { page } = await look();
+  const shapes = nora.shapes.length;
+  await pass(3_000);
+  expect([page.getCurrentResult().isError, nora.shapes.length]).toEqual([true, shapes]);
 });
 
 test("what is still open is there however old it is, and what it rests on is read when it is opened", async () => {

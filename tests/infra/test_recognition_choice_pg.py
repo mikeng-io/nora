@@ -351,7 +351,7 @@ async def test_a_state_that_cannot_be_read_is_null_and_the_read_partial(
 
 async def test_nobody_else_reads_the_field_or_that_it_is_missing(engine: AsyncEngine) -> None:
     other = await _identity(engine, _ops(engine), person=OTHER, item=PERSON)
-    elsewhere = IdentityItem(id=PERSON, display_name="Generated A")
+    elsewhere = IdentityItem(id=PERSON, name="Generated A")
 
     assert other.outcome is ReadOutcome.NOTHING_FOUND and other.payload is None
     assert "recognition" not in elsewhere.model_dump(mode="json")
