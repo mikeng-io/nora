@@ -277,6 +277,7 @@ NOT_RESTORED: dict[str, str] = {
     "music_work": "fetching for a group's music, claimed and redone from the list",
     "activity_head": "live state and debounce only, rebuilt by the next poll",
     "activity_admission": "intake deduplication only, no collector runs during replay",
+    "resource_channel_listing": "how fresh the running Nora's listing is; an old one says nothing",
     "row_history": "the chain itself; the snapshot copies it up to T on its own terms",
     "tag_trace": "a per-turn trace record; no turn reads it",
     "turn_verdict": "the verdict's table, its code deleted 2026-09-24",

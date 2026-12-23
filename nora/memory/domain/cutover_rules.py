@@ -122,7 +122,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "presence_derived_places", "presence_fixes", "presence_occupancy", "presence_place_rhythm",
     "presence_places", "presence_stays", "presence_trips", "profile", "profile_dispute",
     "profile_line", "reasoning_strip_log", "reminders",
-    "rendered_claim",
+    "rendered_claim", "resource_channel_listing",
     "resource_channel_observation", "revision_blob", "rollup_build", "rollup_colocation",
     "rollup_daybook", "rollup_fold_state", "rollup_outing", "rollup_response", "rollup_tie",
     "room_exchange", "room_lexeme", "room_portrait", "self_tension", "social_item",

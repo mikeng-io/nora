@@ -412,6 +412,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -760,6 +761,7 @@ ADD CONSTRAINT relation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT relation_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES public.legacy_relation(id);
 ADD CONSTRAINT reminders_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rendered_claim_pkey PRIMARY KEY (conversation_id, kind, row_key);
+ADD CONSTRAINT resource_channel_listing_pkey PRIMARY KEY (guild_id);
 ADD CONSTRAINT resource_channel_observation_pkey PRIMARY KEY (guild_id, channel_id);
 ADD CONSTRAINT revision_blob_pkey PRIMARY KEY (sha256);
 ADD CONSTRAINT rollup_build_pkey PRIMARY KEY (id);
@@ -1217,6 +1219,7 @@ ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.reminders
 ALTER TABLE ONLY public.rendered_claim
+ALTER TABLE ONLY public.resource_channel_listing
 ALTER TABLE ONLY public.resource_channel_observation
 ALTER TABLE ONLY public.revision_blob
 ALTER TABLE ONLY public.rollup_build
@@ -2863,6 +2866,7 @@ CREATE TABLE public.reasoning_strip_log (
 CREATE TABLE public.registry (
 CREATE TABLE public.reminders (
 CREATE TABLE public.rendered_claim (
+CREATE TABLE public.resource_channel_listing (
 CREATE TABLE public.resource_channel_observation (
 CREATE TABLE public.revision_blob (
 CREATE TABLE public.rollup_build (
@@ -5169,6 +5173,7 @@ guarantee text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
+guild_id text NOT NULL,
 handoff_note_id text,
 head constant text := '{"contract":"graph","collections":["holdings","threads"],"scope":[';
 head_observation_id bigint,
@@ -5619,6 +5624,7 @@ lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb,
 lineage_room text,
+listed_at timestamp with time zone NOT NULL
 lng double precision NOT NULL,
 lng double precision,
 lng double precision,

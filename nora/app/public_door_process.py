@@ -29,8 +29,10 @@ from nora.app.public_door import (
 from nora.config import ConfigError, load
 from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
+from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import head_revision
+from nora.infra.sql.resource_registry import StoredChannelDirectory
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.persons import PersonsError
@@ -209,6 +211,7 @@ class PublicDoorProcess:
         self._readiness_seconds, self._reload_seconds = readiness_seconds, reload_seconds
         self.readiness: Readiness | None = None
         self.reload: ReloadFiles | None = None
+        self._channels: StoredChannelDirectory | None = None
         self._running: _Running | None = None
         self._tasks: tuple[asyncio.Task[None], ...] = ()
 
@@ -231,15 +234,6 @@ class PublicDoorProcess:
     async def start(self) -> None:
         """Open the door; a dependency that is down leaves it listening and not ready."""
         cfg, door = self.cfg, self.settings
-        try:
-            self.reload = ReloadFiles(policy_path=cfg.policy_file, identity_path=cfg.identity_file,
-                                      ai_peer=cfg.agent.name, metrics=Metrics(), strict_boot=True)
-        except (PolicyError, PersonsError, ValueError) as exc:
-            raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
-                                         ) from None
-        if any(room.guild for room in self.reload.policy.conversations):
-            log.warning("public door: the policy names a Discord server, whose channels only a "
-                        "running Nora lists; reads that need rooms answer unavailable")
         timeout = cfg.identity.managed.timeout_seconds
         engine = create_sql_engine(
             self._database_url, pool_size=door.pool_size,
@@ -256,6 +250,7 @@ class PublicDoorProcess:
         )
         engines = (engine.dispose, probe_engine.dispose)
         try:
+            self.reload = self._load_files(engine)
             parts = await open_door_parts(cfg, engine, policy=self.reload.policy,
                                           database_url=self._database_url)
         except BaseException as exc:
@@ -267,7 +262,7 @@ class PublicDoorProcess:
         try:
             self.readiness = Readiness(
                 _probes(parts, probe_engine, head_revision()),
-                boot=lambda: parts.shared.managed.access.refresh_aliases(ttl_seconds=0),
+                boot=lambda: self._boot_reads(parts),
                 timeout=timeout,
             )
             try:
@@ -289,6 +284,28 @@ class PublicDoorProcess:
                                  runner=runner)
         log.info("public door listening on port %s", self.port)
 
+    def _load_files(self, engine: AsyncEngine) -> ReloadFiles:
+        """Policy and identity, whose Discord rooms are those the running Nora stored."""
+        cfg, rooms = self.cfg, DiscoveredRooms(live_only=True)
+        self._channels = StoredChannelDirectory(engine, rooms)
+        try:
+            return ReloadFiles(policy_path=cfg.policy_file, identity_path=cfg.identity_file,
+                               ai_peer=cfg.agent.name, metrics=Metrics(), strict_boot=True,
+                               policy_channels=self._channels, discovered_rooms=rooms)
+        except (PolicyError, PersonsError, ValueError) as exc:
+            raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
+                                         ) from None
+
+    async def _boot_reads(self, parts: DoorParts) -> None:
+        await parts.shared.managed.access.refresh_aliases(ttl_seconds=0)
+        await self.refresh_rooms()
+
+    async def refresh_rooms(self) -> None:
+        """Read again which rooms the policy's Discord servers have."""
+        if self._channels is not None and self.reload is not None:
+            await self._channels.refresh(
+                {guild_id for _, guild_id, _ in self.reload.policy.registry.spaces()})
+
     async def run(self) -> None:
         """Start, then reload policy and identity and ask readiness again until cancelled."""
         await self.start()
@@ -303,6 +320,8 @@ class PublicDoorProcess:
         while True:
             await asyncio.sleep(self._reload_seconds)
             await reload.apoll()
+            # After the policy, so a server it has just named is read in the same round.
+            await self.refresh_rooms()
 
     async def shutdown(self) -> None:
         """Close the streams with the listener, then what the parts built, then the pool."""

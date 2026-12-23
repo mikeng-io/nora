@@ -346,3 +346,11 @@ RESOURCE_CHANNEL_OBSERVATION = sa.Table(
     sa.Column("retired", sa.Boolean, nullable=False),
     sa.Column("registered", sa.Boolean, nullable=False),
 )
+
+# When a server's channels were last listed whole: what makes its observations above
+# current for a process that has no listing of its own.
+RESOURCE_CHANNEL_LISTING = sa.Table(
+    "resource_channel_listing", METADATA,
+    sa.Column("guild_id", sa.Text, primary_key=True),
+    sa.Column("listed_at", sa.DateTime(timezone=True), nullable=False),
+)

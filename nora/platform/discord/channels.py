@@ -158,7 +158,8 @@ class ClientChannelDirectory:
             guild = client.get_guild(int(guild_id))
         except (TypeError, ValueError):
             return None
-        if guild is None:
+        if guild is None or guild.unavailable:
+            # Until Discord has sent the server, its channels are missing here, not gone.
             return None
         return {
             str(ch.id): ch.name

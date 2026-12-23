@@ -16,10 +16,14 @@ from typing import Any
 import pytest
 
 from nora.domain.ports import ChannelDirectory
+from nora.domain.resource_registry import DiscoveredRooms
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.resource_registry import SqlResourceRegistryStore, StoredChannelDirectory
 from nora.platform.discord.channels import (
     ClientChannelDirectory,
     StaticChannelDirectory,
 )
+from nora.policy import Conversation, Policy
 
 GUILD = "100000000000000042"
 TEXT = "100000000000000101"
@@ -44,6 +48,7 @@ class _Channel:
 class _Guild:
     id: int
     channels: list[_Channel] = field(default_factory=list)
+    unavailable: bool = False
 
 
 @dataclass
@@ -101,22 +106,43 @@ def directory(request) -> ChannelDirectory:
     return {"client": _client_dir, "static": _static}[request.param]()
 
 
+@pytest.fixture(params=["client", "static", "stored"])
+async def listing(_pg_engine_scope: Any, request: pytest.FixtureRequest) -> Any:
+    """Every directory that lists a server's channels; `stored` reads what a live one wrote."""
+    if request.param != "stored":
+        yield {"client": _client_dir, "static": _static}[request.param]()
+        return
+    rooms = DiscoveredRooms()
+    policy = Policy(conversations=(Conversation(
+        platform="discord", ids=frozenset(), persons=None, guild=GUILD),),
+        dm_persons=frozenset(), _channels=_client_dir(), _discovery=rooms)
+    engine = create_sql_engine(request.getfixturevalue("clean_pg_url"))
+    try:
+        policy.registry.refresh()
+        await SqlResourceRegistryStore(engine, rooms).flush()
+        stored = StoredChannelDirectory(engine, DiscoveredRooms(live_only=True))
+        await stored.refresh({GUILD, "999999999999999999"})
+        yield stored
+    finally:
+        await engine.dispose()
+
+
 class TestGuildChannels:
-    def test_lists_only_room_channels_by_id(self, directory):
-        channels = directory.guild_channels(guild_id=GUILD)
+    def test_lists_only_room_channels_by_id(self, listing):
+        channels = listing.guild_channels(guild_id=GUILD)
 
         assert channels == {
             TEXT: "general", ANNOUNCE: "announcements", FORUM: "help-forum",
         }
 
-    def test_a_voice_channel_and_a_thread_are_not_rooms(self, directory):
-        channels = directory.guild_channels(guild_id=GUILD)
+    def test_a_voice_channel_and_a_thread_are_not_rooms(self, listing):
+        channels = listing.guild_channels(guild_id=GUILD)
 
         assert VOICE not in channels
         assert THREAD not in channels
 
-    def test_an_unknown_guild_is_unavailable_not_empty(self, directory):
-        assert directory.guild_channels(guild_id="999999999999999999") is None
+    def test_an_unknown_guild_is_unavailable_not_empty(self, listing):
+        assert listing.guild_channels(guild_id="999999999999999999") is None
 
 
 class TestParentChannel:
@@ -128,6 +154,17 @@ class TestParentChannel:
 
     def test_an_unknown_id_has_no_parent(self, directory):
         assert directory.parent_channel(channel_id="999999999999999999") is None
+
+
+def test_a_server_discord_has_not_sent_yet_is_unavailable_not_empty():
+    """Between a restarted client's ready and the server's arrival, its cache holds the server
+    without channels."""
+    client = _Client({int(GUILD): _Guild(id=int(GUILD), unavailable=True)})
+    directory = ClientChannelDirectory(lambda: client)
+    assert directory.guild_channels(guild_id=GUILD) is None
+
+    client.guilds[int(GUILD)] = _stub_client().guilds[int(GUILD)]
+    assert directory.guild_channels(guild_id=GUILD) is not None
 
 
 def test_a_disconnected_client_answers_unavailable_everywhere():

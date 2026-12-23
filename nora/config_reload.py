@@ -197,12 +197,15 @@ class ReloadFiles:
         self, *, policy_path: Path, identity_path: Path, ai_peer: str, metrics: Metrics,
         validate_persons: Callable[[Persons], object] = lambda _: None,
         policy_channels: ChannelDirectory | None = None, strict_boot: bool = False,
+        discovered_rooms: DiscoveredRooms | None = None,
     ) -> None:
         # Each file read once: the bytes parsed are the bytes the boot records.
         identity_bytes = _read_once(identity_path, PersonsError, "persons", strict=strict_boot)
         policy_bytes = _read_once(policy_path, PolicyError, "policy", strict=strict_boot)
         self.persons = LivePersons(load_persons(identity_path, source=identity_bytes))
-        self.discovered_rooms = DiscoveredRooms() if policy_channels is not None else None
+        if discovered_rooms is None and policy_channels is not None:
+            discovered_rooms = DiscoveredRooms()
+        self.discovered_rooms = discovered_rooms
 
         def policy_loader(path: Path, source: bytes | None = None) -> Policy:
             return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms,

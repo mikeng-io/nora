@@ -80,30 +80,6 @@ async def test_a_database_down_at_start_leaves_the_door_listening_and_not_ready(
             assert resp.status == 503
 
 
-async def test_a_discord_server_without_a_listing_is_said_once_naming_no_server(
-    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    guild = "100000000000000203"
-    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
-    cfg = door_config(example_config, tmp_path, ory)
-    cfg.policy_file.write_text(POLICY + f"""
-[[conversations]]
-platform = "discord"
-guild = "{guild}"
-unit = "family"
-label = "Zone"
-persons = []
-""", encoding="utf-8")
-    caplog.set_level(logging.INFO)
-    async with started(cfg):
-        pass
-    said = [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
-
-    assert len(said) == 1
-    assert guild not in said[0]
-
-
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])
 async def test_ory_down_at_start_is_not_ready_until_it_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, which: int,
