@@ -196,6 +196,30 @@ def _sign_in_responses(
     return responses
 
 
+def _add_sign_in_paths(
+    paths: dict[str, Any], schemas: dict[str, Any], sign_in_steps: Sequence[SignInStep[Any, Any]],
+) -> None:
+    for step in sign_in_steps:
+        req_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.request", step.request_type,
+        )
+        resp_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.response", step.response_type,
+        )
+        paths[step.path] = {
+            "post": {
+                "operationId": f"sign_in_{step.step.value}",
+                "x-nora-kind": "sign_in_step",
+                "x-nora-step": step.step.value,
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": req_ref}},
+                },
+                "responses": _sign_in_responses(step, resp_ref),
+            },
+        }
+
+
 def _add_sub_collection_paths(
     paths: dict[str, Any],
     schemas: dict[str, Any],
@@ -393,26 +417,7 @@ def build_contract_document(
     _add_contract_query_paths(paths, schemas, query_routes)
     add_operation_paths(paths, schemas, operations)
 
-    for step in sign_in_steps:
-        req_ref = _register_envelope_schema(
-            schemas, f"sign_in.{step.step.value}.request", step.request_type,
-        )
-        resp_ref = _register_envelope_schema(
-            schemas, f"sign_in.{step.step.value}.response", step.response_type,
-        )
-        paths[step.path] = {
-            "post": {
-                "operationId": f"sign_in_{step.step.value}",
-                "x-nora-kind": "sign_in_step",
-                "x-nora-step": step.step.value,
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": req_ref}},
-                },
-                "responses": _sign_in_responses(step, resp_ref),
-            },
-        }
-
+    _add_sign_in_paths(paths, schemas, sign_in_steps)
     add_blob_paths(paths, schemas, blobs)
     add_report_paths(paths, schemas, reports)
     if changes is not None:
