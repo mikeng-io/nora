@@ -74,6 +74,7 @@ from nora.infra.sql.schema_documents import (
 from nora.infra.sql.schema_documents import (
     IDX_DOCUMENTS_ROOM as IDX_DOCUMENTS_ROOM,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS as FILE_UPLOADS
 from nora.infra.sql.schema_group_music import MUSIC_LISTS as MUSIC_LISTS
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_DECISION as MANAGED_LINK_DECISION,

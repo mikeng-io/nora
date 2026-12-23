@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -23,10 +24,14 @@ from nora.computer import (
 from nora.conversation import (
     DirectAccess,
     DirectChangeAudience,
+    LineFileReads,
     OwedTurns,
     PortalLines,
+    SentFiles,
     TranscriptRows,
     bridge_event_operations_route,
+    is_line_file_key,
+    line_files_blob_route,
     message_operations_route,
     messages_route,
 )
@@ -488,10 +493,12 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    sent_files: SentFiles | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    is unavailable until `portal_answered`, as are a reply without `transcript` and `screen` and
+    an attachment without `sent_files`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -532,7 +539,7 @@ def public_operations(
             raise ValueError("portal_lines, direct_access and primary_unit go together")
         routes.append(message_operations_route(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
-            answered=portal_answered, transcript=transcript, screen=screen,
+            answered=portal_answered, transcript=transcript, screen=screen, files=sent_files,
         ))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
@@ -586,16 +593,24 @@ def live_changes(
     return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
 
 
-def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `files` blob route for two owners, chosen by key shape; each checks access."""
+def _media() -> Any:
+    """The media area, reached by name: its root imports what imports this module."""
+    return importlib.import_module("nora.media")
+
+
+def _files_blobs(
+    documents: BlobRoute, *others: tuple[Callable[[str], bool], BlobRoute],
+) -> BlobRoute:
+    """One `files` blob route for its owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        owner = exports if is_export_blob_key(key) else documents
+        owner = next((route for is_its_key, route in others if is_its_key(key)), documents)
         return await owner.handler(caller, key)
 
+    routes = (documents, *(route for _, route in others))
     return replace(
         documents,
-        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
+        media_types=tuple(dict.fromkeys(kind for route in routes for kind in route.media_types)),
         handler=_get,
     )
 
@@ -609,10 +624,14 @@ def public_blobs(
     blobs: CheckedBlobs | None = None,
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
+    line_files: LineFileReads | None = None,
+    uploads: Any = None,
 ) -> tuple[BlobRoute, ...]:
-    """Every blob route the public door serves, gathered from its owners."""
+    """Every blob route the public door serves, gathered from its owners, and what `files` takes
+    in."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
-    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
+    owners = (documents, topology, authority, blobs, exports, line_files, uploads)
+    if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
@@ -622,11 +641,16 @@ def public_blobs(
     route = documents_blob_route(
         store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
     )
+    others: list[tuple[Callable[[str], bool], BlobRoute]] = []
     if exports is not None:
-        route = _documents_blobs(
-            route,
-            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
-        )
+        others.append((is_export_blob_key, computer_exports_blob_route(
+            store=exports, named_rooms=named_rooms, blobs=blobs)))
+    if line_files is not None:
+        others.append((is_line_file_key, line_files_blob_route(line_files)))
+    route = _files_blobs(route, *others) if others else route
+    if uploads is not None:
+        route = replace(route, upload=_media().file_upload(
+            uploads.files, max_bytes=uploads.max_bytes))
     return (route, *sounds)
 
 

@@ -106,6 +106,9 @@ class MediaBlob:
     # An empty role marks a direct attachment. Persist cover status per sighting because the
     # same bytes can later arrive as a photo.
     role: str = ""
+    # As it is meant to be seen, upright; None where nobody measured it.
+    width: int | None = None
+    height: int | None = None
 
     @property
     def handle(self) -> str:
@@ -567,6 +570,8 @@ def media_json(blobs: tuple[MediaBlob, ...]) -> str | None:
             "size": blob.size,
             "filename": blob.filename,
             **({"role": blob.role} if blob.role else {}),
+            **({"width": blob.width, "height": blob.height}
+               if blob.width and blob.height else {}),
         }
         for blob in blobs
     ])
@@ -590,6 +595,7 @@ def blobs_from_media_json(text: str | None) -> tuple[MediaBlob, ...]:
             sha256=item["sha256"], media_type=str(item.get("media_type") or ""),
             size=int(item.get("size") or 0), filename=item.get("filename"),
             role=str(item.get("role") or ""),
+            width=item.get("width"), height=item.get("height"),
         ))
     return tuple(out)
 

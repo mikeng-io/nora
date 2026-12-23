@@ -8,16 +8,22 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.conversation.app.direct_transcript import TextScreen
 from nora.conversation.app.portal_message import PortalMessages
 from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.conversation.domain.portal_message import (
+    ATTACHMENTS_MAX,
+    FILE_NAME_MAX_CHARS,
     MESSAGE_MAX_CHARS,
+    AttachedFile,
+    FilesTaken,
     PortalLine,
     PortalMessageRecord,
+    SentFiles,
+    UnknownFileError,
     read_envelope,
 )
 from nora.domain.api import (
@@ -32,12 +38,14 @@ from nora.domain.lineage import PORTAL
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
-#: Room for a text and a picked part of `MESSAGE_MAX_CHARS` four-byte characters each, and the
-#: rest of the body.
-MESSAGE_BODY_BYTES = 40_960
+#: Room for a text and a picked part of `MESSAGE_MAX_CHARS` four-byte characters each, the names
+#: of `ATTACHMENTS_MAX` files, and the rest of the body.
+MESSAGE_BODY_BYTES = 57_344
 
 #: Writes the owed turn in the line's transaction: `(conn, message, row_id)`.
 OweTurn = Callable[[AsyncConnection, NormalizedMessage, int], Awaitable[None]]
+#: Takes uploads for a line in its transaction, `(conn, owners, keys)`: whether each was there.
+TakeFiles = Callable[[AsyncConnection, frozenset[str], frozenset[UUID]], Awaitable[bool]]
 
 
 class ReplyTo(BaseModel):
@@ -57,24 +65,54 @@ class ReplyTo(BaseModel):
         return value
 
 
+class Attached(BaseModel):
+    """A file sent with a message, by the key it was put under at `PUT /v1/files/blobs/{key}`.
+    `voice` says it was spoken into the client as a voice note, not picked as a file."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    key: UUID
+    name: str | None = Field(default=None, min_length=1, max_length=FILE_NAME_MAX_CHARS)
+    voice: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or not value.isprintable()):
+            raise ValueError("name must be printable and not blank")
+        return value
+
+
 class SendMessageOperation(BaseModel):
-    """Typed request body for `message`: what the signed-in person says to Nora. The room, the
-    sender and the time are Nora's to stamp, never the request's."""
+    """Typed request body for `message`: what the signed-in person says to Nora, with files or
+    without. The room, the sender and the time are Nora's to stamp, never the request's."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     id: UUID
     kind: Literal["message"]
-    text: str
+    text: str = Field(description="Empty only when the message carries a file.")
     reply_to: ReplyTo | None = None
+    attachments: list[Attached] = Field(
+        default_factory=list, max_length=ATTACHMENTS_MAX,
+        description="The files it carries, in the order they are shown. A file goes with one "
+        "message; a key that names none of the sender's own is rejected.")
 
     @field_validator("text")
     @classmethod
     def _valid_text(cls, value: str) -> str:
         text = value.strip()
-        if not text or len(text) > MESSAGE_MAX_CHARS or "\x00" in text:
-            raise ValueError(f"text must be 1 to {MESSAGE_MAX_CHARS} characters once trimmed")
+        if len(text) > MESSAGE_MAX_CHARS or "\x00" in text:
+            raise ValueError(f"text must be at most {MESSAGE_MAX_CHARS} characters once trimmed")
         return text
+
+    @model_validator(mode="after")
+    def _says_something_once(self) -> SendMessageOperation:
+        if not self.text and not self.attachments:
+            raise ValueError("a message needs a text or a file")
+        if len({file.key for file in self.attachments}) != len(self.attachments):
+            raise ValueError("a file is attached once")
+        return self
 
 
 class MessageOperationItem(BaseModel):
@@ -102,9 +140,12 @@ class SqlPortalLines:
     target, and written through `SqlRecordStore.append` with its turn in the append's own
     transaction, so neither is written without the other, nor a line its sender cannot read."""
 
-    def __init__(self, *, records: Any, owe_turn: OweTurn) -> None:
+    def __init__(
+        self, *, records: Any, owe_turn: OweTurn, take_files: TakeFiles | None = None,
+    ) -> None:
         self._records = records
         self._owe_turn = owe_turn
+        self._take_files = take_files
 
     async def find(self, owners: frozenset[str], operation_id: UUID) -> PortalLine | None:
         handle = EditTarget(message_id=str(operation_id))
@@ -121,12 +162,19 @@ class SqlPortalLines:
                                   digest=read_envelope(held.raw_json)[0] if held else None)
         return None
 
-    async def record(self, message: NormalizedMessage, *, person_id: str) -> int:
-        async def _turn(conn: AsyncConnection, row_id: int) -> None:
+    async def record(
+        self, message: NormalizedMessage, *, person_id: str, files: FilesTaken | None = None,
+    ) -> int:
+        async def _with_line(conn: AsyncConnection, row_id: int) -> None:
+            if files is not None and (
+                self._take_files is None
+                or not await self._take_files(conn, files.owners, files.keys)
+            ):
+                raise UnknownFileError
             await self._owe_turn(conn, message, row_id)
 
         row_id: int = await self._records.append(
-            message=message, person_id=person_id, tx_hook=_turn, owner_required=True)
+            message=message, person_id=person_id, tx_hook=_with_line, owner_required=True)
         return row_id
 
 
@@ -138,12 +186,15 @@ def message_operations_route(
     answered: bool,
     transcript: TranscriptRows | None = None,
     screen: TextScreen | None = None,
+    files: SentFiles | None = None,
 ) -> OperationRoute:
     """Declare `message` on `POST /v1/intake/operations` and its read-back, beside memory's
     kinds. `answered` says whether a runner answers portal turns; until one does, every
-    message is unavailable. A reply needs `transcript` and the messages read's `screen`."""
+    message is unavailable. A reply needs `transcript` and the messages read's `screen`, an
+    attachment `files`."""
     messages = PortalMessages(lines=lines, access=access, primary_unit=primary_unit,
-                              answered=answered, transcript=transcript, screen=screen)
+                              answered=answered, transcript=transcript, screen=screen,
+                              files=files)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[MessageOperationItem]:
         body = request.payload
@@ -152,7 +203,8 @@ def message_operations_route(
         reply = body.reply_to
         answer = await messages.take(
             actor=_person(request.caller), operation_id=body.id, text=body.text,
-            reply_to=None if reply is None else (reply.message_id, reply.part))
+            reply_to=None if reply is None else (reply.message_id, reply.part),
+            attachments=tuple(AttachedFile(f.key, f.name, f.voice) for f in body.attachments))
         payload = _to_item(answer.payload) if answer.payload is not None else None
         return OperationAnswer(
             outcome=answer.outcome, payload=payload, observed_at=answer.observed_at,

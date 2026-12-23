@@ -37,7 +37,7 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import LineFileReads, SqlOwedTurns, SqlPortalLines, holds_direct
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -87,6 +87,8 @@ Close = Callable[[], Awaitable[None]]
 SEARCH_THREADS = 4
 FILE_THREADS = 8
 CHECK_THREADS = 4
+#: How many parts of files people send in are stored at once.
+UPLOAD_THREADS = 4
 #: How long any of them waits for a thread before it is unavailable, in seconds.
 LONGEST_WAIT = 10.0
 
@@ -137,6 +139,8 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    #: What people send in (`nora.media`'s `DoorUploads`).
+    uploads: Any = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -250,11 +254,11 @@ def _sign_in(
 
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
-    """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
+    """The RustFS media store, or None, so files' bytes are unavailable, and none is taken in."""
     rustfs = cfg.media.rustfs
     if not cfg.media.enabled or not rustfs.enabled:
         # A folder store's first read recovers files it finds set aside, which is a write.
-        log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
+        log.warning("public door: files' bytes unavailable, it keeps them only in RustFS")
         return None
     from nora.app.file_store import files_client, media_cipher
     from nora.infra.blobs.rustfs import RustfsBlobStore
@@ -262,7 +266,7 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     try:
         cipher = media_cipher(cfg)
         # A connection for every thread, so a check never takes a piece's.
-        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS)
+        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS + UPLOAD_THREADS)
     except StartupError as exc:
         if rustfs.region:
             # None of it is asked for again, so files would stay away for good.
@@ -275,9 +279,10 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
 
     files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
     checks = BlockingPool("door-checks", threads=CHECK_THREADS, longest_wait=LONGEST_WAIT)
-    owned += (_close, files.aclose, checks.aclose)
+    takes = BlockingPool("door-uploads", threads=UPLOAD_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose, checks.aclose, takes.aclose)
     return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run,
-                           run_check=checks.run)
+                           run_check=checks.run, run_take=takes.run)
 
 
 def _parts(
@@ -285,7 +290,7 @@ def _parts(
     owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "music", "people")}
+             for name in ("documents", "location", "media", "memory", "music", "people")}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
     access = shared.managed.access
@@ -303,6 +308,15 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+
+    async def _may_send(person_id: str) -> bool:
+        unit = policy.registry.primary_unit()
+        if unit is None:
+            raise LookupError("no unit answers a portal message")
+        return await holds_direct(access, unquote(unit.key), person_id)
+
+    uploads = wires["media"].uploads(
+        engine, blobs=shared.blobs, may_send=_may_send, max_bytes=cfg.media.max_bytes)
     return DoorParts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
@@ -332,7 +346,8 @@ def _parts(
             records=SqlRecordStore(
                 engine, metrics=shared.metrics, mention_persons=access.resolve_ref,
                 direct_owner=access.direct_owner, registration=registration),
-            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
+            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)),
+            take_files=uploads.take),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
@@ -344,6 +359,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        uploads=uploads,
         owned=tuple(owned),
     )
 
@@ -387,10 +403,14 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition,
+        sent_files=parts.uploads and parts.uploads.sent,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music)
+                         music=parts.music, uploads=parts.uploads,
+                         line_files=LineFileReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs))
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,

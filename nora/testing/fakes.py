@@ -9,13 +9,13 @@ import itertools
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from nora.domain.blobs import CheckedBlob, HeldBlob
+from nora.domain.blobs import BlobBrokenError, CheckedBlob, HeldBlob
 from nora.domain.browser_tasks import BrowserTab
 from nora.domain.compute import (
     ComputeJob,
@@ -786,6 +786,13 @@ class FakeBlobStore:
         self.blobs.setdefault(key, data)
         self.put_at[key] = self._clock()
         return key
+
+    async def take(self, *, sha256: str, pieces: AsyncIterator[bytes]) -> int:
+        data = b"".join([piece async for piece in pieces])
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise BlobBrokenError
+        await self.put(data=data)
+        return len(data)
 
     async def get(self, *, key: str) -> bytes | None:
         if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):

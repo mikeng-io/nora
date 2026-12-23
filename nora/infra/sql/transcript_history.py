@@ -97,15 +97,16 @@ class SqlTranscriptHistory:
 
     async def direct_lines(
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+        portal: bool | None = True,
     ) -> tuple[RecordHit, ...]:
-        """Portal lines among `ids` whose address one of `owners` held, as known at `as_of_ms`,
-        through the same guarded select as `direct_rows`."""
+        """Lines among `ids` whose address one of `owners` held, in their portal room or on their
+        accounts, or either for None, as known at `as_of_ms`, by `direct_rows`' guarded select."""
         if not owners or not ids:
             return ()
         lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=len(ids))
         hits, _, _ = await self._query(
             lines, as_of_ms=as_of_ms, limit=len(ids), known_before=as_of_ms, owners=owners,
-            portal=True, row_ids=ids,
+            portal=portal, row_ids=ids,
         )
         return hits
 
@@ -136,7 +137,7 @@ class SqlTranscriptHistory:
         direct: bool = False,
         owners: frozenset[str] | None = None,
         unowned: bool = False,
-        portal: bool = False,
+        portal: bool | None = False,
         kind: TranscriptKind = "all",
         row_ids: frozenset[int] | None = None,
         turns: frozenset[int] | None = None,
@@ -382,7 +383,7 @@ class SqlTranscriptHistory:
 
 
 def _owned_lines(
-    latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool,
+    latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool | None,
     ids: frozenset[int] | None = None, turns: frozenset[int] | None = None,
 ) -> sa.ColumnElement[bool]:
     # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned;
@@ -395,7 +396,8 @@ def _owned_lines(
     )
     return sa.and_(
         MESSAGES.c.conversation_type == "dm", owned,
-        MESSAGES.c.platform == PORTAL if portal else MESSAGES.c.platform != PORTAL,
+        sa.true() if portal is None
+        else MESSAGES.c.platform == PORTAL if portal else MESSAGES.c.platform != PORTAL,
         MESSAGES.c.state == "live",
         MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),

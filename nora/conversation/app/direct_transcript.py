@@ -18,6 +18,7 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
+from nora.conversation.domain.line_files import FileKind, encode_file_key, file_id, kinds_of
 from nora.conversation.domain.portal_message import answered_turn, read_envelope
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -35,7 +36,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
-from nora.domain.media import blobs_from_media_json
+from nora.domain.media import blobs_from_media_json, without_media_markers
 from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
 from nora.domain.transcript_history import RecordHit
@@ -57,10 +58,18 @@ TextScreen = Callable[[str], str | None]
 
 @dataclass(frozen=True)
 class Attachment:
-    """A file held for a line: its content key and type, never its bytes or its name."""
+    """A file held for a line: the key its bytes are read by, never the bytes, and what is shown
+    of it. The name is as its sender gave it, None when it has none that may be shown."""
 
+    id: str
     key: str
+    sha256: str
     media_type: str
+    kind: FileKind
+    name: str | None
+    size: int
+    width: int | None = None
+    height: int | None = None
 
 
 @dataclass(frozen=True)
@@ -94,8 +103,27 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
     # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
     if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
         return None
-    text = mask_coordinates(row.body) if row.body else ""
+    # A file is shown as a file, not by the mark the record keeps of it among the words.
+    body = without_media_markers(
+        row.body, (blob.sha256 for blob in blobs_from_media_json(row.media_json)))
+    text = mask_coordinates(body) if body else ""
     return None if text and screen(text) else text
+
+
+def shown_files(hit: RecordHit, screen: TextScreen) -> tuple[Attachment, ...]:
+    """What the API shows of a shown line's files, in the order they were sent."""
+    row = hit.row
+    kinds = kinds_of(row.body or "")
+    return tuple(
+        Attachment(
+            id=file_id(row.id, position), key=encode_file_key(row.id, position, blob.sha256),
+            sha256=blob.sha256, media_type=blob.media_type,
+            kind=kinds(blob), size=blob.size, width=blob.width, height=blob.height,
+            name=None if not blob.filename or screen(blob.filename)
+            else mask_coordinates(blob.filename),
+        )
+        for position, blob in enumerate(blobs_from_media_json(row.media_json), start=1)
+    )
 
 
 def _kept(part: str | None, said: str | None) -> str | None:
@@ -196,10 +224,7 @@ class DirectTranscriptReads:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
-        attachments = tuple(
-            Attachment(key=blob.sha256, media_type=blob.media_type)
-            for blob in blobs_from_media_json(row.media_json)
-        )
+        attachments = shown_files(hit, self._screen)
         if not text and not attachments:
             return None
         return ShownMessage(

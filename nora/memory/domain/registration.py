@@ -178,6 +178,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "fact_candidate": "legacy",
     "fact_entity": "legacy",
     "fact_premise": "legacy",
+    "file_uploads": "operational",
     "geocode_cache": "operational",
     "face_reference": "operational",
     "face_refusal": "operational",

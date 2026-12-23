@@ -24,7 +24,9 @@ from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
+from nora.media.adapters.file_uploads import SqlFileUploads, take_files
 from nora.media.adapters.tools import build as _build
+from nora.media.app.file_uploads import FileUploads, LapsedFiles
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -324,3 +326,30 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
         items=items, naming=naming, learning=learning, lock=LearningLock(engine),
         last_learned=references.last_learned, metrics=metrics, turns=turns,
     )
+
+
+@dataclass(frozen=True)
+class DoorUploads:
+    """What the public door takes files in by, up to `max_bytes` each, what a message finds its
+    files in, and what takes them for a line in its transaction."""
+
+    files: FileUploads
+    max_bytes: int
+    sent: SqlFileUploads
+    take: Any
+
+
+def uploads(engine, *, blobs, may_send, max_bytes) -> DoorUploads:
+    """The files people send in, for the door over `engine`; without `blobs` none is taken."""
+    record = SqlFileUploads(engine)
+    return DoorUploads(
+        files=FileUploads(record=record, blobs=blobs, may_send=may_send), max_bytes=max_bytes,
+        sent=record, take=take_files)
+
+
+def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
+    """The cleaning of files no message took, for the app's prune loop; None without a store."""
+    if blobs is None:
+        return None
+    return LapsedFiles(record=SqlFileUploads(engine), blobs=blobs,
+                       drop_unfinished=getattr(blobs, "drop_unfinished", None))

@@ -24,6 +24,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS, KEPT
 from nora.infra.sql.schema_group_music import MUSIC_SOUNDS
 
 __all__ = ["BLOB_KEY_COLUMNS", "NOT_BLOB_KEYS", "held_elsewhere"]
@@ -49,6 +50,8 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # A song on a group's list, or one another unit still plays.
     ("music_sounds", "blob_key"),
     ("music_sounds", "sha256"),
+    # A file somebody uploaded and may still send.
+    ("file_uploads", "sha256"),
 })
 
 _COVERAGE = "sources, times and a conclusion; no media"
@@ -318,6 +321,8 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
+        sa.exists().where(FILE_UPLOADS.c.sha256 == k,
+                          FILE_UPLOADS.c.begun_at > sa.func.clock_timestamp() - KEPT),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
         sa.exists().where(
             MEDIA_OBJECTS.c.sha256 == k, MEDIA_OBJECTS.c.source != SOCIAL_MEDIA_SOURCE,

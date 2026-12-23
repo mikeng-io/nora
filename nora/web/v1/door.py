@@ -263,7 +263,8 @@ def build_door(
         record_operation=record_operation,
         trace_id=trace_id,
     )
-    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
+    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id,
+                         portal_origin=validated_origin)
     register_changes_route(app, changes, portal_origin=validated_origin)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
