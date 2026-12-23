@@ -4,6 +4,7 @@ stretches of the last days (docs/design/web/status.md)."""
 from __future__ import annotations
 
 import logging
+import random
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -302,7 +303,9 @@ async def test_after_the_sweep_nothing_is_claimed_of_what_it_removed(record: Rec
     assert all(s.from_ms >= kept for s in past.stretches)
 
 
-async def _read_rows(record: Record, parts: tuple[RecordedPart, ...]) -> tuple[int, int]:
+async def _read_rows(
+    record: Record, parts: tuple[RecordedPart, ...], **only: Any,
+) -> tuple[int, int]:
     """How many statements the list takes, and how many rows of the record it reads."""
     said: list[tuple[str, Any]] = []
 
@@ -311,7 +314,7 @@ async def _read_rows(record: Record, parts: tuple[RecordedPart, ...]) -> tuple[i
 
     sa.event.listen(record.engine.sync_engine, "before_cursor_execute", note)
     try:
-        await record.history.present(parts, now_ms=NOW)
+        await record.history.present(parts, now_ms=NOW, **only)
     finally:
         sa.event.remove(record.engine.sync_engine, "before_cursor_execute", note)
     async with record.engine.connect() as conn:
@@ -348,6 +351,56 @@ async def test_the_list_costs_the_same_when_every_part_failed_for_ninety_days(
     assert 0 < failed[1] <= well[1] * 1.1, "no more rows, and there are 45 times as many"
     assert {(now.state, now.since_ms) for now in
             (await record.history.present(parts, now_ms=NOW)).values()} == {("unavailable", None)}
+
+
+async def test_a_state_alone_reads_as_much_however_often_positions_were_read(
+    record: Record,
+) -> None:
+    """They are read more often while somebody drives, and the time an answer takes would say so."""
+    tracks = [(track.source, track.scope) for track in POSITIONS.tracks]
+
+    async def cost(a_day: int) -> tuple[tuple[int, int], int]:
+        async with record.engine.begin() as conn:
+            await conn.execute(sa.delete(SOURCE_HEALTH))
+            await conn.execute(sa.insert(SOURCE_HEALTH), [
+                {"source": source, "scope": scope, "event": "poll", "outcome": "ok",
+                 "at_ms": NOW - number * (DAY // a_day), "detail": ""}
+                for source, scope in tracks for number in range(a_day)])
+        async with record.engine.connect() as conn:
+            auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await auto.execute(sa.text("VACUUM ANALYZE source_health"))
+        alone = await _read_rows(record, (POSITIONS,), state_only=("positions",))
+        return alone, (await _read_rows(record, (POSITIONS,)))[1]
+
+    (still, whole), (driving, whole_driving) = await cost(1_440), await cost(17_280)
+    assert still == driving == (1, len(tracks)), "one statement, one reading a track"
+    assert whole_driving > whole > len(tracks), "the whole read does take more"
+
+
+async def test_a_state_alone_is_the_state_of_the_whole_read(record: Record) -> None:
+    """300 random records: gaps, faults, ties, tracks without a reading and readings to come."""
+    dice = random.Random(20_261_223)
+    outcomes = ("up", "ok", "stale", "degraded", "down", "unavailable", "empty_circle", "banned",
+                "refused", "unknown", "cleared", "never heard of")
+    parts, rows = [], []
+    for number in range(300):
+        tracks = tuple(HealthTrack(f"part{number}", f"c{n}") for n in range(dice.randint(1, 3)))
+        silence = dice.randint(1, 60)
+        parts.append(RecordedPart(f"part{number}", tracks, silence * MINUTE,
+                                  (silence + dice.randint(0, 90)) * MINUTE))
+        reach = dice.choice((10, 90, 3_000))
+        rows += [(track.source, track.scope, dice.choice(outcomes), dice.randint(-3, reach))
+                 for track in tracks for _ in range(dice.choice((0, 1, 2, 8)))]
+    await record.write(rows)
+    seen = set()
+    for begin in range(0, len(parts), 30):
+        some = parts[begin:begin + 30]
+        whole = await record.history.present(some, now_ms=NOW)
+        alone = await record.history.present(
+            some, now_ms=NOW, state_only=[part.id for part in some])
+        assert alone == {part: PartNow(now.state) for part, now in whole.items()}
+        seen |= {now.state for now in whole.values()}
+    assert seen == {"ok", "degraded", "unavailable", "unknown"}
 
 
 async def test_the_interruptions_take_one_statement_whatever_the_part(record: Record) -> None:

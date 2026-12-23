@@ -13,6 +13,8 @@ from nora.domain.blobs import CheckedBlobs
 from nora.domain.changes import ChangeAudience
 from nora.infra.blocking import RunBlocking
 from nora.infra.music.ytdlp_source import YtDlpSource
+from nora.memory import EffectRecorder
+from nora.music.adapters.chat import GroupMusicInChat
 from nora.music.adapters.sound import SourceSounds
 from nora.music.adapters.store import SqlMusicStore
 from nora.music.app.audience import MusicChangeAudience
@@ -62,6 +64,23 @@ def door(
     return DoorMusic(reads=reads,
                      operations=MusicOperations(store=store, member_units=member_units),
                      names=names, audience=MusicChangeAudience(member_units))
+
+
+def chat(
+    engine: Any, *, member_units: MemberUnits,
+    canonical_person: Callable[[str], Awaitable[str | None]], effects: EffectRecorder,
+) -> GroupMusicInChat:
+    """A group's music as people ask Nora for it in a chat."""
+    store = SqlMusicStore(engine)
+
+    async def _no_names(_ids: frozenset[str]) -> dict[str, str]:
+        return {}
+
+    return GroupMusicInChat(
+        reads=MusicReads(store=store, member_units=member_units, names=_no_names,
+                         source=SourceSounds(YtDlpSource())),
+        operations=MusicOperations(store=store, member_units=member_units),
+        member_units=member_units, canonical_person=canonical_person, effects=effects)
 
 
 @dataclass(frozen=True)

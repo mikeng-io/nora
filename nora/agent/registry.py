@@ -50,7 +50,7 @@ from ..domain.ports import (
     ImageGenerator,
     MediaDescriptionStore,
     MediaObjectStore,
-    MusicToolBridge,
+    MusicBridges,
     PageFetcher,
     SandboxRuntime,
     SearchProvider,
@@ -166,7 +166,7 @@ class ToolRegistry:
         releases: GithubReleases | None = None,
         giphy: GifSource | None = None,
         reaction: ReactionPicker | None = None,
-        music: MusicToolBridge | None = None,
+        music: MusicBridges | None = None,
         image_generator: ImageGenerator | None = None,
         image_refs_allowed: bool = False,
         media_store: MediaObjectStore | None = None,
@@ -684,6 +684,7 @@ class ToolRegistry:
             proactive_social_engage=bool(
                 getattr(self._social_actions, "proactive_like_enabled", False)
             ),
+            group_music=self._music is not None and self._music.group is not None,
         )
         shelf = ToolShelf()
         specs = self.specs(

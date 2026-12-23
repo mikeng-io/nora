@@ -1233,6 +1233,8 @@ class MusicToolOutcome:
     url: str | None = None
     queued: bool = False
     note: str = ""
+    # The songs that come next, first to last, as far as they are told.
+    upcoming: tuple[str, ...] = ()
 
 
 @runtime_checkable
@@ -1256,6 +1258,45 @@ class MusicToolBridge(Protocol):
     async def set_volume(
         self, *, conversation_id: str, percent: int,
     ) -> MusicToolOutcome: ...
+
+
+@dataclass(frozen=True)
+class MusicAsker:
+    """The person who asks for a change to their group's music, and the chat they ask in. `unit`
+    is None when the chat stands for none: a private one, or a room without one."""
+
+    person_id: str
+    platform: str
+    conversation_id: str
+    unit: str | None
+
+
+@runtime_checkable
+class GroupMusicBridge(Protocol):
+    """Control the list a group shares on the Music page, in the name of one of its people."""
+
+    async def play(self, *, asker: MusicAsker, query_or_url: str) -> MusicToolOutcome: ...
+
+    async def skip(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+    async def top(self, *, asker: MusicAsker, position: int) -> MusicToolOutcome: ...
+
+    async def stop(self, *, asker: MusicAsker) -> MusicToolOutcome:
+        """Pause: the list and the place in the song are kept."""
+        ...
+
+    async def resume(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+    async def status(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+
+@dataclass(frozen=True)
+class MusicBridges:
+    """The players the music tools control: `voice` in a Discord room, `group` in any other chat.
+    None is one that is not there."""
+
+    voice: MusicToolBridge | None = None
+    group: GroupMusicBridge | None = None
 
 
 @dataclass(frozen=True)

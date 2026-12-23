@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
+import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
@@ -15,6 +15,7 @@ import { listed, parts, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { Spool } from "../shell/icons";
 import { Pane, Row } from "../shell/panes";
+import { withProof } from "../shell/proof";
 import { Avatar, platformName } from "../shell/people";
 import { signedOut } from "../shell/session";
 import { unitsOf } from "../threads/data";
@@ -145,7 +146,50 @@ function Choices() {
           </>
         )}
       </Held>
+      <Recognition />
     </Pane>
+  );
+}
+
+/** Whether Nora names you in pictures. Turning it off deletes what she learned of your face, so it is asked once more; turning it on needs proof that it is you. */
+function Recognition() {
+  const recognition = useQuery(q.recognition), client = useQueryClient();
+  const [asked, setAsked] = useState(false);
+  const { act, busy, failure } = useAct();
+  // The switch cannot hold the focus while the question stands, so the question takes it and gives it back.
+  const lever = useRef<HTMLButtonElement>(null), leave = useRef<HTMLButtonElement>(null), owed = useRef(false);
+  useEffect(() => {
+    if (asked) { owed.current = true; leave.current?.focus(); }
+    else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
+  }, [asked, busy]);
+  const turn = async (to: "on" | "off") => {
+    const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
+    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
+    setAsked(false);
+    // Nora said it is done, so that stands even when she cannot be read right after.
+    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
+    await client.invalidateQueries({ queryKey: q.recognition.queryKey });
+  };
+  return (
+    <Held read={recognition} what={t("read.recognition")}>
+      {({ state }) => (
+        <>
+          <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")} line={t(`you.recognition.${state}`)}>
+            {state !== "not_started" && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+          </Row>
+          {asked && (
+            <div className="leave swap" role="alert">
+              <p className="small">{t("you.recognition.offNote")}</p>
+              <div>
+                <button className="b bad sm" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</button>
+                <button ref={leave} className="b q sm" disabled={busy} onClick={() => setAsked(false)}>{t("you.recognition.leave")}</button>
+              </div>
+            </div>
+          )}
+          {failure}
+        </>
+      )}
+    </Held>
   );
 }
 

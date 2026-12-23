@@ -30,10 +30,9 @@ PASS_CLASSES: Mapping[PassKind, frozenset[ToolClass]] = {
     "worker": frozenset({"look", "workspace", "shared_work", "noticed", "runtime"}),
 }
 
-#: The music verbs. Discord-only by construction — their bodies gate on the
-#: platform too, but shipping them elsewhere costs prompt tokens for a tool
-#: that can only answer `unavailable` there.
-DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
+#: The music verbs. In a Discord room they control the voice channel's player; elsewhere they
+#: control the group's shared list, for the person who asks and only where that list is served.
+MUSIC_TOOLS: frozenset[str] = frozenset({
     "music_play", "music_cancel", "music_update", "music_read",
 })
 
@@ -55,6 +54,7 @@ class ToolScope:
     worker: bool = False
     engagement: bool = False
     proactive_social_engage: bool = False
+    group_music: bool = False
 
     @property
     def pass_kind(self) -> PassKind:
@@ -82,12 +82,12 @@ class ToolScope:
                 return False
         if name in ("social_relation", "poll_vote") and kind != "called":
             return False
-        if name in DISCORD_ONLY_TOOLS and kind == "proactive":
+        if name in MUSIC_TOOLS and kind == "proactive":
             return False
         if self.platform is None:
             return True
-        if name in DISCORD_ONLY_TOOLS and self.platform != "discord":
-            return False
+        if name in MUSIC_TOOLS and self.platform != "discord":
+            return self.group_music and kind == "called"
         if name == "document_list" and kind == "proactive" and self.engagement:
             return True
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)

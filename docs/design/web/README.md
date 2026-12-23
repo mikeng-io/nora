@@ -45,7 +45,8 @@ what a person does in it is that person's own recorded act. Its look is
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
-| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, its rooms, and whether all of Nora works ([manage](manage.md), [status](status.md)) |
+| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
+| **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
 to them are already in people's chats. The privacy and terms pages are fixed text that anyone
@@ -114,6 +115,11 @@ shown nor sent while anyone else is signed in. One she would not take stays with
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 
+**The browser's own history holds no name and no words either.** A tab is called after the place
+that is open, never after a person, a room or a thread. A document alone is called by its title,
+because a saved print takes its name from there. What a chat shows of a link says that it leads to the
+portal, and nothing of what is behind it.
+
 How the portal looks on that device is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
 stays when they sign out.
@@ -165,7 +171,7 @@ forget who that was, and a change on one open page reaches the others.
 | [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [graph](graph.md) | what Nora holds as one picture along time, how a row is read in it, how one thing is told |
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
-| [status](status.md) | whether every part of Nora works, what a fault means for people, the last ninety days |
+| [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

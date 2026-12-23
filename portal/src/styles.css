@@ -661,8 +661,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .points p { padding: 12px; }
 .say { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border: 1px solid var(--p7); border-radius: 24px; padding: 4px; }
 .say:focus-within { outline: 2px solid var(--copper); outline-offset: 1px; }
-.say textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; outline: 0; padding: 8px 0; min-height: 40px; line-height: 24px; font-size: 16px; }
+.say textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; outline: 0; padding: 8px 0 8px 14px; min-height: 40px; line-height: 24px; font-size: 16px; }
 .say .ib { width: 40px; height: 40px; color: var(--soft); }
+.say .ib ~ textarea { padding-left: 0; }
 .say .b { width: 40px; min-height: 40px; padding: 0; }
 .scrim { display: none; }
 
@@ -1478,11 +1479,15 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .rail > * { pointer-events: auto; }
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
-  .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--raised) 94%, transparent); }
-  .rail .lg-menu-item { min-height: 34px; }
-  .rail .lg-menu-item:has([aria-current]) { color: var(--copper); }
+  .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
+  /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. Both weigh less than the
+     library's rules for a row under a pointer or a sliding finger, whose highlight they would cover. */
+  .rail .lg-menu-item { min-height: 34px; font-weight: 500; }
+  .rail .lg-menu-item:where(:has([aria-current])) { background: var(--p4); color: var(--copper-t); }
+  .rail .lg-menu-separator { margin: 2px; border: 0; }
+  .rail .lg-menu-item:where(.lg-menu-separator + *) { min-height: 40px; background: var(--petal-w); font-weight: 600; }
   @media (max-height: 520px) { .rail .lg-menu { zoom: 1; } .rail .lg-menu-item { min-height: 28px; padding-block: 3px; } }
-  .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; }
+  .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; } .rail .lg-menu-icon img { width: 24px; height: 24px; margin: -2px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
   .more img { width: 18px; height: 18px; }
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
@@ -1498,7 +1503,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (pointer: coarse) {
   .b, .b.sm, .chip, .list .ans .chip, .sug button, .kinds button, .gkinds > button, .gabout .chip, .glist .chip { min-height: 44px; }
   .say .b, .say .ib { width: 44px; height: 44px; min-height: 44px; }
-  .say textarea { height: 44px; padding: 10px 0; }
+  .say textarea { height: 44px; padding-block: 10px; }
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }
   .range { height: 44px; margin: -6px 0; }
   .input, .sel select { font-size: 16px; }
@@ -1705,6 +1710,7 @@ section > .kept:first-child { margin-top: 0; }
 
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
+.proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
   .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }

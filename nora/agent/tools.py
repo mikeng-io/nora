@@ -47,7 +47,7 @@ from nora.domain.ports import (
     GifSource,
     ImageGenerator,
     MediaObjectStore,
-    MusicToolBridge,
+    MusicBridges,
     SandboxRuntime,
 )
 from nora.infra.social.policy import LiveReadBudget
@@ -228,7 +228,7 @@ def build_tool_specs(
     relay: Relay | None = None,
     unit_for: Callable[[str, str], str | None] | None = None,
     supplied_unit: str | None = None,
-    music: MusicToolBridge | None = None,
+    music: MusicBridges | None = None,
     image_generator: ImageGenerator | None = None,
     image_refs_allowed: bool = False,
     media_store: MediaObjectStore | None = None,

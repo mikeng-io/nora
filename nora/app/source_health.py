@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nora.domain.ports import AdapterHealth, SourceHealthLog
+from nora.domain.source_health import STATUS_SCOPE
 
 log = logging.getLogger("nora.app.source_health")
 
@@ -22,6 +23,10 @@ STALE_AFTER_SECONDS = 900.0
 STEADY_READING_INTERVAL_MS = 60_000
 #: How long whoever takes a reading waits for its row to be written.
 WRITE_TIMEOUT_SECONDS = 5.0
+#: The source of what is recorded of her work on messages, for the status read alone.
+MESSAGES = "messages"
+#: How often that is asked, as often as a platform is.
+SAMPLE_SECONDS = 10.0
 
 
 async def written_in_time(
@@ -59,26 +64,52 @@ class AdapterHealthRecorder:
         self._clock = clock
         self._last: dict[str, tuple[str, int]] = {}
 
-    async def sample(self, health: AdapterHealth) -> None:
+    async def sample(self, health: AdapterHealth, *, scope: str = "") -> None:
         """Record a state change, or a steady state when its reading is due."""
         await self._transition(
-            health.platform, state_of(health, stale_after=self._stale_after), health.detail,
+            health.platform, scope, state_of(health, stale_after=self._stale_after), health.detail,
         )
 
-    async def unknown(self, platform: str) -> None:
+    async def unknown(self, platform: str, *, scope: str = "") -> None:
         """`health()` raised for `platform`."""
-        await self._transition(platform, "unknown", "health() raised")
+        await self._transition(platform, scope, "unknown", "health() raised")
 
-    async def _transition(self, platform: str, state: str, detail: str) -> None:
+    async def _transition(self, platform: str, scope: str, state: str, detail: str) -> None:
         now = int(self._clock() * 1000)
         last_state, last_at = self._last.get(platform, ("", now))
         steady = last_state == state
         if steady and now - last_at < STEADY_READING_INTERVAL_MS:
             return
         if await written_in_time(self._log.record(
-            source=platform, scope="", event="poll" if steady else "transition",
+            source=platform, scope=scope, event="poll" if steady else "transition",
             outcome=state, at_ms=now, detail=detail,
         ), platform, within=self._timeout):
             self._last[platform] = state, now
         else:
             self._metrics.inc("nora_errors_total", stage="source_health", platform=platform)
+
+
+async def record_messages(
+    health: Callable[[], Awaitable[dict[str, Any]]], recorder: AdapterHealthRecorder,
+) -> None:
+    """Record whether she works on messages, as `BridgeRuntime.health` says it now. One that hangs
+    or fails is not known to work."""
+    try:
+        found = await asyncio.wait_for(health(), WRITE_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001 — what is asked may not end the asking
+        log.error("work on messages could not be checked: %s", type(exc).__name__)
+        await recorder.unknown(MESSAGES, scope=STATUS_SCOPE)
+        return
+    await recorder.sample(
+        AdapterHealth(MESSAGES, connected=found["ok"], detail=found["detail"]), scope=STATUS_SCOPE)
+
+
+async def record_messages_forever(
+    health: Callable[[], Awaitable[dict[str, Any]]], recorder: AdapterHealthRecorder, *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """A task of its own, so neither the end of the work nor a platform that hangs stops it."""
+    while True:
+        # First, for nothing has failed yet at a start, and one start after another would say `up`.
+        await sleep(SAMPLE_SECONDS)
+        await record_messages(health, recorder)

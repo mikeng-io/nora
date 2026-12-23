@@ -131,10 +131,12 @@ def _made(target: Path) -> bytes | None:
 
 
 class SourceSounds:
-    """Satisfies `nora.music.domain.ports.SongSource` and `SoundMaker` over the track source."""
+    """Satisfies `nora.music.domain.ports.SongSource` and `SoundMaker` over the track source.
+    Without a session it only finds songs."""
 
     def __init__(
-        self, tracks: Tracks, session: aiohttp.ClientSession, *, ffmpeg: str = "ffmpeg",
+        self, tracks: Tracks, session: aiohttp.ClientSession | None = None, *,
+        ffmpeg: str = "ffmpeg",
     ) -> None:
         self._tracks = tracks
         self._session = session
@@ -175,6 +177,8 @@ class SourceSounds:
         return data
 
     async def _fetch_picture(self, url: str) -> bytes | None:
+        if self._session is None:
+            return None
         try:
             async with self._fetching_pictures, self._session.get(
                 url, allow_redirects=False, timeout=_PICTURE_FETCH,
@@ -214,6 +218,8 @@ class SourceSounds:
 
     async def _fetch(self, url: str, into: Path) -> Fetched:
         """The stream in ranges: asked for whole, the source gives it only as fast as it plays."""
+        if self._session is None:
+            return "failed"
         size = hops = 0
         try:
             with into.open("wb") as out:

@@ -1,11 +1,11 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Menu } from "glisse";
-import { FileText, Menu as MenuIcon, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
+import { FileText, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
 import type { ReactNode, TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { talk } from "../conversation/state";
 import { t, type MessageKey } from "../i18n";
-import { Arches, Spool } from "./icons";
+import { Arches, Spool, Strands } from "./icons";
 
 type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
 
@@ -35,7 +35,7 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
   return (
     <div onTouchEnd={onlyOnce}>
       <Menu
-        aria-label={t("nav.label")} icon={<MenuIcon className="i" aria-hidden="true" />}
+        aria-label={t("nav.label")} icon={<Strands />}
         items={[
           ...places.map((p) => ({ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: () => void navigate({ to: p.to, viewTransition: true }) })),
           { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => void navigate({ to: "/settings", viewTransition: true }) },

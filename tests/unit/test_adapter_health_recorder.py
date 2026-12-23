@@ -3,12 +3,16 @@ state TRANSITION."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+
 import pytest
 
-from nora.app.source_health import AdapterHealthRecorder
+from nora.app import source_health
+from nora.app.source_health import AdapterHealthRecorder, record_messages, record_messages_forever
 from nora.domain.ports import AdapterHealth
 from nora.domain.source_coverage import CoverageReference, judge
-from nora.domain.source_health import OUTCOME_STATES
+from nora.domain.source_health import OUTCOME_STATES, STATUS_SCOPE
 from nora.obs.metrics import Metrics
 from nora.testing.stimuli import InMemorySourceHealthLog
 from tests.fakes import FakeClock
@@ -100,8 +104,6 @@ async def test_a_connected_socket_that_delivers_nothing_is_stale_not_up():
 async def test_a_hung_write_times_out_and_is_retried():
     """A write that never returns must not freeze the sampler (it publishes
     the liveness gauges too): bounded, counted, retried next sample."""
-    import asyncio
-
     class _Hung(InMemorySourceHealthLog):
         hang = True
 
@@ -152,3 +154,92 @@ async def test_a_steady_fault_recorded_again_changes_no_verdict_of_memory():
                 assert verdict == judge(asked, before).state, (rule, begin, end)
                 said.add(verdict)
     assert said == {"covered", "outage", "unknown"}
+
+
+async def _never(**_):
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize(("ok", "state"), [(True, "ok"), (False, "unavailable")])
+async def test_her_work_on_messages_is_recorded_once_a_minute_for_the_status_read_alone(ok, state):
+    log, clock = InMemorySourceHealthLog(), FakeClock(1_790_000_000.0)
+    rec = AdapterHealthRecorder(log=log, metrics=Metrics(), clock=clock)
+
+    async def health():
+        return {"ok": ok, "streams": [], "detail": "" if ok else "not running"}
+
+    for _ in range(13):  # every 10 s for two minutes
+        await record_messages(health, rec)
+        clock.advance(10)
+    assert [(r.source, r.scope, r.event) for r in log.rows] == [
+        ("messages", STATUS_SCOPE, event) for event in ("transition", "poll", "poll")]
+    assert {OUTCOME_STATES[r.outcome] for r in log.rows} == {state}
+
+
+async def test_what_hangs_or_fails_when_asked_is_not_known_to_work_and_is_asked_again(monkeypatch):
+    monkeypatch.setattr(source_health, "WRITE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(source_health, "SAMPLE_SECONDS", 0)
+    rec, log = _recorder()
+    asked, recorded = 0, asyncio.Event()
+
+    async def health():
+        nonlocal asked
+        asked += 1
+        if asked == 2:
+            raise RuntimeError("generated")
+        if asked == 4:
+            await _never()
+        if asked == 6:
+            recorded.set()
+        return {"ok": True, "streams": [], "detail": ""}
+
+    task = asyncio.ensure_future(record_messages_forever(health, rec))
+    # The bound is the asking's own; this one only ends the test where that is missing.
+    async with asyncio.timeout(30):
+        await recorded.wait()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert log.outcomes("messages") == ["up", "unknown", "up", "unknown", "up"]
+    assert "unknown" not in OUTCOME_STATES
+
+
+async def test_a_reading_of_her_work_that_cannot_be_written_does_not_hold_or_end_the_asking():
+    log, metrics = InMemorySourceHealthLog(), Metrics()
+    log.record = _never
+    rec = AdapterHealthRecorder(log=log, metrics=metrics, timeout_seconds=0.01)
+
+    async def health():
+        return {"ok": True, "streams": [], "detail": ""}
+
+    async with asyncio.timeout(30):
+        await record_messages(health, rec)
+    assert metrics.get("nora_errors_total", stage="source_health", platform="messages") == 1
+
+
+async def test_a_start_says_nothing_of_her_work_before_it_had_time_to_fail():
+    """Else a process that starts and ends again and again would be told of as working."""
+    rec, log = _recorder()
+    slept, woken, asked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def sleep(seconds):
+        assert seconds == source_health.SAMPLE_SECONDS
+        slept.set()
+        await woken.wait()
+        woken.clear()
+
+    async def health():
+        asked.set()
+        return {"ok": True, "streams": [], "detail": ""}
+
+    task = asyncio.ensure_future(record_messages_forever(health, rec, sleep=sleep))
+    async with asyncio.timeout(30):  # only ends a hang
+        await slept.wait()
+        assert not asked.is_set() and log.rows == []
+        slept.clear()
+        woken.set()
+        await slept.wait()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert log.outcomes("messages") == ["up"]
