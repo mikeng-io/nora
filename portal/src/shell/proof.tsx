@@ -46,7 +46,7 @@ export function ProofAsked() {
     <Modal open={!!waiting} onOpenChange={(open) => !open && leave()} title={t("proof.title")}>
       <div className="proof">
         <p>{t("proof.why")}</p>
-        {waiting?.step === "sign_in" ? <CodeSteps done={() => void stillThem().then(waiting.answer)} leave={leave} go={t("proof.code")} other={t("proof.leave")} />
+        {waiting?.step === "sign_in" ? <CodeSteps done={() => stillThem().then(waiting.answer)} leave={leave} go={t("proof.code")} other={t("proof.leave")} />
           // Nora has no way yet to be shown a passkey or a second factor here.
           : waiting && (sampled ? <Passkey done={() => waiting.answer(true)} /> : <p className="note bad" role="status">{t("proof.notYet")}</p>)}
       </div>

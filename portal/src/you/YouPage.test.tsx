@@ -146,6 +146,17 @@ test("an off that is done shows as off, also when it cannot be read right after"
   expect(lever()?.getAttribute("aria-checked")).toBe("false");
 });
 
+test("a question that waits is dropped with the page of the one who was asked", async () => {
+  const { withProof } = await import("../shell/proof");
+  await open({ state: "off", since: null });
+  let ended: unknown;
+  await act(async () => { void withProof(async () => ({ outcome: "denied", reason: "needs_proof", step: "sign_in" })).then((end) => { ended = end; }); });
+  expect(box.querySelector("[role=dialog]")).not.toBeNull();
+  await act(async () => root!.unmount());
+  root = undefined;
+  await sees(() => expect(ended).toEqual({ outcome: "denied", reason: "left" }));
+});
+
 test("leaving the proof changes nothing", async () => {
   const { sent } = await open({ state: "off", since: null }, [asks]);
   await press(lever());

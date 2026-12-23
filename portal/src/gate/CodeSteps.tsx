@@ -8,8 +8,8 @@ type Platform = "signal" | "whatsapp";
 
 /** Signs in with a code that Nora writes to an account she knows: which account, then the code. */
 export function CodeSteps({ done, leave, go, other }: {
-  /** Called once a session was opened, even if the form has been closed by then. */
-  done: () => void;
+  /** Called once a session was opened, even if the form has been closed by then. The code is used, so the form waits for it. */
+  done: () => void | Promise<void>;
   leave: () => void; go: string; other: string;
 }) {
   const [sent, setSent] = useState<{ challenge: string; platform: Platform } | null>(null);
@@ -31,9 +31,10 @@ export function CodeSteps({ done, leave, go, other }: {
     setBusy(true);
     setError(null);
     const r = await api.POST("/v1/sign-in/session", { body: { challenge_id: challenge, code } }).catch(() => null);
+    if (r?.data) await done();
     setBusy(false);
-    if (r?.data) done();
-    else setError(!r || r.response.status === 503 ? t("signin.unavailable") : t("signin.wrongCode"));
+    if (r?.data) return;
+    setError(!r || r.response.status === 503 ? t("signin.unavailable") : t("signin.wrongCode"));
   };
 
   if (!sent) return (
