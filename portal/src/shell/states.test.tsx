@@ -222,6 +222,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   demo.answers.set("late");
   await show(() => <Jump />);
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
+  await type(field, "status");
+  expect(found()).toContain("Status");
   await type(field, "ravi person");
   expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: ["Some of the names"], nothing: [], unread: [] }]);
   await pass(4_100);
