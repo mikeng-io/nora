@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
@@ -15,8 +15,7 @@ import { useStep } from "../conversation/step";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
-import { clock } from "../time";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
@@ -28,6 +27,7 @@ import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { setTheme, theme, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
+import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
 
 const PHONE = "(max-width: 639px)";
@@ -173,8 +173,7 @@ function Inside({ away }: { away: boolean }) {
 function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units } = useUnits();
   const wide = useMedia(WIDE);
   const mayManage = useManages();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
@@ -225,15 +224,13 @@ function Rail({ inert }: { inert: boolean }) {
 }
 
 export function NoraStatus() {
-  const nora = useQuery(q.nora);
-  const s = nora.data?.payload;
+  const { state } = useHer();
   return (
     <Link to="/nora" className="nstat">
       <Rosette size={40} />
       <div>
-        <b>{s ? t(`nora.state.${s.state}`) : !nora.isPending && t("nora.state.unknown")}</b>
-        {nora.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
-        <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
+        <b>Nora</b>
+        {state ? <span className="soft swap" key={state}>{t(`nora.state.${state}`)}</span> : <Waiting what={t("read.nora")} like="words" many={1} />}
       </div>
     </Link>
   );

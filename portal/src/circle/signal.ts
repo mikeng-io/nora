@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LngLat, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { nowMs, pace } from "../now";
+import { nameOf } from "../shell/people";
 import { store } from "../shell/store";
 import { MINUTE, startOf } from "./moment";
 import { bears, FIX, liveAt, metres, placeAt, type Heard, type Leg, type Live, type Track } from "./movement";
@@ -32,10 +33,10 @@ export const LAG = 60 * MINUTE;
 /** How long after a position nothing new is remarkable. */
 export const patience = () => Math.max(LATE, LEAST * pace());
 
-/** Everyone the read of positions names, with what their sharing is. Null until the first answer. */
+/** Everyone in the read of positions, with what their sharing is and a word for a name that Nora cannot tell. Null until the first answer. */
 export function usePeople() {
   const { data, error, isPending } = useQuery(q.positions);
-  const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): { person: Person; sharing: Sharing } => ({ person: { id: p.person_id, name: p.name }, sharing: p.sharing })) : null, [data]);
+  const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): { person: Person; sharing: Sharing } => ({ person: { id: p.person.id, name: nameOf(p.person) }, sharing: p.sharing })) : null, [data]);
   return { people, error, isPending, complete: data?.payload?.complete !== false };
 }
 
@@ -52,16 +53,16 @@ export function useSignalRead() {
       if (p.sharing !== "sharing" || !p.position) return [];
       const { latitude, longitude } = p.position.coordinate;
       const newest = { at: Date.parse(p.position.taken_at), place: [longitude, latitude] as LngLat };
-      const last = before.current.get(p.person_id);
+      const last = before.current.get(p.person.id);
       // The picture sets out from the position before, unless a stretch between them went unseen.
       const way = last?.at === newest.at ? { from: last.from, since: last.since } : { from: last && newest.at - last.at <= 2 * FIX ? { at: last.at, place: last.place } : newest, since: nowMs() };
-      return [[p.person_id, { ...newest, stale: p.position.stale, driving: p.position.driving === true, ...way }] as const];
+      return [[p.person.id, { ...newest, stale: p.position.stale, driving: p.position.driving === true, ...way }] as const];
     }));
     before.current = heard;
     signal.set({
       down: failed || late ? (data ? Date.parse(data.when) : nowMs()) : null,
       heard,
-      sharing: data ? new Map(items.map((p) => [p.person_id, p.sharing])) : null,
+      sharing: data ? new Map(items.map((p) => [p.person.id, p.sharing])) : null,
       complete: data?.payload?.complete !== false,
     });
   }, [data, failed, late]);

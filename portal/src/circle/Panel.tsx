@@ -200,7 +200,7 @@ function Kinds({ kinds }: { kinds: typeof KINDS }) {
 function NotYet({ week }: { week: Week }) {
   const missing = [week.day(0).part === "unserved" && t("circle.pastDays"), week.places === "unserved" && t("circle.thePlaces"), week.coming === "unserved" && t("circle.thePlans")].filter((x): x is string => !!x);
   const what = list().format(missing);
-  return missing.length > 0 && <p className="small soft notyet">{t("circle.notYet", { what: what.charAt(0).toUpperCase() + what.slice(1) })}</p>;
+  return missing.length > 0 && <p className="small soft notyet">{t("read.unserved", { what: what.charAt(0).toUpperCase() + what.slice(1) })}</p>;
 }
 
 /** What a place is and to whom, in a few words. */

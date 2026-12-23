@@ -11,7 +11,8 @@ from datetime import timedelta
 
 import sqlalchemy as sa
 
-from nora.domain.api import ReadOutcome
+from nora.domain.api import NamedRoom, ReadOutcome
+from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.threads import thread_address
@@ -86,8 +87,13 @@ async def test_a_thread_names_its_room_only_to_who_may_view_it(world, scenario):
     await world.situation("Open plans", ROOM, (await world.message("msg-open", "Open plans"),))
     mine = await world.message("msg-direct", "My plans", room=DM_A)
     await world.situation("My plans", DM_A, (mine,))
-    reads = _reads(_Graph(scenario))
+    # The rooms list gives each of these rooms by another id than the one its rows were said in.
+    reads = _reads(_Graph(scenario), primary_room=lambda _platform, room: f"listed-{room}")
     seen = {who: {t.text: t.room for t in (await reads.list_threads(who, unit=UNIT)).payload.items}
             for who in (A, B)}
-    assert seen[A]["Open plans"] == "Friday crew" and seen[A]["My plans"] is None
-    assert seen[B]["Hidden plans"] == "Hidden room" and "Hidden plans" not in seen[A]
+    assert seen[A]["Open plans"] == NamedRoom(
+        room_handle(f"signal:listed-{ROOM}"), "Friday crew")
+    assert seen[A]["My plans"] is None
+    assert seen[B]["Hidden plans"] == NamedRoom(
+        room_handle(f"signal:listed-{OTHER_ROOM}"), "Hidden room")
+    assert "Hidden plans" not in seen[A]

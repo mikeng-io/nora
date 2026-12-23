@@ -1,5 +1,5 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
-import { Refused, SignedOut, Unavailable } from "./client";
+import { Late, Refused, SignedOut, Unavailable, Unserved } from "./client";
 
 /**
  * What Nora answered, for as long as the page shows it. Each person has one of their own, so what one
@@ -11,7 +11,7 @@ export const newCache = (ended?: () => void) => new QueryClient({
     queries: {
       staleTime: 15_000,
       // Nora saying that she cannot is an answer; only silence is asked again.
-      retry: (count, error) => !(error instanceof SignedOut) && !(error instanceof Refused) && !(error instanceof Unavailable && error.when) && count < 2,
+      retry: (count, error) => ![SignedOut, Refused, Unserved, Late].some((last) => error instanceof last) && !(error instanceof Unavailable && error.when) && count < 2,
     },
   },
 });

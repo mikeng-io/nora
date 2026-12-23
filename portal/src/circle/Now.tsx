@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Unserved } from "../api/client";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { t } from "../i18n";
@@ -24,7 +25,8 @@ export function NowMap({ map }: { map: boolean }) {
     const timer = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(timer);
   }, []);
-  if (!all && error && !map) return null;
+  // Nor does the menu complain on every page of what no route serves.
+  if (!all && error && (!map || error instanceof Unserved)) return null;
   if (!all) return <><h2 className="rl">{t("frame.now")}</h2>{error ? <ReadNotice error={error} what={t("read.whereabouts")} /> : <Waiting what={t("read.whereabouts")} />}</>;
   const tracks = week.tracks(0);
   const people = tracks.flatMap((tr) => {

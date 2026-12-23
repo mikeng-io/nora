@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Guess, Lesson, Look, MapEvent, MapPlace, NoraState,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Guess, Lesson, Look, MapEvent, MapPlace,
   Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -32,8 +32,8 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
-const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -143,7 +143,7 @@ export function sampleLines(cursor: string | null) {
 export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
-  if (had) return { line: own, at: had.said_at };
+  if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
@@ -318,11 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async nora(): Promise<Read<NoraState>> {
-    const evening = clockNow();
-    evening.setHours(18, 0, 0, 0);
-    return read({ state: "awake", doing: null, next_step: "Ask Theo about Wednesday's dinner", next_step_at: evening.toISOString() });
   },
   async doctrine(): Promise<Read<Doctrine>> {
     return read({

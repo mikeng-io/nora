@@ -117,7 +117,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     whole: { late: [["Nora's health"], PAST], nothing: ["Nora has recorded nothing about her parts yet."], unread: ["Nora's health"] },
     parts: { late: [PAST], nothing: [], unread: PAST },
   },
-  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: HERS.map(() => "There is nothing here yet."), unread: ["Nora's state", ...HERS] } },
+  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: HERS.map(() => "There is nothing here yet."), unread: HERS } },
   // The frame says only what helps on every page.
   { page: "who is where, beside a page", draw: () => <NowMap map />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
@@ -259,11 +259,15 @@ test("one press asks again for everything on the page that failed, and nothing i
   demo.answers.set("late");
   await act(async () => again()!.click());
   await vi.waitFor(() => act(async () => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
-  for (const [error, offered] of [[new Unavailable(), true], [new Unserved(), false], [new SignedOut(), false]] as const) {
+  for (const [error, offered] of [[new Unavailable(), true], [new SignedOut(), false]] as const) {
     await act(async () => root.unmount());
     await show(() => <ReadNotice error={error} what="This" />);
     expect([count(".note.bad"), !!again()]).toEqual([1, offered]);
   }
+  // What no route serves yet is no fault.
+  await act(async () => root.unmount());
+  await show(() => <ReadNotice error={new Unserved()} what="This" />);
+  expect([count(".note"), count("button"), box.textContent]).toEqual([0, 0, "This can't be shown here yet."]);
   // Without a way to Nora a press would only take the note away.
   await act(async () => root.unmount());
   await show(() => <ReadNotice error={new Unavailable()} what="This" />);
@@ -279,7 +283,7 @@ test("what no route serves is not asked for again by a press meant for something
     const never = useQuery({ queryKey: ["never"], queryFn: () => { asked.never++; throw new Unserved("w"); } }), once = useQuery({ queryKey: ["once"], queryFn: () => { asked.once++; throw new Unavailable("w"); } });
     return <><ReadNotice error={never.error} what="This" /><ReadNotice error={once.error} what="That" /></>;
   });
-  await vi.waitFor(() => act(async () => expect([count(".note.bad"), count(".note.bad button")]).toEqual([2, 1])));
+  await vi.waitFor(() => act(async () => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
   await act(async () => again()!.click());
   await vi.waitFor(() => act(async () => expect(asked).toEqual({ never: 1, once: 2 })));
 });

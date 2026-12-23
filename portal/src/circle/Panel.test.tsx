@@ -31,7 +31,7 @@ const button = (name: string) => [...box.querySelectorAll<HTMLButtonElement>(":i
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const type = (field: string, text: string) => act(async () => { const el = box.querySelector<HTMLInputElement>(field)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text); el.dispatchEvent(new Event("input", { bubbles: true })); });
 const settled = () => vi.waitFor(() => act(async () => expect(client.isFetching()).toBe(0)), 5_000);
-type Positions = { payload: { complete: boolean; items: { person_id: string; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null }[] } };
+type Positions = { payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null }[] } };
 /** What was read of where people are, changed as if Nora had answered so. */
 const positions = (to: (read: Positions["payload"]) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload); return now; }));
 /** The proposed reads, with one of them failing or changed. */
@@ -68,18 +68,18 @@ test("with only what Nora serves today, the page shows people, Nora and the room
   expect(words()).toMatch(/Theo(Seen|Driving)/);
   expect(words()).toContain("RaviNot sharing where they are");
   expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
-  expect(words().match(/not on the map yet/g)).toEqual(["not on the map yet"]);
-  expect(words()).toContain("Past days, places, and plans are not on the map yet.");
+  expect(words().match(/can't be shown here yet/g)).toEqual(["can't be shown here yet"]);
+  expect(words()).toContain("Past days, places, and plans can't be shown here yet.");
   expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 0, 0, 0]);
   expect([button("Add"), button("Play this day")]).toEqual([undefined, undefined]);
   // A link of hers may still name a moment long gone.
   await act(async () => page.moment.seek(Date.now() - 40 * 86_400_000));
-  expect([words().match(/not on the map yet/g)?.length, words().includes("Theo"), !!button("Back to now")]).toEqual([1, false, true]);
+  expect([words().match(/can't be shown here yet/g)?.length, words().includes("Theo"), !!button("Back to now")]).toEqual([1, false, true]);
   // Or one earlier today, of which it holds no more.
   for (const who of [null, people.theo.id]) {
     await act(async () => page.moment.seek(page.moment.startOf(0) + 1));
     await quiet(page, { who, live: false });
-    expect([words().match(/not on the map yet/g)?.length, /right now|worked out|Not seen/.test(words()), words().includes("Theo")]).toEqual([1, false, !!who]);
+    expect([words().match(/can't be shown here yet/g)?.length, /right now|worked out|Not seen/.test(words()), words().includes("Theo")]).toEqual([1, false, !!who]);
   }
 });
 
@@ -94,7 +94,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   expect(menu()).toContain("RaviNot sharing where they are");
   expect([menu().includes("can't be read"), box.querySelectorAll("nav .note").length]).toEqual([false, 0]);
   // A position says how old it is, here as on the map.
-  await positions((read) => { const { position } = read.items.find((p) => p.person_id === people.theo.id)!; position!.driving = true; position!.taken_at = new Date(Date.now() - 40.5 * 60_000).toISOString(); });
+  await positions((read) => { const { position } = read.items.find((p) => p.person.id === people.theo.id)!; position!.driving = true; position!.taken_at = new Date(Date.now() - 40.5 * 60_000).toISOString(); });
   await vi.waitFor(() => act(async () => expect(menu()).toContain("Theo40 min agoDriving")), 3_000);
 });
 
@@ -231,9 +231,9 @@ test("that nobody was at a place is said only when the day of everyone who share
   await act(async () => page.moment.showDay(-1));
   await says("Nobody was here at 12:00");
   // Someone of whom it cannot be told whether they share might have been.
-  await positions((read) => { read.items.find((p) => p.person_id === people.ravi.id)!.sharing = "unavailable"; });
+  await positions((read) => { read.items.find((p) => p.person.id === people.ravi.id)!.sharing = "unavailable"; });
   await says("Can't tell who was here at 12:00");
-  await positions((read) => { read.items.find((p) => p.person_id === people.ravi.id)!.sharing = "not_sharing"; });
+  await positions((read) => { read.items.find((p) => p.person.id === people.ravi.id)!.sharing = "not_sharing"; });
   await says("Nobody was here at 12:00");
   // And someone who shares, of whom the day has nothing at all.
   for (const what of ["stays", "trips"]) await act(async () => void client.setQueryData(["map", what, page.moment.dateOf(-1)], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== people.theo.id) } })));
@@ -245,7 +245,7 @@ test("who has just come to a place is told, and not that no visit was seen", asy
   await show(page, { place: "place-coffee" });
   await says("No visit was seen in the last few days.");
   const [longitude, latitude] = samplePlace("coffee").at;
-  await positions((read) => { Object.assign(read.items.find((p) => p.person_id === people.you.id)!.position!, { coordinate: { latitude, longitude }, driving: false }); });
+  await positions((read) => { Object.assign(read.items.find((p) => p.person.id === people.you.id)!.position!, { coordinate: { latitude, longitude }, driving: false }); });
   await says("Here now: you");
   expect(words()).not.toContain("No visit was seen");
 });
