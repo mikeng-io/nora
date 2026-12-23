@@ -534,11 +534,8 @@ async def _compose_dependencies(
     _models_source = source(client=client, route_model=route_model, tier=tier)
     models = _models_source.models
     _browse_wiring = _computer_wire.browse(
-        browser_manager=browser_manager,
-        cfg=cfg,
-        computer=computer,
-        model_client_for=model_client_for,
-        route_model=route_model,
+        browser_manager=browser_manager, cfg=cfg, computer=computer,
+        model_client_for=model_client_for, route_model=route_model,
     )
     browser = _browse_wiring.browser
     lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
