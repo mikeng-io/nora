@@ -88,9 +88,9 @@ analyser, which can silence a locked phone; and so a remote, which has no sound,
 It lies still for [reduced motion](../appearance/motion.md#reduced-motion-and-fallbacks).
 
 **Every song is a piece of cloth**, woven from its name as on a loom, with the music service's picture
-laid over it, because people know a song by sight; so it looks the same wherever it is shown. While it
-is only found its cloth is ink; on the list it takes the person-hue of whoever added it, beside their
-name, and petal where Nora picked it. What comes next hangs on one thread, and what was played lies
+laid over it, because people know a song by sight; so it looks the same wherever it is shown. The face
+of whoever added it lies on its corner. Where there is no picture the cloth is seen: ink while the song
+is only found, then in the person-hue of whoever added it, and petal where Nora picked it. What comes next hangs on one thread, and what was played lies
 on shelves, newest first and all of it in sight. How far a song has come is shown on a thread as
 thick as the song is loud.
 
