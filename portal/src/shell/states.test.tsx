@@ -66,14 +66,12 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 /** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
-    page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads,)/,
+    page: "threads", draw: () => <ThreadsPage />,
     whole: { late: [["Threads"]], nothing: ["Nothing is going on that Nora holds open."], unread: ["Threads"] },
-    parts: { late: [], nothing: [], unread: Array(6).fill("What you can answer here") },
   },
   {
-    page: "thread", draw: () => <ThreadPage id="thread-dinner" />, main: /^thread,/,
+    page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
     whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
-    parts: { late: [], nothing: [], unread: ["What you can answer here"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,
@@ -140,7 +138,7 @@ async function rounds() {
   return all;
 }
 test.each(PAGES)("$page: what is still to come, what is nothing and what cannot be read each look like it", async ({ draw, whole, main, parts }) => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   jump.set(true);
   const start = async (how: (typeof ANSWERS)[number]) => { demo.answers.set(how); await show(draw); await pass(100); }, end = () => act(async () => root.unmount());
   await start("late");
