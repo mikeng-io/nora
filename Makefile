@@ -33,7 +33,7 @@ hooks:
 # complete acceptance is manual; make gate/full-gate remain explicit commands) ---
 
 test-all:
-	uv run python -m scripts.pytest_gate --workers 0
+	NORA_TEST_LARGE_RUN=1 uv run python -m scripts.pytest_gate --workers 0
 
 lint:
 	uv run ruff check nora/ evals/ tests/

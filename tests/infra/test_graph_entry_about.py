@@ -11,12 +11,10 @@ Module-scoped database per `test_event_citations.py`'s pattern."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -35,7 +33,6 @@ from nora.infra.sql import memory_index
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_projection import ProjectionContext
 from nora.infra.sql.memory_graph import SqlMemoryGraph
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.schema import (
     LEGACY_RELATION,
@@ -61,27 +58,8 @@ SCOPE = ProjectionContext(
 
 
 @pytest.fixture(scope="module")
-def _db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_graph_about_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture

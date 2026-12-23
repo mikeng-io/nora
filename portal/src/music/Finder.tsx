@@ -1,8 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowUpToLine, Check, Plus, Search, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
+import { composing } from "../shell/keys";
 import { ReadNotice } from "../threads/ReadNotice";
 import { music, type Song } from "./data";
 import { carry } from "./motion";
@@ -12,8 +13,8 @@ export const SEARCH = "music-search";
 export const NEXT = "music-next";
 export type AddSong = (song: string, first?: boolean) => Promise<boolean>;
 
-/** A key that belongs to the characters being composed, as Chinese is, and not to the page. Safari says so only by its number. */
-const composing = (e: { isComposing: boolean; keyCode: number }) => e.isComposing || e.keyCode === 229;
+/** A character of Chinese, Japanese or Korean, where one is a word and may be a whole title. */
+const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /** The words somebody typed, stronger where they stand in a title. */
 function Found({ text, words }: { text: string; words: string }) {
@@ -23,16 +24,21 @@ function Found({ text, words }: { text: string; words: string }) {
 }
 
 /** Finds songs and lists them over the page, so what plays and what comes next stay where they are. `busy` is while a song plays: only then does it matter which comes first after it. */
-export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: boolean }) {
+export function Finder({ unit, add, busy, failure }: { unit: string; add: AddSong; busy: boolean; failure?: ReactNode }) {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [open, setOpen] = useState(false);
+  // While characters are composed, the letters that make them are not yet what is looked for.
+  const [composed, setComposed] = useState(false);
+  // What was asked for with Enter, which may be one letter.
+  const [entered, setEntered] = useState("");
   const [added, setAdded] = useState<string[]>([]);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null), inRows = useRef(false);
   useEffect(() => {
+    if (composed) return;
     const timer = setTimeout(() => setAsked(text.trim()), 450);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, composed]);
   useEffect(() => {
     const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) { inRows.current = false; setOpen(false); } };
     const slash = (e: globalThis.KeyboardEvent) => {
@@ -45,11 +51,14 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", slash); };
   }, []);
 
-  const wanted = asked.length > 1 && text.trim().length > 1;
+  const enough = (words: string) => words.length > 1 || (!!words && (words === entered || WORD.test(words)));
+  const wanted = enough(asked) && enough(text.trim());
   const found = useQuery({ ...music.found(unit, asked), enabled: wanted, placeholderData: keepPreviousData });
   const songs = found.data?.payload?.items;
   const looking = wanted && (found.isFetching || text.trim() !== asked) && !found.error;
   const shown = open && wanted;
+  // What was added is ticked for as long as the list of what was found is open.
+  useEffect(() => { if (!shown) setAdded([]); }, [shown]);
 
   // Heard wherever the focus is, because Safari gives a pressed button none; and before the conversation, so one press closes one thing.
   useEffect(() => {
@@ -69,7 +78,14 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
   useLayoutEffect(() => { if (inRows.current && !box.current?.contains(document.activeElement)) field.current?.focus({ preventScroll: true }); }, [songs]);
   const keys = (e: KeyboardEvent) => {
     if (composing(e.nativeEvent)) return;
-    if (e.key === "Enter" && e.target === field.current) { setAsked(text.trim()); setOpen(true); }
+    if (e.key === "Enter" && e.target === field.current) {
+      const words = text.trim();
+      setAsked(words);
+      setEntered(words);
+      setOpen(true);
+      // The same words again, after an answer with nothing in it, are asked again.
+      if (words === asked && songs?.length === 0) void found.refetch();
+    }
     if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!shown) setOpen(true);
     const all = [...(box.current?.querySelectorAll<HTMLElement>(".take") ?? [])], i = all.indexOf(document.activeElement as HTMLElement);
@@ -84,7 +100,7 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
       <div className={looking ? "finder looking" : "finder"}>
         <Search className="i" aria-hidden="true" />
         <label className="sr" htmlFor={SEARCH}>{t("music.add")}</label>
-        <input ref={field} id={SEARCH} type="search" enterKeyHint="search" autoComplete="off" placeholder={t("music.search")} value={text} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setAdded([]); setOpen(true); }} />
+        <input ref={field} id={SEARCH} type="search" enterKeyHint="search" autoComplete="off" placeholder={t("music.search")} value={text} onClick={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setAdded([]); setOpen(true); }} onCompositionStart={() => setComposed(true)} onCompositionEnd={() => setComposed(false)} />
         {text ? <button className="ib" onClick={() => { setText(""); setAsked(""); field.current?.focus(); }} aria-label={t("music.clear")}><X className="i" aria-hidden="true" /></button> : <kbd>/</kbd>}
         {/* Her thread runs through the edge of the field while she looks. */}
         <svg viewBox="0 0 480 8" preserveAspectRatio="none" aria-hidden="true"><path d={`M0 4${"q10 -5 20 0t20 0".repeat(12)}`} /></svg>
@@ -93,7 +109,8 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
       {shown && (
         <Glaze className="found">
           <ReadNotice error={found.error} what={t("read.songs")} />
-          {!songs && looking && <p className="soft">{t("music.looking")}</p>}
+          {failure}
+          {!songs?.length && looking && <p className="soft">{t("music.looking")}</p>}
           {songs?.length === 0 && !looking && <p className="soft">{t("music.noneFound")}</p>}
           <ul className={looking ? "stale" : undefined}>
             {songs?.map((s, i) => <Row key={s.id} song={s} at={i} words={asked} busy={busy} done={added.includes(s.id)} mark={(on) => setAdded((all) => (on ? [...all, s.id] : all.filter((x) => x !== s.id)))} add={add} />)}
@@ -117,7 +134,7 @@ function Row({ song, at, words, busy, done, mark, add }: { song: Song; at: numbe
   return (
     <li ref={row} className={done ? "song done" : "song"} style={{ "--i": Math.min(at, 10) } as React.CSSProperties}>
       <Cover song={song} free />
-      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.by)}</span></div>
+      <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.artist)}</span></div>
       {busy && <button className="ib" aria-disabled={done} onClick={() => void take(true)} aria-label={t("music.sooner", { title: song.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
       <button className="ib take" aria-disabled={done} onClick={() => void take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: song.title })} title={t(done ? "music.added" : "music.addShort")}>
         {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}

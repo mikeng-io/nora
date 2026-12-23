@@ -1,16 +1,12 @@
-import type { MapDay } from "../api/proposed";
 import { store } from "../shell/store";
-import { knownTogether } from "./data";
+import { knownTogether, NEAR, type Day } from "./data";
 import { metres, type Live } from "./movement";
-
-/** Further apart than this, people recorded as together are drawn on their own. */
-const NEAR = 150;
 
 /**
  * Those who are together at the moment shown: recorded so, and drawn in one place. Being near each other is
  * not enough, and nobody whose signal is lost is said to be with the others still.
  */
-export function bunchesAt(day: MapDay | undefined, where: ReadonlyMap<string, Live | null>, lost: (id: string) => boolean = () => false): string[][] {
+export function bunchesAt(day: Pick<Day, "together">, where: ReadonlyMap<string, Live | null>, lost: (id: string) => boolean = () => false): string[][] {
   const free = new Set([...where.keys()].filter((id) => !lost(id)));
   return knownTogether(day).flatMap((g) => {
     const here = g.people.flatMap(({ id }) => {

@@ -344,7 +344,7 @@ plumbing cannot be read for the turns that matter.
 | **metrics** | each service's `/metrics` (`:9100` for Nora) | how many, how often, with what outcome | *aggregate*, over the deployment |
 | **traces** | the OTLP backend ([above](#accepted-direction-self-hosted-signoz)) | what happened in THIS turn, in what order, at what cost | *one instance*, re-derivable |
 | **logs** | stdout, JSON lines (`docker logs nora`) | what a specific line of code saw | *forensic*, after the fact |
-| **errors** | Sentry | which stack trace, how often, and is it new | *grouped*, per exception |
+| **errors** | Sentry, for [pages of the web app](#a-broken-page-of-the-web-app) too | which stack trace, how often, and is it new | *grouped*, per exception |
 
 **The rule that keeps them apart:** a trace is worth keeping when the work under
 it *can contain a model call*. Everything else Nora does — sequencing ingest
@@ -793,6 +793,19 @@ to the SAME `TracerProvider` at every entry point, and the event then carries
 the span's own trace/span id. Proven in-memory in
 `tests/unit/test_sentry_otel_correlation.py`; tracing stays with
 `nora.obs.tracing` and lands in the OTLP backend.
+
+An event has no exception text and no value: a log line's arguments show as `…`, except the
+name of a kind of error, and a library's line shows only its logger. To read what was
+said, look up the event's trace id in the logs. An error outside a span carries
+an id that matches no line: use its time.
+
+### A broken page of the web app
+
+The [portal](../design/web/README.md#when-a-page-breaks) tells Nora that a page broke, and she passes it on to the
+same Sentry if that is [switched on](configuration.md#the-public-api-door). Sentry meets Nora and never the browser, so a caller's address, headers
+and location are not in it. A place in a report is a line and column of a built file. The portal's build writes a
+source map beside each file, but no release hands them to Sentry yet; until one does, a place is read by hand
+with the map of the same build.
 
 ## Known gaps
 

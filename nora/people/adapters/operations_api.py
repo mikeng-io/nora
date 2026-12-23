@@ -132,6 +132,9 @@ def management_operations_route(
         body = request.payload
         if isinstance(body, EndSessionOperation):
             answer = await ops.end(request.caller, operation_id=body.id, session_id=body.subject)
+            answer = replace(answer, ended_own_session=(
+                answer.outcome is OperationOutcome.COMPLETE
+                and body.subject == request.caller.session_id))
         elif isinstance(body, (TurnOffRecognitionOperation, TurnOnRecognitionOperation)):
             if recognition is None:
                 answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())

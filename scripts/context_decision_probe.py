@@ -1,9 +1,15 @@
-import json,time,pathlib,sys,statistics,os,tempfile
+import json
+import pathlib
+import sys
+import tempfile
+import time
+
 ns={};exec(open('/tmp/nora-context-probe.py').read().split("run('rocm-0.8b'")[0],ns)
 CASES=ns['CASES']; QUESTIONS=ns['QUESTIONS'];DEFS=ns['DEFS']
 # A fresh 0700 directory: a fixed /tmp path would let another local account plant a link.
 OUT=pathlib.Path(tempfile.mkdtemp(prefix='nora-local-models-'));print('RESULTS',OUT,flush=True)
 import torch
+
 torch.set_num_threads(4);torch.set_num_interop_threads(2)
 kind=sys.argv[1];t=time.perf_counter()
 if kind=='laya':

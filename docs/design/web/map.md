@@ -22,26 +22,45 @@ people in it keep. It is drawn by code from the
 [map read](../location/README.md#the-map-read) and [threads](threads.md), and holds
 nothing of its own.
 
+**Each layer is read by itself.** One that is late, that fails or that Nora does not serve
+leaves the others standing, and the ground needs none of them. A layer that is not served
+is not drawn, and neither is what would only act on it; one quiet line names what is missing.
+
 ## What it shows
 
 | layer | read from | drawn as |
 |---|---|---|
-| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position |
+| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
-| **together** | computed co-locations and outings | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
+| **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads with a place and a time | a flag at the place, which opens who made it, when, and what each person answered; a place not settled yet has a flag at each candidate |
 | **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
+**It opens near.** It opens on the area the installation chose, framed on the people in it
+from near enough to see streets and buildings, inside what the page leaves free. Whoever is
+too far off for that stands at the edge until everyone is asked for.
+
 **One time for everything.** The map shows one moment. Moving it through a past day
 moves every person at once, and the list says the same in words; a past day can also
-be played. Choosing a day ahead shows only what is planned. The light on the city
+be played. A day runs from midnight to midnight, and any day can be opened back to the first
+whose positions are all still kept; only the one opened is read. Choosing a day ahead shows only what is planned. The light on the city
 follows the same moment.
+
+**What was not observed stays empty.** Before the first record of a day, and between two
+that nothing joins, nobody stands anywhere, and the list says that they were not seen. On a
+trip a picture goes from one received position to the next; over a longer quiet than is usual
+on the way it stands at the last one, and that stretch of the route is not drawn. Where
+somebody is now and since when is told with their position, because the record of a day runs
+behind it: the stay that the position is in goes on up to it, and any other has ended where the
+record ends it. Of one that could not be told the page says only when they were last seen
+there. Wherever the portal says where somebody is, it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
-Everyone's routes are never drawn together.
+Everyone's routes are never drawn together: that is a rule of the page, which is given
+the lines of the whole day.
 
 **The ground is drawn in one of two ways**, chosen on the device: from straight above,
 or standing up with its buildings and hills. What lies on it is the same in both. Around
@@ -63,15 +82,16 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   It is checked on every read, immediately before a position is released, and again for
   an open map whenever access, the roster or sharing changes.
 - A past day is read through the audience [recorded for that time](../presence/README.md#using-presence)
-  as well as the one now. Where no audience was recorded, the day is unavailable.
+  as well as the one now, in a room that admits both people at both times. Where no audience
+  was recorded, the day is unavailable.
 - Someone not sharing is listed as not sharing, without a last position. Someone
   who stops sharing leaves the open map at once, with their route: losing access is
   [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the
-  [map read](../location/README.md#the-map-read): the current position and the line of a
-  trip. The portal keeps it only while the page is open. Nora's words and her context
+  [map read](../location/README.md#the-map-read): the current position, the point
+  of a stay and the line of a trip. The portal keeps it only while the page is open. Nora's words and her context
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
@@ -86,12 +106,15 @@ The map is where some things are easiest to say. It adds no way of recording the
 - **An invitation is an [offer](cards.md#offers)** with fixed options: going, maybe,
   can't. The answer is a pick, shown at once wherever the event is.
 - **Adding an event is asking Nora.** The person moves the city under a pin, says what
-  and when and whom to ask, and that goes to her as their message. She holds it as an
-  intention and puts the invitation to the people named, so the event is a thread like
-  any other and she follows it up.
+  and when and whom to ask, and that goes to her as their message. She reads words and no
+  pin, so a spot without a known place is told by what the person calls it and how far it is
+  from a place she knows: a public one, or one that the circle of the room asked in keeps. Her answer comes in the conversation, and the page promises nothing
+  beyond it. She holds the event as an intention and puts the invitation to the people named,
+  so it is a thread like any other and she follows it up.
 - **Saving a place is the person's own act.** Code records it as a
   [saved place](../location/README.md#place-resolution) with its name, its circle and who
-  saved it. The person sees who will see it before they save it.
+  saved it. The person sees who will see it before they save it. Whoever saved it may rename
+  it, or remove it for everyone; one that no person saved is told by the room that keeps it.
 
 ## Live movement
 
@@ -100,13 +123,20 @@ When someone is moving, the map moves with them.
 - **Each new position is announced and then read**, over the portal's
   [live connection](README.md#how-a-request-reaches-nora). The announcement names no
   person and no place.
-- **The picture travels between received positions.** It runs one position behind the
-  newest, so it glides through where the person was and never has to guess or jump back.
+- **The picture travels between received positions.** It goes from one to the next as fast
+  as the person did, about one usual wait behind the newest, so that the next is there
+  before it comes to the last. The usual wait is learned from what arrives, and it is one
+  for everyone: people who travel together are shown at the same moment. It is never more
+  than a minute and a half behind; a longer wait is played in that time.
+- **It moves gently.** It catches up or falls back by a slightly different pace and not by
+  a jump, eases to a stand and sets off softly, and cuts a corner by a few metres.
 - **It stops where knowledge stops.** With no new position the picture rests at the last
-  one, loses its pulse, and says how old it is. It is never driven on along the road; a
+  one, loses its pulse, and says how old it is. That age is always the newest position's,
+  not that of the moment drawn. It is never driven on along the road; a
   [train](#trains) is the one exception, and goes no further than the next station.
-- **After a gap it goes to the new position**, and the stretch nobody observed is left
-  undrawn.
+- **After a gap it goes to the new position at once**, and the stretch nobody observed is
+  left undrawn. So it does when the page is opened or looked at again, over a distance that
+  nobody can have travelled, and wherever movement is turned off.
 - **Only an open map asks for this.** With the page hidden the connection closes.
   Watching does not make the [collector](../presence/README.md#the-spatial-collector)
   read more often: its cadence follows movement, not viewers.
@@ -144,8 +174,11 @@ on no day at all.
 
 If positions cannot be read, or stop coming for whatever reason, the people leave the map,
 each row says it cannot be checked, and past days and plans stay as far as they can be
-read. That nobody is at a place is said only when everyone who shares can be placed. An
-unreadable map is never an empty one.
+read. That nobody is at a place is said only when everyone who shares can be placed at the
+moment shown. An
+unreadable map is never an empty one, and a day read only in part says so. A link to somebody
+or something that is not on the viewer's map says that, alike for what is gone and for what
+they may not see.
 
 Everything on the map is also in the list beside it, so nothing needs the map, a
 pointer or colour to be understood. With reduced motion a person moves in one step.

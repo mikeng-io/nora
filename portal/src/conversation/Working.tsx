@@ -1,11 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { reduced } from "../thread/pace";
-import type { Step } from "./progress";
+import type { Doing, Step } from "./progress";
 
 const [WIDE, HIGH, STRANDS] = [232, 40, 6];
 
-/** Where a strand is at one point of its way: it runs as she reads, swells where she is looking, and loops as she writes. */
+/** Where a strand is at one point of its way: it runs as she reads, swells where she is looking, loops as she writes, and opens out as she says it in a room. */
 function lie(step: Step, u: number, i: number, s: number): [number, number] {
   const held = Math.sin(Math.PI * u) ** 0.7, turn = (i / STRANDS) * 6.283;
   const x = 6 + u * (WIDE - 12), mid = HIGH / 2;
@@ -16,12 +16,29 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
   }
   if (step === "taken") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
   if (step === "working") return [x, mid + held * 12 * Math.sin(u * 9 - s * 4.4 + turn) * Math.cos(turn * 0.5 + s * 0.9)];
+  if (step === "drafting") return [x, mid + 16 * u ** 1.4 * ((i / (STRANDS - 1)) * 2 - 1) * (0.8 + 0.2 * Math.sin(u * 14 - s * 6))];
   const loop = u * 6.283 * 8;
   return [x + 9 * Math.sin(loop), mid + held * (6 + 7 * Math.abs(Math.sin(u * 9.1))) * Math.cos(loop)];
 }
 
+/** How long a step stands at the least, so that it can be read. */
+const LEAST = 700;
+/** Of the steps that come and go sooner, only the last is shown. A word is never held over to another message. */
+function useSteady({ step, of }: Doing): Step {
+  const now = () => ({ step, of, at: performance.now() });
+  const [shown, show] = useState(now);
+  if (shown.of !== of) show(now);
+  useEffect(() => {
+    if (step === shown.step) return;
+    const timer = setTimeout(() => show(now), Math.max(0, shown.at + LEAST - performance.now()));
+    return () => clearTimeout(timer);
+  }, [step, of, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown.step;
+}
+
 /** What she is doing about what was said, before her words are there: her thread at work, and the step in words. */
-export function Working({ step }: { step: Step }) {
+export function Working(told: Doing) {
+  const step = useSteady(told);
   const canvas = useRef<HTMLCanvasElement>(null);
   const doing = useRef(step);
   const show = useRef(() => {});
@@ -38,7 +55,7 @@ export function Working({ step }: { step: Step }) {
       const s = ms / 1000;
       if (doing.current !== now) { from = now; now = doing.current; since = ms; }
       const over = reduced() ? 1 : Math.min(1, (ms - since) / 420), ease = over * over * (3 - 2 * over);
-      const writes = now === "drafting" || now === "writing";
+      const writes = now === "writing";
       // Her pen goes along the line and begins another.
       const pens = writes ? (reduced() ? 1 : ((ms - since) / 1500) % 1.25) : 1;
       pen.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -60,7 +77,7 @@ export function Working({ step }: { step: Step }) {
         pen.lineWidth = strands === 1 ? 2 : 1.2;
         pen.stroke();
       }
-      const head = writes ? Math.min(1, pens) : now === "reading" ? (s * 0.55) % 1 : 0.5 + 0.4 * Math.sin(s * 1.7);
+      const head = writes ? Math.min(1, pens) : now === "reading" ? (s * 0.55) % 1 : now === "drafting" ? (s * 0.7) % 1 : 0.5 + 0.4 * Math.sin(s * 1.7);
       const [x, y] = at(head, 0);
       pen.globalAlpha = 1;
       pen.beginPath();
@@ -74,11 +91,13 @@ export function Working({ step }: { step: Step }) {
     return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", go); };
   }, []);
   useEffect(() => show.current(), [step]);
-  const words = t(`talk.step.${step}`);
+  const words = t(`talk.step.${step}`), general = step === "taken" ? step : "working";
   return (
-    <div className="m hers working swap" role="status">
+    <div className="m hers working swap">
       <div className="bub">
-        <span className="sr">{words}</span>
+        {/* That she is on it is read out; each step is there for whoever comes upon it. */}
+        <span className="sr" role="status">{t(`talk.step.${general}`)}</span>
+        {step !== general && <span className="sr">{words}</span>}
         <canvas ref={canvas} aria-hidden="true" />
         <span key={step} className="stepword" aria-hidden="true">{[...words].map((c, i) => <span key={i} style={{ "--n": i } as React.CSSProperties}>{c}</span>)}</span>
       </div>

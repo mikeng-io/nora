@@ -56,7 +56,7 @@ from nora.people.app.management_subjects import (
     list_subjects,
 )
 from nora.people.domain.statement_record import StatementRecord
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef
 
 log = logging.getLogger("nora.people.management_reach")
 
@@ -121,15 +121,6 @@ class ResourceItem(BaseModel):
         return _without_none(handler(self), "parent")
 
 
-class SubjectItem(BaseModel):
-    id: str
-    name: str | None = None
-
-    @model_serializer(mode="wrap")
-    def _omit_missing(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        return _without_none(handler(self))
-
-
 class SourceItem(BaseModel):
     """`member_list` names its resource only when that is within the caller's reach."""
 
@@ -145,7 +136,7 @@ class StatementItem(BaseModel):
     """One statement standing on the asked resource, never a verdict; `in_force` is false
     while its publishing waits or its resource is retired."""
 
-    subject: SubjectItem | Literal["anyone"]
+    subject: PersonRef | Literal["anyone"]
     action: _ActionName
     effect: _EffectName
     sources: list[SourceItem]
@@ -169,7 +160,7 @@ class HoldingsItem(BaseModel):
     Pages count holders. A cursor whose last holder no longer holds anything this same
     question finds is refused (400), as any invalid cursor is: start again from the first page."""
 
-    subject: SubjectItem | Literal["anyone"]
+    subject: PersonRef | Literal["anyone"]
     statements: list[PlacedStatementItem]
 
 
@@ -190,10 +181,10 @@ class SubjectsQuery(BaseModel):
 
 
 class SubjectsSearch(SubjectsQuery):
-    """The same filters and `q`, a part of a display name: case ignored, each character meant
-    as itself."""
+    """The same filters and `words`, a part of a name: case ignored, each character meant as
+    itself."""
 
-    q: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
+    words: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
 
 
 def _now_utc() -> datetime:
@@ -275,7 +266,7 @@ def _subjects_filter(params: SubjectsQuery) -> tuple[SubjectsFilter, str]:
         person = ANYONE
     elif params.person is not None:
         person = Identity(params.person)
-    text = params.q if isinstance(params, SubjectsSearch) else None
+    text = params.words if isinstance(params, SubjectsSearch) else None
     actions = frozenset(Action(name) for name in params.action)
     canonical = json.dumps(
         [params.within, sorted(a.value for a in actions), params.person, text],
@@ -451,4 +442,6 @@ def subjects_route(
         item_type=HoldingsItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=SubjectsQuery, paged=True,
         query_body_type=SubjectsSearch, query_handler=_list,
+        description="Who holds what within a resource the caller manages, `anyone` first and "
+        "then in the order of `people`: by name with case ignored, the nameless last, then by id.",
     )

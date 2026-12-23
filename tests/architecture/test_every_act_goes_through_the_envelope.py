@@ -184,6 +184,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'sqlite3',
  'ssl',
  'stat',
+ 'statistics',
  'strands',
  'structlog',
  'subprocess',
@@ -235,6 +236,12 @@ ORY_OWN_RECORDS = {
         "KratosPublicClient.complete_recovery_code request": 1,
         "KratosPublicClient.logout request": 1,
     },
+    "infra/ory/kratos_providers.py": {
+        "KratosProviderClient._public request": 1, "KratosProviderClient.accounts_of request": 1,
+        "KratosProviderClient.all_accounts request": 1,
+        "KratosProviderClient.replace_accounts request": 1,
+        "KratosProviderClient.remove_stranger request": 2,
+    },
 }
 
 # This inventory includes transport reads, custody and other non-act uses.
@@ -257,6 +264,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
  'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
+ 'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
  'app/social_poller.py': {'SocialPoller._keep self._blobs.put': 1},
  'app/summons.py': {'SummonsOccasion._answer self._client.post card.shortcode': 1,
@@ -341,6 +349,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/graph_revocations.py': {'install_revocations_in sa.delete GRAPH_RESTORE_REVOCATION': 1,
                                    'install_revocations_in sa.delete GRAPH_SEARCH': 2},
  'infra/sql/history.py': {'append_only_as_of conn.stream': 1, 'as_of conn.stream': 1},
+ 'subject/window_presence.py': {'_arrival_seen conn.stream': 1},
  'infra/sql/memory_index.py': {'_delete sa.delete MEMORY_NODE': 1,
                                '_delete_edges sa.delete MEMORY_EDGE': 1,
                                '_drop_episodes sa.delete MEMORY_NODE': 1,

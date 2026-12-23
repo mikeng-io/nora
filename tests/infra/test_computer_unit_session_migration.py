@@ -11,7 +11,6 @@ from nora.domain.computer import computer_scope, computer_unit_scope
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import COMPUTER_SESSIONS as T
 from nora.policy import Conversation, Policy
 from scripts.migrate_computer_unit_scope import bind_sessions, mapping_for, session_plan
@@ -61,7 +60,6 @@ def test_mapping_uses_all_policy_ids_and_unit_names_never_room_membership(policy
 async def test_multiple_open_legacy_sessions_keep_state_and_audit_then_reuse_one_unit(
     clean_pg_url, policy
 ):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store, events = SqlComputerSessionStore(engine), SqlComputerEventStore(engine)
     now = datetime(2026, 10, 21, tzinfo=UTC)

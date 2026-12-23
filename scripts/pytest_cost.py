@@ -18,6 +18,7 @@ import pytest
 RUN_ID_ENV = "_NORA_PYTEST_COST_RUN_ID"
 _RUN_ID = pytest.StashKey[str]()
 _COST = pytest.StashKey[dict[str, Any]]()
+_WATCHED = pytest.StashKey[set[str]]()
 _FIXTURES = frozenset({
     "_pg_container", "pg_template", "pg_module_url", "pg_url", "clean_pg_url",
     "record_pg_url", "empty_pg_url",
@@ -28,7 +29,6 @@ def cost(config: pytest.Config) -> dict[str, Any]:
     value = config.stash.get(_COST, None)
     if value is None:
         value = {"fixture_setups": {}, "servers": [], "selected_nodes": [], "outcomes": {},
-                 "ordinary_resets": 0, "truncated_tables": 0,
                  "started_at": datetime.now(UTC).isoformat()}
         config.stash[_COST] = value
     return value
@@ -55,17 +55,25 @@ def pytest_fixture_setup(fixturedef, request):
     if name != "_pg_container":
         return
     pg = outcome.get_result()
+    container_id = pg.get_wrapped_container().id
+    watched = request.config.stash.setdefault(_WATCHED, set())
+    if container_id in watched:
+        return  # The fixture is per module; the server outlives it.
+    watched.add(container_id)
 
     def capture() -> None:
         import psycopg
 
-        row: dict[str, Any] = {"container_id": pg.get_wrapped_container().id,
-                               "status": "unavailable"}
+        # A shared server's counters cover every run since it started, not this run.
+        row: dict[str, Any] = {"container_id": container_id, "status": "unavailable",
+                               "shared": getattr(pg, "shared", False),
+                               "started": getattr(pg, "started", True)}
         try:
             with psycopg.connect(
                 host=pg.get_container_host_ip(), port=int(pg.get_exposed_port(5432)),
                 user=pg.username, password=pg.password, dbname=pg.dbname,
-                connect_timeout=2, options="-c statement_timeout=2000",
+                connect_timeout=2, application_name="nora-test-cost",
+                options="-c statement_timeout=2000",
             ) as conn:
                 wal, checkpoints = conn.execute(
                     "SELECT (SELECT wal_bytes FROM pg_stat_wal), "
@@ -83,8 +91,8 @@ def pytest_fixture_setup(fixturedef, request):
             row["error"] = type(exc).__name__
         cost(request.config)["servers"].append(row)
 
-    # Registered after generator teardown: observe the server BEFORE it stops.
-    request.addfinalizer(capture)
+    # On the session and after the servers' own teardown was: observe one BEFORE it stops.
+    request.session.addfinalizer(capture)
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
@@ -113,8 +121,6 @@ def pytest_testnodedown(node, error) -> None:
     for name, count in remote["fixture_setups"].items():
         local["fixture_setups"][name] = local["fixture_setups"].get(name, 0) + count
     local["servers"].extend(remote["servers"])
-    local["ordinary_resets"] += remote["ordinary_resets"]
-    local["truncated_tables"] += remote["truncated_tables"]
     local["outcomes"].update(remote["outcomes"])
     # xdist workers collect the same population; count that population once.
     local["selected_nodes"] = sorted(set(local["selected_nodes"]) | set(remote["selected_nodes"]))

@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import type { ThreadItem } from "../api/client";
 import { t } from "../i18n";
+import { useNow } from "../now";
 import { Avatars } from "../shell/people";
 import { clock } from "../time";
+import { stepsOf } from "./data";
 
 /** Threads as short rows, on a page that is about something else. */
 export function ThreadLinks({ threads }: { threads: ThreadItem[] }) {
+  const now = useNow();
   return (
     <ul className="list">
       {threads.map((th) => (
@@ -14,7 +17,7 @@ export function ThreadLinks({ threads }: { threads: ThreadItem[] }) {
             <div>
               <b>{th.text ?? t("threads.untitled")}</b>
               <div className="small">
-                {th.next_delivery_at ? <span className="will-t">{t("room.nextAt", { time: clock(th.next_delivery_at) })}</span> : <span className="soft">{t("threads.keptInMind")}</span>}
+                <Next step={stepsOf(th, now)[0]} />
               </div>
             </div>
             <Avatars people={th.people} />
@@ -23,4 +26,9 @@ export function ThreadLinks({ threads }: { threads: ThreadItem[] }) {
       ))}
     </ul>
   );
+}
+
+function Next({ step }: { step: ReturnType<typeof stepsOf>[number] | undefined }) {
+  if (step?.at) return <span className="will-t">{t("room.nextAt", { time: clock(step.at) })}</span>;
+  return <span className="soft">{step ? step.text ?? t("threads.nextStep") : t("threads.keptInMind")}</span>;
 }

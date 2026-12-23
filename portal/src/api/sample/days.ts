@@ -1,34 +1,53 @@
-// The sample's week on the map: three days gone, today, and three ahead. A real read ends at
+// The sample's days on the map: a month gone, today, and three ahead. A real read ends at
 // now; the sample's own day runs on, so that its people have somewhere to move to.
-import { PLACES, STATIONS, TRACK, WAYS } from "../../circle/sampleCity";
+import { metres } from "../../circle/movement";
+import { PLACES, STATIONS, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
-import type { Answer, LngLat, MapDay, MapEvent, MapPlace, MapWeek, Person, Stay, Trip } from "../proposed";
+import type { components } from "../contract.gen";
+import type { Answer, LngLat, MapEvent, MapPlace, Person } from "../proposed";
 import { people, rooms } from "./common";
-import { sampleState } from "./state";
+import { quiet, sampleState } from "./state";
 import { threadRoom } from "./threads";
 
+type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
-const samplePlaces: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({ id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]) }));
-export const samplePlace = (id: string): MapPlace => samplePlaces.find((p) => p.id === `place-${id}`)!;
+/** Only who saved a place may rename or remove it. */
+const seeds: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({
+  id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]), revision: p.kind === "saved" && p.by.includes("you") ? 1 : null,
+}));
+/** Every place, with what was added, renamed and removed while the page is open. */
+export const samplePlaces = (): MapPlace[] => [...seeds, ...sampleState.places].filter((p) => !sampleState.removedPlaces.has(p.id)).map((p) => ({ ...p, ...sampleState.renamed.get(p.id) }));
+export const samplePlace = (id: string): MapPlace => seeds.find((p) => p.id === `place-${id}`)!;
 
-type Way = { by: Trip["by"]; line: LngLat[]; stations: Trip["stations"] };
+/** A way as it was heard of between two moments, and whether the phone knew that they drove. */
+type Way = { heard: (from: number, to: number) => [at: number, place: LngLat][]; driving: boolean };
+/** How often a phone is heard of. */
+const BEAT = 30_000;
 /** Ways in the order travelled; "-" walks one backwards. */
 function road(by: "road" | "foot", ...ways: string[]): Way {
-  const line = ways.flatMap((w) => (w[0] === "-" ? [...WAYS[w.slice(1)]!].reverse() : WAYS[w]!));
-  return { by, line, stations: [] };
+  const line = ways.flatMap((w) => (w[0] === "-" ? [...WAYS[w.slice(1)]!].reverse() : WAYS[w]!)), run = [0];
+  for (let i = 1; i < line.length; i++) run.push(run[i - 1]! + metres(line[i - 1]!, line[i]!));
+  const along = (share: number): LngLat => {
+    const m = share * run.at(-1)!, i = Math.max(1, run.findIndex((r) => r >= m)), [a, b] = [line[i - 1]!, line[i]!];
+    const u = (m - run[i - 1]!) / (run[i]! - run[i - 1]! || 1);
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  };
+  const heard: Way["heard"] = (from, to) => {
+    const beats = Math.round((to - from) / BEAT);
+    return Array.from({ length: beats + 1 }, (_, i) => [from + i * BEAT, along(i / beats)]);
+  };
+  return { heard, driving: by === "road" };
 }
+/** In the tunnel it is heard only where the train stands. */
 function train(from: string, to: string): Way {
-  const [a, b] = [LINE.indexOf(from), LINE.indexOf(to)];
-  const hops = TRACK.slice(Math.min(a, b), Math.max(a, b)).map(([, , l]) => l);
-  const line = a < b ? hops.flat() : hops.reverse().flatMap((l) => [...l].reverse());
-  const names = a < b ? LINE.slice(a, b + 1) : LINE.slice(b, a + 1).reverse();
-  return { by: "train", line, stations: names.map((n) => STATIONS[n]!) };
+  const [a, b] = [LINE.indexOf(from), LINE.indexOf(to)], stops = a < b ? LINE.slice(a, b + 1) : LINE.slice(b, a + 1).reverse();
+  return { heard: (start, end) => stops.map((n, i) => [start + ((end - start) * i) / (stops.length - 1), STATIONS[n]!.at]), driving: false };
 }
 
-/** A day as [where or how, until], from six in the morning; minutes of the day. */
-type Step = [string | Way, number];
+/** A day as [where or how, until], in minutes from midnight. Null is a stretch nobody observed. */
+type Step = [string | Way | null, number];
 const night = 1440;
 const DAYS: Record<number, Record<"T" | "M" | "I", Step[]>> = {
   0: {
@@ -53,8 +72,9 @@ const DAYS: Record<number, Record<"T" | "M" | "I", Step[]>> = {
   },
 };
 
-const DAWN = 360;
 const MINUTE = 60_000;
+/** How many days back the sample was kept. */
+const KEPT = 30;
 
 function dayStart(offset: number, now = nowMs()): number {
   const d = new Date(now);
@@ -62,29 +82,96 @@ function dayStart(offset: number, now = nowMs()): number {
   d.setDate(d.getDate() + offset);
   return d.getTime();
 }
+const dateOf = (offset: number) => { const d = new Date(dayStart(offset)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
+/** Which day a date is, counted from today; none for one the sample does not hold. */
+const offsetOf = (date: string) => Array.from({ length: KEPT + 1 }, (_, i) => -i).find((n) => dateOf(n) === date);
 
-const placeId = (key: string) => (key in PLACES ? `place-${key}` : key);
-
-function segments(steps: Step[], start: number): (Stay | Trip)[] {
-  const iso = (minute: number) => new Date(start + minute * MINUTE).toISOString();
-  let from = DAWN;
-  return steps.map(([what, to], i) => {
-    const span = { from: iso(from), to: iso(to) };
-    from = to;
-    if (typeof what === "string") return { kind: "stay", place: placeId(what), ...span };
-    // Where one trip runs straight into another, they meet at the train's station.
-    const end = (j: number, first: boolean) => {
-      const next = steps[j]?.[0] ?? "";
-      if (typeof next === "string") return placeId(next);
-      return what.stations.at(first ? 0 : -1)?.name ?? next.stations.at(first ? -1 : 0)?.name ?? "";
-    };
-    return { kind: "trip", ...what, from_place: end(i - 1, true), to_place: end(i + 1, false), ...span };
-  });
+/** What a day looked like. Older ones go like the last three, but for one with a gap in it, and one that was read only in part. */
+const [GAP, PARTLY, UNREAD] = [-4, -5, -6];
+function stepsOf(offset: number): Record<"T" | "M" | "I", Step[]> {
+  if (offset >= -3) return DAYS[offset]!;
+  if (offset === GAP) return { ...DAYS[-2]!, T: [["flat", 505], [road("road", "flatKiln", "kilnAdmiralty"), 540], ["office", 720], [null, 840], ["office", 1090], [road("road", "-kilnAdmiralty", "-flatKiln"), 1130], ["flat", night]] };
+  return DAYS[-1 - (-offset % 3)]!;
 }
 
-const iso = (offset: number, minute: number) => new Date(dayStart(offset) + minute * MINUTE).toISOString();
+const named = (key: string): S["PlaceRef"] => {
+  const place = PLACES[key];
+  return place ? { id: `place-${key}`, name: place.name, kind: place.kind === "public" ? null : place.kind } : { id: null, name: key, kind: null };
+};
+const spot = (key: string): LngLat => PLACES[key]?.at ?? Object.values(STATIONS).find((s) => s.name === key)!.at;
 
-/** The sample's plans on a day, with whatever was added and answered while the page is open. */
+type Span = { person: Person; from: number; to: number };
+type Stayed = Span & { key: string };
+type Went = Span & { ends: [string | null, string | null]; heard: { at: number; place: LngLat; driving: boolean }[] };
+/** How a day goes, of which only what is over by now is ever told. */
+function planned(offset: number): { stays: Stayed[]; trips: Went[] } {
+  const all = { stays: [] as Stayed[], trips: [] as Went[] }, start = dayStart(offset), steps = stepsOf(offset);
+  for (const [person, k] of [[theo, "T"], [mei, "M"], [you, "I"]] as const) {
+    let from = 0;
+    const at = (i: number) => { const what = steps[k][i]?.[0]; return typeof what === "string" ? what : null; };
+    steps[k].forEach(([what, to], i) => {
+      const span = { person, from: start + from * MINUTE, to: start + to * MINUTE };
+      from = to;
+      if (typeof what === "string") all.stays.push({ ...span, key: what });
+      if (!what || typeof what === "string") return;
+      const heard = what.heard(span.from, span.to).map(([at, place]) => ({ at, place, driving: what.driving }));
+      // Whoever changes on the way is on one trip.
+      if (typeof (steps[k][i - 1]?.[0] ?? "") === "string") all.trips.push({ ...span, ends: [at(i - 1), at(i + 1)], heard });
+      else { const trip = all.trips.at(-1)!; trip.to = span.to; trip.ends[1] = at(i + 1); trip.heard.push(...heard); }
+    });
+  }
+  return all;
+}
+
+/** Up to when each of them was heard of: to the last beat, or to when their phone was lost. */
+const knownOf = (person: string) => (person === theo.id ? quiet() : null) ?? Math.floor(nowMs() / BEAT) * BEAT;
+/** The newest position of somebody, and the stay it is in, be it from days ago. */
+export function newestOf(person: string) {
+  const until = knownOf(person), { stays, trips } = planned(0);
+  const during = <T extends Span>(all: T[], at: number) => all.find((s) => s.person.id === person && s.from <= at && at < s.to);
+  const stay = during(stays, until);
+  if (!stay) return { ...during(trips, until)!.heard.findLast((h) => h.at <= until)!, stay: null };
+  let since = stay.from;
+  for (let n = -1; n > -7 && since === dayStart(n + 1); n--) {
+    const before = during(planned(n).stays, since - 1);
+    if (before?.key === stay.key) since = before.from;
+  }
+  return { at: until, place: spot(stay.key), driving: false, stay: { place: named(stay.key), since: iso(since) } };
+}
+
+/** Too short to have been together. */
+const PASSING = 20 * MINUTE;
+/** Who was at one place at once, told anew whenever somebody comes or goes. */
+function met(stays: Stayed[]): (Omit<Stayed, "person"> & { people: Person[] })[] {
+  return [...new Set(stays.map((s) => s.key))].flatMap((key) => {
+    const here = stays.filter((s) => s.key === key), times = [...new Set(here.flatMap((s) => [s.from, s.to]))].sort((a, b) => a - b);
+    return times.slice(1).map((to, i) => ({ key, from: times[i]!, to, people: here.filter((s) => s.from <= times[i]! && s.to >= to).map((s) => s.person) }));
+  }).filter((g) => g.people.length > 1 && g.to - g.from >= PASSING);
+}
+
+type Lists = { stays: S["Stay"]; trips: S["Trip"]; "times-together": S["TimeTogether"] };
+const LISTS: { [K in keyof Lists]: (day: { stays: Stayed[]; trips: Went[] }) => Lists[K][] } = {
+  stays: ({ stays }) => stays.map(({ person, key, from, to }) => ({ id: `stay-${person.id}-${from}`, person, place: named(key), point: coordinate(spot(key)), since: iso(from), until: iso(to) })),
+  trips: ({ trips }) => trips.map(({ person, ends, heard, from, to }) => ({
+    id: `trip-${person.id}-${from}`, person, from_place: ends[0] ? named(ends[0]) : null, to_place: ends[1] ? named(ends[1]) : null, since: iso(from), until: iso(to), kind: "unknown",
+    line: heard.map(({ at, place }) => ({ ...coordinate(place), taken_at: iso(at) })),
+  })),
+  "times-together": ({ stays }) => met(stays).map(({ key, from, to, people }) => ({ id: `met-${key}-${from}`, people, place: named(key), since: iso(from), until: iso(to) })),
+};
+/** One list of a day, newest first: stays up to now, and the trips that are over. Null for a day that cannot be read. */
+export function sampleDay<K extends keyof Lists>(list: K, date: string | null): { items: Lists[K][]; complete: boolean } | null {
+  const offset = offsetOf(date ?? dateOf(0));
+  if (offset === undefined || offset === UNREAD) return null;
+  const { stays, trips } = planned(offset);
+  const told = { stays: stays.filter((s) => s.from < knownOf(s.person.id)).map((s) => ({ ...s, to: Math.min(s.to, knownOf(s.person.id)) })), trips: trips.filter((s) => s.to <= knownOf(s.person.id)) };
+  return { items: LISTS[list](told).sort((a, b) => Date.parse(b.since) - Date.parse(a.since)), complete: offset !== PARTLY };
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+export const coordinate = ([longitude, latitude]: LngLat) => ({ longitude, latitude, accuracy_m: 20 });
+const minuteOf = (offset: number, minute: number) => iso(dayStart(offset) + minute * MINUTE);
+
+/** The sample's plans on a day, with whatever was answered while the page is open. */
 function events(offset: number): MapEvent[] {
   const asked = (thread: string, by: Person, answers: [Person, Answer | null][]) => ({
     thread, by, room: Object.values(rooms).find((r) => r.id === threadRoom[thread])!.name, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
@@ -92,55 +179,25 @@ function events(offset: number): MapEvent[] {
   const planned: Record<number, MapEvent[]> = {
     0: [{
       ...asked("thread-football", theo, [[theo, "going"], [ravi, "going"], [you, null], [mei, "no"]]),
-      title: "Football", use: "sport", from: iso(0, 1200), to: iso(0, 1320), part: null, places: ["place-pitch"],
+      title: "Football", use: "sport", date: dateOf(0), from: minuteOf(0, 1200), to: minuteOf(0, 1320), part: null, places: ["place-pitch"],
     }],
     1: [{
       ...asked("thread-print", mei, [[mei, "going"], [you, "going"], [theo, "maybe"]]),
-      title: "Print night", use: "gathering", from: iso(1, 1140), to: iso(1, 1320), part: null, places: ["place-studio"],
+      title: "Print night", use: "gathering", date: dateOf(1), from: minuteOf(1, 1140), to: minuteOf(1, 1320), part: null, places: ["place-studio"],
     }],
     2: [{
       ...asked("thread-boiler", theo, [[theo, "going"]]),
-      title: "Boiler repair", use: "repair", from: null, to: null, part: "morning", places: ["place-flat"],
+      title: "Boiler repair", use: "repair", date: dateOf(2), from: null, to: null, part: "morning", places: ["place-flat"],
     }],
     3: [{
       ...asked("thread-dinner", you, [[you, "going"], [theo, null], [mei, "going"], [ravi, "going"]]),
-      title: "Dinner for eight", use: "food", from: iso(3, 1170), to: null, part: null, places: ["place-pier", "place-kiln"],
+      title: "Dinner for eight", use: "food", date: dateOf(3), from: minuteOf(3, 1170), to: null, part: null, places: ["place-pier", "place-kiln"],
     }],
   };
-  const added = sampleState.events.filter((e) => dayStart(offset) <= Date.parse(e.from) && Date.parse(e.from) < dayStart(offset + 1));
-  return [
-    ...(planned[offset] ?? []),
-    ...added.map((e): MapEvent => ({
-      ...asked(e.thread, you, [[you, "going"], ...e.invited.map((id): [Person, null] => [Object.values(people).find((p) => p.id === id)!, null])]),
-      title: e.title, use: "gathering", from: e.from, to: e.to, part: null, places: [e.place],
-    })),
-  ];
+  return planned[offset] ?? [];
 }
 
-export function sampleWeek(): MapWeek {
-  const days: MapDay[] = [-3, -2, -1, 0, 1, 2, 3].map((offset) => {
-    const steps = DAYS[offset];
-    return {
-      date: new Date(dayStart(offset)).toISOString(),
-      people: steps ? ([[theo, "T"], [mei, "M"], [you, "I"]] as const).map(([person, k]) => ({ person, segments: segments(steps[k], dayStart(offset)) })) : [],
-      together: offset === 0
-        ? [{ label: "Walked up the Peak", place: "place-peak", from: iso(0, 565), to: iso(0, 725), people: [theo, mei, you] }]
-        : offset === -1
-          ? [
-              { label: "At Harbour Lane", place: "place-pier", from: iso(-1, 665), to: iso(-1, 790), people: [theo, mei] },
-              { label: "At Kiln Street", place: "place-kiln", from: iso(-1, 1165), to: iso(-1, 1380), people: [theo, you] },
-            ]
-          : [],
-      events: events(offset),
-    };
-  });
-  return {
-    places: [...samplePlaces, ...sampleState.places],
-    days,
-    rail: { line: TRACK.flatMap(([, , l]) => l), stations: LINE.map((n) => STATIONS[n]!) },
-    guess: { place: "place-kiln", about: iso(0, 1170), why: "Where you usually go on a Sunday evening. Only you see this." },
-  };
-}
+export const sampleEvents = (): MapEvent[] => [0, 1, 2, 3].flatMap(events);
 
 /** Where the three were together on the Peak, for an answer that points at that moment. */
 export const peakMoment = () => new Date(dayStart(0) + 724 * MINUTE).toISOString();

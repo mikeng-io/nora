@@ -83,7 +83,6 @@ async def _seed(clean_pg_url, pg_template, tmp_path):
     )
 
 
-@pytest.mark.fresh_database
 async def test_repeat_drives_use_independent_sql_boundaries(
     clean_pg_url, pg_template, tmp_path, monkeypatch, sdk_evidence,
 ):

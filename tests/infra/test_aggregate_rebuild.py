@@ -398,7 +398,7 @@ def aggregate_db(request, family):
 @pytest.mark.parametrize(
     "family",
     [
-        pytest.param(name, marks=pytest.mark.fresh_database) if kind == "head" else name
+        name
         for name, kind in AGGREGATE_FAMILIES.items()
     ],
 )

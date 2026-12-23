@@ -44,7 +44,6 @@ from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -160,7 +159,7 @@ async def _assert_isolation_and_open_room(
     # Query isolation: Bob searching Alice's phrase sees only his own matching doc.
     async with http.post(
         f"{base}/v1/files/queries",
-        json={"collection": "documents", "query": f"% {planted}"},
+        json={"collection": "documents", "words": f"% {planted}"},
         headers=HEADERS_B,
     ) as rqb:
         assert rqb.status == 200
@@ -219,7 +218,7 @@ async def _assert_literal_query_and_keto_outage(
     with caplog.at_level(logging.DEBUG):
         async with http.post(
             f"{base}/v1/files/queries",
-            json={"collection": "documents", "query": f"% {planted}"},
+            json={"collection": "documents", "words": f"% {planted}"},
             headers=HEADERS_A,
         ) as rq:
             assert rq.status == 200
@@ -238,7 +237,7 @@ async def _assert_literal_query_and_keto_outage(
     for method, path, payload in (
         ("GET", "/v1/files/documents", None),
         ("GET", "/v1/files/documents?state=archived", None),
-        ("POST", "/v1/files/queries", {"collection": "documents", "query": "Room"}),
+        ("POST", "/v1/files/queries", {"collection": "documents", "words": "Room"}),
         ("GET", f"/v1/files/documents/{doc_a}", None),
         ("GET", f"/v1/files/documents/{handle_of(doc_a)}", None),
         ("GET", f"/v1/files/documents/{doc_a}/revisions", None),
@@ -256,7 +255,6 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -454,7 +452,6 @@ async def _assert_blob_reads_and_keto_outage(
 async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16

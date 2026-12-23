@@ -1,19 +1,18 @@
 // Sample answers for routes already merged, typed by the generated contract.
 import type { components } from "../contract.gen";
 import { demo } from "../demo";
-import { ago, nothing, ok, page, people, rooms, UNIT } from "./common";
-import { placeAt, tracksOf } from "../../circle/movement";
-import { sampleWeek } from "./days";
+import { ago, nothing, ok, page, people, roomRef, rooms, UNIT } from "./common";
+import { coordinate, newestOf } from "./days";
 import { written } from "./documents";
 import { blobs } from "./pictures";
-import { quiet, sampleState } from "./state";
+import { announce, quiet, sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
 type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
-  return ok(page([{ id: you.id, display_name: you.name, recognition: sampleState.recognition }], "id"));
+  return ok(page([{ id: you.id, name: you.name, recognition: sampleState.recognition }], "id"));
 }
 
 export function accounts(): S["accounts.list"] {
@@ -46,77 +45,88 @@ export function claims(now = clockNow()): S["claims.list"] {
 }
 
 export function held(now = clockNow()): S["ClaimItem"][] {
-  const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, window_end: null };
+  const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, until: null };
   const all: S["ClaimItem"][] = [
     {
       ...base, id: "claim-vegetarian", part: "fact", reasoning: "told", text: "You are vegetarian.",
       asserted_at: ago(24 * 49, now), from_direct_room: true, room: null,
-      sources: [{ text: "still vegetarian btw", said_at: ago(24 * 49, now), said_by: { id: you.id, name: you.name } }],
+      sources: [{ text: "still vegetarian btw", sent_at: ago(24 * 49, now), sent_by: { id: you.id, name: you.name } }],
     },
     {
       ...base, id: "claim-knee", part: "situation", reasoning: "told", text: "Your left knee is sore, so no steep descents this month.",
       asserted_at: ago(24 * 5, now), from_direct_room: true, room: null,
-      sources: [{ text: "knee is playing up again, no more stairs for me till january", said_at: ago(24 * 5, now), said_by: { id: you.id, name: you.name } }],
+      sources: [{ text: "knee is playing up again, no more stairs for me till january", sent_at: ago(24 * 5, now), sent_by: { id: you.id, name: you.name } }],
     },
     {
       ...base, id: "claim-kyoto", part: "fact", reasoning: "told", text: "You are going to Kyoto in March.",
-      asserted_at: ago(24 * 16, now), from_direct_room: false, room: rooms.flat.name,
-      sources: [{ text: "booked the days off for kyoto, first week of march", said_at: ago(24 * 16, now), said_by: { id: you.id, name: you.name } }],
+      asserted_at: ago(24 * 16, now), from_direct_room: false, room: roomRef(rooms.flat),
+      sources: [{ text: "booked the days off for kyoto, first week of march", sent_at: ago(24 * 16, now), sent_by: { id: you.id, name: you.name } }],
     },
     {
       ...base, id: "claim-bills", part: "trait", reasoning: "induced", text: "You are the one who pays the flat's bills and splits them after.",
-      asserted_at: ago(24 * 12, now), from_direct_room: false, room: rooms.flat.name,
+      asserted_at: ago(24 * 12, now), from_direct_room: false, room: roomRef(rooms.flat),
       sources: [
-        { text: "paid the electric, ill send the split", said_at: ago(24 * 12, now), said_by: { id: you.id, name: you.name } },
-        { text: "internet is done too", said_at: ago(24 * 41, now), said_by: { id: you.id, name: you.name } },
+        { text: "paid the electric, ill send the split", sent_at: ago(24 * 12, now), sent_by: { id: you.id, name: you.name } },
+        { text: "internet is done too", sent_at: ago(24 * 41, now), sent_by: { id: you.id, name: you.name } },
       ],
     },
     {
       ...base, id: "claim-plan-ahead", state: "disputed", disputed_at: ago(24 * 2, now), part: "trait", reasoning: "induced", text: "You like a plan settled a day ahead.",
-      asserted_at: ago(24 * 9, now), from_direct_room: false, room: rooms.hikers.name,
+      asserted_at: ago(24 * 9, now), from_direct_room: false, room: roomRef(rooms.hikers),
       sources: [
-        { text: "can we lock it in tonight so i can sleep", said_at: ago(24 * 9, now), said_by: { id: you.id, name: you.name } },
-        { text: "ok settled, thanks all", said_at: ago(24 * 23, now), said_by: { id: you.id, name: you.name } },
+        { text: "can we lock it in tonight so i can sleep", sent_at: ago(24 * 9, now), sent_by: { id: you.id, name: you.name } },
+        { text: "ok settled, thanks all", sent_at: ago(24 * 23, now), sent_by: { id: you.id, name: you.name } },
       ],
     },
     {
       ...base, id: "claim-mornings", part: "guess", reasoning: "abduced", text: "You prefer mornings.",
-      asserted_at: ago(48, now), from_direct_room: false, room: rooms.hikers.name,
-      sources: [{ text: "You answered before eight on nine of the last ten days.", said_at: ago(48, now), said_by: null }],
+      asserted_at: ago(48, now), from_direct_room: false, room: roomRef(rooms.hikers),
+      sources: [{ text: "You answered before eight on nine of the last ten days.", sent_at: ago(48, now), sent_by: null }],
     },
     {
       ...base, id: "claim-window", part: "guess", reasoning: "abduced", text: "You would rather take the ferry than the train when there is time.",
-      asserted_at: ago(24 * 3, now), from_direct_room: false, room: rooms.hikers.name,
-      sources: [{ text: "You took the longer way over the water three times this month.", said_at: ago(24 * 3, now), said_by: null }],
+      asserted_at: ago(24 * 3, now), from_direct_room: false, room: roomRef(rooms.hikers),
+      sources: [{ text: "You took the longer way over the water three times this month.", sent_at: ago(24 * 3, now), sent_by: null }],
     },
   ];
   return all.sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
 }
 
-const docItems = (now: Date) => [
-  { id: "doc-hill", title: "The Peak on Sunday", revision: 3, state: "active" as const, created_at: ago(24 * 4, now), updated_at: ago(20, now), platform: "signal", room: rooms.hikers.name, created_by: { id: "nora", name: "Nora" } },
-  { id: "doc-boiler", title: "Boiler repair: what the plumber said", revision: 1, state: "active" as const, created_at: ago(26, now), updated_at: ago(26, now), platform: "whatsapp", room: rooms.flat.name, created_by: { id: "nora", name: "Nora" } },
-  { id: "doc-kyoto", title: "Kyoto in March", revision: 5, state: "active" as const, created_at: ago(24 * 20, now), updated_at: ago(24 * 2, now), platform: "portal", room: null, created_by: { id: "nora", name: "Nora" } },
+const asWritten = (now: Date) => [
+  { id: "doc-hill", title: "The Peak on Sunday", revision: 3, state: "active" as const, created_at: ago(24 * 4, now), changed_at: ago(20, now), platform: "signal", room: roomRef(rooms.hikers), created_by: { id: "nora", name: "Nora" } },
+  { id: "doc-boiler", title: "Boiler repair: what the plumber said", revision: 1, state: "active" as const, created_at: ago(26, now), changed_at: ago(26, now), platform: "whatsapp", room: roomRef(rooms.flat), created_by: { id: "nora", name: "Nora" } },
+  { id: "doc-kyoto", title: "Kyoto in March", revision: 5, state: "active" as const, created_at: ago(24 * 20, now), changed_at: ago(24 * 2, now), platform: "portal", room: null, created_by: { id: "nora", name: "Nora" } },
+  { id: "doc-dinner", title: "年廿八大掃除同團年飯安排：分工、座位同預算", revision: 1, state: "active" as const, created_at: ago(24 * 30, now), changed_at: ago(24 * 6, now), platform: "whatsapp", room: roomRef(rooms.flat), created_by: { id: "nora", name: "Nora" } },
+  { id: "doc-rota", title: "Who cleans what", revision: 2, state: "archived" as const, created_at: ago(24 * 400, now), changed_at: ago(24 * 380, now), platform: "whatsapp", room: roomRef(rooms.flat), created_by: { id: "nora", name: "Nora" } },
 ];
+/** Those as they stand after what was done with them here. */
+const docItems = (now: Date): S["DocumentItem"][] => asWritten(now)
+  .map((d) => ({ ...d, state: sampleState.documents.get(d.id) ?? d.state, revision: d.revision + (sampleState.restored.get(d.id)?.length ?? 0) }))
+  .filter((d) => d.state !== "deleted");
+/** The version whose words another one has: its own, or the one that was made current again. */
+const wordsOf = (id: string, n: number, now: Date): number => {
+  const first = asWritten(now).find((d) => d.id === id)!.revision;
+  return n > first ? wordsOf(id, sampleState.restored.get(id)![n - first - 1]!, now) : n;
+};
 
-export function documents(now = clockNow()): S["documents.list"] {
-  return ok(page(docItems(now), "updated"));
+export function documents(state = "active", now = clockNow()): S["documents.list"] {
+  return ok(page(docItems(now).filter((d) => d.state === state), "updated"));
 }
 
-export function documentSearch(query: string, now = clockNow()): S["documents.list"] {
-  const q = query.toLowerCase();
-  return ok(page(docItems(now).filter((d) => d.title.toLowerCase().includes(q)), "relevance"));
+export function documentSearch(words: string, state = "active", now = clockNow()): S["documents.list"] {
+  const q = words.toLowerCase();
+  return ok(page(docItems(now).filter((d) => d.state === state && d.title.toLowerCase().includes(q)), "relevance"));
 }
 
 export function documentItem(id: string, now = clockNow()): S["documents.item"] | null {
   const item = docItems(now).find((d) => d.id === id);
-  return item ? ok({ ...item, spec: written(id, item.revision, now), media: [], blobs: blobs() }) : null;
+  return item ? ok({ ...item, spec: written(id, wordsOf(id, item.revision, now), now), media: [], blobs: blobs() }) : null;
 }
 
 const versions = (id: string, now: Date) => {
   const item = docItems(now).find((d) => d.id === id);
   return Array.from({ length: item?.revision ?? 0 }, (_, i) => ({
-    revision: item!.revision - i, title: item!.title, recorded_at: new Date(Date.parse(item!.updated_at) - i * 30 * 3_600_000).toISOString(), written_by: i === 1 ? ("person" as const) : ("nora" as const),
+    revision: item!.revision - i, title: item!.title, recorded_at: new Date(Date.parse(item!.changed_at) - i * 30 * 3_600_000).toISOString(), author: i === 1 ? ("person" as const) : ("nora" as const),
   }));
 };
 
@@ -126,24 +136,29 @@ export function revisions(id: string, now = clockNow()): S["document_revisions.l
 
 export function revision(id: string, n: number, now = clockNow()): S["document_revisions.item"] | null {
   const one = versions(id, now).find((v) => v.revision === n);
-  return one ? ok({ ...one, spec: written(id, n, now), media: [], blobs: blobs() }) : null;
+  return one ? ok({ ...one, spec: written(id, wordsOf(id, n, now), now), media: [], blobs: blobs() }) : null;
 }
 
-/** A phone is heard every half minute; the lost one stopped when it was lost. */
+type DocumentChange = S["document_operations.archive"] | S["document_operations.delete"] | S["document_operations.restore"];
+/** Puts a document away, takes it away or brings it back, unless it is no longer as it was seen. */
+export function changeDocument(op: DocumentChange, now = clockNow()): S["document_operations.result"] {
+  const item = docItems(now).find((d) => d.id === op.subject), again = op.kind === "restore" ? op.revision : null;
+  const reason = !item ? "no_such_document" : item.revision !== op.observed_revision ? "stale_revision" : again && item.state !== "active" ? "not_active" : null;
+  if (!reason) {
+    if (again) sampleState.restored.set(op.subject, [...(sampleState.restored.get(op.subject) ?? []), again]);
+    else sampleState.documents.set(op.subject, op.kind === "archive" ? "archived" : op.kind === "delete" ? "deleted" : "active");
+    announce("documents");
+  }
+  const outcome = reason ? "rejected" as const : "complete" as const;
+  return { ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome, reason, revision: null, state: null, recorded_at: now.toISOString() }), outcome };
+}
+
 export function positions(now = clockNow()): S["positions.list"] {
   if (demo.locationDown.get()) return { ...nothing(), outcome: "unavailable" };
-  const heard = Math.floor(now.getTime() / 30_000) * 30_000;
-  const week = sampleWeek();
-  const today = tracksOf(week.days[3], (id) => week.places.find((p) => p.id === id)?.at ?? null);
-  const reading = (person: string, driving: boolean | null, lost: number | null = null) => {
-    const taken = lost ?? heard;
-    const [longitude, latitude] = placeAt(today.find((tr) => tr.person.id === person)!, taken)!;
-    return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
+  const heard = (person: { id: string; name: string }): S["PositionItem"] => {
+    const { at, place, driving, stay } = newestOf(person.id);
+    const position = { coordinate: coordinate(place), taken_at: new Date(at).toISOString(), age_seconds: Math.round((now.getTime() - at) / 1000), stale: person === theo && quiet() !== null, driving };
+    return { person, sharing: "sharing", position, place: stay?.place ?? null, since: stay?.since ?? null };
   };
-  return ok(page([
-    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id, null) },
-    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, true, quiet()) },
-    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id, null) },
-    { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null },
-  ]));
+  return ok(page([heard(you), heard(theo), heard(mei), { person: ravi, sharing: "not_sharing", position: null, place: null, since: null }]));
 }

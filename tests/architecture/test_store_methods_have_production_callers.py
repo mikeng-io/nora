@@ -237,13 +237,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     {
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
-        "account_for", "account_record", "accounts_for",
+        "account_for", "account_record", "accounts_for", "accounts_on",
         "add_alias", "all_statements", "begin_commit",
         "bind_identifiers", "blocked_subjects", "canonical_person",
         "challenge", "change", "clear_blocks", "consolidate",
         "correlate_kratos", "decide", "drop_membership_support",
         "expire", "former_persons", "hold_identity",
-        "identity_held", "incomplete_operations", "latest_profile_operation",
+        "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
         "mutation", "observation_for", "operation",
         "person", "person_lifecycle", "persons",

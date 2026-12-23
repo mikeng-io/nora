@@ -24,8 +24,8 @@ function script(encoding: string, first: number, last: number): Set<string> {
 }
 
 test.each([
-  // Hong Kong's own two are not in the encoding, which was made in Taiwan.
-  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱"],
+  // Hong Kong's own are not in the encoding, which was made in Taiwan.
+  ["Traditional", hant, script("big5", 0xa4, 0xf9), "着枱脷"],
   ["Simplified", hans, script("gbk", 0xb0, 0xf7), ""],
 ])("the %s catalogue is written in its own script alone", (_, words, known, besides) => {
   const used = new Set(Object.values(words).join("").match(/\p{Script=Han}/gu));
@@ -35,6 +35,12 @@ test.each([
 test("the device's own language decides until one is chosen", () => {
   expect([["zh-HK"], ["zh-TW"], ["yue"], ["zh-CN"], ["zh"], ["zh-Hans-HK"], ["fr", "zh-HK", "en"], ["fr"], ["not a tag", "en-GB"], []].map(spoken))
     .toEqual(["zh-Hant-HK", "zh-Hant-HK", "zh-Hant-HK", "zh-Hans", "zh-Hans", "zh-Hans", "zh-Hant-HK", "en", "en", "en"]);
+});
+
+test("a language chosen on another open page is taken up", () => {
+  localStorage.setItem("nora.language", "zh-Hans");
+  dispatchEvent(new StorageEvent("storage", { key: "nora.language" }));
+  expect([language.get(), document.documentElement.lang]).toEqual(["zh-Hans", "zh-Hans"]);
 });
 
 test("words, counts, times and lists follow the language chosen, and the page says which it is", () => {

@@ -5,6 +5,7 @@ owns:
   - API conventions
   - API operation: "a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back"
   - operation outcomes: "the closed set of ways a request to change something ends"
+  - API names: "the one word every contract uses for the same thing, in paths, filters, fields and operations"
   - change notice: "word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else"
 area: web
 links:
@@ -28,11 +29,12 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, whole or one part of it, under an opaque key and their hash; access is asked for every part |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
+| `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
 | `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
-- Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
+- An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query
   string, because those are logged.
 - No verb appears in a path, and nothing is changed by a `GET`, `PATCH` or `DELETE`. A
@@ -48,6 +50,51 @@ cannot is a fault in the route, never an exception to the rule.
   the other.
 - A route is declared once, with its types, its callers and its stable name. Serving it and
   describing it come from that one declaration.
+
+## Names
+
+One thing has one name in every contract, so what a caller learned in one is true in the next.
+
+- **Collections.** A path is the contract, the collection and an id, then at most one
+  sub-collection and its id. A collection is a plural noun in lower case, its words joined by a
+  hyphen, and the same word in the path, the [table of owners](contracts.md#who-owns-what), a
+  notice and a query. A word with no plural stays as it is. A single value is a field of the
+  resource it belongs to, never a collection.
+- **Filters.** `unit`, `room`, `person`, `resource` (this one), `within` (this one and what lies
+  below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
+  and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
+  has at most 128 characters. A direct room has no id, so its holder names it by the closed word
+  for which of theirs it is. A thread's id is its address, which holds its unit: where a message
+  names what it is about, an id is as long as a cursor may be.
+
+| what | is called | shape |
+|---|---|---|
+| the thing itself | `id` | an opaque string |
+| what a person, room or place is called | `name` | null when it cannot be told |
+| what a document or a song is called | `title` | |
+| the caller's own word for an account or a device | `label` | |
+| a person | `person`, `people`, or `<done>_by`, such as `created_by` | an id with a name, or null; never one without the other |
+| who of the two spoke | `author` | `nora` or `person` |
+| a room | `room` | an id with a name, or null |
+| a unit | `unit` | its id |
+| an instant | `<what happened>_at`, such as `sent_at` or `changed_at` | with its offset |
+| a row in a line of time, which may be of any kind | `at`, and `by` for whose it is | an instant; a person |
+| when a state began, or a span | `since`, `until` | instants |
+| a length of time | `seconds`, or `<what>_seconds` | a number |
+| where a thing came from | `source` | told apart by its `kind` |
+| a choice out of a closed set | `state`, `kind` or `reason` where one of them says it | lower case, words joined by underscores |
+| the bytes of a file | `key`, `hash`, `media_type`, `size`, and `width` and `height` of a picture | those that are known |
+
+- **Operations.** A kind is an imperative or the table's own noun, its words joined by
+  underscores. What it is about is `subject`, an id, and what that lies in is `unit`, `room` or
+  `resource`. One about the caller, or about the whole of a unit's one resource, names no subject.
+  Read back it has `id`, `kind`, `subject`, `outcome`, `reason` and `recorded_at`. A refusal is
+  `no_such_<thing>`, `operation_conflict`, `stale_revision` or the kind's own word.
+- **Exceptions.** A test holds the contract document to these names. Each name that departs from
+  them is written there with its reason, and one that nothing needs any more is taken out. A
+  published standard's own object, such as a passkey's, keeps the names the standard gives it.
+  [Holdings](contracts.md#reading) are thousands of rows, so whose a row is points by id into the
+  people of the row, and they are asked for by `open` or `ids`.
 
 ## Answers
 
@@ -157,7 +204,9 @@ revoked caller learns nothing from a connection it already held.
 - **Losing access is itself a change.** When something a caller could see stops being
   visible to them, because someone stopped sharing, a roster changed or access ended, the
   caller is sent an *access changed* notice for that collection. It hides what it shows
-  from that collection at once and shows again only what the next read returns. What
+  from that collection at once and shows again only what the next read returns. In the portal
+  the beliefs about a person are read again first and go after two seconds without an answer, or at
+  once when the device is offline, because that person's own forgetting sends the same notice. What
   happens there afterwards is silent.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 

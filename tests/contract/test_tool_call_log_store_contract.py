@@ -13,7 +13,6 @@ import pytest
 
 from nora.domain.tool_call_log import NaiveToolCallLogDatetimeError, ToolCallLogEntry
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
 from nora.testing import FakeToolCallLogStore
 
@@ -36,7 +35,6 @@ async def store(_pg_engine_scope, request):
         yield FakeToolCallLogStore()
         return
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     yield SqlToolCallLogStore(engine)
     await engine.dispose()

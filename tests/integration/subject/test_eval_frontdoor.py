@@ -16,7 +16,6 @@ from nora.subject.journey import DECLINED_AT_ADMISSION, JourneyDriver, envelope
 from tests.integration.subject.test_front_door_settlement import _action, _driver, _work
 from tests.integration.subject.test_journey_declared_inputs import _running, _world
 
-pytestmark = pytest.mark.fresh_database
 AT = datetime(2020, 1, 1, tzinfo=UTC)
 
 

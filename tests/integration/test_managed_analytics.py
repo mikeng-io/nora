@@ -17,7 +17,6 @@ from nora.domain.rollup import NEVER
 from nora.domain.social_stream import MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import RecordMark
 from nora.infra.sql.schema import PRESENCE_FIXES
@@ -38,7 +37,6 @@ T0 = int(SOCIAL_T0.timestamp() * 1000)
 
 @pytest.fixture
 async def social(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         # `cy` has `social = false`.

@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { listen, live } from "./changes";
 
@@ -29,7 +29,7 @@ beforeEach(() => {
   client.setQueryData(["claims"], "held");
   stop = listen(client);
 });
-afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { stop(); vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const notice = (kind = "content_changed") => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "graph", collection: "messages", kind }) });
 const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
 
@@ -39,7 +39,8 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect([stale(line("a")), stale(["claims"]), client.getQueryData(line("a"))]).toEqual([true, false, "said"]);
   stream!.onmessage({ data: '{"contract":"graph","collection":"messages","kind":"access_changed"}' });
   expect(client.getQueryData(line("a"))).toBeUndefined();
-  for (const data of ["not json", "{}", '{"contract":"graph","collection":"else","kind":"access_changed"}']) stream!.onmessage({ data });
+  client.setQueryData(["claims"], "held");
+  for (const data of ["not json", "{}", '{"contract":"graph","collection":"else","kind":"content_changed"}']) stream!.onmessage({ data });
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
@@ -49,12 +50,48 @@ test("a notice that a part of her is in another state has all of them read again
   expect([stale(["health", "parts"]), stale(["claims"])]).toEqual([true, false]);
 });
 
+test("a notice that somebody changed how they are drawn, or who may be seen, has the people read again", () => {
+  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["documents"]];
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"access_changed"}' });
+  expect(all.map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined, "held"]);
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
-  expect([stale(["graph"]), stale(["claims"]), client.getQueryData(["graph"])]).toEqual([true, false, "held"]);
+  expect([stale(["graph"]), stale(["claims"]), stale(["rooms"]), client.getQueryData(["graph"])]).toEqual([true, true, undefined, "held"]);
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
   expect(client.getQueryData(["graph"])).toBeUndefined();
+});
+
+test("a skill she learned is read again on a notice of what is held, and is let go of when less may be seen, but not those written for her", () => {
+  const learned = ["skills", "learned", "unit"], authored = ["skills", "authored"];
+  for (const key of [learned, authored]) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect([stale(learned), stale(authored), client.getQueryData(learned)]).toEqual([true, false, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect([client.getQueryData(learned), client.getQueryData(authored)]).toEqual([undefined, "held"]);
+});
+
+test("when less may be seen of anything, the conversation is read again and stands until then", () => {
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect(stale(line("a"))).toBe(false);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect([stale(line("a")), client.getQueryData(line("a"))]).toEqual([true, "said"]);
+});
+
+test("the days of the map go with whatever less may be seen, and no other notice has one that is over read again", () => {
+  const day = ["map", "days", "2026-12-20", "stays"];
+  client.setQueryData(day, "held");
+  const tell = (kind: string) => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "presence", collection: "positions", kind }) });
+  tell("content_changed");
+  Stream.all[0]!.onopen();
+  expect([stale(day), client.getQueryData(day)]).toEqual([false, "held"]);
+  tell("access_changed");
+  expect(client.getQueryData(day)).toBeUndefined();
 });
 
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
@@ -149,4 +186,57 @@ test("a page nobody looks at holds no stream", () => {
   expect(Stream.all).toHaveLength(2);
   stop();
   expect(Stream.all[1]!.readyState).toBe(Stream.CLOSED);
+});
+
+/** A read that a page shows, with what it answers next. */
+async function shown(key: string[], first: string[]) {
+  const answer = { next: async (): Promise<string[]> => first };
+  const read = new QueryObserver(client, { queryKey: key, queryFn: () => answer.next(), retry: false, staleTime: Infinity }), off = read.subscribe(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  return { answer, off, data: () => read.getCurrentResult().data };
+}
+const never = () => new Promise<string[]>(() => {});
+const lose = () => Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"documents","kind":"access_changed"}' });
+
+test("with whatever may no longer be seen the rooms go at once, and offline too, where no answer can come", async () => {
+  const rooms = await shown(["rooms"], ["hikers", "flat"]), claims = await shown(["claims", "unit"], ["tea"]);
+  // A page listens for the way back.
+  client.mount();
+  onlineManager.setOnline(false);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  lose();
+  expect([rooms.data(), claims.data()]).toEqual([undefined, undefined]);
+  rooms.answer.next = async () => ["flat"];
+  onlineManager.setOnline(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rooms.data()).toEqual(["flat"]);
+  rooms.off(); claims.off();
+  client.unmount();
+});
+
+test("the beliefs keep their place while they are read again, but no longer than two seconds and not past a read that fails", async () => {
+  const claims = await shown(["claims", "unit"], ["tea", "run"]);
+  // One that no page shows need not stand anywhere until then.
+  client.setQueryData(["claims", "other"], "held");
+  claims.answer.next = async () => { await new Promise((go) => setTimeout(go, 1_500)); return ["run"]; };
+  lose();
+  await vi.advanceTimersByTimeAsync(1_400);
+  expect([claims.data(), client.getQueryData(["claims", "other"])]).toEqual([["tea", "run"], undefined]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(claims.data()).toEqual(["run"]);
+  claims.answer.next = never;
+  lose();
+  await vi.advanceTimersByTimeAsync(1_900);
+  // What the page writes there itself is no answer.
+  client.setQueryData(["claims", "unit"], ["run"]);
+  expect(claims.data()).toEqual(["run"]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(claims.data()).toBeUndefined();
+  claims.answer.next = async () => ["run"];
+  await client.resetQueries({ queryKey: ["claims"] });
+  claims.answer.next = async () => { throw new Error("away"); };
+  lose();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(claims.data()).toBeUndefined();
+  claims.off();
 });

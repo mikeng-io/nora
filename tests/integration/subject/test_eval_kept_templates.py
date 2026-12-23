@@ -51,7 +51,6 @@ from tests.integration.subject.test_eval_index_restore import (
     _cut_before_registration,
 )
 
-pytestmark = pytest.mark.fresh_database
 CUT = datetime.fromtimestamp(CUT_MS / 1000, UTC)
 KEPT_NAME = re.compile(r"nora_e6_kept_[0-9a-f]{12}_[0-9a-f]{24}")
 HEAD_NAME = re.compile(r"nora_e6_head_[0-9a-f]{12}_[0-9a-f]{24}")

@@ -127,7 +127,7 @@ addopts = "-m 'not network'"
 markers = [
     "network: requires a live external service (OmniRoute, signal-cli, Honcho); excluded by default",
     "integration: spins disposable containers (Postgres/Redis) via testcontainers",
-    "fresh_database: changes schema or database-level state; requires a dedicated migrated DB",
+    "own_postgres: changes or reads server-wide PostgreSQL state; the module gets the run's own server",
 ]
 
 [tool.mypy]
@@ -180,7 +180,8 @@ target-version = "py311"
 
 [tool.ruff.lint]
 # TID is deliberately omitted: relative imports inside nora/ are house style.
-select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", "RUF",
+          "G004"]  # an error report sends a log line's wording and leaves its values out
 
 [tool.ruff.lint.per-file-ignores]
 # Test-only allowances: S101 tests assert; S104/S311 fixtures bind all interfaces

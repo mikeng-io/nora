@@ -41,7 +41,6 @@ from nora.testing.signal_daemon import FakeSignalDaemon
 from tests.integration.subject.protocol_services import services
 
 # The driver prepares eval indexes — DDL — so every case owns a database.
-pytestmark = pytest.mark.fresh_database
 
 ACTOR, HANDLE = "+85290000110", "Ada"
 # A declared source clock far from any wall clock the drive could invent.

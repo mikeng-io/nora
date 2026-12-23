@@ -261,7 +261,7 @@ class _Capture:
 
 
 async def pass_inputs(world: World, *, quote: bool = True,
-                      as_of: datetime | None = None) -> tuple[Any, Any]:
+                      as_of: datetime | None = None, asked_about: Any = None) -> tuple[Any, Any]:
     """The owed turn's message through the real assembler and anchor read; its context and the
     pass input. Without `quote`, the same message answering nothing; with `as_of`, a replay."""
     async with world.engine.connect() as conn:
@@ -275,7 +275,7 @@ async def pass_inputs(world: World, *, quote: bool = True,
         audit=world.record_store(), persons=world.persons, metrics=Metrics(),
         context_window=world.cfg.store.context_window,
         prompt_window=world.cfg.store.effective_prompt_window, policy=world.policy,
-        access=access, portal_lines=SqlTranscriptHistory(world.engine),
+        access=access, portal_lines=SqlTranscriptHistory(world.engine), asked_about=asked_about,
         as_of=None if as_of is None else lambda: as_of)
     ctx = await assembler.assemble(request=EngagementRequest(
         message=message, decision=EngageDecision(engage=True, reason="portal"), tag_id="t-1"))
@@ -310,13 +310,13 @@ async def test_a_message_answering_her_line_quotes_it_with_author_and_time_and_r
     prompt = await turn(world)
 
     assert status == 200 and body["outcome"] == "complete", body
-    assert set(body["payload"]) == {"id", "kind", "message_id", "recorded_at"}
+    assert set(body["payload"]) == {"id", "kind", "subject", "outcome", "recorded_at"}
     quoted = _quoted(prompt)
     assert quoted.startswith('<quoted_message author="nora" at="') and SAID in quoted
     assert "<part_they_picked>" not in quoted
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": None}
-    assert all(m["reply_to"] is None for m in await door.lines() if m["said_by"] == "nora")
+    assert all(m["reply_to"] is None for m in await door.lines() if m["author"] == "nora")
 
 
 # --- done when 2 -------------------------------------------------------------
@@ -330,9 +330,9 @@ async def test_a_part_her_line_says_is_shown_apart_from_the_whole(world, door):
 
     quoted = _quoted(prompt)
     assert _apart(PART, SAID) in quoted
-    raw = json.loads((await asked_line(world, body["payload"]["message_id"]))["raw_json"])
+    raw = json.loads((await asked_line(world, body["payload"]["subject"]))["raw_json"])
     assert raw["reply_to"] == {"row_id": hers, "part": PART}
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": PART}
 
 
@@ -356,10 +356,10 @@ async def test_a_part_her_line_does_not_say_is_dropped_and_the_message_is_taken(
     prompt = await turn(world)
 
     assert status == 200 and body["outcome"] == "complete"
-    raw = json.loads((await asked_line(world, body["payload"]["message_id"]))["raw_json"])
+    raw = json.loads((await asked_line(world, body["payload"]["subject"]))["raw_json"])
     assert raw["reply_to"] == {"row_id": hers, "part": None} and unsaid not in json.dumps(raw)
     assert unsaid not in prompt and "<part_they_picked>" not in prompt and SAID in _quoted(prompt)
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": None}
 
 
@@ -421,7 +421,7 @@ async def test_a_replay_quotes_the_line_as_it_was_when_the_turn_ran(world, door)
 
 async def test_the_prompt_masks_the_line_as_the_person_sees_it(world, door):
     hers = await her_line(world, "Fixture meet at 22.3193, 114.1694 tonight")
-    shown, = [m for m in await door.lines() if m["said_by"] == "nora"]
+    shown, = [m for m in await door.lines() if m["author"] == "nora"]
 
     await door.send(message_id=str(hers), part=shown["text"])
     quoted = _quoted(await turn(world))
@@ -444,7 +444,7 @@ async def _rejected_id(world: World, door: Door, case: str) -> str:
     if case == "her own line":
         _, sent = await door.send("Fixture a line of Ada's")
         await turn(world)
-        return str(sent["payload"]["message_id"])
+        return str(sent["payload"]["subject"])
     places = {"Ben's room": {"room": OTHER},
               "an account": {"room": "fixture-account", "platform": "signal", "owner": PERSON},
               "a group": {"room": GROUP, "platform": "signal", "kind": "group"},
@@ -497,7 +497,7 @@ async def test_a_full_text_with_a_full_part_of_four_byte_characters_passes(world
     status, body = await door.send(full, message_id=str(hers), part=full)
 
     assert status == 200 and body["outcome"] == "complete", body
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": full}
 
 
@@ -513,7 +513,7 @@ async def test_a_line_hidden_before_the_turn_is_unavailable_and_names_nothing(wo
 
     assert _quoted(prompt).startswith('<quoted_message status="unavailable"')
     assert _quoted(prompt).endswith("/>") and SAID not in prompt and str(hers) not in prompt
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": None}
 
 
@@ -529,7 +529,7 @@ async def test_a_line_that_no_longer_says_the_part_keeps_the_line_and_loses_the_
     prompt = await turn(world)
 
     assert changed in _quoted(prompt) and "<part_they_picked>" not in prompt
-    mine, = [m for m in await door.lines() if m["said_by"] == "person"]
+    mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": None}
 
 

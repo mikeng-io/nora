@@ -23,6 +23,13 @@ code can enforce.
 - **One operator.** Each installation has one operator, who writes her
   personality, sets the rules and decides who she knows. There is no central
   service and no shared account.
+- **Crash reports of the web app are off.** The operator can have them sent to Sentry, an
+  outside service. When a page breaks, Sentry then gets the kind of error, how it was
+  noticed, the places in the web app's own code, which kind of page it was, the app's
+  version and language, the browser with its version, and whether the device was online.
+  It is not told who you are, whose page or document was open, your network address or
+  anything you wrote: the report comes from Nora, not from your browser. In a small
+  group, the browser and the language together may still point to somebody.
 
 ## Rooms and circles
 

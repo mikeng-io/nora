@@ -1,4 +1,5 @@
-"""The statements standing on one resource, each with the identity its subject now is."""
+"""The statements standing on one resource, each with the identity its subject now is, and the
+people who hold one or are members there."""
 
 from __future__ import annotations
 
@@ -9,7 +10,15 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
+from nora.infra.sql.schema_managed import (
+    ACCESS_STATEMENT,
+    MANAGED_ACCOUNT,
+    MANAGED_ALIAS,
+    MANAGED_IDENTIFIER,
+    MANAGED_MEMBERSHIP,
+    MANAGED_MEMBERSHIP_SUPPORT,
+    MANAGED_PERSON,
+)
 
 
 @dataclass(frozen=True)
@@ -101,9 +110,12 @@ async def statements_on(engine: AsyncEngine, kind: str, key: str) -> tuple[State
     )
 
 
-def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
-    """The rows `asked` names: its places with their actions, then its person and its text."""
-    triples = [(p.kind, p.key, action) for p in asked.places for action in p.actions]
+def placed(
+    places: tuple[Place, ...], kind: sa.ColumnElement[str], key: sa.ColumnElement[str],
+    action: sa.ColumnElement[str],
+) -> sa.ColumnElement[bool]:
+    """Whether a row's own columns name one of `places` and an action read there."""
+    triples = [(p.kind, p.key, act) for p in places for act in p.actions]
     scope = sa.select(
         sa.func.unnest(
             sa.literal([t[0] for t in triples], ARRAY(sa.Text)),
@@ -111,10 +123,13 @@ def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
             sa.literal([t[2] for t in triples], ARRAY(sa.Text)),
         ).table_valued("kind", "key", "action").render_derived()
     ).subquery("scope")
+    return sa.tuple_(kind, key, action).in_(sa.select(scope.c.kind, scope.c.key, scope.c.action))
+
+
+def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
+    """The rows `asked` names: its places with their actions, then its person and its text."""
     where: list[sa.ColumnElement[bool]] = [
-        sa.tuple_(_STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.action).in_(
-            sa.select(scope.c.kind, scope.c.key, scope.c.action)),
-    ]
+        placed(asked.places, _STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.action)]
     if asked.person == "":
         where.append(_STMT.c.subject_id.is_(None))
     elif asked.person is not None:
@@ -197,4 +212,102 @@ async def statements_of(
         PlacedRow(r.resource_kind, r.resource_key, StatementRow(
             r.subject_id, r.holder, r.name, r.action, r.effect, r.source, r.created_at))
         for r in rows
+    )
+
+
+@dataclass(frozen=True)
+class PersonRow:
+    """`seen` holds (scope kind, scope id, source) of each membership in the asked scopes, and
+    `identifiers` (account id, platform, label, identifier kind, value) of each bound account."""
+
+    person_id: str
+    name: str
+    lifecycle: str
+    seen: tuple[tuple[str, str, str], ...]
+    identifiers: tuple[tuple[str, str, str | None, str, str], ...]
+
+
+def _member_in(scopes: tuple[tuple[str, str], ...]) -> sa.ColumnElement[bool]:
+    """The current members of one of `scopes`, each a kind and an id."""
+    asked = sa.select(
+        sa.func.unnest(
+            sa.literal([kind for kind, _ in scopes], ARRAY(sa.Text)),
+            sa.literal([scope_id for _, scope_id in scopes], ARRAY(sa.Text)),
+        ).table_valued("kind", "id").render_derived()
+    ).subquery("asked_scope")
+    member = MANAGED_MEMBERSHIP.c
+    return sa.and_(member.state == "member", sa.tuple_(member.scope_kind, member.scope_id).in_(
+        sa.select(asked.c.kind, asked.c.id)))
+
+
+async def people_within(
+    engine: AsyncEngine, scopes: tuple[tuple[str, str], ...], asked: SubjectsWhere, *,
+    after: str | None, limit: int,
+) -> tuple[PersonRow, ...] | None:
+    """The people on record who are members of `scopes` or hold a statement `asked` names, in
+    the order of subjects past `after`; None when `after` is not one of them. The people come
+    from one query, and their memberships and accounts from one more each."""
+    named = SubjectsWhere(places=asked.places)
+    ids = sa.union(
+        sa.select(MANAGED_MEMBERSHIP.c.person_id.label("person_id")).where(_member_in(scopes)),
+        sa.select(_HOLDER.label("person_id")).select_from(_FROM).where(
+            *_named(named), _STMT.c.subject_id.is_not(None)),
+    ).subquery("within")
+    person = MANAGED_PERSON
+    rank, lname, pid = _place(person.c.person_id, person.c.display_name).clauses
+    found = sa.select(
+        person.c.person_id, person.c.display_name, person.c.lifecycle,
+        rank.label("rank"), lname.label("lname"), pid.label("pid"),
+    ).where(person.c.person_id.in_(sa.select(ids.c.person_id)))
+    if asked.text is not None:
+        found = found.where(
+            sa.func.strpos(sa.func.lower(person.c.display_name), sa.func.lower(asked.text)) > 0)
+    known = found.cte("known")
+    place = sa.tuple_(known.c.rank, known.c.lname, known.c.pid)
+    query = sa.select(known.c.person_id, known.c.display_name, known.c.lifecycle)
+    if after is not None:
+        # As for subjects: the cursor's own person comes first, or it names nobody found here.
+        # Unless kept, the place would be looked for again for each person it is compared with.
+        mark = sa.select(known.c.rank, known.c.lname, known.c.pid).where(
+            known.c.pid == sa.collate(sa.literal(after), "C")
+        ).cte("mark").prefix_with("MATERIALIZED")
+        query = query.join(mark, place >= sa.tuple_(mark.c.rank, mark.c.lname, mark.c.pid))
+        limit += 1
+    query = query.order_by(known.c.rank, known.c.lname, known.c.pid).limit(limit)
+    support, account, ident = MANAGED_MEMBERSHIP_SUPPORT, MANAGED_ACCOUNT, MANAGED_IDENTIFIER
+    async with engine.connect() as conn:
+        people = (await conn.execute(query)).all()
+        if after is not None:
+            if not people or people[0].person_id != after:
+                return None
+            people = people[1:]
+        page = [row.person_id for row in people]
+        member = MANAGED_MEMBERSHIP
+        standing = (await conn.execute(
+            sa.select(member.c.person_id, member.c.scope_kind, member.c.scope_id, sa.func.coalesce(
+                support.c.source, member.c.source).label("source"))
+            .select_from(member.outerjoin(support, sa.and_(
+                support.c.person_id == member.c.person_id,
+                support.c.scope_kind == member.c.scope_kind,
+                support.c.scope_id == member.c.scope_id)))
+            .where(member.c.person_id.in_(page), _member_in(scopes))
+        )).all()
+        bound = (await conn.execute(
+            sa.select(
+                account.c.person_id, sa.cast(account.c.account_id, sa.Text).label("account_id"),
+                account.c.platform, account.c.label, ident.c.kind, ident.c.value)
+            .select_from(account.join(ident, ident.c.account_id == account.c.account_id))
+            .where(account.c.state == "bound", account.c.person_id.in_(page))
+        )).all()
+    seen: dict[str, list[tuple[str, str, str]]] = {}
+    for r in standing:
+        seen.setdefault(r.person_id, []).append((r.scope_kind, r.scope_id, r.source))
+    held: dict[str, list[tuple[str, str, str | None, str, str]]] = {}
+    for r in bound:
+        held.setdefault(r.person_id, []).append(
+            (r.account_id, r.platform, r.label, r.kind, r.value))
+    return tuple(
+        PersonRow(r.person_id, r.display_name, r.lifecycle, tuple(seen.get(r.person_id, ())),
+                  tuple(held.get(r.person_id, ())))
+        for r in people
     )

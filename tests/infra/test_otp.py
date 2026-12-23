@@ -20,7 +20,6 @@ from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.otp import SqlOtpStore
 from nora.infra.sql.schema import MESSAGES
 from nora.obs.metrics import Metrics
@@ -47,7 +46,6 @@ user_id = "123456789012345678"
 
 @pytest.fixture
 async def store(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         yield SqlOtpStore(engine)

@@ -14,7 +14,6 @@ from nora.access import IdentityAccess
 from nora.app.runtime import BackgroundTasks
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import TriggerTextPolicy
 from nora.obs.metrics import Metrics
@@ -84,7 +83,6 @@ async def client(tmp_path, monkeypatch, clean_pg_url, aiohttp_client):
         },
     )
     database_url = os.environ[cfg.store.database_url_env]
-    run_migrations(database_url)
     engine = create_sql_engine(database_url)
     store = SqlRecordStore(engine)
     dispatcher, _engagement, background = build_offline_pipeline(
@@ -175,7 +173,6 @@ async def test_an_utterance_from_an_unmarked_guild_records_nothing(
          "policy_file": policy_path},
     )
     database_url = os.environ[cfg.store.database_url_env]
-    run_migrations(database_url)
     engine = create_sql_engine(database_url)
     store = SqlRecordStore(engine)
     background = BackgroundTasks()

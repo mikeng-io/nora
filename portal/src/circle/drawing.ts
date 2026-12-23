@@ -6,17 +6,25 @@ import { personRgb } from "../map/gl";
 import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
+import { session } from "../shell/session";
 import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
 import { ground } from "./ground";
 import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
-import { advance, instant, spot, startOf, view, type View } from "./moment";
-import { legAt, metres, runAt, type Live, type Track } from "./movement";
+import { atTime, instant, spot, view, type View } from "./moment";
+import { metres, runAt, type Live, type Track } from "./movement";
 
-const TRAIN = 180;
 /** How far apart two pictures stand, in pixels: people who happen to be near each other, and people who are together. */
 const SIDE = 46;
 const LAP = 28;
+/** From here on down there are streets and buildings to be seen, not only the lie of the land. */
+const NEAR = 13.2;
+/** How far a picture at the edge of the map keeps from it, so that its arrow and its name stay whole. */
+const INSET = { x: 38, top: 36, bottom: 50 };
+/** How much of a picture may be covered before it stands at the edge. */
+const HALF = 14;
+/** Where somebody out of view is drawn, and which way they are from there. */
+type Edge = { xy: [number, number]; turn: number };
 /** How far eyes turn, in the hundredths a face is drawn in. */
 const GAZE = 7;
 type Box = { x: number; y: number; w: number; h: number };
@@ -31,6 +39,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   const born = new Map<string, number>();
   const sides = new Map<string, [number, number]>();
   const turns = new Map<string, number>();
+  const drawnAt = new Map<string, [number, number]>();
   const lifts = new Map<HTMLElement, number>();
 
   const read = () => ({
@@ -41,105 +50,119 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     drop: root.querySelector<HTMLElement>(".drop"),
   });
   let marks = read();
+  /** What the camera should turn to is still being read. */
   let missing = false;
-  /** React has drawn the marks again. What was just added may only now be there to turn to. */
+  /** React has drawn the marks again. What to turn to may only now be there; the first of it is shown at once, for until then there was only the city. */
   function reread() {
     marks = read();
-    if (missing && following) compose(false);
+    if (missing && following) compose(!shownAny);
   }
+  let shownAny = false;
+  /** Who is looked at, as long as they are among those shown. A link to somebody who is not dims nobody else. */
+  const chosenIn = (tracks: Track[], v: View) => tracks.find((tr) => tr.person.id === v.who);
 
-  const moving = (ms: number) => week().tracks(view.get().day).some((tr) => (!shown.who || tr.person.id === shown.who) && legAt(tr, ms)?.kind === "trip");
   const spotOf = (tr: Track): LngLat | null => (view.get().live ? whereNow(tr, instant())?.at ?? null : whereAt(tr, instant()));
-  const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.line));
+  const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.ways.flatMap((w) => w.line)));
   const spots = (ids: string[]): LngLat[] => ids.map((id) => week().placeOf(id)?.at).filter((p): p is LngLat => !!p);
 
-  function everywhere(): LngLat[] {
-    const { hidden, day } = view.get();
-    const people = hidden.includes("people") ? [] : week().tracks(day).map(spotOf);
-    const events = hidden.includes("events") ? [] : spots(week().events.flatMap(({ event }) => event.places));
-    const places = hidden.includes("places") ? [] : week().read.places.map((p) => p.at);
-    const points = [...people, ...events, ...places].filter((p): p is LngLat => !!p);
-    return points.length ? points : week().read.places.map((p) => p.at);
+  const placesKept = () => (view.get().hidden.includes("places") ? [] : week().read.places.map((p) => p.at));
+  /**
+   * Now: the people, or where nobody can be placed the places kept. A day gone by: all of where it went, so
+   * that it can be played without the camera running after it.
+   */
+  function everywhere(everyone: boolean): LngLat[] {
+    const { hidden, day, live } = view.get();
+    const tracks = hidden.includes("people") ? [] : week().tracks(day);
+    if (!live) { const went = tracks.flatMap((tr) => whole(tr, knownUntil(tr.person.id))); return went.length ? went : placesKept(); }
+    let here = tracks.flatMap((tr) => { const at = spotOf(tr); return at ? [{ id: tr.person.id, at }] : []; });
+    // Whoever is farthest off is left to the edge of the map, the viewer last, until the rest can be seen from near.
+    while (!everyone && here.length > 1 && city.zoomOver(here.map((p) => p.at)) < NEAR) {
+      const mid = [0, 1].map((k) => here.reduce((sum, p) => sum + p.at[k]!, 0) / here.length) as LngLat;
+      const off = (p: (typeof here)[number]) => metres(p.at, mid) - (p.id === session.get().person ? 1 : 0);
+      const farthest = here.reduce((a, b) => (off(b) > off(a) ? b : a));
+      here = here.filter((p) => p !== farthest);
+    }
+    return here.length ? here.map((p) => p.at) : placesKept();
   }
 
-  function compose(jump: boolean) {
+  function compose(jump: boolean, everyone = false) {
     const v = view.get();
     const w = week();
     const at = instant();
-    const track = w.tracks(v.day).find((tr) => tr.person.id === v.who);
+    const track = chosenIn(w.tracks(v.day), v);
     const event = w.events.find((c) => c.event.thread === v.event)?.event;
     const there = track && spotOf(track);
     const route = track ? whole(track, Math.min(at, knownUntil(track.person.id))) : [];
-    missing = (!!v.event && !event) || (!!v.place && !w.placeOf(v.place));
+    missing = (!!v.event && !event && w.coming === "waits") || (!!v.place && !w.placeOf(v.place) && w.places === "waits") || (v.day < 0 && w.day(v.day).part === "waits");
     if (v.adding || missing) return;
+    const all = everywhere(everyone);
+    missing = !all.length;
     if (v.look) city.frame(v.look, { closest: 16.2 });
-    else if (v.place) city.frame(spots([v.place]), { closest: 16.4, pitch: 60 });
-    else if (event) city.frame(spots(event.places).length ? spots(event.places) : everywhere(), { closest: 16, pitch: 58, margin: 96 });
+    else if (v.place && w.placeOf(v.place)) city.frame(spots([v.place]), { closest: 16.4, pitch: 60 });
+    else if (event) city.frame(spots(event.places).length ? spots(event.places) : all, { closest: 16, pitch: 58 });
     else if (there && (v.live || v.playing)) city.follow(there, v.live ? 15.7 : 15.2);
     else if (route.length) city.frame(route, { closest: 16 });
     else if (v.day > 0) {
-      const planned = spots(w.day(v.day)?.events.flatMap((e) => e.places) ?? []);
-      city.frame(planned.length ? planned : everywhere(), { closest: 16, margin: 96 });
-    } else city.frame(everywhere(), { closest: 16, margin: Math.max(60, root.clientWidth * 0.085) });
+      const planned = spots(w.events.filter((c) => c.day === v.day).flatMap((c) => c.event.places));
+      city.frame(planned.length ? planned : all, { closest: 16 });
+    } else city.frame(all, { closest: 16 });
+    shownAny ||= all.length > 0;
     if (jump) city.tick(16, true);
   }
 
   function changed() {
     const v = view.get();
+    const was = shown;
     const looks = (["who", "place", "event", "adding", "day", "look", "live", "hidden"] as const).some((k) => v[k] !== shown[k]);
     const moved = looks || (v.playing && !shown.playing);
     shown = v;
     city.setRing(v.place ? week().placeOf(v.place) ?? null : null);
     if (!moved) return;
+    if (v.adding && !was.adding) city.near();
     // Moving the scrubber keeps the camera where it is; a new choice turns it.
     following = true;
     compose(false);
   }
 
   function frame(dt: number) {
-    advance(dt, moving);
     const v = view.get();
     const at = instant();
     city.repaint(isDark());
     city.setGround(ground.get());
     root.toggleAttribute("data-outside", city.outside);
-    city.setSun(v.day > 0 ? startOf(v.day) + 10 * 3_600_000 : at);
+    city.setSun(v.day > 0 ? atTime(v.day, 10 * 60) : at);
 
     const tracks = week().tracks(v.day);
     const where = new Map<string, Live | null>();
     for (const tr of tracks) {
       const known = Math.min(at, knownUntil(tr.person.id));
       const spot = v.live ? null : whereAt(tr, at);
-      where.set(tr.person.id, v.live ? whereNow(tr, at) : spot && { at: spot, moment: known, run: null, ahead: null, guess: legAt(tr, known)?.by === "train" });
+      where.set(tr.person.id, v.live ? whereNow(tr, at) : spot && { at: spot, moment: known, ahead: null });
     }
 
-    const chosen = tracks.find((tr) => tr.person.id === v.who);
+    const chosen = chosenIn(tracks, v);
     const here = chosen && where.get(chosen.person.id);
-    const riding = !!here?.guess;
-    if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, riding ? 14.9 : v.live ? 15.7 : 15.2);
-    city.setUnder(riding);
+    if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, v.live ? 15.7 : 15.2);
     city.tick(dt);
     // The route ends where the picture stands, or where they were last seen.
-    ink(v.live && !here ? undefined : chosen, here?.moment ?? Math.min(at, knownUntil(chosen?.person.id ?? "")), here?.run ?? null, v);
-    place(where, v, dt);
+    ink(v.live && !here ? undefined : chosen, here?.moment ?? Math.min(at, knownUntil(chosen?.person.id ?? "")));
+    place(where, { ...v, who: chosenIn(week().tracks(0), v)?.person.id ?? null, event: week().events.some((c) => c.event.thread === v.event) ? v.event : null }, dt);
   }
 
   /** One person's route, up to the moment shown and never for everyone at once. */
-  function ink(track: Track | undefined, at: number, run: number | null, v: View) {
+  function ink(track: Track | undefined, at: number) {
     const routes: Route[] = [];
     const now = performance.now();
     const newest = track ? track.legs.findLastIndex((l) => l.kind === "trip" && l.from <= at) : -1;
-    track?.legs.forEach((l, i) => {
-      if (l.kind === "stay" || l.from > at) return;
-      const key = `${v.day}/${track.person.id}/${i}`;
-      const until = l.to <= at ? l.run.at(-1)! : run ?? runAt(l, at);
+    // Between two ways of a trip nobody saw them, and nothing is drawn.
+    track?.legs.forEach((l, i) => l.ways.forEach((w) => {
+      if (w.at[0]! > at || w.line.length < 2) return;
+      // A trip that is worked out anew may be another line.
+      const key = `${track.person.id}/${w.at[0]}/${w.line.length}`;
       if (!born.has(key)) born.set(key, now);
       const fade = reduce ? 1 : Math.min(1, (now - born.get(key)!) / 240);
-      const opacity = fade * (l.to > at || i === newest ? 1 : 0.4);
-      const base = { line: l.line, run: l.run, colour: personRgb(hue(track.person.id), isDark()), since: 0, until, opacity };
-      routes.push({ ...base, key, dotted: l.by === "train", width: l.by === "train" ? 4 : 3 });
-      if (l.by === "train" && l.to > at) routes.push({ ...base, key: `${key}/train`, dotted: false, width: 12, until: Math.max(TRAIN, until), since: Math.max(0, until - TRAIN), opacity: fade });
-    });
+      routes.push({ key, line: w.line, run: w.run, colour: personRgb(hue(track.person.id), isDark()), width: 3, until: runAt(w, at), opacity: fade * (i === newest ? 1 : 0.4) });
+    }));
     for (const key of born.keys()) if (!routes.some((r) => r.key === key)) born.delete(key);
     const sign = routes.map((r) => `${r.key}:${Math.round(r.until)}:${r.opacity.toFixed(2)}:${r.colour[0]}`).join();
     if (sign === inked) return;
@@ -165,41 +188,70 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     }));
   }
 
+  /** Whoever is out of view, each at the edge of what is free on the side they are on, clear of the others. */
+  function beyond(where: Map<string, Live | null>, at: Map<string, [number, number]>): Map<string, Edge> {
+    const { left, top, right, bottom } = city.free, all = new Map<string, Edge>();
+    const [cx, cy] = [(left + right) / 2, (top + bottom) / 2];
+    const [rx, over, under] = [cx - left - INSET.x, cy - top - INSET.top, bottom - cy - INSET.bottom];
+    if (rx <= 0 || over <= 0 || under <= 0) return all;
+    const near = ([x, y]: [number, number]) => x > left + HALF && x < right - HALF && y > top + HALF && y < bottom - HALF;
+    for (const [id, xy] of at) {
+      const away = city.toward(where.get(id)!.at);
+      if (away === null && near(xy)) continue;
+      const [dx, dy] = away === null ? [xy[0] - cx, xy[1] - cy] : [Math.cos(away), Math.sin(away)];
+      const [side, end] = [Math.abs(dx) / rx, dy < 0 ? -dy / over : dy / under], out = Math.max(side, end);
+      const spot: [number, number] = [cx + dx / out, cy + dy / out];
+      const taken = [...[...at].filter(([o, p]) => o !== id && !all.has(o) && near(p)).map(([, p]) => p), ...[...all.values()].map((e) => e.xy)];
+      const [sx, sy] = side >= end ? [0, spot[1] > cy ? -6 : 6] : [spot[0] > cx ? -6 : 6, 0];
+      for (let step = 0; step < 60 && taken.some((p) => Math.abs(p[0] - spot[0]) < SIDE && Math.abs(p[1] - spot[1]) < SIDE + 16); step++) { spot[0] += sx; spot[1] += sy; }
+      all.set(id, { xy: spot, turn: Math.atan2(dy, dx) });
+    }
+    return all;
+  }
+
   /** Pictures and names keep their size and are only moved. */
   function place(where: Map<string, Live | null>, v: View, dt: number) {
     const glide = reduce ? 1 : 1 - Math.exp(-dt / 110);
+    // A replay is quick, and now goes at the pace of life: they make room and turn as gently.
+    const gently = reduce ? 1 : v.live ? 1 - Math.exp(-dt / 320) : glide;
     const edge = root.clientWidth;
     /** How far words of this width move to stay on the map while what they name is on it. */
     const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
     const at = new Map([...where].flatMap(([id, s]) => (s ? [[id, city.project(s.at)] as const] : [])));
+    const aside = v.who || v.place || v.event || v.adding ? new Map<string, Edge>() : beyond(where, at);
+    for (const [id, edge] of aside) at.set(id, edge.xy);
     const seen = marks.pins.filter((pin) => at.has(pin.id));
     const together = bunchesAt(week().day(v.day), where, (id) => v.live && lostSince(id) !== null).map((ids) => ids.filter((id) => seen.some((pin) => pin.id === id))).filter((ids) => ids.length > 1);
-    if (together.join("/") !== bunches.get().join("/")) bunches.set(together);
-    const wanted = shifts(at, together);
+    const here = together.filter((ids) => ids.every((id) => !aside.has(id)));
+    if (here.join("/") !== bunches.get().join("/")) bunches.set(here);
+    const wanted = shifts(new Map([...at].filter(([id]) => !aside.has(id))), here);
     for (const pin of marks.pins) {
       const xy = at.get(pin.id);
       pin.el.classList.toggle("off-map", !xy);
       if (!xy) continue;
-      const want = wanted.get(pin.id)!;
+      const want = wanted.get(pin.id) ?? [0, 0], edge = aside.get(pin.id);
+      // Who comes to the edge, or back from it, glides there from where they were drawn.
+      if (pin.el.classList.contains("aside") === !edge && drawnAt.has(pin.id)) sides.set(pin.id, [drawnAt.get(pin.id)![0] - xy[0], drawnAt.get(pin.id)![1] - xy[1]]);
       const was = sides.get(pin.id) ?? want;
-      const side: [number, number] = [was[0] + (want[0] - was[0]) * glide, was[1] + (want[1] - was[1]) * glide];
+      const side: [number, number] = [was[0] + (want[0] - was[0]) * gently, was[1] + (want[1] - was[1]) * gently];
       sides.set(pin.id, side);
+      drawnAt.set(pin.id, [xy[0] + side[0], xy[1] + side[1]]);
       pin.el.style.transform = `translate(${xy[0] + side[0]}px,${xy[1] + side[1]}px)`;
       const s = where.get(pin.id)!;
-      const bunch = together.find((ids) => ids.includes(pin.id));
+      const bunch = here.find((ids) => ids.includes(pin.id));
       pin.el.classList.toggle("with", !!bunch);
       pin.el.classList.toggle("dim", (!!v.who && v.who !== pin.id) || !!v.event || !!v.adding);
-      pin.el.classList.toggle("est", s.guess);
       pin.el.classList.toggle("quiet", v.live && lostSince(pin.id) !== null);
+      pin.el.classList.toggle("aside", !!edge);
       pin.el.classList.toggle("going", !!s.ahead && !bunch);
       // They look where they are going, and those together look at each other.
       let gaze = bunch ? Math.sign((bunch.length - 1) / 2 - bunch.indexOf(pin.id)) : 0;
       let down = 0;
-      if (s.ahead) {
-        const to = city.project(s.ahead);
-        const turn = Math.atan2(to[1] - xy[1], to[0] - xy[0]);
+      if (s.ahead || edge) {
+        const to = s.ahead ? city.project(s.ahead) : xy;
+        const turn = edge?.turn ?? Math.atan2(to[1] - xy[1], to[0] - xy[0]);
         const from = turns.get(pin.id) ?? turn;
-        turns.set(pin.id, from + Math.atan2(Math.sin(turn - from), Math.cos(turn - from)) * glide);
+        turns.set(pin.id, from + Math.atan2(Math.sin(turn - from), Math.cos(turn - from)) * gently);
         pin.head.style.transform = `rotate(${turns.get(pin.id)}rad) translateX(32px)`;
         if (!bunch) [gaze, down] = [Math.cos(turns.get(pin.id)!), Math.sin(turns.get(pin.id)!)];
       }
@@ -276,6 +328,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
 
   return {
     frame, compose, changed, reread,
+    /** Turn to what the page shows, wherever a hand has left the map. */
+    turn() { following = true; compose(false, true); },
     /** A hand on the map: the camera stays where they put it. */
     letGo() { following = false; },
     resized() { if (following) compose(false); },

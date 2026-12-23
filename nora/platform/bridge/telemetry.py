@@ -328,7 +328,7 @@ def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
                 safe[key] = value
         log.log(level if level is not None
                 else _EVENT_LEVELS.get(event, logging.INFO),
-                f"bridge {event}", extra=safe)
+                f"bridge {event}", extra=safe)  # noqa: G004 — a name from the code
     except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
         log.debug("bridge lifecycle line %s not emitted (%s)",
                   event, type(exc).__name__)

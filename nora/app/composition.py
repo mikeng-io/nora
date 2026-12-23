@@ -495,7 +495,7 @@ async def _compose_dependencies(
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
-        access=access,
+        access=access, managed=_stores_managed.services,
         allowlist=allowlist,
         audit=audit,
         background=background,
@@ -503,8 +503,8 @@ async def _compose_dependencies(
         clock=clock,
         as_of=history_as_of,
         computer_context=computer_context,
-        documents_context=documents_context,
-        engine=engine,
+        documents_context=documents_context, documents_store=documents_store,
+        engine=engine, screen=cognition_context_screen,
         media_join=media_join,
         metrics=metrics,
         observation_store=observation_store,

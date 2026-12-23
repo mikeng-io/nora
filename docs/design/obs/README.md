@@ -72,6 +72,13 @@ its trace is not evidence.
   the doctrine are different disclosures, and a switch that cannot tell them
   apart removes the evidence along with the exposure.
 
+## What an error report carries
+
+An outside service groups errors, if the operator switches that on. An error reaches it as
+its kind, its place in the code and the log line's own wording, with the trace id. The text
+of the error and the values in the line stay in the log, because either can quote a person:
+a database names the row it refused.
+
 ## Instruments
 
 - Every instrument keeps its three outcomes apart, as the anchor requires

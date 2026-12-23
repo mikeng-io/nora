@@ -5,7 +5,14 @@ from collections.abc import Awaitable, Callable, Sequence
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
+from nora.domain.identity import BoundAccount, Identifier
+from nora.domain.managed import AccountState, PersonLifecycle
+from nora.infra.sql.schema_managed import (
+    MANAGED_ACCOUNT,
+    MANAGED_ALIAS,
+    MANAGED_IDENTIFIER,
+    MANAGED_PERSON,
+)
 
 IdentityLookup = Callable[[str], Awaitable[Sequence[str] | None]]
 
@@ -26,3 +33,25 @@ async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str,
         return None
     return (rows[0].person_id, *(r.former_person_id for r in rows if r.former_person_id))
 
+
+async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundAccount, ...]:
+    """Every bound account on one platform whose person is active, in one statement."""
+    a, i, p = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c, MANAGED_PERSON.c
+    stmt = (
+        sa.select(a.account_id, a.person_id, a.label, i.kind, i.value)
+        .join(MANAGED_IDENTIFIER, i.account_id == a.account_id)
+        .join(MANAGED_PERSON, p.person_id == a.person_id)
+        .where(a.platform == platform, a.state == AccountState.BOUND.value,
+               p.lifecycle == PersonLifecycle.ACTIVE.value)
+        .order_by(a.account_id)
+    )
+    async with engine.connect() as conn:
+        rows = (await conn.execute(stmt)).all()
+    named: dict[str, set[Identifier]] = {}
+    for row in rows:
+        named.setdefault(row.account_id, set()).add(Identifier(platform, row.kind, row.value))
+    owners = {row.account_id: row for row in rows}
+    return tuple(
+        BoundAccount(owners[account_id].person_id, platform, frozenset(identifiers),
+                     label=owners[account_id].label)
+        for account_id, identifiers in named.items())

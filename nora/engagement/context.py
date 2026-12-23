@@ -16,6 +16,7 @@ from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
+from nora.domain.asked_about import AboutReads, AboutReference, AskedAbout, read_about
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
 from nora.domain.identity import sender_handle
@@ -117,8 +118,11 @@ class TranscriptInjection:
         rosters: Mapping[str, RosterSource] | None = None,
         self_ids: Set[str] = frozenset(),
         observations: Any = None, access: Any = None, portal_lines: Any = None,
+        asked_about: AboutReads | None = None,
     ) -> None:
         self._portal_lines = portal_lines
+        # What portal messages were asked about. `None` leaves every reference unavailable.
+        self._about = asked_about
         self._rosters = rosters or {}
         self._self_ids = self_ids
         # The typed platform-observation Record (`ObservationStore`): the
@@ -175,10 +179,10 @@ class TranscriptInjection:
         ref = await self._access.resolve_ref(
             msg.platform, msg.sender_id, scope=self._room_scope(msg))
 
-        reads, quoted = await asyncio.gather(asyncio.gather(
+        reads, quoted, asked_about = await asyncio.gather(asyncio.gather(
             self._recent(msg), self._presence(msg), self._computer(msg),
             self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
-        ), self._portal_quoted(msg))
+        ), self._portal_quoted(msg), self._asked_about(msg, ref))
         transcript, presence, computer, documents, subagents, observations = reads
         if self._as_of is not None:
             transcript = _trigger_once(transcript, msg)
@@ -189,7 +193,7 @@ class TranscriptInjection:
                 "media_join", "enrich", self._media_join.enrich(transcript, path="tag"),
             )
 
-        shown = self._shown(transcript, msg)
+        shown = await self._with_abouts(self._shown(transcript, msg), msg, ref)
         events, failed, more = observations
         return TagContext(
             tag_id=request.tag_id, message=msg, tagger=ref, transcript=shown,
@@ -198,6 +202,7 @@ class TranscriptInjection:
             computer=computer, documents=documents, subagents=subagents,
             source_events=events, source_reads_failed=failed, source_events_more=more,
             room_members=await self._room_members(msg), quoted=quoted,
+            asked_about=asked_about,
         )
 
     async def _room_members(self, msg: NormalizedMessage) -> tuple[PersonRef, ...]:
@@ -357,6 +362,54 @@ class TranscriptInjection:
         return next((hit.row for hit in hits if hit.row.id == row_id
                      and hit.row.body and hit.row.is_nora and not hit.deleted
                      and hit.row.delivery_status is DeliveryStatus.SENT), None)
+
+    async def _asked_about(
+        self, msg: NormalizedMessage, ref: PersonRef | None,
+    ) -> AskedAbout | None:
+        """What a portal message was asked about now, or why it is not shown; None for nothing."""
+        about = msg.about
+        if msg.platform != PORTAL or about is None:
+            return None
+        # A replay has none: what they could see then cannot be asked any more.
+        if ref is None or self._as_of is not None:
+            return AskedAbout(missing="unread")
+
+        async def _read() -> AskedAbout | None:
+            try:
+                if self._about is None:
+                    raise LookupError("unwired")
+                return await self._about.read(ref.person_id, msg.conversation_id, about)
+            except Exception as error:  # noqa: BLE001 — a span records the message, which can name the person
+                log.warning("asked-about read failed (%s)", type(error).__name__)
+                raise LookupError(type(error).__name__) from None
+
+        try:
+            found = await traced_read("asked_about", "read", _read())
+        except LookupError:
+            self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+            return AskedAbout(missing="unread")
+        return found or AskedAbout(missing="not_shown")
+
+    async def _with_abouts(
+        self, rows: tuple[TranscriptRow, ...], msg: NormalizedMessage, ref: PersonRef | None,
+    ) -> tuple[TranscriptRow, ...]:
+        """Each earlier portal line with its reference's kind, and its name if the room shows it."""
+        refs = {row.id: about for row in rows if msg.platform == PORTAL and not row.is_nora
+                and row.ts != msg.timestamp and (about := read_about(row.raw_json)) is not None}
+        if not refs:
+            return rows
+        names: Mapping[AboutReference, str] = {}
+        if self._about is not None and ref is not None and self._as_of is None:
+            try:
+                names = await self._about.names(
+                    ref.person_id, frozenset(refs.values()), msg.conversation_id)
+            except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
+                log.warning("asked-about names failed (%s)", type(error).__name__)
+                self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+        return tuple(
+            row if (about := refs.get(row.id)) is None else replace(row, about=": ".join(
+                filter(None, (about.kind, names.get(about)))))
+            for row in rows)
 
     async def _observation_reads(
         self, msg: NormalizedMessage,

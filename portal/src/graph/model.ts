@@ -2,6 +2,7 @@
 // that every one runs from what came first to what came of it. Where a row stands follows from the
 // row alone, so nothing moves when more of them come.
 import type { Holding, HoldingLine } from "../api/holdings";
+import { minuteOf } from "../time";
 import type { Cloth } from "./loom";
 
 export type Link = { from: Knot; to: Knot; as: HoldingLine["type"] };
@@ -21,7 +22,7 @@ export type Knot = {
 /** A strip of the ground: what one person did, what Nora did, or, without anyone, everything else. */
 export type Lane = { by: string | null; z: number };
 /** Somebody a row names, and the place of their colour. */
-export type Who = { id: string; name: string; place: number };
+export type Who = { id: string; name: string | null; place: number };
 export type Graph = {
   /** The moment its days count from, in ms, and the day it was last read. */
   zero: number; present: number;
@@ -104,8 +105,7 @@ export function knotOf(row: Holding, unit: string, zero: number, lanes: Lane[]):
   const end = endOf(row, zero), k: Knot = { row, read: false, unit, t, end, y: 0, z: 0, before: [], after: [] };
   const lane = (id: string | null) => lanes.find((l) => l.by === id)?.z;
   if (row.kind === "item") {
-    const d = new Date(zero + t * DAY);
-    k.z = (lane(whose(row)) ?? lane(null)!) + ((d.getHours() * 60 + d.getMinutes()) / 1440) * STRIP;
+    k.z = (lane(whose(row)) ?? lane(null)!) + (minuteOf(zero + t * DAY) / 1440) * STRIP;
     return k;
   }
   // A step hangs just under what it serves, which may not have been read yet: its name is enough.
