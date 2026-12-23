@@ -42,7 +42,9 @@ export function poseFromCord([x, y]: [number, number], width: number, height: nu
 }
 
 /** From a stamen of her clasp: what she holds, going out across the top of her page. */
-export function poseFromClasp([x, y]: [number, number], { left, width, height }: Box): Pose {
+export function poseFromClasp([x, y]: [number, number], { left, width, height: whole }: Box): Pose {
+  // On a tall window it would sink into the words under her name.
+  const height = Math.min(whole, 960);
   // Where her name stands under the clasp there is little way to go before the edge, so it goes there almost straight; beside it the way leads under the words.
   const narrow = width < 604;
   return {
