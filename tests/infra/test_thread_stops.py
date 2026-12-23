@@ -232,15 +232,17 @@ async def test_a_direct_rooms_intention_is_stopped_by_its_holder_only(world):
 async def test_a_thread_the_caller_cannot_see_answers_as_one_that_does_not_exist(world):
     stops = _Stops(world)
     hidden = await world.intention(OTHER_ROOM, content="Owed to A, said elsewhere", owed_to=A)
-    step = await world.intention(ROOM, content="A step", owed_to=A, serves=[
-        await world.intention(ROOM, content="The matter", owed_to=A)])
+    matter = await world.intention(ROOM, content="The matter", owed_to=A)
+    step = await world.intention(ROOM, content="A step", owed_to=A, serves=[matter])
     answers = [
         await stops.refused(A, hidden), await stops.refused(A, "intention:unknown"),
         await stops.refused(A, hidden, thread="not-an-address"),
         await stops.refused(A, step),  # part of a thread, and no thread of its own
         await stops.refused(A, hidden, unit="another-unit"),
+        # Owed to A here, and named as another unit's.
+        await stops.refused(A, matter, thread=thread_address("another-unit", matter)),
     ]
-    assert answers == ["no_such_thread"] * 5
+    assert answers == ["no_such_thread"] * 6
 
 
 async def test_an_intention_that_already_ended_keeps_its_ending(world):
