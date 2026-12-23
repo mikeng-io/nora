@@ -184,3 +184,79 @@ test("one that Nora did not take away stays, and a no shows no reference at all"
   await read();
   expect(box.querySelector(".learned")).toBeNull();
 });
+
+/** Gives the marks of a picture as the sample has them, changed for the rest of the test. */
+const marked = async (change: (items: Mark[]) => Mark[]) => {
+  answers("GET", MARKS, async () => { const { markList } = await import("../api/sample/photos"); const was = markList("photo-3-1"); return { ...was, payload: { ...was.payload!, items: change(was.payload!.items) } }; });
+  await act(async () => void client.invalidateQueries({ queryKey: ["pictures", "marks"] }));
+  await read();
+};
+const heard = () => box.querySelector(".known > p.sr")!.textContent;
+const arrow = async (key: string) => { await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))); await read(); };
+const focused = (name: string, within = "") => act(async () => all(`${within} button`).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.focus());
+
+test("where the picked face is gone nothing takes its place, until one is picked again", async () => {
+  await open(`/pictures?open=${YOURS}`);
+  await press("Theo", "figure");
+  expect([said(), heard()]).toEqual(["Nora recognises Theo here.", "Nora recognises Theo here."]);
+  await marked((items) => items.filter((m) => m.person?.name !== "Theo"));
+  expect([said(), all(".saysof button").length, heard()]).toEqual([t("face.lost"), 0, t("face.lost")]);
+  await press("You", "figure");
+  expect([said()!.startsWith("Nora recognises you here."), all(".saysof button").map((b) => b.textContent)]).toEqual([true, ["Not me"]]);
+});
+
+test("an answer about one face is not shown beside another, and stands again at its own", async () => {
+  sampleState.recognition = { state: "unanswered", since: null };
+  await open("/pictures?open=photo-5-0");
+  await press("A face without a name");
+  await press("That's me");
+  const refused = () => [said()!.includes(t("face.needsYes")), !!box.querySelector(".offace a")];
+  expect(refused()).toEqual([true, true]);
+  await press("Theo", "figure");
+  expect(refused()).toEqual([false, false]);
+  await press("A face without a name");
+  expect(refused()).toEqual([true, true]);
+});
+
+test("the arrows go on from a face, from what was said of it and from picture to picture", async () => {
+  await open(`/pictures?open=${YOURS}`);
+  const on = () => router.history.location.href.split("=")[1], inside = () => !!document.activeElement!.closest("dialog.look");
+  await focused("You", "figure");
+  await arrow("ArrowRight");
+  const next = on();
+  expect([next === YOURS, inside()]).toEqual([false, true]);
+  await arrow("ArrowLeft");
+  expect([on(), inside()]).toEqual([YOURS, true]);
+  await focused("Not me");
+  await press("Not me");
+  expect([document.activeElement!.className, said()!.includes(t("face.saidNo"))]).toEqual(["offace", true]);
+  await arrow("ArrowRight");
+  expect([on(), inside()]).toEqual([next, true]);
+  await arrow("ArrowLeft");
+  expect([on(), inside()]).toEqual([YOURS, true]);
+});
+
+test("after a no nothing is said of faces, unless one was found; a not me that cannot be taken back says so before", async () => {
+  sampleState.recognition = { state: "off", since: null };
+  await open("/pictures?open=photo-5-0");
+  const quiet = () => ![t("face.notAll"), t("face.looking")].some((line) => box.querySelector(".known")!.textContent!.includes(line));
+  answers("GET", MARKS, () => ({ outcome: "ok", when: "w", payload: { items: [], order: "face", complete: false, next_cursor: null } }));
+  await act(async () => void client.invalidateQueries({ queryKey: ["pictures", "marks"] }));
+  await read();
+  expect(quiet()).toBe(true);
+  await act(async () => root!.unmount());
+  sampleState.recognition = { state: "on", since: null };
+  await open(`/pictures?open=${YOURS}`);
+  expect([said()!.includes("Not me"), said()!.includes(t("face.notMeNote")), quiet()]).toEqual([true, true, false]);
+  await marked((items) => items);
+  expect([said()!.includes("Not me"), said()!.includes(t("face.notMeNote"))]).toEqual([true, false]);
+});
+
+test("under one's own pictures one that was refused goes, also where nothing can be read right after", async () => {
+  await open(`/pictures?person=${people.you.id}&open=${YOURS}`);
+  const hangs = () => all(".shot a").some((a) => a.getAttribute("href")!.includes(YOURS));
+  expect(hangs()).toBe(true);
+  for (const path of [ONE, MARKS, LIST]) answers("GET", path, () => GONE);
+  await press("Not me");
+  expect([hangs(), said()!.includes(t("face.saidNo"))]).toEqual([false, true]);
+});

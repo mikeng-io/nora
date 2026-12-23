@@ -155,6 +155,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/media\/([^/]+)$/, (m) => json(mediaItem(decodeURIComponent(m[1]!)))],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
+    if (body.collection === "media" && (body.words.length > 200 || !/^\s*\S+(\s+\S+){0,11}\s*$/.test(body.words))) return json({ error: "invalid_request" }, 400);
     return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.words, body.state ?? "active"));
   }],
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],

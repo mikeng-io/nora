@@ -34,6 +34,10 @@ export function byMonth(items: Item[]): [month: string, Item[]][] {
 /** How wide a picture is for its height. One that nobody has measured stands upright, as most posts do; one that is very long is cut. */
 export const ratioOf = ({ width, height }: Pick<Item, "width" | "height">) => (width && height ? Math.min(2.2, Math.max(0.6, width / height)) : 0.8);
 
+/** As many words as Nora looks for at once (`_WORDS_MOST` in gallery_api.py), told apart as she does. */
+export const WORDS_MOST = 12;
+export const wordsOf = (text: string) => text.split(/[\s\0\x1c-\x1f\x85]+/).filter(Boolean);
+
 /** The pictures of a unit, newest first, some at a time. */
 export const picturesQuery = ({ unit, person = "", month = "", words = "" }: { unit: string; person?: string | undefined; month?: string | undefined; words?: string }) => {
   const some: { unit: string; limit: number; person?: string; since?: string; until?: string } = { unit, limit: 30 };

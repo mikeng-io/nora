@@ -6,10 +6,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { demo } from "../api/demo";
 import { people } from "../api/sample/common";
+import { routes } from "../api/sample/fetch";
 import { mediaItem, mediaList } from "../api/sample/photos";
 import { sampleState } from "../api/sample/state";
 import { pickPlace, showEveryone } from "../circle/moment";
 import { Panel } from "../circle/Panel";
+import { t } from "../i18n";
 import { askAgain, present } from "../shell/session";
 import { byMonth, choosingOf, monthsBack, ratioOf, type Choosing, type Item } from "./data";
 import PicturesPage from "./PicturesPage";
@@ -408,4 +410,22 @@ test("while names cannot be read the pictures stay, and that nobody or nothing i
   some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, complete: false, items: [], next_cursor: null } });
   await open(`/pictures?person=${people.mei.id}`);
   expect([all(".nothing").length, box.textContent!.includes(partly)]).toEqual([0, true]);
+});
+
+test("more words than Nora looks for are cut to the first twelve and that is said; a refused search is no fault to try again", async () => {
+  await open("/pictures");
+  const twelve = Array.from({ length: 12 }, () => "food").join(" "), says = (key: "pictures.firstWords" | "pictures.refused") => box.textContent!.includes(t(key, { n: 12 }));
+  await look(twelve);
+  const found = all(".shot").length;
+  expect([found > 0, says("pictures.firstWords")]).toEqual([true, false]);
+  await look(`${twelve} nowhere`);
+  expect([all(".shot").length, says("pictures.firstWords"), all(".note.bad").length]).toEqual([found, true, 0]);
+  const old = routes.find(([m, p]) => m === "POST" && p.test("/v1/files/queries"))!;
+  // The sample refuses what the route refuses.
+  const ask = (words: string) => old[2](["/v1/files/queries"] as never, new Request("http://nora/v1/files/queries", { method: "POST", body: JSON.stringify({ collection: "media", unit: "unit-sample", words }) }), new URL("http://nora/v1/files/queries"));
+  expect([(await ask(twelve)).status, (await ask(`${twelve} more`)).status]).toEqual([200, 400]);
+  routes.unshift(["POST", old[1], async () => new Response("{}", { status: 400 })]);
+  await look("lantern");
+  routes.shift();
+  expect([says("pictures.refused"), all(".note.bad").length, box.textContent!.includes(t("lost.again"))]).toEqual([true, 0, false]);
 });

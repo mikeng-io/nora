@@ -25,14 +25,16 @@ export function Look({ id, item, search, before, after, go, leave, afresh }: Giv
   const i = gone ? undefined : whole ?? item;
   // A browser is not sent every kind of file.
   const full: Whole["full"] | null | undefined = whole?.full, names = useNames(), described = useDescribed(), from = i && cameFrom(i, names), post = i && postOf(i);
-  const { marks, note } = useFaces(whole), [face, pick] = useState<string>();
+  const { marks, note } = useFaces(whole), [held, setHeld] = useState<{ of: string; face: string }>(), face = held?.of === id ? held.face : undefined;
   const box = useRef<HTMLDialogElement>(null), out = useRef<HTMLButtonElement>(null), touch = useRef<[number, number] | null>(null);
   useLayoutEffect(() => { const el = box.current!; el.showModal(); out.current!.focus(); return () => el.close(); }, []);
+  // What had the focus may go with its picture or its face, and the arrows work only from in here.
+  useLayoutEffect(() => { if (document.activeElement === document.body) box.current!.focus(); });
   // The page behind stands still.
   useEffect(() => { const was = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden"; return () => { document.documentElement.style.overflow = was; }; }, []);
   return (
     <dialog
-      ref={box} className="look" aria-label={i ? described(i) : t("pictures.picture")} onCancel={(e) => { e.preventDefault(); leave(); }}
+      ref={box} tabIndex={-1} className="look" aria-label={i ? described(i) : t("pictures.picture")} onCancel={(e) => { e.preventDefault(); leave(); }}
       onKeyDown={(e) => {
         const to = { ArrowLeft: before, ArrowRight: after }[e.key];
         if (!to || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as Element).closest("video")) return;
@@ -42,7 +44,7 @@ export function Look({ id, item, search, before, after, go, leave, afresh }: Giv
       onTouchStart={(e) => { touch.current = e.touches.length > 1 || (e.target as Element).closest("video") ? null : [e.touches[0]!.clientX, e.touches[0]!.clientY]; }}
       onTouchEnd={(e) => { const at = e.changedTouches[0]!, by = touch.current && swiped(at.clientX - touch.current[0], at.clientY - touch.current[1]), to = by === 1 ? after : by === -1 ? before : undefined; touch.current = null; if (to) go(to); }}
     >
-      <figure data-none={gone || !!read.error || undefined}>{i && <Shown key={id} item={i} whole={full ? blobUrl(full.key) : null} alt={whole?.reading ?? described(i)} faces={<Frames marks={marks} picked={face} pick={pick} />} />}</figure>
+      <figure data-none={gone || !!read.error || undefined}>{i && <Shown key={id} item={i} whole={full ? blobUrl(full.key) : null} alt={whole?.reading ?? described(i)} faces={<Frames marks={marks} picked={face} pick={(one) => setHeld({ of: id, face: one })} />} />}</figure>
       {/* The arrows change what is shown and nothing else, which has to be heard as well. */}
       <p className="sr" role="status">{i && described(i)}</p>
       <div className="known">
@@ -66,7 +68,7 @@ export function Look({ id, item, search, before, after, go, leave, afresh }: Giv
               </section>
             )}
             {note && <p className="small soft" role="status">{t(note)}</p>}
-            {whole && <OfFace key={id} picture={id} people={whole.people} marks={marks} picked={face} />}
+            {whole && <OfFace key={id} picture={id} people={whole.people} marks={marks} picked={face} framed={whole.kind === "picture" && !!(full || whole.small)} />}
             {whole?.reading && <section><h3>{t("pictures.sees")}</h3><p dir="auto">{whole.reading}</p></section>}
           </>
         )}

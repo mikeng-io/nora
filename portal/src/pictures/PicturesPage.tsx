@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronLeft, Search, UserRound } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { Refused } from "../api/client";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
 import { Select } from "../shell/Select";
@@ -10,7 +11,7 @@ import { First, NoRooms } from "../shell/First";
 import { useGroup } from "../threads/group";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
-import { byMonth, monthName, monthOf, monthsBack, pictureQuery, picturesQuery, type Choosing, type Item } from "./data";
+import { byMonth, monthName, monthOf, monthsBack, pictureQuery, picturesQuery, WORDS_MOST, wordsOf, type Choosing, type Item } from "./data";
 import { Look } from "./Look";
 import { Tile } from "./Tile";
 
@@ -39,7 +40,7 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const { person, month, open } = search;
   const [text, setText] = useState(""), [settled, setSettled] = useState("");
   // What an input method is still putting together is no word yet.
-  const words = useDeferredValue(settled.trim()), narrowed = !!(person || month || words);
+  const typed = wordsOf(settled), words = useDeferredValue(typed.slice(0, WORDS_MOST).join(" ")), narrowed = !!(person || month || words);
   // Who is to be picked comes from all of them, so that whoever is no longer named is not offered either.
   const every = itemsOf(useInfiniteQuery(picturesQuery({ unit })).data);
   // While somebody types, what was found stays and pales, so that it does not come and go with every letter. For anybody else, for another month and where nothing was found it is no answer.
@@ -51,6 +52,8 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const to = (next: Partial<Record<keyof Choosing, string | undefined>>) => void navigate({ to: "/pictures", search: Object.fromEntries(Object.entries({ ...search, ...next }).filter(([, v]) => v)) as Choosing, replace: true, viewTransition: false });
   // While names cannot be read a picture comes without them, and one that somebody is in may not come at all.
   const partly = pages.data?.pages.some((p) => p.payload?.complete === false);
+  // Asked for the same again she would refuse it again.
+  const refused = narrowed && !pages.data && pages.error instanceof Refused;
   const at = items.findIndex((i) => i.id === open);
   const months = [...new Set([...monthsBack(24), ...every.map(monthOf), ...(month ? [month] : [])])].sort().reverse();
   // What hangs beside the opened one is read before somebody goes on to it, and one that hangs further on is read up to.
@@ -78,7 +81,9 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
           </div>
         )}
       </div>
-      <ReadNotice error={pages.error} what={t("pictures.title")} shownAt={pages.data ? pages.dataUpdatedAt : undefined} />
+      {typed.length > WORDS_MOST && <p className="small soft nosmall" role="status">{t("pictures.firstWords", { n: WORDS_MOST })}</p>}
+      {refused && <p className="soft nosmall" role="status">{t("pictures.refused")}</p>}
+      <ReadNotice error={refused ? null : pages.error} what={t("pictures.title")} shownAt={pages.data ? pages.dataUpdatedAt : undefined} />
       {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
       {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
       {partly && <p className="small soft">{t("pictures.partly")}</p>}

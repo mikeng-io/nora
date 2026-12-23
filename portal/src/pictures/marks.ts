@@ -32,11 +32,12 @@ export function wrote(client: QueryClient, me: Person, picture: string, mark: st
     m.id === mark ? [{ ...m, state: "confirmed" as const, person: me }] : m.person?.id !== me.id ? [m] : m.box ? [{ ...m, state: "unnamed" as const, person: null }] : []) } } : was);
   if (mark !== null) return;
   const without = <T extends { id: string; people: Person[] }>(i: T): T => (i.id === picture ? { ...i, people: i.people.filter((p) => p.id !== me.id) } : i);
-  const list = (l: List): List => (l.payload ? { ...l, payload: { ...l.payload, items: l.payload.items.map(without) } } : l);
+  // Where only their own are asked for, it does not belong any more.
+  const list = (l: List, theirs: boolean): List => (l.payload ? { ...l, payload: { ...l.payload, items: theirs ? l.payload.items.filter((i) => i.id !== picture) : l.payload.items.map(without) } } : l);
   for (const [key, was] of client.getQueriesData<List | One | { pages: List[]; pageParams: unknown[] }>({ queryKey: ["pictures"] })) {
     if (!was || key[1] === "marks") continue;
-    if ("pages" in was) client.setQueryData(key, { ...was, pages: was.pages.map(list) });
+    if ("pages" in was) client.setQueryData(key, { ...was, pages: was.pages.map((l) => list(l, key[2] === me.id)) });
     else if (key[1] === "one") client.setQueryData(key, { ...was, payload: was.payload && without((was as One).payload!) });
-    else client.setQueryData(key, list(was as List));
+    else client.setQueryData(key, list(was as List, key[2] === me.id));
   }
 }

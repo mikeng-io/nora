@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
@@ -17,7 +17,8 @@ export function useFaces(whole: Schemas["MediaDetail"] | null | undefined) {
   const here = useQuery(q.recognition).data?.payload?.state;
   const marks = whole && me ? shownMarks(data?.payload?.items ?? [], whole.people, me.id) : [];
   // Where nobody is recognised no face is looked for, which is no fault and nothing to wait for. A film is never searched.
-  const looks = whole?.kind === "picture" && !!here && here !== "not_started" && !(error instanceof Unserved);
+  // A no is told before whether anybody is recognised here at all, so after one only a face that was found shows that she looks.
+  const looks = whole?.kind === "picture" && !!here && here !== "not_started" && (here !== "off" || marks.some((m) => m.box)) && !(error instanceof Unserved);
   return { marks, note: !looks ? null : isPending ? "face.looking" as const : error || data?.payload?.complete === false ? "face.notAll" as const : null };
 }
 
@@ -36,12 +37,18 @@ export function Frames({ marks, picked, pick }: { marks: Mark[]; picked: string 
 }
 
 /** What is said of the face that was picked, or else of the viewer's own, and what they may say of it. */
-export function OfFace({ picture, people, marks, picked }: { picture: string; people: Schemas["PersonRef"][]; marks: Mark[]; picked: string | undefined }) {
+export function OfFace({ picture, people, marks, picked, framed }: { picture: string; people: Schemas["PersonRef"][]; marks: Mark[]; picked: string | undefined; /** Whether faces can be picked in it. */ framed: boolean }) {
   const me = useMe()!.person, client = useQueryClient(), names = useNames(), { act, busy, failure } = useAct(WHY);
-  const [done, setDone] = useState<MessageKey | null>(null), [unasked, setUnasked] = useState(false), box = useRef<HTMLElement>(null);
-  const mine = marks.find((m) => m.person?.id === me.id && m.state !== "maybe_you") ?? marks.find((m) => m.state === "maybe_you"), mark = marks.find((m) => m.id === picked) ?? mine;
-  const named = people.some((p) => p.id === me.id), own = mark ? mark.person?.id === me.id : named;
+  const [done, setDone] = useState<MessageKey | null>(null), [unasked, setUnasked] = useState(false), [about, setAbout] = useState<string>(), box = useRef<HTMLElement>(null);
+  const mine = marks.find((m) => m.person?.id === me.id && m.state !== "maybe_you") ?? marks.find((m) => m.state === "maybe_you"), mark = picked === undefined ? mine : marks.find((m) => m.id === picked);
+  // Nobody may speak of another face than the one they picked, so nothing takes its place.
+  const lost = picked !== undefined && !mark;
+  const named = people.some((p) => p.id === me.id), own = mark ? mark.person?.id === me.id : named && !lost;
+  // An answer belongs to the face it was given for, and stays out of sight beside any other.
+  const answered = about === picked, told = answered && done, why = answered && failure;
   const tell = async (which: string | null) => {
+    if (busy) return;
+    setAbout(picked);
     setDone(null);
     setUnasked(false);
     const ok = await act(async (person) => {
@@ -53,28 +60,33 @@ export function OfFace({ picture, people, marks, picked }: { picture: string; pe
       wrote(client, me, picture, which);
       setDone(which === null ? "face.saidNo" : "face.saidYes");
     }
-    // What was pressed may be gone, and the keyboard must not leave the opened picture with it.
-    requestAnimationFrame(() => { if (!box.current?.contains(document.activeElement)) box.current?.focus(); });
     for (const key of ["pictures", "references"]) void client.invalidateQueries({ queryKey: [key] });
   };
-  if (!mark && !named && !done && !failure) return null;
-  const words = !mark ? named ? t("face.youNamed") : null
+  // What was pressed may be gone, and the keyboard stays with what was said of it.
+  useLayoutEffect(() => { if ((told || why) && document.activeElement === document.body) box.current?.focus(); });
+  const words = lost ? t("face.lost") : !mark ? named ? t("face.youNamed") : null
     : mark.state === "maybe_you" ? t("face.maybeYou") : mark.state === "confirmed" ? t("face.youSaid")
     : !mark.person ? t("face.noNameHere") : own ? t("face.youKnown") : t("face.known", { name: names([mark.person], true) });
   const claim = mark?.box && (mark.state === "unnamed" || mark.state === "maybe_you");
   return (
-    <section className="offace" ref={box} tabIndex={-1} aria-label={t("face.about")}>
-      {words && <p>{words}</p>}
-      {done && <p className="small soft" role="status">{t(done)}</p>}
-      {failure}
-      {unasked && <Link className="b sm" to="/you" search={{ view: "control" }}>{t("face.answer")}</Link>}
-      {(claim || own) && (
-        <div className="saysof">
-          {claim && <button type="button" className="b sm" disabled={busy} onClick={() => void tell(mark.id)}>{t("face.me")}</button>}
-          {own && <button type="button" className="b sm" disabled={busy} onClick={() => void tell(null)}>{t("face.notMe")}</button>}
-        </div>
-      )}
-      {claim && <p className="small soft">{t("face.meNote")}</p>}
-    </section>
+    <>
+      {/* Heard when another face is picked, for only the panel shows it. */}
+      <p className="sr" role="status">{[picked !== undefined && words, told && t(told)].filter(Boolean).join(" ")}</p>
+      {(words || told || why) && <section className="offace" ref={box} tabIndex={-1} aria-label={t("face.about")}>
+        {words && <p>{words}</p>}
+        {told && <p className="small soft">{t(told)}</p>}
+        {why}
+        {answered && unasked && <Link className="b sm" to="/you" search={{ view: "control" }}>{t("face.answer")}</Link>}
+        {(claim || own) && (
+          <div className="saysof">
+            {claim && <button type="button" className="b sm" aria-disabled={busy} onClick={() => void tell(mark.id)}>{t("face.me")}</button>}
+            {own && <button type="button" className="b sm" aria-disabled={busy} onClick={() => void tell(null)}>{t("face.notMe")}</button>}
+          </div>
+        )}
+        {claim && <p className="small soft">{t("face.meNote")}</p>}
+        {/* Only a face that can be picked can be claimed again. */}
+        {own && !(framed && mark?.box) && <p className="small soft">{t("face.notMeNote")}</p>}
+      </section>}
+    </>
   );
 }
