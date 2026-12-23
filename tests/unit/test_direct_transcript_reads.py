@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
-from nora.conversation.domain.direct_transcript import OwedTurn
+from nora.conversation.domain.direct_transcript import OwedTurn, ShownAnswer
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
@@ -264,7 +264,7 @@ async def _answers(*hits: RecordHit, turns: FakeOwedTurns | None, room="portal",
     read = await _reads(FakeTranscriptRows(hits), FakeDirectAccess(former=("old",)),
                         turns=turns).list_messages("alice", room=room, **kw)
     assert read.payload is not None
-    return read, {int(m.id): m.answer for m in read.payload.items}
+    return read, {int(m.id): m.answer and m.answer.state for m in read.payload.items}
 
 
 async def test_without_a_turn_reader_the_persons_portal_lines_are_unknown_and_the_page_partial():
@@ -317,6 +317,18 @@ async def test_a_portal_lines_answer_follows_its_newest_turn_and_her_lines(turn,
     assert answers[1] == state
 
 
+async def test_only_an_answer_she_works_on_has_a_step() -> None:
+    lines = {1: OwedTurn(7, working=True, ended=False, step="looking"),
+             2: OwedTurn(8, working=False, ended=False, step="looking"),
+             3: OwedTurn(9, working=False, ended=True, step="writing")}
+    read = await _reads(FakeTranscriptRows(tuple(map(portal_hit, lines))),
+                        turns=FakeOwedTurns(lines)).list_messages("alice", room="portal")
+
+    assert read.payload is not None and {m.id: m.answer for m in read.payload.items} == {
+        "1": ShownAnswer("working", "looking"), "2": ShownAnswer("waiting"),
+        "3": ShownAnswer("ended")}
+
+
 async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:
     """The state is read from her lines of the turn, wherever they lie, so neither a page's edge nor
     a cursor a caller makes up tells when a turn ended."""
@@ -331,7 +343,7 @@ async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() 
         cursor = encode_cursor({"v": 1, "t": TS + offset, "id": 1})
         read = await reads.list_messages("alice", room="portal", cursor=cursor)
         assert read.payload is not None
-        seen.append({m.id: m.answer for m in read.payload.items if m.said_by == "person"})
+        seen.append({m.id: m.answer.state for m in read.payload.items if m.said_by == "person"})
 
     assert seen == [{"1": "answered", "2": "ended"}] * 9
     # A line of hers is looked for from the oldest line asked about, a minute of clocks apart.
@@ -350,7 +362,7 @@ async def test_her_lines_that_cannot_be_read_leave_the_answers_unknown(handle: s
         {1: OwedTurn(7, working=False, ended=True)})).list_messages("alice", room="portal")
 
     assert read.outcome is ReadOutcome.OK and read.payload is not None
-    assert [m.answer for m in read.payload.items] == ["unknown"]
+    assert [m.answer for m in read.payload.items] == [ShownAnswer("unknown")]
     assert read.complete is False and read.failed_sources == ("graph.messages.answers",)
 
 

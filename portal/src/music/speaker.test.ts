@@ -20,6 +20,10 @@ let ends: Record<string, { from: number; to: number }> = {};
 const sent: { id: string; kind: string; subject?: string; number?: number }[] = [];
 /** While set, the group's music is no longer theirs. */
 let shut = false;
+/** While set, she refuses whatever is asked, and says how things stand. */
+let no = false;
+/** What the lock screen was last told of the song. */
+let shown: { artwork: { src: string }[] };
 let begun = "";
 
 /** The list as Nora answers it. */
@@ -45,11 +49,13 @@ const rule = (d: Asked): Do => {
 
 vi.mock("./data", () => ({
   soundOf: (song: string) => `/${song}`,
+  pictureOf: (key: string) => `/pictures/${key}`,
   loudnessOf: async (song: string) => ({ payload: ends[song] ? { levels: new Uint8Array(), ...ends[song] } : null }),
   change: async (_unit: string, d: Asked) => {
     sent.push(d);
     if (down) return { outcome: "unavailable", list: null };
     if (shut) return { outcome: "rejected", list: null };
+    if (no) return { outcome: "rejected", list: list() };
     const does = rule(d);
     said.push(does);
     held = step(held, does, you, Date.now());
@@ -71,12 +77,16 @@ class Sound extends EventTarget {
   end() { this.paused = this.ended = true; this.dispatchEvent(new Event("ended")); }
 }
 const settle = () => vi.advanceTimersByTimeAsync(1);
+/** How the page was come to, as the browser tells it. */
+const came = (type: string) => Object.defineProperty(performance, "getEntriesByType", { configurable: true, value: () => [{ type }] });
 const add = (id: string) => { held = step(held, { do: "add", id, found: { track: id, title: id, by: null, seconds: 200 } }, you, Date.now()); };
 
 beforeEach(() => {
   Object.defineProperty(navigator, "mediaSession", { configurable: true, value: { metadata: null, setActionHandler: (k: string, f: () => void) => { keys[k] = f; } } });
-  vi.stubGlobal("MediaMetadata", class {});
-  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = sent.length = Sound.all.length = 0; slow = null; down = shut = false; freed.length = 0; ends = {}; held = silent(Date.now()); add("a"); add("b"); add("c"); });
+  vi.stubGlobal("MediaMetadata", class { constructor(of: typeof shown) { shown = of; } });
+  sessionStorage.clear();
+  came("navigate");
+  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = sent.length = Sound.all.length = 0; slow = null; down = shut = no = false; freed.length = 0; ends = {}; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function started() {
@@ -446,4 +456,136 @@ test("a song that was whole is fetched again when it is next once more, and afte
   one.end();
   await settle();
   expect(asked).toEqual(["/b", "/b", "/c"]);
+});
+
+test("the silent clip that opens an element lasts a second: Chrome pauses a song that starts as an empty one ends", async () => {
+  await started();
+  const clip = atob(Sound.all[1]!.src.split(",")[1]!);
+  expect([clip.slice(0, 4), clip.length - 44, [...new Set(clip.slice(44))]]).toEqual(["RIFF", 8000, ["\x80"]]);
+});
+
+test("a press on this device changes the sound before Nora answers, and is told once", async () => {
+  const speaker = await started();
+  await settle();
+  const one = Sound.all[0]!;
+  slow = new Promise(() => {});
+  speaker.press(true);
+  expect([one.paused, speaker.local.get()!.paused]).toEqual([true, true]);
+  // The element's own word of it adds nothing.
+  one.dispatchEvent(new Event("pause"));
+  await settle();
+  expect(said.filter((d) => d.do === "pause")).toHaveLength(1);
+  speaker.press(false);
+  expect([one.paused, speaker.local.get()!.paused]).toEqual([false, false]);
+  speaker.skip();
+  expect([one.src, one.paused, speaker.local.get()!.entry.title]).toEqual(["/b", false, "b"]);
+});
+
+test("what Nora refuses goes back, and that is kept to be said", async () => {
+  const speaker = await started();
+  await settle();
+  const one = Sound.all[0]!;
+  no = true;
+  speaker.press(true);
+  expect(one.paused).toBe(true);
+  await settle();
+  expect([one.paused, speaker.local.get()!.paused, speaker.refused.get()]).toEqual([false, false, { unit: "unit", entry: "a", paused: false }]);
+  speaker.skip();
+  expect(one.src).toBe("/b");
+  await settle();
+  expect([one.src, speaker.refused.get()?.entry]).toEqual(["/a", "a"]);
+  no = false;
+  speaker.press(true);
+  expect(speaker.refused.get()).toBe(null);
+});
+
+test("a key pressed while the sound has failed is still told, and the next try leaves it paused", async () => {
+  const speaker = await started();
+  await settle();
+  const one = Sound.all[0]!;
+  vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+  one.paused = true;
+  one.dispatchEvent(new Event("error"));
+  await settle();
+  speaker.press(true);
+  await settle();
+  expect(held.now!.paused).toBe(true);
+  await vi.advanceTimersByTimeAsync(3_100);
+  expect([one.paused, speaker.local.get()!.paused, held.now!.paused]).toEqual([true, true, true]);
+});
+
+test("the lock screen is given the picture of the song", async () => {
+  await started();
+  expect(shown.artwork).toEqual([{ src: `${location.origin}/pictures/none` }]);
+});
+
+test("after a page is loaded again it still knows that it was the one that played, and a copied tab does not", async () => {
+  const was = (await started()).device;
+  came("reload");
+  vi.resetModules();
+  const again = await import("./speaker");
+  expect([again.before, again.device === was, again.local.get()]).toEqual([was, false, null]);
+  came("navigate");
+  vi.resetModules();
+  expect((await import("./speaker")).before).toBe(null);
+});
+
+test("a skip Nora has not answered takes no other, and it is kept that she was asked in vain", async () => {
+  const speaker = await started();
+  await settle();
+  down = true;
+  // Owed from the moment it is pressed, before she has said anything.
+  expect([speaker.skip(), speaker.passing.get()]).toEqual([true, "told"]);
+  await settle();
+  vi.setSystemTime(Date.now() + 1_000);
+  expect([speaker.skip(), Sound.all[0]!.src, speaker.passing.get()]).toEqual([false, "/b", "unanswered"]);
+  down = false;
+  await later();
+  expect([speaker.passing.get(), held.now!.song.id]).toEqual([null, "b"]);
+  // A device that stops playing owes nothing more.
+  down = true;
+  vi.setSystemTime(Date.now() + 1_000);
+  speaker.skip();
+  await settle();
+  speaker.stopHere();
+  expect(speaker.passing.get()).toBe(null);
+});
+
+test("next on a headset or a locked screen passes over one song for a double press", async () => {
+  await started();
+  await settle();
+  keys.nexttrack!();
+  await vi.advanceTimersByTimeAsync(150);
+  keys.nexttrack!();
+  await settle();
+  expect([Sound.all[0]!.src, held.now!.song.id]).toEqual(["/b", "b"]);
+});
+
+test("what was refused does not come back when the list stands so again", async () => {
+  const speaker = await started();
+  await settle();
+  no = true;
+  speaker.press(true);
+  await settle();
+  const stood = list();
+  expect(speaker.refused.get()).not.toBe(null);
+  speaker.follow({ ...stood, now: { ...stood.now!, paused: true } });
+  speaker.follow(stood);
+  expect(speaker.refused.get()).toBe(null);
+});
+
+test("what was refused is no longer said once something was done, and nothing is said of music that is no longer theirs", async () => {
+  const speaker = await started();
+  await settle();
+  no = true;
+  speaker.press(true);
+  await settle();
+  expect(speaker.refused.get()).not.toBe(null);
+  no = false;
+  await speaker.tell("unit", { id: "x", kind: "remove", subject: "c" });
+  expect(speaker.refused.get()).toBe(null);
+  shut = true;
+  speaker.press(true);
+  await settle();
+  expect([speaker.here.get(), speaker.refused.get()]).toEqual([null, null]);
 });

@@ -1,11 +1,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { mediaOf } from "../api/sample/pictures";
 import { onPaper } from "../shell/dark";
 import { theme } from "../shell/theme";
 import type { Node } from "./blocks";
 import { Drawn } from "./registry";
-import { Reading } from "./shared";
+import { Photo, Reading } from "./shared";
 
 const area = vi.hoisted(() => ({ read: (): Promise<[number, number, number, number]> => Promise.resolve([0, 0, 10, 10]) }));
 vi.mock("../map/extent", () => ({ extent: () => area.read() }));
@@ -123,4 +124,13 @@ test("a plan of seats says who is coming, for one table as for several", async (
   const rows = ["yes", "yes", "maybe", "no"].map((answer, i) => ({ title: `P${i}`, answer }));
   await open("List", { title: "Dinner", seats: 8, groups: [{ title: "Table 1", rows }] });
   expect(box.querySelector(".bk-top")!.textContent).toBe("Dinner2 coming, 1 not sure yet, 1 not coming");
+});
+
+test("a picture that did not arrive is not said to be gone, and is asked for again when there is a network", async () => {
+  const media = mediaOf("peak"), blobs = [{ hash: media, key: "peak" }];
+  await act(async () => (root = createRoot(box)).render(<Reading value={{ id: null, blobs }}><Photo of={{ media, alt: "Hills" }} /><Photo of={{ media: "none", alt: "Lost" }} /></Reading>));
+  await act(async () => void box.querySelector("img")!.dispatchEvent(new Event("error")));
+  expect([...box.querySelectorAll(".bk-gone small")].map((e) => e.textContent)).toEqual(["This picture can't be shown.", "This picture is not there any more."]);
+  await act(async () => void dispatchEvent(new Event("online")));
+  expect([box.querySelectorAll("img").length, box.querySelectorAll(".bk-gone").length]).toEqual([1, 1]);
 });

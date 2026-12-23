@@ -45,7 +45,7 @@ test("what is found stays while the next words are looked for, and says nothing 
   expect([rows().length, at.querySelector(".finder")!.className, at.querySelector("ul")!.className]).toEqual([2, "finder looking", "stale"]);
   await act(async () => come());
   await wait();
-  expect([rows().length, at.querySelector(".found")!.textContent, at.querySelector(".finder")!.className]).toEqual([0, "No song found for that.", "finder"]);
+  expect([rows().length, at.querySelector(".found")!.textContent, at.querySelector(".finder")!.className]).toEqual([0, "Nothing came back for that. Try other words, or try again.", "finder"]);
 });
 
 test("a song is added once, first when that is asked, and may be added again when it was not done", async () => {
@@ -132,7 +132,7 @@ test("a search that cannot be done says so", async () => {
   await wait();
   expect(rows().length).toBe(0);
   expect(at.querySelector(".found")!.textContent).not.toBe("");
-  expect(at.querySelector(".found")!.textContent).not.toContain("No song found");
+  expect(at.querySelector(".found")!.textContent).not.toContain("Nothing came back");
 });
 
 test("a song shows its picture over its cloth once it is there, and its cloth without one", async () => {
@@ -144,4 +144,53 @@ test("a song shows its picture over its cloth once it is there, and its cloth wi
   await act(async () => { first!.querySelector(".pic")!.dispatchEvent(new Event("load")); });
   expect(first!.querySelector(".pic")!.className).toBe("pic there");
   expect([second!.querySelector(".pic"), second!.querySelector("svg") !== null]).toEqual([null, true]);
+});
+
+test("the tick of an added song goes when what was found is closed", async () => {
+  await type("tide");
+  await wait();
+  const take = () => rows()[0]!.querySelector<HTMLButtonElement>(".take")!;
+  await act(async () => take().click());
+  expect(take().getAttribute("aria-disabled")).toBe("true");
+  await press("Escape");
+  await act(async () => field().click());
+  expect(take().getAttribute("aria-disabled")).toBe("false");
+});
+
+test("one letter is looked for once Enter is pressed, and one Chinese character by itself", async () => {
+  const asked: string[] = [];
+  answer = async (words) => (asked.push(words), sampleMusic.find(words));
+  await type("e");
+  await wait();
+  expect(asked).toEqual([]);
+  await press("Enter");
+  await wait();
+  expect(asked).toEqual(["e"]);
+  await type("海");
+  await wait();
+  expect(asked).toEqual(["e", "海"]);
+});
+
+test("letters that still make a character are not looked for", async () => {
+  const asked: string[] = [];
+  answer = async (words) => (asked.push(words), sampleMusic.find(words));
+  await act(async () => { field().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await type("hoi");
+  await wait();
+  expect(asked).toEqual([]);
+  await type("海港");
+  await act(async () => { field().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await wait();
+  expect(asked).toEqual(["海港"]);
+});
+
+test("Enter asks the same words again after an answer with nothing in it", async () => {
+  let times = 0;
+  answer = async () => (times++, sampleMusic.find("nothing like it"));
+  await type("nothing like it");
+  await wait();
+  expect(times).toBe(1);
+  await press("Enter");
+  await wait();
+  expect(times).toBe(2);
 });

@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -30,6 +30,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.turn_step import TurnStep
 from nora.web.v1 import CollectionRoute
 
 
@@ -60,6 +61,13 @@ class MessageAnswer(BaseModel):
     """Where the answer a person's portal line is owed stands; never why it ended."""
 
     state: AnswerState
+    step: TurnStep | None = Field(
+        default=None,
+        description="While `working`, what she is doing, as last recorded. `reading`: taking in "
+        "the message, what belongs to it, or what she found. `looking`: looking something up. "
+        "`writing`: putting a message into words, whichever room it is for. `drafting`: saying "
+        "it in another room, which is known only once it is written. Null when none of these "
+        "fits, when it is not recorded, and in every other state.")
 
 
 class MessageItem(BaseModel):
@@ -90,7 +98,8 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         ],
         reply_to=None if shown.reply_to is None else MessageReplyTo(
             message_id=shown.reply_to.message_id, part=shown.reply_to.part),
-        answer=None if shown.answer is None else MessageAnswer(state=shown.answer),
+        answer=None if shown.answer is None else MessageAnswer(
+            state=shown.answer.state, step=shown.answer.step),
     )
 
 

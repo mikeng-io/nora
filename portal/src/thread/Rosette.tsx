@@ -1,16 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { q } from "../api/queries";
-import { useProgress } from "../conversation/progress";
 import { useDark } from "../shell/dark";
-import { energy, moodOf, stirred, type Mood } from "./mood";
+import { useHer } from "./her";
+import { energy, type Mood } from "./mood";
 import { DRIFT, onStill, reduced, still } from "./pace";
 
 /** How the thread lies in each mood: how far its turns fan out, how deep its five petals are, how fast it goes round, and whether a light runs along it. */
 const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number }> = {
   away: { fan: 0.12, deep: 0.02, round: 0, run: 0 },
-  resting: { fan: 0.7, deep: 0.06, round: 0.05, run: 0 },
   awake: { fan: 1.5, deep: 0.1, round: 0.16, run: 0 },
   listening: { fan: 2.2, deep: 0.12, round: 0.3, run: 0 },
   thinking: { fan: 2.6, deep: 0.05, round: 1.5, run: 1 },
@@ -20,9 +17,7 @@ const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number 
 /** Nora's clasp with her thread wound about it in five petals. It moves as she listens, works and answers. */
 export function Rosette({ size, className }: { size: number; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const state = useQuery(q.nora).data?.payload?.state;
-  const working = !!useProgress();
-  const mood = moodOf(state, working, stirred.use());
+  const { mood } = useHer();
   const now = useRef(mood);
   const wake = useRef(() => {});
   const dark = useDark();
@@ -43,7 +38,7 @@ export function Rosette({ size, className }: { size: number; className?: string 
 
     const draw = (t: number) => {
       frame = 0;
-      const calm = now.current === "awake" || now.current === "resting" || now.current === "away";
+      const calm = now.current === "awake" || now.current === "away";
       if (!held() && calm && last && t - last < DRIFT && energy.typed + energy.spoke < 0.02) { frame = requestAnimationFrame(draw); return; }
       const dt = Math.min(t - (last || t - 16), 64) / 1000;
       last = t;

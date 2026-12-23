@@ -5,6 +5,9 @@ description: >-
   a photo brought to life. Not for still pictures, which the image-generation
   skill covers, or for reading a clip someone sent: that is a lookup, and
   loading this costs a turn.
+for_people:
+  title: Making a video clip
+  when: When she makes a video clip.
 tools: [video_create]
 ---
 

@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { Children, use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Children, use, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { remaining } from "../../../app/src/components/documents/countdown-time";
 import { inLanguage, parts as together, t, tn } from "../i18n";
 import { nowMs } from "../now";
@@ -54,12 +54,16 @@ const digits = inLanguage((l) => new Intl.NumberFormat(l, { maximumFractionDigit
 /** A number as it was written, without the last digits that adding up leaves behind, as in 0.30000000000000004. */
 export const number = (v: number) => digits().format(Number.isInteger(v) ? v : Number(v.toPrecision(15)));
 
+/** A value this short, an amount or a time, stays on one line. */
+const WHOLE = 12;
+
 export function Figure({ props }: { props: Props<"Figure"> }) {
   const { label, detail, mark } = props;
+  const value = "target" in props ? t("block.of", { value: number(props.value), max: number(props.target) }) : "date" in props ? "" : props.value;
   return (
     <div className="bk-figure" dir="auto">
       <span className="soft">{!detail && <Marked mark={mark} />}{label}</span>
-      {"date" in props ? <Until {...props} /> : <b dir="auto"><Digits text={"target" in props ? t("block.of", { value: number(props.value), max: number(props.target) }) : props.value} /></b>}
+      {"date" in props ? <Until {...props} /> : <b dir="auto" data-whole={value.length <= WHOLE || undefined}><Digits text={value} /></b>}
       {"target" in props && (
         <div className="bk-meter" data-mark={mark} role="progressbar" aria-label={label} aria-valuenow={Math.min(props.value, props.target)} aria-valuemin={0} aria-valuemax={props.target}>
           <i style={{ transform: `scaleX(${Math.min(1, props.value / props.target)})` }} />
@@ -82,7 +86,7 @@ function Until({ date, time }: { date: string; time?: string | undefined }) {
     : left.kind === "days" ? tn("block.days", left.days)
     : left.kind === "hours" ? t("block.hours", { hours: left.hours, minutes: left.minutes })
     : t(left.kind === "today" ? "block.today" : "block.passed");
-  return <>{words && <b><Digits text={words} /></b>}<time className="soft" dateTime={time ? `${date}T${time}` : date}>{together([writtenDay(date, true), time])}</time></>;
+  return <>{words && <b data-whole><Digits text={words} /></b>}<time className="soft" dateTime={time ? `${date}T${time}` : date}>{together([writtenDay(date, true), time])}</time></>;
 }
 
 export const Note = ({ props: { title, text, mark } }: { props: Props<"Note"> }) => (
@@ -95,18 +99,26 @@ export const More = ({ props: { items } }: { props: Props<"More"> }) => (
   </div>
 );
 
+/** Above this many characters a cell is a sentence and wraps; a shorter one, a name or a date, stays whole. */
+const LONG = 12;
+
 /** As wide as its widest row, so that a cell past the last heading is there too. It scrolls by itself. */
 export function Table({ props: { caption, columns, rows, align, footer } }: { props: Props<"Table"> }) {
+  const named = useId();
   const wide = Math.max(columns.length, footer?.length ?? 0, ...rows.map((r) => r.length));
-  const cells = (row: string[], Cell: "td" | "th" = "td") => Array.from({ length: wide }, (_, i) => <Cell key={i} scope={Cell === "th" ? "col" : undefined} className={align?.[i]}>{row[i]}</Cell>);
-  return (
+  const cells = (row: string[], Cell: "td" | "th" = "td") => Array.from({ length: wide }, (_, i) => {
+    const long = (row[i]?.length ?? 0) > LONG && "long";
+    return <Cell key={i} scope={Cell === "th" ? "col" : undefined} className={[align?.[i], long].filter(Boolean).join(" ") || undefined}>{row[i]}</Cell>;
+  });
+  const table = (
     <div className="bk-table" role="region" tabIndex={0} aria-label={caption ?? t("block.table")}>
-      <table dir="auto">
-        {caption && <caption dir="auto">{caption}</caption>}
+      <table dir="auto" aria-labelledby={caption ? named : undefined}>
         {columns.some(Boolean) && <thead><tr>{cells(columns, "th")}</tr></thead>}
         <tbody>{rows.map((r, i) => <tr key={i}>{cells(r)}</tr>)}</tbody>
         {footer && <tfoot><tr>{cells(footer)}</tr></tfoot>}
       </table>
     </div>
   );
+  // The caption stands outside what scrolls, so that it is read whole on a narrow screen.
+  return caption ? <div className="bk-captioned"><p id={named} dir="auto">{caption}</p>{table}</div> : table;
 }

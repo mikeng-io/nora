@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.access import IdentityAccess
+from nora.agent import step_watch
 from nora.agent.catalog.model import turn_occasion
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
@@ -376,7 +377,8 @@ class EngagementPipeline:
                                              disposition=disposition, slot_key=slot_key)
             else:
                 await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition, slot_key=slot_key)
+                                     disposition=disposition, slot_key=slot_key,
+                                     steps=step_watch.begin(adapter, self._spawn))
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -400,7 +402,7 @@ class EngagementPipeline:
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None, *,
-        slot_key: Key | None = None,
+        slot_key: Key | None = None, steps: tuple[Any, ...] = (),
     ) -> None:
         msg = request.message
         key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
@@ -526,7 +528,7 @@ class EngagementPipeline:
                     runner=self._runner, doctrine=doctrine, tools=surface.tools, pre_fill=pre_fill,
                     guard=handle.guard, tool_call_log=handle.tool_call_log,
                     reasoning_watch=handle.reasoning_watch,
-                    tool_hooks=surface.hooks,
+                    tool_hooks=(*surface.hooks, *steps),
                     tag_message=tag_message, limits=surface.limits(self._limits), ctx=ctx,
                     timeout_seconds=self._timeout_seconds, metrics=self._metrics,
                     # This pipeline IS the tag path; the NAME stays explicit at

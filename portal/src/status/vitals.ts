@@ -1,4 +1,4 @@
-import type { Schemas } from "../api/client";
+import { Refused, Unavailable, Unserved, type Schemas } from "../api/client";
 
 /** One part of Nora that is switched on: `platform.signal`, `messages`, `positions`. Of a person's place in it nothing is said, so what is null is only that. */
 export type HealthPart = Schemas["RecordedHealthPart"];
@@ -34,6 +34,20 @@ export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 /** What is so now, which an answer that grew old while the page was open does not say. */
 export const atPresent = ({ when, payload }: Schemas["health.list"], now: number): HealthPart[] =>
   (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
+
+/** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
+export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
+
+/** How she is as a whole: whether she can answer people, that nobody can say, or that she gives no answer at all. */
+export type HerState = "awake" | "unavailable" | "unknown" | "silent";
+/** Told from whether her model answers and whether she works on messages, as far as each is there; null while that is being read. */
+export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {
+  if (error) return silent(error) ? "silent" : "unknown";
+  if (!data) return null;
+  const parts = atPresent(data, now).filter((p) => p.id === "model" || p.id === "messages");
+  if (parts.some((p) => p.state === "unavailable")) return "unavailable";
+  return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";
+}
 
 /** What is wrong, by how much it weighs: every state that some part is in, but the good one. */
 export const faults = (parts: HealthPart[]) =>
