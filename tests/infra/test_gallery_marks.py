@@ -229,6 +229,24 @@ async def test_a_name_in_the_post_is_never_put_on_a_face_only_a_little_like_thei
     assert [said[key] for key in sorted(said)] == [
         [("unnamed", True), ("recognised", False)],
         [("recognised", True)], [("unnamed", True)]]
+    second = next(i["id"] for i in await world.items() if decode_cursor(i["id"])["p"] == 2)
+    assert _said(await world.marks(second, "ada")) == [("maybe_you", "ada")], "she alone is told"
+
+
+async def test_a_mark_without_a_place_keeps_its_id_when_others_are_found(
+    world: GalleryWorld,
+) -> None:
+    await world.post("dinner", "ada", world.pictured((LEFT, ADA)), shows=["ada", "bea"])
+    [item] = await world.items()
+
+    async def _bea() -> str:
+        marks = (await world.marks(item["id"]))["payload"]["items"]
+        [found] = [m["id"] for m in marks if m["person"]["id"] == "bea" and m["box"] is None]
+        return str(found)
+
+    looked = await _bea()
+    world.world.finder.down = True
+    assert await _bea() == looked
 
 
 async def test_somebody_named_on_one_face_is_not_offered_another(world: GalleryWorld) -> None:

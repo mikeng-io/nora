@@ -101,7 +101,7 @@ class SmallCopy:
 
 @dataclass(frozen=True, slots=True)
 class PostMedium:
-    """One held medium of a post shared at `shared_at` with `in_post` media, held or not. The
+    """One held medium of a post shared at `shared_at` with `in_post` media taken in. The
     original's measures, upright, are known once it was looked at for a small copy, whether or not
     one could be made. `caption` and `reading` are as they are stored, and only where asked for."""
 

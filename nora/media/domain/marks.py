@@ -49,10 +49,13 @@ def _box(raw: tuple[int, int, int, int], found: FaceResult) -> Box:
                (right - left) / found.width, (bottom - top) / found.height)
 
 
-def names_only(key: MediumKey, named: Collection[str]) -> tuple[Mark, ...]:
-    """A mark without a place for each of `named`. Its id holds only its turn, never a person."""
+def names_only(
+    key: MediumKey, named: Collection[str], *, found: Collection[str] = (),
+) -> tuple[Mark, ...]:
+    """A mark without a place for each of `named` but the `found`. Its id holds only its turn among
+    all of them, never a person, so that it is the same whether or not the picture was looked at."""
     return tuple(Mark(_id(key, n=n), "recognised", person, None)
-                 for n, person in enumerate(sorted(named)))
+                 for n, person in enumerate(sorted(named)) if person not in found)
 
 
 def _given(
@@ -74,15 +77,15 @@ def place(
 ) -> tuple[tuple[Mark, ...], bool]:
     """The marks of a picture that was looked at, and whether every comparison could be made.
     `named` are those the post's live sightings name, `viewer` who looks if a possible match may
-    be told them, and `alone` whether a named person can be in no other medium of the post."""
+    be told them, and `alone` whether a named person can be in no other held medium of it."""
     matcher = found.fingerprint
     # Only the named are compared for everybody: another's references, there or not, would move
     # who is nearest to a face, and so tell that Nora knows one she may not name.
-    own = [] if viewer is None or viewer in named else [viewer]
     held = {person: [ref for ref in references.get(person, ()) if ref.face.matcher == matcher]
-            for person in (*named, *own)}
+            for person in (*named, *([viewer] if viewer else ()))}
     # Sure only: the post naming somebody does not make a face a little like theirs their own.
     recognised = _given(faces, held, named, matcher, only_sure=True)
+    own = [viewer] if viewer and viewer not in recognised.values() else []
     rest = [face for face in faces if face.index not in recognised]
     maybe = _given(rest, held, own, matcher, only_sure=False)
     marks = tuple(Mark(
@@ -91,7 +94,7 @@ def place(
         recognised.get(index) or maybe.get(index), _box(face.box, found),
     ) for index, face in enumerate(found.faces))
     if alone:
-        marks += names_only(key, set(named) - set(recognised.values()))
+        marks += names_only(key, named, found=recognised.values())
     # Nobody is compared with numbers another matcher made. Somebody named has some, so none that
     # can be compared is a comparison not made; the person looking may truly have none.
     compared = all(held[person] for person in named) and all(
