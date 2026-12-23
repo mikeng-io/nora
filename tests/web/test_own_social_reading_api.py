@@ -153,14 +153,16 @@ async def test_an_off_that_did_not_reach_the_store_is_applied_when_sent_again(
     assert (await world.shown())["state"] == "on"
 
 
-async def test_a_choice_that_cannot_be_read_is_null_and_nothing_changes_it(
+async def test_a_choice_that_cannot_be_read_is_null_and_can_still_be_turned_off(
     aiohttp_client: Any,
 ) -> None:
     world = await _world(aiohttp_client)
     del world.registry.identities["ada"]["traits"]["social"]
     assert await world.shown() is None
+    assert await world.do(OFF) == (200, "complete")
+    assert (await world.shown())["state"] == "off"
     world.registry.down = True
-    assert await world.do(ON) == (503, "unavailable")
+    assert await world.shown() is None
 
 
 async def test_somebody_suspended_cannot_ask(aiohttp_client: Any) -> None:

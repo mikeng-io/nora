@@ -59,7 +59,7 @@ class SocialChoiceOperations:
 
         async def _apply(person_id: str) -> Applied:
             ids = await self._bindings.identity_ids(person_id)
-            if not ids or await self.own(person_id) is None:
+            if not ids:
                 return OperationOutcome.UNAVAILABLE, None
             for external_id in ids if on else ids[:1]:
                 written = await self._registry.set_social(external_id=external_id, enabled=on)

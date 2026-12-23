@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -82,29 +81,14 @@ class ProofAuthority(Protocol):
     async def end_session(self, session_token: str) -> Outcome: ...
 
 
-def _decoded(value: str) -> bytes | None:
-    try:
-        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-    except (binascii.Error, ValueError):
-        return None
-
-
-def answered_at(client_data: str, *, act: Literal["webauthn.create", "webauthn.get"],
-                origin: str) -> bool:
-    """Whether a browser showing exactly `origin`, in no other site's frame, answered `act`."""
-    try:
-        said = json.loads(_decoded(client_data) or b"")
-    except ValueError:
-        return False
-    return (isinstance(said, dict) and said.get("type") == act and said.get("origin") == origin
-            and said.get("crossOrigin") in (None, False))
-
-
 def owner_checked(authenticator_data: str) -> bool:
     """Whether the device checked its owner. The passkey signs this, so it holds only once the
     signature does."""
-    raw = _decoded(authenticator_data)
-    return raw is not None and len(raw) > _FLAGS_AT and bool(raw[_FLAGS_AT] & _OWNER_CHECKED)
+    try:
+        raw = base64.urlsafe_b64decode(authenticator_data + "=" * (-len(authenticator_data) % 4))
+    except (binascii.Error, ValueError):
+        return False
+    return len(raw) > _FLAGS_AT and bool(raw[_FLAGS_AT] & _OWNER_CHECKED)
 
 
 def options_for(options: Mapping[str, Any], *, origin: str) -> dict[str, Any] | None:

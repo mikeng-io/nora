@@ -37,7 +37,6 @@ from nora.people.domain.proofs import (
     ProofAuthority,
     ProofCeremony,
     ProofKind,
-    answered_at,
     options_for,
     owner_checked,
 )
@@ -105,9 +104,7 @@ class OwnProofs:
     ) -> tuple[Outcome, OpenedSession | None]:
         """Open a session for the person whose passkey answered. Every refusal is one word, so
         nothing tells an unknown passkey from a wrong, old or used answer."""
-        said = assertion["response"]
-        if not (answered_at(said["clientDataJSON"], act="webauthn.get", origin=self._origin)
-                and owner_checked(said["authenticatorData"])):
+        if not owner_checked(assertion["response"]["authenticatorData"]):
             return denied("refused"), None
         return await self._kept(await self._proofs.sign_in(ceremony, assertion))
 
@@ -225,10 +222,6 @@ class OwnProofs:
     ) -> OperationAnswer[ManagementOperation]:
         """Finish a ceremony; `complete` only once the new proof reads back."""
         async def _apply(person_id: str) -> Applied:
-            if not isinstance(answer, str) and not answered_at(
-                    answer["response"]["clientDataJSON"], act="webauthn.create",
-                    origin=self._origin):
-                return OperationOutcome.REJECTED, "proof_refused"
             _, before = await self._proofs.held(person_id)
             if before is None:
                 return OperationOutcome.UNAVAILABLE, None

@@ -74,7 +74,8 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
   suspended are refused in the same words.
 - **The device checks its owner**, by a face, a finger or a PIN. A passkey that answers to a
   touch alone is refused, because that proves only that somebody is there.
-- **An answer counts at the portal's own origin only**, and once.
+- **An answer counts at the portal's own origin only**, and once. Kratos checks both, against
+  the one origin it is configured with.
 - **Only the person it was opened for can finish a ceremony that adds a proof.** Kratos
   changes a credential only within a session of its holder. The door never passes the
   browser's session on, so Nora opens one for that change and ends it with it.
