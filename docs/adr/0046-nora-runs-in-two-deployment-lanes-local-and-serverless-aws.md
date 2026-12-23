@@ -10,8 +10,8 @@ owns: []
   held `proposed` pending verification probes; amended 2026-12-22: the database is the
   deployer's choice, and where the lane lives and what its first version leaves out; amended
   2026-12-23: the operator agreed what starts Nora's work on AWS, how functions reach the two
-  tasks, the first version's extent, models from any provider, a monthly spending limit, and CDK
-  in place of Terraform)
+  tasks, the first version's extent, models from any provider, and CDK
+  in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -197,10 +197,6 @@ scales on demand.
       group music, game and music activity, face recognition, and reading pictures, sound and video
       (operator, 2026-12-23). The operator's trial starts with Telegram, where Nora cannot see who
       is in a group.
-11. **A monthly spending limit that Nora keeps.** The operator set $100 a month for the trial
-    (2026-12-23). It is read here as the cost of model calls, the part Nora can stop; AWS, the
-    database and web search come on top. The installation sets the limit, and when it is reached no
-    paid model call starts until the next month. An AWS budget only warns.
 
 ## Consequences
 
@@ -227,8 +223,6 @@ scales on demand.
   the addresses that may connect only on its larger plans.
 - **The inner doors have public addresses.** AWS refuses every caller it cannot verify, so a
   mistake in those permissions exposes them where a private network would not.
-- **Nora can stop answering before the month ends.** At 30 calls and 10 reflections a day the
-  estimate on Bedrock is $107 of model calls a month, above the trial's limit.
 - **Long work is cut shorter.** A reflection or a job gets 25 minutes, against 60 at home. A job
   that needs more ends unfinished.
 - **Some things come later than at home.** Work whose wake was lost waits for the sweep, up to an
@@ -238,7 +232,7 @@ scales on demand.
   `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, connections that
   close after use and verify the server, migrations as a deploy step, a narrow database role for the
   bridges, health checks that leave the database asleep, the wake after each commit, a sign-in
-  request recorded before its answer, the spending limit, and configurable vector widths where the
+  request recorded before its answer, and configurable vector widths where the
   chosen embedder needs them.
 - **Regional and language constraints on Bedrock.** Nova Multimodal Embeddings currently pins the
   embedding Region to `us-east-1` (or GovCloud), and Nova/Ergo quality on Traditional Chinese and
@@ -250,6 +244,8 @@ scales on demand.
 
 ## Rejected
 
+- **A spending limit inside Nora.** What an account may cost is its owner's to govern, with the
+  account's own tools, and no part of deploying Nora (operator, 2026-12-24).
 - **Double-SQS ingest (Ingest SQS FIFO + separate Ingest Lambda before Engagement SQS FIFO).**
   Adds an avoidable cold-start hop on the chat hot path when each platform bridge already drains
   its per-room journal sequentially and can call `intake` directly.
