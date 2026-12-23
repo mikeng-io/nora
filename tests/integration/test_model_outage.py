@@ -210,6 +210,22 @@ async def test_a_turn_that_ran_on_after_its_first_failed_call_is_dated_after_wha
         told = (await nora.page())["model"]
 
 
+async def test_an_answer_before_an_outage_could_be_dated_leaves_no_trace_of_it(nora):
+    """Written ahead, it would come after the answer and stand against it."""
+    nora.answers.answered()
+    await nora.records(120)
+    failed_at = nora.clock()
+    await nora.records(190)
+    nora.answers.failed(failed_at)
+    await nora.records()
+    assert nora.answers.known() == (False, failed_at) and nora.clock() % 60 != 0
+    nora.answers.answered()
+    for _ in range(12):
+        await nora.records(10)
+        assert (await nora.page())["model"]["state"] == "ok"
+    assert await nora.past() == []
+
+
 @pytest.mark.parametrize(("answering", "state"), [(True, "ok"), (False, "unavailable")])
 async def test_a_quiet_hour_leaves_what_was_last_known_and_asks_nothing(nora, answering, state):
     nora.answering = answering
