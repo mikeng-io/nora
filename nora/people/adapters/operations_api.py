@@ -1,10 +1,8 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session», turning
-recognition or social reading off or on, linking and unlinking the caller's own accounts, and
-adding or removing a strong proof of one's own.
+"""Route declaration for the `management` operations on Nora's API: ending a session, recognition
+or social reading off or on, linking and unlinking one's accounts, and one's strong proofs.
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition or social reading off: those only take away, so a borrowed device
-gains nothing."""
+turning their own recognition or social reading off, which only take away."""
 
 from __future__ import annotations
 
