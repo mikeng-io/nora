@@ -73,7 +73,6 @@ from nora.people import (
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
-    client_sign_ins_route,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -85,7 +84,7 @@ from nora.people import (
     resource_metadata,
     resources_route,
     rooms_route,
-    sessions_route,
+    sign_in_routes,
     sign_in_steps,
     statements_route,
     subjects_route,
@@ -343,8 +342,7 @@ def public_routes(
     routes: list[CollectionRoute[Any]] = [
         identities_route(bindings=bindings, recognition=recognition),
         accounts_route(bindings=bindings),
-        sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
-        client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer),
+        *sign_in_routes(bindings=bindings, sessions=sessions, issuer=issuer),
     ]
     if documents is not None:
         if topology is None or authority is None:
@@ -432,8 +430,7 @@ def public_routes(
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
         recorded_health=recorded_health,
     )
-    routes.extend(music_routes(music.reads) if music is not None else ())
-    return tuple(routes)
+    return (*routes, *(music_routes(music.reads) if music is not None else ()))
 
 
 def _management_routes(

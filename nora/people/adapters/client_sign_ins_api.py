@@ -24,7 +24,7 @@ from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import list_own_client_sign_ins
 from nora.people.domain.sessions import Issuer, SessionAuthority
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, OperationKindName
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "people.client_sign_ins"
@@ -36,7 +36,7 @@ class ClientSignInItem(BaseModel):
     id: str = Field(description="Names it in `end_session`, which ends it.")
     claimed_name: str = Field(
         description="What the client calls itself. Its own claim: nobody checked it.")
-    kinds: list[str] | None = Field(
+    kinds: list[OperationKindName] | None = Field(
         description="The `contract.kind` operations it may submit. Null: every one the person may.")
     approved_at: datetime
     last_used_at: datetime | None = Field(

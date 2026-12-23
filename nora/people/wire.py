@@ -11,12 +11,14 @@ if TYPE_CHECKING:
 
     from nora.config_identity import ManagedOryConfig
     from nora.domain.managed import ObservationFreshness
-    from nora.domain.managed_ports import LinkChallengeDelivery
+    from nora.domain.managed_ports import BindingStore, LinkChallengeDelivery
     from nora.infra.ory import HydraClient
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import Issuer, SessionAuthority
     from nora.policy import Policy
+    from nora.web.v1 import CollectionRoute
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
@@ -137,6 +139,17 @@ def issuer(managed: ManagedOryConfig, session: ClientSession) -> HydraClient | N
     if not managed.hydra_admin_url:
         return None
     return HydraClient(session, managed.hydra_admin_url, timeout_seconds=managed.timeout_seconds)
+
+
+def sign_in_routes(
+    *, bindings: BindingStore, sessions: SessionAuthority, issuer: Issuer | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """What the asking person is signed in with: their sessions and their client sign-ins."""
+    from nora.people.adapters.client_sign_ins_api import client_sign_ins_route
+    from nora.people.adapters.sessions_api import sessions_route
+
+    return (sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
+            client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer))
 
 
 def managed_services(

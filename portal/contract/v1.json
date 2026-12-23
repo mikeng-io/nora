@@ -267,6 +267,28 @@
       "anyOf": [
        {
         "items": {
+         "enum": [
+          "files.archive",
+          "files.delete",
+          "files.publish",
+          "files.restore",
+          "files.revise",
+          "intake.dispute",
+          "intake.forget",
+          "intake.message",
+          "management.end_session",
+          "management.turn_off_recognition",
+          "management.turn_on_recognition",
+          "music.add",
+          "music.go_past",
+          "music.pause",
+          "music.play_on",
+          "music.put_next",
+          "music.remove",
+          "music.report",
+          "music.resume",
+          "music.stop_on"
+         ],
          "type": "string"
         },
         "type": "array"

@@ -287,9 +287,11 @@ ending of a client sign-in are then unavailable.
 
 - `url` is what every token names as its audience. Changing it ends the use of every token
   issued before, and they stay in the list until they are ended.
-- Hydra's `urls.self.issuer` is `issuer_url`. Its `urls.login`, `urls.consent` and
-  `urls.device.verification` are the portal's pages, as in `deploy/ory/hydra/hydra.dev.yaml`,
-  and its admin address is reached by Nora and the door only.
+- Hydra's `urls.self.issuer` is `issuer_url`. Its `urls.login`, `urls.consent`,
+  `urls.device.verification` and `urls.device.success` are the portal's pages
+  `/sign-in/issuer/login`, `consent`, `code` and `approved`, as in
+  `deploy/ory/hydra/hydra.dev.yaml`, and its admin address is reached by Nora and the door
+  only.
 - An access token lives an hour, Hydra's default. The door refuses one that lives longer.
 - The door answers `GET /.well-known/oauth-protected-resource`, by which a client given only
   `url` finds the issuer. The proxy in front must let that path through to the door.

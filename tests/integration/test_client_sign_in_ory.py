@@ -206,6 +206,7 @@ async def _approve(world: _World, consent: str, **named: Any) -> None:
     assert status == 200, approved
     async with world.http.get(approved["redirect_to"], allow_redirects=False) as done:
         assert done.status in (302, 303)
+        assert urlsplit(done.headers["Location"]).path == "/sign-in/issuer/approved"
 
 
 async def _nora_login(world: _World) -> None:

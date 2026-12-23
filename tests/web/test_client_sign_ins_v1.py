@@ -1,7 +1,6 @@
 """Web tests for client sign-ins on the public door: what their token may do, the
 `client-sign-ins` collection and ending one. The issuer is Hydra's admin client over a server
-that keeps consents as Hydra answers them; the real Hydra is asked in
-`tests/integration/test_client_sign_in_ory.py`."""
+that keeps consents as Hydra answers them; the integration tests ask the real one."""
 
 from __future__ import annotations
 
@@ -155,6 +154,16 @@ async def test_a_person_lists_only_their_own_client_sign_ins_oldest_first(world:
         {"id": "later", "claimed_name": "Nora <official>", "kinds": ["a.a", "b.b"],
          "current": False, "approved_at": "2026-12-20T11:00:00Z", "last_used_at": None}]
     assert (await world.get(f"{SIGN_INS}/later", ALICE))[1]["payload"] == page["items"][1]
+
+
+async def test_the_contract_closes_a_sign_ins_kinds_to_those_the_door_serves(
+    world: _World,
+) -> None:
+    _, contract = await world.get("/v1/contract", ALICE)
+    item = contract["components"]["schemas"]["ClientSignInItem"]["properties"]["kinds"]
+    assert item["anyOf"][0]["items"] == {"type": "string", "enum": [
+        "management.end_session", "management.turn_off_recognition",
+        "management.turn_on_recognition"]}
 
 
 async def test_somebody_elses_client_sign_in_answers_as_one_that_does_not_exist(

@@ -26,6 +26,7 @@ from .envelope import (
 from .operations import FreshProofCheck as FreshProofCheck
 from .operations import OperationEnvelope as OperationEnvelope
 from .operations import OperationHandler as OperationHandler
+from .operations import OperationKindName as OperationKindName
 from .operations import OperationKindSpec as OperationKindSpec
 from .operations import OperationRoute as OperationRoute
 from .operations import RecordOperation as RecordOperation

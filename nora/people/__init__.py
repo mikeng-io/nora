@@ -1,8 +1,5 @@
 from nora.people import wire as wire
 from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
-from nora.people.adapters.client_sign_ins_api import (
-    client_sign_ins_route as client_sign_ins_route,
-)
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )
@@ -115,3 +112,4 @@ from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services
+from nora.people.wire import sign_in_routes as sign_in_routes

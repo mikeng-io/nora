@@ -12,7 +12,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Generic, TypeVar, Union
 
 from aiohttp import web
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from nora.domain.api import (
     OPERATION_OUTCOMES,
@@ -42,6 +49,10 @@ from .routes import STABLE_NAME_RE, ItemHandler
 log = logging.getLogger("nora.web.v1.operations")
 
 PayloadT = TypeVar("PayloadT")
+
+_KIND_MARK = "x-nora-operation-kind"
+OperationKindName = Annotated[str, WithJsonSchema({"type": "string", _KIND_MARK: True})]
+"""A `contract.kind` name; the contract document closes it to the kinds its door serves."""
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PERSON_HEADER = "Nora-Person"
@@ -672,3 +683,16 @@ def add_operation_paths(
                 },
             },
         }
+
+
+def close_operation_kind_names(schema: Any, operations: Sequence[OperationRoute]) -> None:
+    """Give every `OperationKindName` beneath `schema` the closed set of `operations`' kinds."""
+    if isinstance(schema, dict):
+        if schema.pop(_KIND_MARK, None):
+            schema["enum"] = sorted(
+                f"{route.contract.value}.{spec.kind}" for route in operations
+                for spec in route.kinds)
+        schema = list(schema.values())
+    if isinstance(schema, list):
+        for part in schema:
+            close_operation_kind_names(part, operations)
