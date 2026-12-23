@@ -22,7 +22,9 @@ are fixtures throughout.
 from __future__ import annotations
 
 import hashlib
+import struct
 from io import BytesIO
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -153,6 +155,88 @@ def test_a_non_image_is_not_stripped_and_survives_byte_for_byte():
     blob = b"ID3\x04\x00 fake mp3 with \x00 embedded tags"
     assert strip_exif(blob, "audio/mpeg") == blob
     assert strip_exif(blob, "application/pdf") == blob
+
+
+def _written(image: Any, kind: str, **how: Any) -> bytes:
+    out = BytesIO()
+    image.save(out, kind, **how)
+    return out.getvalue()
+
+
+def test_a_turned_photo_is_held_upright():
+    """The tag that says how to turn it is stripped, so nothing could turn it later."""
+    photo, turned = Image.new("RGB", (60, 40), "white"), Image.Exif()
+    photo.paste("red", (0, 0, 60, 10))  # Its top, which a quarter turn puts at the right.
+    turned[0x0112] = 6
+    with Image.open(BytesIO(strip_for_test(_written(photo, "JPEG", exif=turned)))) as held:
+        assert held.size == (40, 60) and not held.getexif()
+        assert held.getpixel((37, 30))[1] < 80 < 200 < held.getpixel((5, 30))[1]
+
+
+def test_a_turned_photo_with_a_damaged_tag_still_loses_its_notes():
+    """Read back whole, such notes raise, and the original would be held with its place."""
+    phone, wide, at = b"SecretPhone X9\0", b"width\0", 8 + 2 + 3 * 12 + 4
+    notes = b"Exif\0\0II*\0" + struct.pack("<IH", 8, 3) + b"".join((
+        struct.pack("<HHII", 0x0100, 2, len(wide), at),  # ImageWidth in words, not a number.
+        struct.pack("<HHII", 0x0110, 2, len(phone), at + len(wide)),
+        struct.pack("<HHII", 0x0112, 3, 1, 6),
+    )) + struct.pack("<I", 0) + wide + phone
+    data = _written(Image.new("RGB", (60, 40), "white"), "JPEG", exif=notes)
+    assert b"SecretPhone" in data
+    held = strip_for_test(data)
+    assert b"SecretPhone" not in held
+    with Image.open(BytesIO(held)) as image:
+        assert image.size == (40, 60)
+
+
+def test_a_photo_whose_notes_cannot_be_read_still_loses_them(monkeypatch):
+    def _raise(self: Any) -> Any:
+        raise ValueError("damaged")
+
+    data = _jpeg_with_gps(lat=22)
+    monkeypatch.setattr(Image.Image, "getexif", _raise)
+    held = strip_for_test(data)
+    assert b"SecretPhone" in data and b"SecretPhone" not in held
+
+
+@pytest.mark.parametrize("kind", ["PNG", "GIF"])
+def test_a_picture_with_a_palette_keeps_its_colours(kind):
+    from nora.ingest.exif import strip_exif
+
+    data = _written(Image.new("RGB", (20, 20), (200, 30, 40)).quantize(8), kind)
+    with Image.open(BytesIO(strip_exif(data, f"image/{kind.lower()}"))) as held:
+        assert held.convert("RGB").getpixel((5, 5)) == (200, 30, 40)
+
+
+@pytest.mark.parametrize("kind", ["GIF", "WEBP", "PNG"])
+def test_a_moving_picture_is_held_as_it_came(kind):
+    from nora.ingest.exif import strip_exif
+
+    frames = [Image.new("RGB", (20, 20), colour) for colour in ("red", "blue")]
+    data = _written(frames[0], kind, save_all=True, append_images=frames[1:], duration=100)
+    assert strip_exif(data, f"image/{kind.lower()}") == data
+
+
+@pytest.mark.parametrize("kind", ["WEBP", "PNG"])
+def test_a_moving_picture_that_says_what_made_it_loses_that(kind):
+    from nora.ingest.exif import strip_exif
+
+    notes, still = Image.Exif(), Image.new("RGB", (20, 20), "red")
+    notes[0x0110] = "SecretPhone X9"
+    data = _written(still, kind, save_all=True, append_images=[Image.new("RGB", (20, 20), "blue")],
+                    duration=100, exif=notes)
+    assert b"SecretPhone" in data
+    assert b"SecretPhone" not in strip_exif(data, f"image/{kind.lower()}")
+
+
+def test_a_moving_gif_that_says_where_it_was_made_loses_that():
+    """The library does not count such a note among the picture's own."""
+    from nora.ingest.exif import strip_exif
+
+    still, note = Image.new("RGB", (20, 20), "red"), b"<x>SecretPlace</x>"
+    data = _written(still, "GIF", save_all=True, append_images=[Image.new("RGB", (20, 20), "blue")])
+    xmp = b"\x21\xff\x0bXMP DataXMP" + bytes([len(note)]) + note + b"\x00"
+    assert b"SecretPlace" not in strip_exif(data[:-1] + xmp + data[-1:], "image/gif")
 
 
 def strip_for_test(data: bytes) -> bytes:

@@ -21,6 +21,7 @@ from nora.domain.access_contract import (
     RegisteredResource,
     ResourceAddress,
     ResourceKind,
+    Source,
     SourceKind,
     Subject,
 )
@@ -92,6 +93,8 @@ class ReachedResource:
     address: ResourceAddress
     #: For a unit only: whether it is the primary unit, where `direct` is decided.
     primary: bool | None = None
+    #: Every scope a membership here may be stored under: a room has one for each of its ids.
+    scopes: frozenset[Scope] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -161,6 +164,14 @@ def _scope_of(address: ResourceAddress) -> Scope | None:
         return None
 
 
+def _scopes_of(address: ResourceAddress, entry: Conversation | None) -> frozenset[Scope]:
+    own = _scope_of(address)
+    scopes = set() if own is None else {own}
+    if address.kind is ResourceKind.GROUP_ROOM and entry is not None:
+        scopes |= {Scope(ScopeKind.ROOM, room_scope_id(entry.platform, cid)) for cid in entry.ids}
+    return frozenset(scopes)
+
+
 def _settings(entry: Conversation | None) -> RoomSettings | None:
     if entry is None:
         return None
@@ -196,6 +207,7 @@ def _describe(
         listed=listing not in unlisted, settings=_settings(entry) if room else None,
         address=held.address,
         primary=held.address == primary if kind is ResourceKind.UNIT else None,
+        scopes=_scopes_of(held.address, entry),
     )
 
 
@@ -331,22 +343,30 @@ def below(top: ReachedResource, reach: Reach) -> tuple[ReachedResource, ...]:
     return tuple(found)
 
 
-def _source(
-    raw: HeldStatement, reach: Reach, services: Mapping[str, frozenset[str]],
-) -> ShownSource:
-    """A member list is named only on the one platform its sync service stands for."""
-    source = raw.statement.source
-    if source.kind is SourceKind.AUTHORED:
-        return ShownSource("authored")
+def member_list_of(
+    source: str, services: Mapping[str, frozenset[str]],
+) -> tuple[str, str] | None:
+    """The one platform a member list's sync service stands for, and the list's own id there;
+    None for any other source, or a service of several platforms."""
     try:
-        prefix, _, body = (source.roster or "").partition(":")
+        prefix, _, body = source.partition(":")
         service, collection = json.loads(body) if prefix == "sync" else (None, None)
     except (ValueError, TypeError):
-        service, collection = None, None
+        return None
     platforms = services.get(service, frozenset()) if isinstance(service, str) else frozenset()
-    places: tuple[ResourceAddress, ...] = ()
-    if len(platforms) == 1 and isinstance(collection, str):
-        places = reach.lists.get((next(iter(platforms)), collection), ())
+    if len(platforms) != 1 or not isinstance(collection, str):
+        return None
+    return next(iter(platforms)), collection
+
+
+def shown_source(
+    source: Source, reach: Reach, services: Mapping[str, frozenset[str]],
+) -> ShownSource:
+    """A member list is named only on the one platform its sync service stands for."""
+    if source.kind is SourceKind.AUTHORED:
+        return ShownSource("authored")
+    named = member_list_of(source.roster or "", services)
+    places = () if named is None else reach.lists.get(named, ())
     return ShownSource("member_list", reach.id_of(places[0]) if len(places) == 1 else None)
 
 
@@ -404,7 +424,7 @@ def shown_on(
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
     shown = []
     for (holder, action, effect), held in grouped.items():
-        sources = {_source(row, reach, services) for row in held}
+        sources = {shown_source(row.statement.source, reach, services) for row in held}
         shown.append(ShownStatement(
             holder=holder, name=held[0].name, action=action, effect=effect,
             sources=tuple(sorted(sources, key=_source_order)),
