@@ -260,6 +260,15 @@ def test_more_guests_than_a_table_holds_is_refused() -> None:
     ).ok
 
 
+def test_a_guest_who_declined_takes_no_seat() -> None:
+    seats = [{"name": f"g{i}"} for i in range(4)] + [{"name": "g4", "status": "declined"}]
+    tables = [{"name": "T1", "seats": seats}]
+    assert check_document(_page(_block("Seating", caption="c", capacity=4, tables=tables))).ok
+    seats.append({"name": "g5", "status": "pending"})
+    refused = check_document(_page(_block("Seating", caption="c", capacity=4, tables=tables)))
+    assert _rules(refused) == {"table_over_capacity"}
+
+
 def test_the_new_blocks_reach_the_search_text() -> None:
     doc = _page(
         _block("Contact", items=[{"name": "Nina", "role": "Venue manager", "phone": "5550 0101"}]),
