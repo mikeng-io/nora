@@ -41,7 +41,8 @@ const again = () => box.querySelector<HTMLButtonElement>(".note.bad button");
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  // Somebody comes near every small sheet of a document, which is read only then, and near nothing else.
+  vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe(el: Element) { if (el.matches(".leaf .paper")) this.tell([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLElement.prototype, { scrollTo: () => {}, scrollIntoView: () => {} });
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close() {} });
@@ -155,6 +156,8 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
   demo.answers.set("now");
   if (whole.unread.length) await act(async () => again()!.click());
   await pass(500);
+  // What is asked for only once something else is there comes a little after it.
+  for (let more = 0; seen().late.length && more < 10; more++) await pass(100);
   expect(seen()).toEqual({ late: [], nothing: [], unread: [] });
   if (!parts) return;
   for (const how of ["late", "nothing", "unread"] as const) {
@@ -219,11 +222,13 @@ test("a search that cannot be made says so, and is not shown as one that found n
 
 test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
   await show(() => <DocumentsPage tab="documents" />);
-  await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([3, 0])));
+  // The page settles before it is looked at: what throws inside of `act` takes the redraw that waits there with it.
+  const sheets = (whole: number, cut: number) => vi.waitFor(async () => { await act(async () => {}); expect([count(".paper .swap"), count(".nocopy")]).toEqual([whole, cut]); }, { timeout: 5_000 });
+  await sheets(3, 0);
   for (const how of ["nothing", "unread"] as const) {
     demo.answers.set(how);
     await act(async () => void client.resetQueries({ predicate: (q) => /^documents,doc/.test(q.queryKey.join()) }));
-    await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([0, 3])));
+    await sheets(0, 3);
   }
 });
 
