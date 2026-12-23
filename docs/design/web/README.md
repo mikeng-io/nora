@@ -67,6 +67,19 @@ found from a thread, a room, a search or her message.
 The [world](world.md), with its [venue](venue.md), is a further place drawn from
 the same presentations.
 
+## Getting around
+
+- **The menu** names every place the person may go to, and which of their groups is shown. A group
+  chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
+  are here. Manage is left out only once Nora has answered that they look after nothing.
+- **Go to** finds a page, a person, a thread, a place, a room or a document by its name. It sends
+  nothing: words that match nothing can be put into the message to Nora, which its writer sends.
+- **A page that opens takes the focus to its heading**, so a screen reader says where one is, and the
+  first stop of the keyboard is a way past the menu. A page that only puts its own address right leaves
+  the focus alone.
+- **An old address leads on.** One of the portal that stood here before goes to where the thing is
+  now, with a language in front or without. One that never was says so inside the frame.
+
 ## How a request reaches Nora
 
 The browser calls [Nora's API](../api/README.md) directly, on the portal's own origin,
@@ -122,8 +135,8 @@ in: the portal translates nobody.
 The device keeps the app itself, what the person has typed but not sent, with
 which record it is about and which words of hers it answers but never what either says, what they
 ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
-is open beside the page, which line of hers they last looked at, by its id alone, and who was
-signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+is open beside the page, which line of hers they last looked at, by its id alone, which sign-in code a tab waits for, never
+the number it went to, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
 shown nor sent while anyone else is signed in. One that never left the device can be
@@ -133,12 +146,13 @@ when something was not sent.
 
 **The browser's own history holds no name and no words either.** A tab is called after the place
 that is open, never after a person, a room or a thread. A document alone is called by its title,
-because a saved print takes its name from there. What a chat shows of a link says that it leads to the
+because a saved print takes its name from there. How far down a page they were is there as a number, for
+a phone that throws the page away. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
 **Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
-stays when they sign out.
+stays when they sign out. Another language, or light or dark, is taken up by every page that is open.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.

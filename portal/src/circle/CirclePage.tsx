@@ -50,6 +50,7 @@ export function CirclePage({ search }: { search: CircleSearch }) {
   }, [navigate]);
   return (
     <section className="world" aria-label={t("circle.title")}>
+      <h1 className="sr">{t("circle.title")}</h1>
       <div className="deck">
         <CityMap />
         <TimeBar />

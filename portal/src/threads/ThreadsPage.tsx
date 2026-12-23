@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ThreadItem } from "../api/client";
@@ -9,26 +10,29 @@ import { AnswerChips, useInvite } from "../circle/Events";
 import { closed, OfferChips } from "../cards/OfferChips";
 import { listed, t } from "../i18n";
 import { useNow } from "../now";
+import { jump } from "../shell/Jump";
 import { Avatars, useNames } from "../shell/people";
 import { Nothing, Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
-import { stepsOf, threadsQuery, titleName, useUnits, type Unit } from "./data";
+import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
+import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
-  const { units, again, answered, error } = useUnits();
-  const unit = units.find((u) => u.id === chosen) ?? units[0];
+  const { units, unit, again, answered, error } = useGroup(chosen);
   return (
     <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("threads.title")}</h1>
         </div>
+        {/* A phone has no menu beside the page to look for something from. */}
+        <button className="ib seeks" onClick={() => jump.set(true)} aria-label={t("jump.label")}><Search className="i" aria-hidden="true" /></button>
         {!again && units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
       <ReadNotice error={error} what={t("read.rooms")} />

@@ -26,6 +26,7 @@ export const en = {
   "jump.light": "Switch to light",
   "jump.dark": "Switch to dark",
 
+  "frame.skip": "Skip to the page",
   "frame.now": "Now",
   "frame.openMap": "Open the map",
   "frame.offline": "Offline. What you see may be old, and what you write waits and is sent once.",
@@ -1192,7 +1193,7 @@ export const en = {
   "privacy.forget": "Correcting and forgetting",
   "privacy.forgetText": "Under You, you see what Nora believes about you, as far as it may be shown to you. That is not everything: what somebody else told her privately, for one, is left out. Tell her that something is wrong, or ask her to forget it. It is hidden at once and she no longer uses it, but the record of it is kept, and so are the messages it came from. What was already said in a chat stays there.",
   "privacy.device": "What this device keeps",
-  "privacy.deviceText": "The app itself, how you chose it to look, your language, what you typed but have not sent and what it is about, what you ticked on a list, whether the conversation is open, which message of Nora's you saw last, and who was signed in last. Signing out on this device removes what is yours. If you end its session from another device, what you typed here stays here. Nothing Nora holds is stored on the device.",
+  "privacy.deviceText": "The app itself, how you chose it to look, your language, what you typed but have not sent and what it is about, what you ticked on a list, whether the conversation is open, which message of Nora's you saw last, which sign-in code was asked for while it still works, though never your number, and who was signed in last. Signing out on this device removes what is yours. If you end its session from another device, what you typed here stays here. Nothing Nora holds is stored on the device.",
   "terms.h1": "Who may use this Nora",
   "terms.p1": "People the operator has admitted. Nobody registers.",
   "terms.h2": "What Nora does for you",

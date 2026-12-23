@@ -24,7 +24,7 @@ links:
 
 ## Inputs and panels
 
-Inputs: raised fill, border 7, 44px, 10px radius, a 2px copper focus ring,
+Inputs: raised fill, border 9, 44px, 10px radius, a 2px copper focus ring,
 labels above in sentence case. Panels: surface fill, hairline border, 16px
 radius, 16 to 24px padding, no eyebrow labels.
 
@@ -59,7 +59,7 @@ radius, 16 to 24px padding, no eyebrow labels.
   scene.
 - **Desk, desktop:** a left rail of glass, icon plus
   label, the active item in copper text on paper 4.
-- **Desk, mobile:** one round button of glass at the bottom right, which grows into a
+- **Desk, mobile:** on a phone, held either way, one round button of glass at the bottom right, which grows into a
   list of every place with Nora nearest the thumb. The conversation with her opens as a
   sheet over any page, and beside it on a desktop.
 

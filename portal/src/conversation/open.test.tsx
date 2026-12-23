@@ -112,8 +112,8 @@ test("on Circle it stands beside the page from a wider window on, and closes and
   expect(stands()).toEqual(["/settings", true, true, "frame"]);
   await go("/circle");
   await p.until(() => expect(stands()).toEqual(["/circle", false, false, "frame over solo"]));
-  // Open there it lies over the map, Back closes it, and the keyboard goes back to what opened it.
-  await act(async () => p.el.querySelector<HTMLElement>(".talk")!.click());
+  // Open there it lies over the map, Back closes it, and the keyboard goes back to what opened it, which a press gives the focus to.
+  await act(async () => { const opener = p.el.querySelector<HTMLElement>(".talk")!; opener.focus(); opener.click(); });
   expect(stands()).toEqual(["/circle", false, true, "frame over sheet"]);
   await act(async () => p.router.history.back());
   await p.until(() => expect(stands()).toEqual(["/circle", false, false, "frame over solo"]));
@@ -162,15 +162,16 @@ test("beside a page, opening it puts the cursor in the box and closing it goes b
   await p.until(() => expect(document.activeElement?.className).toContain("talk"));
 });
 
-test("a key that ends a Chinese word sends nothing from the jump box, and Escape there leaves the conversation open", async () => {
+test("a key that ends a Chinese word does nothing in the jump box, which only puts words into the message, and Escape there leaves the conversation open", async () => {
   const p = await portal(390, "/settings"), { jump } = await import("../shell/Jump"), { unsent } = await import("./unsent");
   await act(async () => { p.talk.open.set(true); jump.set(true); });
   const field = p.el.querySelector<HTMLInputElement>(".jump input")!, press = (key: string, keyCode = 0) => act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true })));
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "nei hou zzq"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("ArrowDown");
   await press("Enter", 229);
-  expect([jump.get(), unsent.get().waiting]).toEqual([true, []]);
+  expect([jump.get(), unsent.get().draft]).toEqual([true, ""]);
   await press("Escape");
   expect(p.talk.open.get()).toBe(true);
   await press("Enter");
-  expect([jump.get(), unsent.get().waiting.map((w) => w.text)]).toEqual([false, ["nei hou zzq"]]);
+  expect([jump.get(), unsent.get().draft, unsent.get().waiting]).toEqual([false, "nei hou zzq", []]);
 });

@@ -20,7 +20,7 @@ const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, 
 export function Status({ read }: { read: Schemas["health.list"] }) {
   const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), well = parts.filter((p) => p.state === "ok").length;
   // Whether somebody sees more than others is hers to say: only then the days before are answered. While none of them can be read, it stands that they look after something.
-  const manages = useManages(), fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) || (all.some((r) => r.error) && !all.some((r) => r.data)) });
+  const manages = useManages() === true, fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) || (all.some((r) => r.error) && !all.some((r) => r.data)) });
   const unasked = !parts.some((p) => p.id === "model");
   return (
     <>

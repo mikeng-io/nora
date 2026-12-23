@@ -17,6 +17,8 @@
   --sea: light-dark(#E6E2D8, #11131B); --land: light-dark(#FAF9F4, #1A1E29);
   --road: light-dark(#DED9CD, #2D344B); --park: light-dark(#EEF0E4, #1B2629);
   --mark: light-dark(#7a3a1d, #BBC4D8);
+  /* What alone tells where a field is, or a switch that is off, for weak eyes too. --p6 to --p8 are for lines that carry nothing. */
+  --p9: light-dark(#908572, #6A758A);
   --canvas: var(--p3); --surface: var(--p2); --raised: var(--p1); --soft: var(--p11);
 }
 :root {
@@ -35,6 +37,7 @@
   --display: "Bricolage Grotesque Variable", "Noto Sans SC Variable", "PingFang SC", sans-serif;
   --body: "Inter Variable", "Noto Sans SC Variable", "PingFang SC", sans-serif;
 }
+@media (prefers-contrast: more) { :root, [data-theme] { --p6: var(--p9); --p7: var(--p9); --p8: var(--p9); } }
 [data-theme=light] { color-scheme: light; }
 [data-theme=dark] { color-scheme: dark; }
 /* Two values that are not colours cannot use light-dark(), so they follow the scheme here. */
@@ -55,6 +58,9 @@ a { color: inherit; text-decoration: none; }
 ul, ol { list-style: none; padding: 0; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 :focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+/* A page that opened has the focus on its heading, or on all of it, where a ring would tell nothing. */
+h1:focus-visible { width: fit-content; outline-offset: 6px; border-radius: 4px; }
+main:focus { outline: 0; }
 ::selection { background: var(--p7); }
 ::placeholder { color: var(--soft); opacity: 1; }
 input, textarea { caret-color: var(--copper); }
@@ -71,7 +77,7 @@ p.danger { color: var(--bad); }
 
 /* Glass, for what floats over something that moves or scrolls. The material is glisse's; the colours are Nora's. */
 :root {
-  --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p7); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
+  --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p9); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
   --lg-segment-label: var(--ink);
 }
@@ -190,13 +196,13 @@ p.danger { color: var(--bad); }
 
 /* finding a song: a field, and what it finds on a pane over the page */
 .mus-add { position: relative; z-index: 8; }
-.finder { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 6px 0 18px; border: 1px solid var(--p7); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
+.finder { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 6px 0 18px; border: 1px solid var(--p9); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
 .finder:focus-within { outline: 2px solid var(--copper); outline-offset: 1px; }
 .finder > svg.i { color: var(--soft); }
 .finder input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 17px; appearance: none; text-overflow: ellipsis; }
 .finder input::-webkit-search-cancel-button { display: none; }
 .finder kbd { margin-right: 10px; padding: 2px 8px; border: 1px solid var(--p7); border-radius: 6px; font: 500 12px/18px var(--mono); color: var(--soft); }
-@media (pointer: coarse) { .finder kbd { display: none; } }
+@media (pointer: coarse) { .finder kbd, .jumpin kbd { display: none; } }
 .finder > svg:last-child { position: absolute; left: 0; bottom: 0; width: 200%; height: 8px; fill: none; stroke: var(--copper); stroke-width: 2; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .24s var(--in); }
 .finder.looking > svg:last-child { opacity: 1; animation: along 1.6s linear infinite; }
 @keyframes along { from { transform: translateX(-50%); } }
@@ -288,6 +294,9 @@ p.danger { color: var(--bad); }
 /* the frame: rail, page and the conversation */
 .frame { overflow-x: clip; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) var(--dock); min-height: 100dvh; }
 .frame.solo { grid-template-columns: var(--rail) minmax(0, 1fr) 0; }
+/* the way past the menu, seen only by whoever comes upon it with a key */
+.skip { position: fixed; z-index: 40; left: 16px; top: 16px; background: var(--raised); box-shadow: var(--shadow); }
+.skip:not(:focus) { opacity: 0; pointer-events: none; transform: translateY(-72px); }
 .rail { position: sticky; z-index: 6; top: 10px; height: calc(100dvh - 20px); margin: 10px 0 10px 10px; border-radius: 24px; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; view-transition-name: rail; }
 .rail > * { flex: none; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
@@ -315,10 +324,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .nav:hover { background: var(--p4); }
 .nav[aria-current=page] { background: var(--p4); color: var(--copper-t); }
 .nav.nora { display: none; }
-/* Whatever the height, everything beside a page is within reach: many people scroll among themselves, rows move closer, and who is where, which Circle tells too, goes first. */
+/* Many people scroll among themselves, and fade where there is more of them. */
 .rail .now { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-@media (min-width: 1100px) and (max-height: 920px) { .nav { height: 34px; } }
-@media (min-width: 1100px) and (max-height: 840px) { .rail :is(.rl, .mini, .now, .rl + .tacked, .rl + .note) { display: none; } }
+@supports (animation-timeline: scroll()) {
+  .rail .now { mask: linear-gradient(transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent); animation: morerows linear both; animation-timeline: scroll(self y); }
+}
+@keyframes morerows { from { --more-l: 0px; --more-r: 28px; } 8%, 92% { --more-l: 28px; --more-r: 28px; } to { --more-l: 28px; --more-r: 0px; } }
 .rl { font: 500 13px/1.3 var(--body); letter-spacing: 0; color: var(--soft); padding: 16px 12px 8px; }
 .mini { position: relative; display: block; flex: 0 1 128px; min-height: 96px; border-radius: 12px; overflow: hidden; border: 1px solid var(--p6); background: var(--sea); }
 .mini:hover { border-color: var(--p8); }
@@ -338,14 +349,27 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .rail > .grow { flex: 1; min-height: 12px; }
 .me { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; font-weight: 500; }
 .me:hover { background: var(--p4); }
-/* on a short window the rail gives up its picture first, then what another page also has */
-@media (max-height: 910px) { .mini { display: none; } }
-@media (max-height: 782px) { .rail .lg-segmented, .me { display: none; } }
+/* The menu fills the window whatever its height, with no hole and nothing cut in half. Who is where matters most in it, so what another page also has
+   gives way first: the picture, then the switch for light and dark, then one's own row. Where fewer than two people would be left they go, and the rest is back. */
+@media (min-width: 1100px) {
+  @media (max-height: 1051px) and (min-height: 984px), (max-height: 923px) { .nav { height: 34px; } }
+  @media (max-height: 983px) { .mini { display: none; } }
+  @media (max-height: 869px) and (min-height: 740px), (max-height: 672px) { .rail .lg-segmented { display: none; } }
+  @media (max-height: 835px) and (min-height: 740px), (max-height: 626px) { .me { display: none; } }
+  @media (max-height: 739px) { .rail :is(.rl, .now, .rl + .tacked, .rl + .note) { display: none; } }
+}
 .main { min-width: 0; view-transition-name: main; }
 .in { max-width: 720px; margin: 0 auto; padding: calc(32px + var(--off)) 32px 64px; }
 .top { margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .top > div { flex: 1 1 200px; min-width: 0; }
 .top p { margin-top: 4px; }
+
+/* which of their groups a page shows */
+.groups { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.groups a { max-width: 100%; padding: 0 18px; border: 1px solid var(--p7); border-radius: 99px; background: var(--raised); font-weight: 500; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color .1s var(--in); }
+.groups a:hover { background: var(--p4); }
+.groups [aria-current] { background: var(--ink); border-color: transparent; color: var(--canvas); }
+.ib.seeks { display: none; margin: -6px -10px 0 0; }
 
 /* buttons and controls */
 .b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 99px; font-weight: 500; white-space: nowrap; transition: background-color .1s var(--in), transform .1s var(--in); border: 1px solid var(--p7); }
@@ -361,10 +385,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .ib:hover { background: var(--p4); }
 .field { display: grid; gap: 6px; }
 .field label { font-size: 13px; font-weight: 500; }
-.input { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--p7); background: var(--raised); width: 100%; }
+.input { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--p9); background: var(--raised); width: 100%; }
 .input:focus { outline: 2px solid var(--copper); outline-offset: 1px; }
 .sel { position: relative; display: inline-grid; align-items: center; }
-.sel select { appearance: none; width: 100%; min-height: 44px; padding: 0 42px 0 16px; border-radius: 99px; border: 1px solid var(--p7); background: var(--raised); font-weight: 500; cursor: pointer; transition: background-color .1s var(--in); }
+.sel select { appearance: none; width: 100%; min-height: 44px; padding: 0 42px 0 16px; border-radius: 99px; border: 1px solid var(--p9); background: var(--raised); font-weight: 500; cursor: pointer; transition: background-color .1s var(--in); }
 .sel select:hover { background: var(--p4); }
 .addf .sel select { border-radius: 10px; font-weight: 400; }
 .sel > svg.i { position: absolute; right: 14px; width: 18px; height: 18px; color: var(--soft); pointer-events: none; transition: rotate .24s var(--in); }
@@ -718,7 +742,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .points button[data-highlighted]:not([data-kind=person]) .jm { background: var(--copper); color: var(--on-copper); }
 @keyframes dealt { from { opacity: 0; transform: translateY(18px) scale(.96); } }
 .points p { padding: 12px; }
-.say { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border: 1px solid var(--p7); border-radius: 24px; padding: 4px; }
+.say { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border: 1px solid var(--p9); border-radius: 24px; padding: 4px; }
 .say:focus-within { outline: 2px solid var(--copper); outline-offset: 1px; }
 .say textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; outline: 0; padding: 8px 0 8px 14px; min-height: 40px; line-height: 24px; font-size: 16px; }
 .say .ib { width: 40px; height: 40px; color: var(--soft); }
@@ -1064,8 +1088,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   @page { margin: 14mm; }
   :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12; }
   html, body { background: none; }
-  body:has(.docsheet) :is(.rail, .convo, .scrim, .weave, .talk, .off, .back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides, .jump) { display: none !important; }
-  body:has(.docsheet) :is(.frame, .main, .in, .reading, .reading > div) { display: block !important; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: visible; view-transition-name: none !important; }
+  :is(.rail, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
+  body:has(.docsheet) :is(.back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides) { display: none !important; }
+  :is(.frame, .main), body:has(.docsheet) :is(.in, .reading, .reading > div) { display: block !important; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: visible; view-transition-name: none !important; }
   .docsheet { max-width: none; border: 0; border-radius: 0; box-shadow: none; background: none; overflow: visible; print-color-adjust: exact; }
   .docsheet *, .docsheet *::before, .docsheet *::after { animation: none !important; transition: none !important; }
   .doc { padding: 0; font-size: 11pt; } .doc .covered { margin: 0; border-radius: 16px; overflow: hidden; }
@@ -1177,7 +1202,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .row1:first-child { margin-top: 0; }
 .panes.one .row1 + .row1 { padding-top: 16px; border-top: 1px solid var(--p6); }
 .row1 > .tile + div { flex: 1 1 140px; min-width: 0; }
-.row1 .lg-segmented { --lg-tab-width: 76px; }
+.row1 .lg-segmented { --lg-tab-width: min(76px, calc((100vw - 134px) / 3)); }
 .rail .lg-segmented { --lg-tab-width: calc((var(--rail) - 34px) / 3); }
 .gate .lg-segmented { --lg-tab-width: min(180px, calc((100vw - 48px) / 2)); }
 .proof .lg-segmented { --lg-tab-width: min(234px, calc((100vw - 88px) / 2)); }
@@ -1661,30 +1686,18 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :where(.frame.over) .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: rgb(26 33 52 / .28); opacity: 0; pointer-events: none; transition: opacity .24s var(--in); }
 .frame.sheet .scrim { opacity: 1; pointer-events: auto; }
 /* the narrow rail shows icons; their names stand beside them under a pointer or the keyboard */
-@media (min-width: 640px) and (max-width: 1099px) {
+@media (min-width: 640px) and (max-width: 1099px) and (min-height: 581px) {
   .rail { z-index: 6; }
   .rail .l { position: absolute; left: 56px; padding: 6px 10px; border-radius: 10px; background: var(--ink); color: var(--p1); font-size: 13px; line-height: 20px; white-space: nowrap; opacity: 0; pointer-events: none; }
   .rail :is(a, button):is(:hover, :focus-visible) .l { opacity: 1; transition: opacity .1s var(--in) .2s; }
 }
-@media (min-width: 640px) and (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
-/* What scrolls cuts off the name beside an icon, so there the menu opens to its names, for whoever points at it or goes through it with keys. */
-@media (min-width: 640px) and (max-width: 1099px) and (max-height: 580px) {
-  /* A finger that was lifted leaves the row it touched pointed at. */
-  @media (hover: none) { .rail :is(a, button):hover .l { opacity: 0; } }
-  .rail:has(:focus-visible) { width: 220px; align-items: stretch; box-shadow: var(--shadow); }
-  .rail:has(:focus-visible) :is(.nav, .find) { width: auto; justify-content: flex-start; padding: 0 14px; }
-  .rail:has(:focus-visible) :is(a, button) .l { position: static; padding: 0; background: none; color: inherit; font-size: 15px; opacity: 1; transition: none; }
-  @media (hover: hover) {
-    .rail:hover { width: 220px; align-items: stretch; box-shadow: var(--shadow); }
-    .rail:hover :is(.nav, .find) { width: auto; justify-content: flex-start; padding: 0 14px; }
-    .rail:hover :is(a, button) .l { position: static; padding: 0; background: none; color: inherit; font-size: 15px; opacity: 1; transition: none; }
-  }
-}
+@media (min-width: 1100px) and (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 680px) { .nav, .find { height: 42px; } }
 @media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } .nav > svg.mus-sounds { position: absolute; right: 3px; top: 3px; width: 13px; height: 13px; } }
-@media (max-width: 639px) {
+/* a phone, held either way: the places are behind one round button */
+@media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
-  .rail { position: fixed; inset: auto 16px calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
+  .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
   .rail > * { pointer-events: auto; }
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
@@ -1699,10 +1712,16 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; } .rail .lg-menu-icon img { width: 24px; height: 24px; margin: -2px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
   .more img { width: 18px; height: 18px; }
+  .ib.seeks { display: grid; }
+  .in { padding: calc(24px + var(--off)) max(24px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+  .renewed { margin-right: 72px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .world { --west: env(safe-area-inset-left, 0px); --east: env(safe-area-inset-right, 0px); }
+}
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 580px) { .time, .gtime { right: calc(max(16px, var(--east)) + 66px); } }
+@media (max-width: 639px) {
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .log { padding-left: max(16px, env(safe-area-inset-left)); } .comp { padding-left: max(12px, env(safe-area-inset-left)); }
-  .in { padding: calc(24px + var(--off)) 16px calc(96px + env(safe-area-inset-bottom)); }
-  .renewed { margin-right: 72px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .in { padding-inline: 16px; }
   .offline { --off: 64px; }
   .world { height: 100dvh; }
   .panel .in { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -1868,7 +1887,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .soul td > i, .manage-legend :is(i, u), .changes i { forced-color-adjust: none; }
   .manage-legend u { background: CanvasText; }
   .changes i { background: CanvasText; border-color: CanvasText; }
-  .manage-page .tabs a:not([aria-current=page]) { border-color: Canvas; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .run { animation: runs .7s var(--in) backwards; }
@@ -2016,3 +2034,13 @@ section > .kept:first-child { margin-top: 0; }
   .rooms { padding-inline: 14px; }
   .rooms .room.inside { margin-left: 0; }
 }
+
+/* Forced colours take away every ground. What only a ground tells is told by a line, and what is a colour and nothing else keeps it. */
+@media (forced-colors: active) {
+  :is(.nav, .groups a, .lg-menu-item > *)[aria-current], :is(.kinds, .gkinds) [aria-pressed=true], :is(.chip, .opt)[aria-pressed=true], .jump li[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tabs :is(a, button):not([aria-current=page], [aria-selected=true]) { border-color: Canvas; }
+  .m .bub { border: 1px solid; }
+  .lamp, .wrote, .when::before, .lane, .lane i, .picture .dot i { forced-color-adjust: none; }
+}
+/* The graph's names give way to the words that explain it. */
+@container (max-width: 359px) or (max-height: 499px) { .gflag { display: none; } }

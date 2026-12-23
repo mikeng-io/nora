@@ -35,6 +35,35 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
 }, 60_000);
 
+test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+    await act(async () => void (await router.navigate({ to: to as never })));
+    await vi.waitFor(() => act(async () => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
+  }
+}, 60_000);
+
+test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
+  const at = () => [location.pathname, document.activeElement?.tagName, document.activeElement?.textContent];
+  await go("/settings");
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
+  const entry = box.querySelector<HTMLElement>(".rail a")!;
+  entry.focus();
+  await go("/status");
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
+  entry.focus();
+  await go("/you", true);
+  await vi.waitFor(() => act(async () => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);
+  expect(document.activeElement).toBe(entry);
+  // The first stop of the whole page goes past the menu.
+  const skip = box.querySelector<HTMLElement>("button, a")!;
+  expect(skip.textContent).toBe("Skip to the page");
+  await act(async () => skip.click());
+  expect(at()).toEqual(["/you", "H1", "Ines"]);
+}, 60_000);
+
 test("what a page does not take from its address never reaches it", async () => {
   for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"]] as const) {
     const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));

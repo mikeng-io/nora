@@ -10,6 +10,7 @@ import { ok, page, people } from "../api/sample/common";
 import MusicPage from "../music/MusicPage";
 import { askAgain, present } from "../shell/session";
 import { useUnits } from "./data";
+import { group, pick } from "./group";
 import { ThreadsPage } from "./ThreadsPage";
 
 vi.mock("../music/Dance", () => ({ Dance: () => null }));
@@ -41,7 +42,7 @@ async function lose() {
 }
 /** The groups by their names, as the menu and You say them. */
 const Named = () => <p id="named">{useUnits().units.map((u) => u.rooms.join()).join(" ")}</p>;
-const tabs = () => [...box.querySelectorAll("nav.meta a")].map((a) => a.textContent);
+const tabs = () => [...box.querySelectorAll("nav.groups a")].map((a) => a.textContent);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -97,4 +98,18 @@ test("on Music a half-typed search stays while the rooms are read again, and goe
   await answer();
   await sees(() => expect(field()?.value).toBe(""));
   expect(typed.isConnected).toBe(false);
+});
+
+test("the group chosen on one page is the one every other shows for as long as this person is here", async () => {
+  const chosen = () => box.querySelector(".groups [aria-current]")?.textContent;
+  await show(() => <ThreadsPage unit="unit-flat" />);
+  await sees(() => expect(chosen()).toBe("Flat 12"));
+  stop();
+  await act(async () => root.unmount());
+  await show(() => <MusicPage />);
+  await sees(() => expect(chosen()).toBe("Flat 12"));
+  const units = [{ id: "unit-sample", rooms: [] }, { id: "unit-flat", rooms: [] }];
+  expect([pick(units, null, group.get())?.id, pick(units, "unit-sample", group.get())?.id, pick(units, "gone", "gone")?.id, pick([], null, null)]).toEqual(["unit-flat", "unit-sample", "unit-sample", undefined]);
+  await act(async () => present({ person: people.theo, operator: false }));
+  expect(group.get()).not.toBe("unit-flat");
 });

@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
 import { sampled } from "./api/demo";
 import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
@@ -12,7 +12,10 @@ import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { Frame } from "./shell/Frame";
+import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
+import { moved } from "./shell/moved";
+import { keepPlace, putBack } from "./shell/place";
 import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
@@ -177,16 +180,28 @@ const manage = createRoute({
 });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => StatusPage.preload?.(), component: () => <StatusPage /> });
 
+/** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
+const other = createRoute({
+  getParentRoute: () => frame,
+  path: "$",
+  staticData: { called: "lost.title" },
+  beforeLoad: ({ location }) => {
+    const href = moved(location.href);
+    if (href) throw redirect({ href, replace: true });
+  },
+  component: NoPage,
+});
+
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, file, you, settings, manage, status]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, file, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({
   routeTree,
   // A step that stays on the page, as opening the conversation over it is, is no change of pages.
   defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
-  defaultNotFoundComponent: NoPage,
+  defaultNotFoundComponent: () => <main><NoPage /></main>,
   defaultErrorComponent: Broken,
 });
 
@@ -201,7 +216,17 @@ router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   left.set(pageOf(fromLocation), scrollY);
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
 });
-router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(pageOf(toLocation)) ?? 0));
+/** Whether somebody went somewhere. A page that only puts its own address right takes no focus from what they are at. */
+let went = false;
+router.history.subscribe(({ action }) => { went ||= action.type !== "REPLACE"; });
+router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
+  const own = !went && document.activeElement !== document.body;
+  went = false;
+  if (!fromLocation) return putBack();
+  scrollTo(0, left.get(pageOf(toLocation)) ?? 0);
+  if (toLocation.pathname !== fromLocation.pathname && !own) arrive();
+});
+keepPlace();
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -55,7 +55,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   const blocked = (at: string, act: Act, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); if (asked.ends) box.current!.closest("tr")!.previousElementSibling!.querySelector("button")!.focus({ preventScroll: true }); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
+      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); if (asked.ends) box.current!.closest("tr")!.previousElementSibling!.querySelector("button")!.focus(); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
       {last === at && failure}
       {last === at && still && <p className="small" role="status">{t(still)}</p>}
     </>

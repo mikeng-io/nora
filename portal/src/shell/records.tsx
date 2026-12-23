@@ -57,8 +57,10 @@ function useAll() {
   return { known, reads: { thread: { error, answered: all }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
 }
 
-/** Those whose name or kind holds every word typed. */
+/** Those whose name or kind holds every word typed: first what is called just that, then what begins so, then what has a word that does. */
 export function matching<T extends { name: string; note?: string }>(all: T[], text: string): T[] {
-  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return all.filter((r) => words.every((w) => `${r.name} ${r.note ?? ""}`.toLowerCase().includes(w)));
+  const typed = text.trim().toLowerCase(), words = typed.split(/\s+/).filter(Boolean);
+  if (!words.length) return all;
+  const rank = ({ name }: T) => { const n = name.toLowerCase(); return n === typed ? 0 : n.startsWith(typed) ? 1 : n.split(/\s+/).some((w) => w.startsWith(typed)) ? 2 : 3; };
+  return all.filter((r) => words.every((w) => `${r.name} ${r.note ?? ""}`.toLowerCase().includes(w))).sort((a, b) => rank(a) - rank(b));
 }
