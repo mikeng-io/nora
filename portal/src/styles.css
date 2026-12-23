@@ -1249,7 +1249,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .dayrow .ib { width: 36px; margin: 0 -4px 0 -8px; }
 .dayrow .ib:last-child { margin: 0 -8px 0 -4px; }
 @container (max-width: 300px) { .days .day { font-size: 12px; } }
-@container (max-width: 240px) { .days .day { font-size: 11px; } }
+@container (max-width: 260px) { .days .day { font-size: 11px; letter-spacing: -.03em; } }
 /* In a week gone by there is a date beside each weekday, and where both do not fit the date says it. */
 @container (max-width: 440px) { .day .wd { display: none; } }
 .days { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); position: relative; --half: calc(50% / var(--n)); }
