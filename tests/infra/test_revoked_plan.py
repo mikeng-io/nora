@@ -1,8 +1,15 @@
 """The revocation guard is planned once, however many rows a read asks it about."""
 
+from datetime import UTC, datetime
+
 import sqlalchemy as sa
 
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 
 _CALLS = 50
 
@@ -29,5 +36,19 @@ async def test_the_guard_is_not_planned_again_for_every_row(clean_pg_url):
         await engine.dispose()
     assert rows == _CALLS
     planned = [message for message in plans if message.startswith("plan")]
-    # The read itself and the guard's one plan.
-    assert 2 <= len(planned) < _CALLS / 5, len(planned)
+    assert len(planned) == 2, "the read itself, and the guard once"
+
+
+async def test_the_guard_plans_with_the_counts_of_the_revocations_just_installed(clean_pg_url):
+    """Its one plan reads the whole list on each call when it is made without them."""
+    engine = create_sql_engine(clean_pg_url)
+    keys = tuple(("unit", "graph", f"claim:{number}") for number in range(300))
+    try:
+        async with engine.begin() as conn:
+            await install_revocations_in(
+                conn, RestoreRevocations(RevocationMark("synthetic", 1, datetime.now(UTC)), keys))
+            counted = await conn.scalar(sa.text(
+                "SELECT reltuples FROM pg_class WHERE relname = 'graph_restore_revocation'"))
+    finally:
+        await engine.dispose()
+    assert counted == len(keys) + 1
