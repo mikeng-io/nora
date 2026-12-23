@@ -1,124 +1,160 @@
-import { useQuery } from "@tanstack/react-query";
-import { BellRing, FileText, Globe, MapPinned, MessageCircle, Send, Wrench } from "lucide-react";
-import type { CSSProperties } from "react";
-import type { Lesson, Skill, Tool } from "../api/proposed";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, ChevronDown, CircleUser, MessageCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Unserved } from "../api/client";
+import type { Skill, Tool } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
-import { useMe } from "../shell/session";
+import { useNow } from "../now";
+import { Reaching } from "../shell/icons";
+import { Nothing, Waiting } from "../shell/states";
+import { atPresent, faults, hers } from "../status/vitals";
+import { saying } from "../status/words";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
-import { Held } from "../threads/ReadNotice";
-import { Waiting } from "../shell/states";
-import { age } from "../time";
-import { Knots } from "./Knots";
+import { stepsAhead, unitsOf, useThreads } from "../threads/data";
+import { Held, ReadNotice } from "../threads/ReadNotice";
+import { age, clock } from "../time";
+import { abilities } from "./abilities";
+import { Cord } from "./Cord";
 
-/** Nora as a reader may know her: what she is doing, her doctrine, her tools, skills and lessons. */
+/** The page about Nora: how she is, what she can do, what she learned with the people here, and the ways on. */
 export function NoraPage() {
-  const { state } = useHer();
-  const doctrine = useQuery(q.doctrine);
-  const tools = useQuery(q.tools);
-  const skills = useQuery(q.skills);
-  const lessons = useQuery(q.lessons);
-  const me = useMe();
+  const tools = useQuery(q.tools), unserved = tools.error instanceof Unserved;
   return (
     <div className="in wide about-her">
-      <div className="hail">
-        <Rosette size={260} />
-        <div>
-          <h1>Nora</h1>
-          {state ? <p className="swap" key={state}>{t(`nora.state.${state}`)}</p> : <Waiting what={t("read.nora")} like="words" many={1} />}
-          <button className="b pri" onClick={() => askAbout(null)}>
-            <MessageCircle className="i" aria-hidden="true" />
-            {t("nora.talk")}
-          </button>
-        </div>
+      <div className="corded">
+        <Cord />
+        <Hail />
+        {!unserved && (
+          <>
+            <section className="blk">
+              <h2 data-on="past">{t("nora.can")}</h2>
+              <Held read={tools} what={t("nora.can")} many={3}>{({ items }) => <Abilities tools={items} />}</Held>
+            </section>
+            <Learned />
+            <Written />
+          </>
+        )}
+        <nav className="onward" aria-label={t("nora.onward")}>
+          <Link to="/you" viewTransition><span className="tile" data-on="end"><CircleUser className="i" aria-hidden="true" /></span><span><b>{t("nora.toYou")}</b><span className="small soft">{t("nora.toYou.line")}</span></span><ArrowRight className="i" aria-hidden="true" /></Link>
+          <Link to="/status" viewTransition><span className="tile" data-on="end"><Reaching /></span><span><b>{t("nora.toStatus")}</b><span className="small soft">{t("nora.toStatus.line")}</span></span><ArrowRight className="i" aria-hidden="true" /></Link>
+        </nav>
+        {unserved && <ReadNotice error={tools.error} what={t("read.her")} />}
       </div>
-
-      <section>
-        <h2 className="sr">{t("nora.doctrine")}</h2>
-        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => <div className="creed">{sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</div>}</Held>
-      </section>
-
-      <section className="blk rise">
-        <h2>{t("nora.tools")}</h2>
-        <Held read={tools} what={t("read.tools")}>{(all) => <ul className="hung">{all.map((tool, i) => <Hung key={tool.name} tool={tool} at={i} />)}</ul>}</Held>
-      </section>
-
-      <section className="blk rise">
-        <h2>{t("nora.skills")}</h2>
-        <p className="soft">{t("nora.skillsNote")}</p>
-        <Held read={skills} what={t("read.skills")}>{(all) => {
-          const some = (kind: Skill["kind"]) => all.filter((k) => k.kind === kind);
-          return (
-            <>
-              <h3 className="sec">{t("nora.skills.learned")}</h3>
-              {some("learned").length === 0 && <p className="soft">{t("nora.noLearned")}</p>}
-              <ul className="cardsof">{some("learned").map((k) => <Learned key={k.name} skill={k} />)}</ul>
-              <h3 className="sec">{t("nora.skills.authored")}</h3>
-              <ul className="cardsof">{some("authored").map((k) => <li key={k.name} className="sprig plain"><b>{k.name}</b><p className="small soft">{k.when}</p></li>)}</ul>
-            </>
-          );
-        }}</Held>
-      </section>
-
-      {me?.operator && (
-        <section className="blk rise">
-          <h2>{t("nora.lessons")} <span className="tag" style={{ verticalAlign: "middle" }}>{t("nora.operatorOnly")}</span></h2>
-          <p className="soft">{t("nora.lessonsNote")}</p>
-          <Held read={lessons} what={t("read.lessons")}>{(all) => <ul className="cardsof">{all.map((l) => <Learnt key={l.text} lesson={l} />)}</ul>}</Held>
-        </section>
-      )}
     </div>
   );
 }
 
-/** One part of her doctrine. Its first sentence is the part, so it is the one that is large. */
-function Creed({ title, text }: { title: string; text: string }) {
-  const end = text.search(/[.!?。！？](\s|$)/) + 1 || text.length;
+/** Herself: how she is and why, what she does next for the one who looks, and a way to talk with her. */
+function Hail() {
+  const { state } = useHer(), now = useNow(), health = useQuery({ ...q.health, retryOnMount: false }).data, { items, all } = useThreads();
+  // While she is seen at work, that nobody can tell of a part is no news.
+  const why = health && state !== "silent" && faults(hers(atPresent(health, now))).find((f) => state !== "awake" || f.state === "degraded")?.parts[0];
+  const next = all ? stepsAhead(items, now)[0] : undefined;
   return (
-    <div className="rise">
-      <h3>{title}</h3>
-      <p>{text.slice(0, end)}</p>
-      {text.slice(end).trim() && <p className="soft">{text.slice(end).trim()}</p>}
+    <div className="hail">
+      <span data-on="clasp"><Rosette size={260} /></span>
+      <div>
+        <h1>Nora</h1>
+        {state ? <p className="swap" key={state}>{t(`nora.state.${state}`)}</p> : <Waiting what={t("read.nora")} like="words" many={1} />}
+        {why && <Link className="soft" to="/status" viewTransition>{saying([why])[0]}</Link>}
+        {next && (
+          <Link to="/threads/$id" params={{ id: next.thread.id }} viewTransition>
+            <span className="will-t">{t("room.nextAt", { time: clock(new Date(next.ms).toISOString()) })}</span> {next.text ?? t("threads.nextStep")}
+          </Link>
+        )}
+        <button className="b pri" onClick={() => askAbout(null)}>
+          <MessageCircle className="i" aria-hidden="true" />
+          {t("nora.talk")}
+        </button>
+      </div>
     </div>
   );
 }
 
-const ICONS: [RegExp, typeof Globe][] = [[/web|search/i, Globe], [/place|route|map/i, MapPinned], [/document|file/i, FileText], [/remind|later|schedul/i, BellRing], [/send|message/i, Send]];
-
-/** A tool, hung on her thread. Touched, it swings. */
-function Hung({ tool, at }: { tool: Tool; at: number }) {
-  const Icon = ICONS.find(([named]) => named.test(tool.name))?.[1] ?? Wrench;
+/** What she can do, hung on her thread. Touched, it swings; opened, it says all that it is made of, in the words Nora serves, which are English. */
+function Abilities({ tools }: { tools: Tool[] }) {
+  const [open, setOpen] = useState<string | null>(null);
   return (
-    <li style={{ "--at": at } as CSSProperties}>
-      <span className="bob"><Icon className="i" aria-hidden="true" /></span>
-      <b>{tool.name}</b>
-      <p className="small soft">{tool.description}</p>
+    <ul className="hung" data-on="hung">
+      {abilities(tools).map(({ id, Icon, told, tools: made }) => (
+        <li key={id}>
+          <button type="button" data-on="hook" aria-expanded={open === id} aria-controls={`can-${id}`} onClick={() => setOpen(open === id ? null : id)}>
+            <span className="bob"><Icon className="i" /></span>
+            <b>{t(`nora.can.${id}`)}<ChevronDown className="i turn" aria-hidden="true" /></b>
+            {told && <span className="small soft">{t(`nora.can.${id}.line`)}</span>}
+          </button>
+          <div className="why" id={`can-${id}`} data-open={open === id} inert={open !== id}>
+            <div><ul className="within" lang="en">{made.map((tool) => <li key={tool.id}>{tool.description ?? tool.title}</li>)}</ul></div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What she learned with the people here, for each group of rooms apart, for she uses it nowhere else. */
+function Learned() {
+  const rooms = useQuery(q.rooms), units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const reads = useQueries({ queries: units.map((u) => q.skills(u.id)) });
+  const error = rooms.error ?? reads.find((r) => r.error)?.error ?? null, waits = !error && (rooms.isPending || reads.some((r) => r.isPending));
+  const told = units.map((u, i) => ({ ...u, skills: reads[i]!.data?.payload?.items.filter((k) => k.kind === "learned") ?? [] })).filter((u) => u.skills.length);
+  return (
+    <section className="blk" data-on="past">
+      <h2>{t("nora.learned")}</h2>
+      {told.length > 0 && <p className="soft">{t("nora.learnedNote")}</p>}
+      <ReadNotice error={error} what={t("nora.learned")} shownAt={reads.find((r) => r.error && r.data)?.dataUpdatedAt} />
+      {waits && <Waiting what={t("nora.learned")} />}
+      {told.map((u) => (
+        <div key={u.id}>
+          <h3 className="sec">{u.rooms.join(" · ")}</h3>
+          <ul className="knotted">{u.skills.map((k) => <Knotted key={k.id} skill={k} />)}</ul>
+        </div>
+      ))}
+      {!told.length && !waits && !error && <Nothing>{t("nora.noLearned")}</Nothing>}
+      {reads.some((r) => r.data?.payload?.complete === false) && <p className="small soft">{t("read.partly")}</p>}
+    </section>
+  );
+}
+
+/** One skill of her own. When she uses it is what people know it by; its title is a few words that she gave it. */
+function Knotted({ skill: { when, title, state, rests_on, learned_at } }: { skill: Skill }) {
+  return (
+    <li>
+      <span className="knots" data-state={state} aria-hidden="true">{Array.from({ length: Math.min(rests_on ?? 1, 8) }, (_, i) => <i key={i} />)}</span>
+      <div className="rise">
+        <p>{when ?? title}</p>
+        {when && <span className="small">{title}</span>}
+        <span className="small soft">
+          {state && <span className="tag">{t(`nora.skill.${state}`)}</span>}
+          {rests_on !== null && learned_at && tn("nora.restsOn", rests_on, { age: age(learned_at) })}
+        </span>
+      </div>
     </li>
   );
 }
 
-function Learned({ skill }: { skill: Skill }) {
-  return (
-    <li className="sprig">
-      <Knots count={skill.rests_on} how={skill.standing ?? "new"} />
-      <b>{skill.name}</b>
-      <p className="small soft">{skill.when}</p>
-      <p className="small soft base">
-        {skill.standing && <span className="tag">{t(`nora.standing.${skill.standing}`)}</span>}
-        {skill.learned_at && tn("nora.learnedFrom", skill.rests_on, { age: age(skill.learned_at) })}
-      </p>
-    </li>
-  );
-}
+/** Those that come with Nora have words here in each language. One from a plugin goes by the words it is served with. */
+const OWN = ["computer-use", "document-creation", "image-generation", "navigation", "video-generation"] as const;
+const own = (id: string): id is (typeof OWN)[number] => (OWN as readonly string[]).includes(id);
 
-function Learnt({ lesson }: { lesson: Lesson }) {
+/** The skills that were written for her, the same for everyone. */
+function Written() {
+  const read = useQuery(q.skills());
+  if (read.data && !read.data.payload?.items.length) return null;
   return (
-    <li className="sprig">
-      <Knots count={lesson.times_borne_out} how="holding" />
-      <p className="saying">{lesson.text}</p>
-      <p className="small soft base">{tn("nora.lessonFrom", lesson.times_borne_out, { from: lesson.from, age: age(lesson.learned_at) })}</p>
-    </li>
+    <section className="blk" data-on="past">
+      <h2>{t("nora.written")}</h2>
+      <Held read={read} what={t("nora.written")}>{({ items }) => (
+        <ul className="written">
+          {items.filter((k) => k.kind === "authored").map(({ id, title, when }) => (own(id)
+            ? <li key={id}><b>{t(`nora.skill.${id}`)}</b><span className="small soft">{t(`nora.skill.${id}.when`)}</span></li>
+            : <li key={id} lang="en"><b>{title}</b>{when && <span className="small soft">{when}</span>}</li>))}
+        </ul>
+      )}</Held>
+    </section>
   );
 }

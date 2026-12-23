@@ -88,17 +88,18 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type Doctrine = { sections: { title: string; text: string }[] };
-export type Tool = { name: string; description: string };
+/** A list as Nora answers it. `complete` is false when there is more that she could not bring. */
+export type Page<T> = { items: T[]; order: string; complete: boolean; next_cursor: string | null };
+/** Something she can do here, in words for people. Those are English, and may be missing. */
+export type Tool = { id: string; title: string; group: "chat" | "memory" | "people" | "places" | "web" | "social" | "media" | "music" | "documents" | "computer" | "jobs" | "other"; description: string | null };
+/** How she gets something done: written for her, or learned in one unit. All after `when` is null for one that was written. */
 export type Skill = {
-  name: string;
-  when: string;
-  kind: "authored" | "learned";
-  learned_at: string | null;
-  rests_on: number;
-  standing: "holding" | "new" | "weakened" | null;
+  id: string; title: string; kind: "authored" | "learned"; when: string | null; unit: string | null;
+  /** When she wrote it as it now reads, and how many deeds and corrections it rests on. */
+  learned_at: string | null; rests_on: number | null;
+  /** `new` until she put it to use, `weakened` when it failed more often than it worked. */
+  state: "new" | "holding" | "weakened" | null;
 };
-export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
 
 export type FileItem = { id: string; name: string; kind: "export" | "attachment"; size: number; room: string | null; at: string; document: string | null };
 export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };

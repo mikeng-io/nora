@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek,
-  Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, FileItem, Look, MapWeek,
+  Offer, Page, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -10,6 +10,7 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
+import { sampleSkills, sampleTools } from "./herself";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -275,37 +276,11 @@ export const sampleProposed = {
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
   },
-  async doctrine(): Promise<Read<Doctrine>> {
-    return read({
-      sections: [
-        { title: "Who she is", text: "Nora is an assistant for groups and for one person at a time. She keeps track of what is going on and follows up when she said she would." },
-        { title: "How she speaks", text: "Briefly and plainly. She says when something is a guess, and she does not repeat what someone said in one room in another." },
-        { title: "When she acts", text: "When someone asks her, when something she promised is due, or when something she holds changes in a way that matters to the people it concerns." },
-      ],
-    });
+  async tools(): Promise<Read<Page<Tool>>> {
+    return read(sampleTools());
   },
-  async tools(): Promise<Read<Tool[]>> {
-    return read([
-      { name: "Search the web", description: "Finds pages and reads them, through Nora's own fetcher." },
-      { name: "Places and routes", description: "Looks up a place and how long it takes to get there." },
-      { name: "Documents", description: "Writes and revises the documents shown in the portal." },
-      { name: "Reminders", description: "Schedules a message for later, and withdraws it when it is no longer needed." },
-      { name: "Send a message", description: "The one way she speaks, in the room she was asked in." },
-    ]);
-  },
-  async skills(): Promise<Read<Skill[]>> {
-    return read([
-      { name: "Plan a group meal", when: "Someone asks for a place for several people", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Follow up a repair", when: "A repair is booked at home", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Check the trail before a hike", when: "The hikers plan a walk", kind: "learned", learned_at: ago(24 * 12), rests_on: 4, standing: "holding" },
-      { name: "Ferry times to the islands", when: "Someone asks how to get to an island", kind: "learned", learned_at: ago(24 * 3), rests_on: 2, standing: "new" },
-    ]);
-  },
-  async lessons(): Promise<Read<Lesson[]>> {
-    return read([
-      { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "three plans that settled after nine at night", times_borne_out: 3 },
-      { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "answers to five reminders", times_borne_out: 5 },
-    ]);
+  async skills(unit?: string): Promise<Read<Page<Skill>>> {
+    return read(sampleSkills(unit));
   },
 
   async files(): Promise<Read<FileItem[]>> {

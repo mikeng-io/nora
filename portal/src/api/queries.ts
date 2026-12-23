@@ -77,10 +77,9 @@ export const q = {
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
-  doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
-  skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
-  lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
+  /** What was written for her, and with a unit also what she learned there. */
+  skills: (unit?: string) => queryOptions({ queryKey: ["skills", unit ?? null], queryFn: () => proposal(proposed.skills(unit)) }),
   files: queryOptions({ queryKey: ["files"], queryFn: () => proposal(proposed.files()) }),
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
