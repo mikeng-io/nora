@@ -202,12 +202,13 @@ class _Run:
     def references(
         self, person: str, faces_in: list[Face], group: tuple[list[float], int]
     ) -> tuple[Reference, ...]:
-        """At most `max_references` clear pictures of the person, one per occasion, recent first."""
+        """At most `max_references` clear pictures of the person, one per occasion, recent first.
+        One they confirmed is kept already, and takes the place of none."""
         s = self.settings
         centre = [x / group[1] for x in group[0]]
         best: dict[str, tuple[float, Face]] = {}
         for face in faces_in:
-            if not self.is_evidence_of(face, person):
+            if not self.is_evidence_of(face, person) or person in self.confirmers.get(face.key, ()):
                 continue
             if (
                 face.size_px < s.reference_min_size_px

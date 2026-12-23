@@ -186,8 +186,8 @@ class OwnFaces:
             return await operations.reject(operation, "no_such_mark")
         if not (seen.named and seen.complete):
             raise Unsettled  # Somebody may be named on that face, and nobody can say.
-        references, told = await by_person(self._references, medium)
-        faces = faces_in(medium, found)
+        references, told, poster = await by_person(self._references, medium)
+        faces = faces_in(medium, found, poster)
         marks, _ = place(
             key, found, faces, named={p.id for p in seen.posts[medium.graph_id].named},
             viewer=None, references=references, alone=False, told=told)

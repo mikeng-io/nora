@@ -91,6 +91,12 @@ tags anyone for her to begin. She already holds the evidence:
   posts may not be read cannot be weighed; the clear lead is then the only guard.
 - **A person's own word outranks what she learned**, and is optional. *That's me* names them in
   that picture's post and counts as one more post of theirs, which learning never takes away.
+  By itself it reaches no further than that same picture and the posts of its own person, under any
+  of their ids: nobody can check whose face was claimed, and the face of somebody who is off, or of
+  a stranger, would otherwise carry the claimer's name wherever it appears. What Nora learned
+  herself is compared everywhere. A claim takes no place from a learned reference, and what anyone
+  loses when she learns is judged without what others claimed. Elsewhere it can only tell its own
+  person that a face may be theirs.
   *Not me* takes the name off that picture for good. Where the name was a sighting it also removes
   the reference that sighting came nearest to, unless they had confirmed that one; where it was
   only possible it removes nothing. A sighting that its own person disputes or forgets is a *not

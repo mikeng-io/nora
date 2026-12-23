@@ -202,9 +202,11 @@ class LearningRun:
         new = [ref for person, refs in learned.references.items() if person in nameable
                for ref in refs]
         confirmed = [own for ref, own in held if ref.face.confirmed and own.person in nameable]
-        known = [*new, *(own for own in confirmed if own.face.matcher == settings.matcher)]
         for person in sorted(nameable):
-            kept = {own.face.picture: own.face for own in confirmed if own.person == person}
+            own_word = [own for own in confirmed if own.person == person]
+            kept = {own.face.picture: own.face for own in own_word}
+            # Without what others confirmed: their claims take no reference and no name from them.
+            known = [*new, *(own for own in own_word if own.face.matcher == settings.matcher)]
             faces = [as_learned(face, confirmed=True) for face in kept.values()]
             faces += [as_learned(ref.face) for ref in new
                       if ref.person == person and ref.face.picture not in kept]
@@ -220,8 +222,7 @@ class LearningRun:
                 # Ended before too, so a crash between the two leaves the next run the same loss.
                 await self._sightings.retire_unsupported(unit, person, still=still)
             if faces or any(own.person == person for _, own in held):
-                await self._references.replace(
-                    unit, person, faces[:max(settings.max_references, len(kept))])
+                await self._references.replace(unit, person, faces)
             if lost:
                 await self._sightings.retire_unsupported(unit, person, still=still)
 

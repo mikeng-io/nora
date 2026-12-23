@@ -4,7 +4,7 @@ told to nobody else leaves no sign in what everybody is told."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
@@ -97,7 +97,9 @@ def _given(
     matcher: str, *, only_sure: bool,
 ) -> dict[int, str]:
     """Which face `decide` gives to which of `people` by its index; a possible one if asked."""
-    held = [ref for person in people for ref in references.get(person, ())]
+    # Only its person is told a possible one, so what they claimed elsewhere may say it.
+    held = [ref if only_sure else replace(ref, confirmed=False)
+            for person in people for ref in references.get(person, ())]
     return {
         answer.faces[0][1]: answer.nearest.person
         for answer in decide(faces, held, MatcherSettings(matcher=matcher))
@@ -116,10 +118,9 @@ def place(
     viewer: str | None, references: Mapping[str, Sequence[Reference]], alone: bool,
     told: Mapping[str, Face],
 ) -> tuple[tuple[Mark, ...], bool]:
-    """The marks of a picture that was looked at, and whether every comparison could be made.
-    `named` are those the post's live sightings name, `viewer` who looks if a possible match may
-    be told them, `alone` whether a named person can be in no other held medium of it, and `told`
-    the face of this picture that a person said is theirs."""
+    """The marks of a picture and whether every comparison could be made. The post names `named`,
+    and may show them elsewhere unless `alone`. A possible match is told `viewer`, if anyone. `told`
+    is the face that a person said is theirs."""
     matcher = found.fingerprint
     # Only the named are compared for everybody: another's references, there or not, would move
     # who is nearest to a face, and so tell that Nora knows one she may not name.

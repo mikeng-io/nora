@@ -111,4 +111,4 @@ def as_reference(stored: FaceReference, person: str) -> Reference:
         size_px=int(quality.get("size_px", 1)),
         detector_score=float(quality.get("detector_score", 0.0)),
         sharpness=float(quality.get("sharpness", 0.0)),
-    ))
+    ), confirmed=held.confirmed)

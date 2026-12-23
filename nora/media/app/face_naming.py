@@ -106,15 +106,18 @@ class FaceNaming:
         """Compare with one unit's references and record its sure answers; False on a failure."""
         try:
             async with asyncio.timeout(self._write_seconds):
+                # A claim reaches its own person's posts, under whichever id either was kept.
+                poster = (await self._references.standings(unit, {item.poster}))[item.poster].ids
                 references = [
-                    as_reference(stored, stored.person_id)
+                    as_reference(
+                        stored, poster[0] if stored.person_id in poster else stored.person_id)
                     for stored in await self._references.for_matching(unit)
                     if stored.face.matcher == seen.fingerprint
                 ]
                 faces: list[Face] = [
                     face for still in seen.stills for face in measured(
                         still.faces, item, picture=still.key, matcher=seen.fingerprint,
-                        poster=item.poster, truncated=still.truncated)
+                        poster=poster[0], truncated=still.truncated)
                 ]
                 answers = decide(faces, references, MatcherSettings(matcher=seen.fingerprint))
                 sure = [answer for answer in answers if answer.verdict == "sure"]
