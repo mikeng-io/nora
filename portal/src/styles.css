@@ -1286,6 +1286,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .row1 .tile:has(.brand) { background: color-mix(in oklab, var(--p4) 60%, var(--raised)); }
 .leave { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bad-w); }
 .leave > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.leave[data-gives] { background: var(--p4); }
+.will { display: grid; gap: 2px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
+.will + p { margin-top: 4px; }
+.maybe-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+.maybe-off p { flex: 1 1 220px; }
+.row1 strong { color: var(--ink); font-weight: 550; }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }

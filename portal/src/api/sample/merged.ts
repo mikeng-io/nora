@@ -26,6 +26,13 @@ export function sessions(now = clockNow()): S["sessions.list"] {
   ] satisfies S["SessionItem"][]).filter((s) => !sampleState.endedSessions.has(s.id))));
 }
 
+export function clientSignIns(): S["client_sign_ins.list"] {
+  return ok(page(([
+    { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), last_used_at: null, current: false },
+    { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), last_used_at: null, current: false },
+  ] satisfies S["ClientSignInItem"][]).filter((s) => !sampleState.endedSessions.has(s.id)), "approved_at,id"));
+}
+
 export function roomItem(id: string): S["rooms.item"] | null {
   const room = Object.values(rooms).find((r) => r.id === id);
   return room ? ok(room) : null;

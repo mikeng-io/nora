@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Choices, ClientGrant, Passkey, Read,
+  Act, Choices, Passkey, Read,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
@@ -176,17 +176,6 @@ export const sampleProposed = {
 
   /* What lies on the map. */
 
-  async clients(): Promise<Read<ClientGrant[]>> {
-    return read([
-      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), current: true },
-      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), current: false },
-    ].filter((g) => !sampleState.endedGrants.has(g.id)));
-  },
-  async endClient(id: string): Promise<Act> {
-    sampleState.endedGrants.add(id);
-    announce("you");
-    return complete;
-  },
   async passkeys(): Promise<Read<Passkey[]>> {
     return read([{ id: "pk-phone", label: "This phone", added_at: ago(24 * 30) }].filter((p) => !sampleState.removedPasskeys.has(p.id)));
   },

@@ -46,6 +46,13 @@ test("what waits for proof goes on as the same operation", async () => {
   expect(same()).toEqual([0, 0]);
 });
 
+test("what was refused for want of a second factor was not written down, so it is still the same operation; any other refusal ends it", async () => {
+  const give = () => submit("/v1/management/operations", "ines", { kind: "grant", effect: "allow", subject: "mei", actions: ["speak"], resource: "room", revision: "nothing" }), no = (reason: string): Reply => ({ body: { outcome: "denied", payload: { reason } } });
+  replies = [no("no_second_factor"), no("not_allowed"), done];
+  for (let i = 0; i < 3; i++) await give();
+  expect(same()).toEqual([0, 0, 2]);
+});
+
 test("an unanswered off is not taken for the one that is asked after it was turned on again", async () => {
   replies = ["lost", done, done];
   await turn("turn_off_recognition", "ravi").catch(() => null);

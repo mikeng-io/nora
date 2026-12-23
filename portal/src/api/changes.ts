@@ -73,6 +73,8 @@ function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>,
   else {
     // No notice names the rooms or the days of the map, though they go with whatever else was lost.
     for (const queryKey of [...named, ROOMS, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // Nor what they look after, which may have been taken from them. The page says so itself once it is read again.
+    void client.invalidateQueries({ queryKey: ["managed"] });
     // The words it rested on may be gone from the conversation too, which no notice says.
     if (!named.includes(LINES)) void client.invalidateQueries({ queryKey: LINES });
     doubted(client);

@@ -126,6 +126,8 @@ export function useReach(unit: Place, places: Place[], named: string) {
     error: failed(list) ?? (asks && !answered ? failed(found) : null) ?? around.error, stuck: list.stuck, shownAt: ready ? list.holding.dataUpdatedAt : undefined,
     /** Why it can't be read who is there; `blind` where only those are shown whom a statement names. */
     unlisted: list.there.isFetchNextPageError ? null : list.there.error, blind: list.blind,
+    /** Whether the one who asks has the proof that every change takes. Only a plain no counts: where it is not known Nora says so when it is tried. */
+    able: everyone.there.data?.pages.flatMap((p) => p.payload?.items ?? []).find((p) => p.id === me)?.ready !== false,
     /** Whether it could not be read who has a proof. */
     unproven: !!list.there.data?.pages.some((p) => p.from.failed?.includes("people.proofs")),
     /** Whether Nora answered that nobody is there, which she also does for whoever may not know it any more. */

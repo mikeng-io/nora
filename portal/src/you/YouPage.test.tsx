@@ -665,15 +665,21 @@ test("a passkey is asked about once more, needs proof, and can be kept", async (
   expect(row("This phone")).toHaveLength(1);
 });
 
+/** The page with these apps on its list. */
+async function listsApps(apps: () => Partial<Schemas["ClientSignInItem"]>[]) {
+  const [merged, { ok, page }] = await Promise.all([import("../api/sample/merged"), import("../api/sample/common")]);
+  vi.spyOn(merged, "clientSignIns").mockImplementation(() => ok(page(apps() as Schemas["ClientSignInItem"][])));
+}
+
 test("the keyboard goes on to the next one, or to the heading, also where the list was read again before the answer", async () => {
   const { sampleProposed } = await import("../api/sample/proposed");
-  const { client } = await open(off);
+  const { client } = await open(off), { api } = await import("../api/client");
   const when = "2026-12-01T00:00:00Z", app = (id: string) => ({ id, claimed_name: id, kinds: null, approved_at: when, current: false });
   let apps = [app("one"), app("two")], keys = [{ id: "key", label: "A key", added_at: when }];
-  vi.spyOn(sampleProposed, "clients").mockImplementation(async () => ({ outcome: "ok", when, payload: apps }));
+  await listsApps(() => apps);
   vi.spyOn(sampleProposed, "passkeys").mockImplementation(async () => ({ outcome: "ok", when, payload: keys }));
   const read = async () => { await client.invalidateQueries({ queryKey: ["clients"] }); await client.invalidateQueries({ queryKey: ["passkeys"] }); await new Promise((drawn) => setTimeout(drawn, 50)); };
-  vi.spyOn(sampleProposed, "endClient").mockImplementation(async (id) => { apps = apps.filter((a) => a.id !== id); await read(); return { outcome: "complete" }; });
+  vi.mocked(api.POST).mockImplementation((async (_: string, { body }: { body: Sent }) => { apps = apps.filter((a) => a.id !== body.subject); await read(); return { data: done.body, response: new Response() }; }) as never);
   vi.spyOn(sampleProposed, "removePasskey").mockImplementation(async () => { keys = []; await read(); return { outcome: "complete" }; });
   await act(read);
   await sees(() => expect([row("Calls itself “one”").length, row("A key").length]).toEqual([1, 1]));
@@ -688,12 +694,12 @@ test("the keyboard goes on to the next one, or to the heading, also where the li
 
 test("of two that are ended at once, each stays pressed until its own answer", async () => {
   const { sampleProposed } = await import("../api/sample/proposed");
-  const { client } = await open(off);
+  const { client } = await open(off), { api } = await import("../api/client");
   const when = "2026-12-01T00:00:00Z", ids = ["one", "two"], answers = new Map<string, () => void>();
-  vi.spyOn(sampleProposed, "clients").mockImplementation(async () => ({ outcome: "ok", when, payload: ids.map((id) => ({ id, claimed_name: id, kinds: null, approved_at: when, current: false })) }));
+  await listsApps(() => ids.map((id) => ({ id, claimed_name: id, kinds: null, approved_at: when, current: false })));
   vi.spyOn(sampleProposed, "passkeys").mockImplementation(async () => ({ outcome: "ok", when, payload: ids.map((id) => ({ id, label: `Key ${id}`, added_at: when })) }));
   const waits = (id: string) => new Promise<{ outcome: "rejected" }>((go) => { answers.set(id, () => go({ outcome: "rejected" })); });
-  vi.spyOn(sampleProposed, "endClient").mockImplementation(waits);
+  vi.mocked(api.POST).mockImplementation((async (_: string, { body }: { body: Sent }) => ({ data: await waits(body.subject!), response: new Response() })) as never);
   vi.spyOn(sampleProposed, "removePasskey").mockImplementation(waits);
   await act(async () => { await client.invalidateQueries({ queryKey: ["clients"] }); await client.invalidateQueries({ queryKey: ["passkeys"] }); });
   await sees(() => expect([row("Calls itself “two”").length, row("Key two").length]).toEqual([1, 1]));
@@ -717,11 +723,49 @@ test("an app is shown by the name it gave itself, with each thing that it may do
   await open(off);
   await sees(() => expect(row("Calls itself “Trail notes”")).toHaveLength(1));
   const [notes] = row("Calls itself “Trail notes”"), [line] = row("Calls itself “nora on Ines's laptop”");
-  expect(notes!.textContent).toContain("May publish documents, revise documents, write to Nora · ");
-  expect(line!.textContent).toContain("In use here · May do anything you can");
-  expect(notes!.querySelector("[data-here]")).toBeNull();
+  expect(notes!.textContent).toContain("May publish documents, revise documents, write to Nora");
+  expect(line!.querySelector("strong")!.textContent).toBe("May do everything you may do yourself, in your name");
+  expect(notes!.querySelector("strong")).toBeNull();
   const end = within(notes, "End it")!.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
   expect(end).toEqual(["Calls itself “Trail notes”", expect.stringContaining("write to Nora")]);
+});
+
+test("an app is ended under its own id, and goes once Nora says so; one that had ended already is gone as well", async () => {
+  const { sent, client } = await open(off, [{ status: 503, body: { outcome: "unavailable" } }, { status: 200, body: { outcome: "rejected", payload: { reason: "no_such_session" } } }]);
+  let there = [{ id: "one", claimed_name: "one", kinds: [], approved_at: "2026-12-01T00:00:00Z" }];
+  await listsApps(() => there);
+  await act(async () => { await client.invalidateQueries({ queryKey: ["clients"] }); });
+  await sees(() => expect(row("Calls itself “one”")).toHaveLength(1));
+  expect(row("Calls itself “one”")[0]!.textContent).toContain("May look, and change nothing");
+  await press(within(row("Calls itself “one”")[0], "End it"));
+  await sees(() => expect(box.querySelector(".danger")?.textContent).toContain("Nora did not answer"));
+  await sees(() => expect(within(row("Calls itself “one”")[0], "End it")!.disabled).toBe(false));
+  there = [];
+  await press(within(row("Calls itself “one”")[0], "End it"));
+  await sees(() => expect(row("Calls itself “one”")).toHaveLength(0));
+  expect(box.querySelector(".danger")).toBeNull();
+  expect(sent.map(({ kind, subject }) => [kind, subject])).toEqual([["end_session", "one"], ["end_session", "one"]]);
+  expect(sent[0]!.id).toBe(sent[1]!.id);
+});
+
+test("what an app may do that has no words here yet is said to be there, and not by Nora's own name for it", async () => {
+  const { client } = await open(off);
+  await listsApps(() => [{ id: "new", claimed_name: "new", kinds: ["management.grant", "later.thing", "later.other"] as never, approved_at: "2026-12-01T00:00:00Z" }]);
+  await act(async () => { await client.invalidateQueries({ queryKey: ["clients"] }); });
+  await sees(() => expect(row("Calls itself “new”")).toHaveLength(1));
+  expect(row("Calls itself “new”")[0]!.textContent).toContain("May give rights to others, or shut them out, something this page has no words for yet");
+});
+
+test("where Nora does not answer for apps it is not called a fault, for they may be off here, and it can be tried again", async () => {
+  const { api } = await import("../api/client"), { client } = await open(off), get = vi.mocked(api.GET).getMockImplementation()!;
+  let away = true;
+  vi.mocked(api.GET).mockImplementation(((path: string, ...rest: never[]) => away && path === "/v1/management/client-sign-ins" ? Promise.resolve({ error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) }) : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
+  await act(async () => { await client.resetQueries({ queryKey: ["clients"] }); });
+  await sees(() => expect(box.textContent).toContain("Either apps can't be connected to this Nora, or she can't look them up"));
+  expect([box.querySelector(".note.bad"), row("Calls itself “Trail notes”").length]).toEqual([null, 0]);
+  away = false;
+  await press(button("Try again"));
+  await sees(() => expect(row("Calls itself “Trail notes”")).toHaveLength(1));
 });
 
 // Last, for it opens a second copy of the page.
@@ -730,9 +774,9 @@ test("without the sample there is no word of what no route serves yet", async ()
   vi.resetModules();
   await open({ state: "on", since: null }, [], undefined, ["here"]);
   await sees(() => expect(row("This device")).toHaveLength(1));
-  expect([...box.querySelectorAll("h2, h3")].map((h) => h.textContent)).toEqual(["Where Nora knows you", "How you get in", "Signed in on", "What Nora may do"]);
+  expect([...box.querySelectorAll("h2, h3")].map((h) => h.textContent)).toEqual(["Where Nora knows you", "How you get in", "Signed in on", "Apps that act for you", "What Nora may do"]);
   expect(box.querySelectorAll(".unserved, [aria-labelledby=c-social]")).toHaveLength(0);
-  expect(box.textContent).not.toMatch(/Your (passkeys|apps|choices)/);
+  expect(box.textContent).not.toMatch(/Your (passkeys|choices)/);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

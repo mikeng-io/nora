@@ -7,7 +7,7 @@ import { approve, draftItem, draftList } from "./drafts";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { changeList, holderList, peopleList, resourceList, statementList } from "./manage";
+import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { offerItem, pickOffer } from "./offers";
@@ -63,6 +63,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/identities\/([^/]+)$/, (m) => json(circle.identityItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/management\/client-sign-ins$/, () => json(merged.clientSignIns())],
   ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
@@ -107,8 +108,13 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" } | Parameters<typeof circle.wear>[0];
+    const op = (await r.json()) as components["schemas"]["management_operations.grant"] | components["schemas"]["management_operations.retract"] | { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" } | Parameters<typeof circle.wear>[0];
     if (op.kind === "profile") return json(circle.wear(op));
+    if (op.kind === "grant" || op.kind === "retract") {
+      const said = await access.change(op);
+      if (said === "unproven") return json({ error: "fresh_proof_required", step: "second_factor", steps: ["passkey"] }, 403);
+      return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
+    }
     if (op.kind !== "end_session") {
       const on = op.kind === "turn_on_recognition";
       if (on && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);

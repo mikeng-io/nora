@@ -98,6 +98,14 @@ test("when less may be seen of anything, the conversation is read again and stan
   expect([stale(line("a")), client.getQueryData(line("a"))]).toEqual([true, "said"]);
 });
 
+test("when less may be seen of anything, what somebody looks after is read again and stands until then, so that the page can say what they lost", () => {
+  client.setQueryData(["managed", "places"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"content_changed"}' });
+  expect(stale(["managed", "places"])).toBe(false);
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"access_changed"}' });
+  expect([stale(["managed", "places"]), client.getQueryData(["managed", "places"])]).toEqual([true, "held"]);
+});
+
 test("the days of the map go with whatever less may be seen, and no other notice has one that is over read again", () => {
   const day = ["map", "days", "2026-12-20", "stays"];
   client.setQueryData(day, "held");
