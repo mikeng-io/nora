@@ -203,11 +203,8 @@ def _project_room(room: ViewableRoom) -> RoomItem:
 def _start(
     people: Sequence[KnownPerson], request: ReadRequest, bound: dict[str, str],
 ) -> int:
-    """Where the page begins; a cursor minted for another list is refused. It holds the id and the
-    place of the last person shown, never a name. Once they left or moved down, whoever followed
-    has come up into their place, so the page begins there: somebody may be shown twice, but one
-    person who leaves, joins or is renamed hides nobody. Whether that id is still, or ever was,
-    on the list is not told."""
+    """Where the page begins; a cursor minted for another list is refused."""
+    # The cursor holds the last person shown and their place, never a name.
     if request.cursor is None:
         return 0
     data = decode_cursor(request.cursor)
@@ -215,6 +212,8 @@ def _start(
     if data != bound or not isinstance(after, str) or type(place) is not int or place < 0:
         raise InvalidCursorError("invalid people cursor")
     now = next((index for index, person in enumerate(people) if person.id == after), None)
+    # Once they left or moved down, whoever followed came up into their place: one change between
+    # two pages may show somebody twice and hides nobody. An id never shown answers the same.
     return place if now is None or now > place else now + 1
 
 
@@ -276,8 +275,7 @@ class _Identities:
         return _project_identity(person, own, look), (_RECOGNITION_SOURCE,) if own is None else ()
 
     async def _read(self, request: ReadRequest, *, alone: bool) -> _Read | None:
-        """The caller, read last, and whom they see unless `alone`; None when nobody can say who
-        the caller is and how they are drawn."""
+        """The caller, read last, and whom they see unless `alone`; None when they are unknown."""
         caller, seen, me = request.caller.person_id, None, None
         if self._people is not None and caller is not None:
             seen = await (self._people.alone(caller) if alone else self._people.seen_by(caller))
@@ -296,7 +294,7 @@ class _Identities:
         self, read: _Read, others: Sequence[KnownPerson], request: ReadRequest,
         bound: dict[str, str], *, listed: bool, whole: bool,
     ) -> tuple[Page[IdentityItem], tuple[str, ...]]:
-        """One page of the caller, if `listed`, and then `others`, with what could not be read."""
+        """One page of the caller, if `listed`, then `others`, and what could not be read."""
         me, failed = KnownPerson(read.person.person_id, read.person.display_name), read.failed
         shown = [*((me,) if listed else ()), *(other for other in others if not other.held)]
         page, cursor = _people_page(shown, request, bound)

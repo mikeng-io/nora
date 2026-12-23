@@ -219,8 +219,8 @@ class ChangeStream:
             self._admit(views, held)  # the session was just asked: all due here goes together
 
     def _compare(self, views: Views) -> None:
-        """Replace the baseline: anything gone is access changed, else anything new is content. A
-        part that cannot be answered is gone until it is, and is told of once each way."""
+        """Replace the baseline: anything gone is access changed, else anything new is content."""
+        # A part that cannot be answered is gone until it can be, and is told of once each way.
         earlier, self._baseline = self._baseline, views
         for feed in {**earlier, **views}:
             view, before = views.get(feed), earlier.get(feed)
@@ -330,8 +330,8 @@ class ChangeStream:
                 and caller.person_id == self.person_id and caller.session_id == self.session_id)
 
     async def _views(self, feeds: Iterable[ChangeFeed], by: float) -> Views | None:
-        """The view of each feed that answers until `by`, all asked at once and sharing one
-        question about access; None if feeds have a rule and none answers."""
+        """Each feed's view that is answered until `by`; None if there are rules and none is."""
+        # All are asked at once, and more than one share one question about access.
         asked = {feed: self.hub.audiences[feed] for feed in feeds if feed in self.hub.audiences}
         shared = self.hub.one_question if len(asked) > 1 else nullcontext
         with shared():  # each task takes the block with it when it is made

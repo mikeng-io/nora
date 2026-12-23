@@ -23,3 +23,27 @@ export function answered({ line, part }: Answered | Answering, lines: PortalLine
   const text = lines.find((l) => l.id === line)?.text ?? "";
   return part ? text.slice(...part) : text;
 }
+
+/** An address ends where a sentence goes on: at a space, or at the marks that Chinese writes without one. */
+const ADDRESS = /\bhttps?:\/\/[^\s<>"「」『』《》【】（）、。，；：！？“”‘’]+/gi;
+/** Without what closes the sentence or the bracket around it. */
+function bare(address: string): string {
+  const cut = address.replace(/[.,;:!?'*`]+$/, "");
+  const open = { ")": "(", "]": "[" }[cut.at(-1)!];
+  return open && cut.split(open).length < cut.split(cut.at(-1)!).length ? bare(cut.slice(0, -1)) : cut;
+}
+
+/** Words with the web addresses in them told apart. One whose site is not plainly readable stays words, for it could pass for another. */
+export function addresses(text: string): { text: string; address?: true }[] {
+  const all: { text: string; address?: true }[] = [];
+  let from = 0;
+  for (const { 0: found, index } of text.matchAll(ADDRESS)) {
+    const address = bare(found);
+    if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?([/?#]|$)/i.test(address) || !URL.canParse(address)) continue;
+    if (index > from) all.push({ text: text.slice(from, index) });
+    all.push({ text: address, address: true });
+    from = index + address.length;
+  }
+  if (from < text.length) all.push({ text: text.slice(from) });
+  return all;
+}

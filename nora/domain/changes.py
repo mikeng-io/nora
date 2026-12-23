@@ -157,19 +157,16 @@ def management_notice(
     *collections: ManagementCollection, person: str | None = None, room: str | None = None,
     resource: ResourceAddress | None = None, actions: Iterable[Action] = (),
 ) -> Change:
-    """The one way to tell of a change in `management`: which collections, and where it was.
-    `MANAGEMENT_TOLD` says who hears of each, so a notice names what one kind of them shares:
-    `person` by current id, `room` by the id `rooms` gives it, or `resource` with the `actions` of
-    the statements that changed there, which only `resources` may leave out.
-
-    What belongs to no resource that Nora has registered and somebody manages is told to nobody:
-    a statement on a direct room, or on a place that is gone. The scope never leaves the door."""
+    """A change in `management`, told as `MANAGEMENT_TOLD` says: of a `person` by current id, a
+    `room` by its id in `rooms`, or a `resource` with the `actions` whose statements changed there.
+    What no registered resource holds, as a statement on a direct room, is told to nobody."""
     told = {MANAGEMENT_TOLD[name] for name in collections}
     named = sorted({action.value for action in actions})
     scope: tuple[str, ...] | None = None
     if len(told) == 1 and (person, room, resource).count(None) == 2:
         whom, = told
         if resource is not None:
+            # Whose statements changed decides who is told: only the place itself needs no action.
             if whom is Told.MANAGERS and (named or set(collections) == {"resources"}):
                 scope = (resource.kind.value, resource.key, *named)
         elif person is not None and whom in (Told.SEERS, Told.HOLDER) and not named:

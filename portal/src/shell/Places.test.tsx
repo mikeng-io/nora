@@ -58,7 +58,7 @@ test("a finger lifted from a row presses nothing that lay under it, and the butt
 
 test("the row of the status page has the mark of what is wrong", async () => {
   client.setQueryDefaults(q.health.queryKey, { enabled: false });
-  client.setQueryData(q.health.queryKey, ok(page([{ id: "files", state: "degraded", reason: null, since: null, last_event_at: null, recorded_since: null }, { id: "model", state: "ok", reason: null, since: null, last_event_at: null, recorded_since: null }], "id")) as never);
+  client.setQueryData(q.health.queryKey, ok(page([{ id: "files", state: "degraded", reason: null, since: null, last_event_at: null, first_recorded_at: null }, { id: "model", state: "ok", reason: null, since: null, last_event_at: null, first_recorded_at: null }], "id")) as never);
   await show("/");
   await act(async () => button().click());
   expect(rows().flatMap((r) => [...r.querySelectorAll(".lamp")].map((m) => [r.textContent, m.getAttribute("aria-label")]))).toEqual([["Status", "File storage is slow."]]);

@@ -21,8 +21,7 @@ Ask = Callable[[Sequence[AccessQuestion]], Awaitable[tuple[CheckResult, ...]]]
 
 
 async def _everything(person: str, topology: TopologySource) -> tuple[AccessQuestion, ...]:
-    """What the rules ask about one person: every place's view and management, who else may look
-    into a room, and `direct` on a unit."""
+    """All that the rules of an open page ask about one person."""
     questions: list[AccessQuestion] = []
     for scope in await topology.scopes():
         actions = [Action.VIEW, *sorted(MANAGEMENT_ACTIONS, key=lambda action: action.value)]

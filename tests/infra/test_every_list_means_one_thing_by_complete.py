@@ -12,9 +12,21 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from nora.app.api import private_routes, public_routes
+from nora.app.api import build_public_door, private_routes, public_routes
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.identity import room_handle
+from nora.domain.managed import room_scope_id
+from nora.domain.resource_registry import room_address
+from nora.domain.rollup import room_key
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
+from nora.obs.metrics import Metrics
+from nora.people import AuthorityService, DoorPeople, PeopleInReach
+from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
+from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
@@ -27,6 +39,8 @@ from tests.web.test_documents_blobs_api_v1 import HEADERS_A, ROOM_A, _setup_worl
 from tests.web.test_graph_messages_api_v1 import HEADERS as MESSAGES_HEADERS
 from tests.web.test_graph_messages_api_v1 import _door as messages_door
 from tests.web.test_management_reach_api import HALL, _getter, _h, _seeded, ids_of
+from tests.web.test_management_reads_api import HEADERS_A as HEADERS_A_READS
+from tests.web.test_management_reads_api import TOKEN_A, _mint, _publish, _register_signal
 from tests.web.test_portal_contract import _every_route
 
 Key = tuple[str, ...]
@@ -35,7 +49,6 @@ Fetch = Callable[[str | None], Awaitable[Page]]
 
 #: Why a registered route is not walked: it cannot page, so it never answers with a cursor.
 CANNOT_PAGE: dict[Key, str] = {
-    ("management", "identities"): "answers the whole list in one page",
     ("management", "accounts"): "answers the whole list in one page",
     ("management", "sessions"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
@@ -129,6 +142,50 @@ async def _subjects(env: dict[str, Any]) -> list[Page]:
         env, lambda ids: f"/v1/management/subjects?within={ids[HALL]}&limit=1")
 
 
+class _Listed:
+    """One room that lists alice and three more people, last seen whole just now."""
+
+    async def listed(self, _viewer: str, rooms: Any) -> ListedPeople:
+        people = {who: KnownPerson(who, who.title()) for who in ("alice", "ada", "ben", "cat")}
+        return ListedPeople(people, {room: frozenset(people) for room in rooms})
+
+    async def list_observed(self, _rooms: Any) -> Any:
+        return NOW
+
+
+async def _people(env: dict[str, Any], path: str) -> list[Page]:
+    bindings, sessions, statements = (
+        FakeBindingStore(), FakeSessionAuthority(), FakeStatementRecord())
+    topology = FakeTopologySource(rooms={room_scope_id("signal", "conv-hikers"): UNIT},
+                                  units={UNIT: "home"}, workspaces={"home"})
+    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    await _register_signal(bindings, person_id="alice", phone="+15550103333",
+                           display_name="Alice")
+    _mint(sessions, token=TOKEN_A, person_id="alice")
+    await _publish(statements, authority, Statement(
+        Identity("alice"), Action.VIEW, room_address("signal", "conv-hikers"), Effect.ALLOW,
+        authored()))
+    reach = PeopleInReach(topology=topology, authority=authority, reads=_Listed(),
+                          room_label=lambda _platform, _room: "")
+    looks: Any = None
+    client = await env["aiohttp_client"](build_public_door(
+        routes=public_routes(
+            bindings=bindings, sessions=sessions, topology=topology, authority=authority,
+            room_label=lambda _platform, _room: "", people=DoorPeople(reach, looks, {})),
+        metrics=Metrics(), bindings=bindings, sessions=sessions))
+    room = room_handle(room_key("signal", "conv-hikers"))
+    return await _follow(_over_http(client, path.format(room=room), HEADERS_A_READS))
+
+
+async def _identities(env: dict[str, Any]) -> list[Page]:
+    walked = await _people(env, "/v1/management/identities?limit=2")
+    return walked + await _people(env, "/v1/management/identities?room={room}&limit=2")
+
+
+async def _members(env: dict[str, Any]) -> list[Page]:
+    return await _people(env, "/v1/management/rooms/{room}/members?limit=1")
+
+
 async def _threads(env: dict[str, Any]) -> list[Page]:
     for n in range(3):
         await env["world"].intention(env["room"], content=f"Thread {n}")
@@ -190,7 +247,9 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("music", "songs"): _songs,
+    ("management", "identities"): _identities,
     ("management", "resources"): _resources,
+    ("management", "rooms", "members"): _members,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,
 }

@@ -204,8 +204,8 @@ test("where nobody is recognised there is nothing to switch", async () => {
 /* What its person says about a belief. */
 
 const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
-  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, window_end: null,
-  sources: [{ text: "as they said it", said_at: `2026-11-${day}T09:00:00Z`, said_by: null }], ...more,
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, until: null,
+  sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null }], ...more,
 });
 const TEA = belief("tea", "You drink tea.", 20), RUN = belief("run", "You run on Tuesdays.", 15), CAT = belief("cat", "You have a cat.", 10);
 const slips = () => [...box.querySelectorAll(".slip .belief")].map((b) => b.textContent);

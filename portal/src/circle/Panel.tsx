@@ -8,7 +8,7 @@ import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
 import { Glaze } from "../shell/Glaze";
-import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
+import { Avatar, Avatars, hue, nameOf, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
@@ -58,7 +58,7 @@ function Everyone({ week }: { week: Week }) {
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
   const where = useWhereNow();
   const tracks = week.tracks(day);
-  const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person_id));
+  const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person.id));
   const d = week.day(day);
   const now = useInstant();
   const together = knownTogether(d).filter((g) => g.from <= now || day < 0);
@@ -77,10 +77,10 @@ function Everyone({ week }: { week: Week }) {
         <ul className="list">
           {tracks.map((tr) => <PersonRow key={tr.person.id} week={week} track={tr} />)}
           {others.map((p) => (
-            <li key={p.person_id}>
-              <Link className="li" to="/people/$id" params={{ id: p.person_id }}>
-                <Avatar person={{ id: p.person_id, name: p.name }} />
-                <div><b>{p.name}</b><div className="small soft">{where(p.person_id, now)}</div></div>
+            <li key={p.person.id}>
+              <Link className="li" to="/people/$id" params={{ id: p.person.id }}>
+                <Avatar person={p.person} />
+                <div><b>{nameOf(p.person)}</b><div className="small soft">{where(p.person.id, now)}</div></div>
               </Link>
             </li>
           ))}

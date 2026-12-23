@@ -390,12 +390,13 @@ def _rule_findings(document: dict[str, Any]) -> list[Finding]:
         if kind == "Seating":
             capacity = props.get("capacity", 10)
             for index, table in enumerate(props["tables"]):
-                if len(table["seats"]) > capacity:
+                seated = sum(seat.get("status") != "declined" for seat in table["seats"])
+                if seated > capacity:
                     out.append(
                         Finding(
                             f"{where}/props/tables/{index}/seats",
                             "table_over_capacity",
-                            f"{len(table['seats'])} guests at a table of {capacity}",
+                            f"{seated} guests at a table of {capacity}",
                         )
                     )
         if kind == "Sources":

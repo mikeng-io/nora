@@ -160,7 +160,7 @@ async def _assert_isolation_and_open_room(
     # Query isolation: Bob searching Alice's phrase sees only his own matching doc.
     async with http.post(
         f"{base}/v1/files/queries",
-        json={"collection": "documents", "query": f"% {planted}"},
+        json={"collection": "documents", "words": f"% {planted}"},
         headers=HEADERS_B,
     ) as rqb:
         assert rqb.status == 200
@@ -219,7 +219,7 @@ async def _assert_literal_query_and_keto_outage(
     with caplog.at_level(logging.DEBUG):
         async with http.post(
             f"{base}/v1/files/queries",
-            json={"collection": "documents", "query": f"% {planted}"},
+            json={"collection": "documents", "words": f"% {planted}"},
             headers=HEADERS_A,
         ) as rq:
             assert rq.status == 200
@@ -238,7 +238,7 @@ async def _assert_literal_query_and_keto_outage(
     for method, path, payload in (
         ("GET", "/v1/files/documents", None),
         ("GET", "/v1/files/documents?state=archived", None),
-        ("POST", "/v1/files/queries", {"collection": "documents", "query": "Room"}),
+        ("POST", "/v1/files/queries", {"collection": "documents", "words": "Room"}),
         ("GET", f"/v1/files/documents/{doc_a}", None),
         ("GET", f"/v1/files/documents/{handle_of(doc_a)}", None),
         ("GET", f"/v1/files/documents/{doc_a}/revisions", None),

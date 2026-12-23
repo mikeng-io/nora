@@ -19,7 +19,7 @@ const nora: Person = { id: "nora", name: "Nora" };
 const { you, theo, mei, ravi } = people;
 const LETTER: Record<string, Person> = { I: you, T: theo, M: mei, R: ravi, N: nora };
 const ROOM = { hikers: { id: rooms.hikers.id, name: rooms.hikers.name }, flat: { id: rooms.flat.id, name: rooms.flat.name } };
-const roomOf = (named: string | null | undefined) => Object.values(ROOM).find((r) => r.id === named || r.name === named) ?? null;
+const roomOf = (id: string | null | undefined) => Object.values(ROOM).find((r) => r.id === id) ?? null;
 const IN_ROOM = { hikers: [you, theo, mei, ravi], flat: [you, theo] };
 
 /** The same numbers every time, so an address of a row holds. */
@@ -162,10 +162,10 @@ function tell(now: Date): HoldingWhole[] {
   /* What she believes about whoever is signed in, as the page You lists it. A private talk is there without its words. */
   const mine = new Map<string, HoldingWhole>();
   for (const c of believed(now)) {
-    const room = c.from_direct_room ? null : roomOf(c.room);
+    const room = c.from_direct_room ? null : roomOf(c.room?.id);
     const from = c.sources.map((s, i) => add(
-      { id: `${c.id}-from-${i + 1}`, text: room ? s.text : null, room, ...(s.said_by ? { kind: "item", form: "message", by: you.id } : { kind: "aggregate", form: "count", people: [you] }) },
-      Date.parse(s.said_at) - 60_000,
+      { id: `${c.id}-from-${i + 1}`, text: room ? s.text : null, room, ...(s.sent_by ? { kind: "item", form: "message", by: you.id } : { kind: "aggregate", form: "count", people: [you] }) },
+      Date.parse(s.sent_at) - 60_000,
     ));
     // What was said stays; what she made of it is gone at once when the one it is about says it is wrong.
     if (sampleState.hidden.has(c.id)) continue;
@@ -180,7 +180,7 @@ function tell(now: Date): HoldingWhole[] {
     add({ kind: "item", form: "message", by: nora.id }, at + 40_000);
   }
   for (const d of documents(now).payload!.items) {
-    add({ kind: "item", form: "message", text: `I put it on one page: ${d.title}.`, by: nora.id, room: roomOf(d.room) }, Date.parse(d.created_at));
+    add({ kind: "item", form: "message", text: `I put it on one page: ${d.title}.`, by: nora.id, room: roomOf(d.room?.id) }, Date.parse(d.created_at));
   }
 
   open(now, { add, line, mine });
@@ -227,7 +227,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const since = Math.max(Date.parse(th.asserted_at ?? th.changed_at), ...from) + 60_000;
     const means = th.kind === "intention";
     const anchor = add({
-      id: th.id, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
+      id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
       reasoning: means ? null : "told", confidence: means ? null : "high",
       state: !means ? "current" : th.state === "open" ? "open" : "ended", due_at: th.next_delivery_at ?? null, ended_at: th.ended_at ?? null, ending: th.ending ?? null, thread: th.id,
       lines: means ? [...line("rests_on", ...beliefs, counted || undefined, ...told), ...line("draws_on", more?.draws ? mine.get(more.draws) : undefined)] : line("cites", ...by(since), counted || undefined, read || undefined),

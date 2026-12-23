@@ -46,7 +46,7 @@ test("with notices the list is read again only while a device plays, because not
 }, 20_000);
 
 test("what was played says how long it is, whose it is and who added it, and a press adds it again", async () => {
-  const songs = [{ id: "a", title: "Paper Boats", by: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", by: null, seconds: 65, added_by: null }];
+  const songs = [{ id: "a", title: "Paper Boats", artist: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", artist: null, seconds: 65, added_by: null }];
   vi.spyOn(music, "played").mockImplementation(((unit: string) => ({ queryKey: ["music-songs", unit], queryFn: async () => ({ payload: { items: songs } }) })) as never);
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at), add = vi.fn(async () => true);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { networkMode: "always" } } })}><Played unit="u" revision="" add={add} /></QueryClientProvider>));
