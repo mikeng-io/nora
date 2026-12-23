@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 
 TOOLS = {
     "clock_read": NativeTool(
@@ -20,6 +20,10 @@ TOOLS = {
     "math_run": NativeTool(
         16,
         tool_class="look",
+        for_people=ForPeople(
+            "other", "Work out a sum",
+            "Works out a calculation exactly.",
+        ),
         room_disclosed=True,
         same_from_any_room=True,
         as_of=True,

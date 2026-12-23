@@ -45,7 +45,9 @@ SERVICE_RECOGNISER_ENV = "NORA_SERVICE_GENERATED_DOOR"
 async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory)
+    # The skills lie beside the doctrine, and the copied example names a folder without them.
+    cfg = override_config(door_config(example_config, tmp_path, ory),
+                          {"doctrine.dir": CONTRACT.parents[2] / "nora" / "doctrine"})
     async with door_world(cfg, clean_pg_url) as world:
         status, sessions = await world.get("/v1/management/sessions", headers=world.headers)
         assert (status, sessions["outcome"], len(sessions["payload"]["items"])) == (200, "ok", 1)
@@ -73,6 +75,11 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
         status, standing = await world.get(f"/v1/management/statements?resource={room}",
                                            headers=world.headers)
         assert (status, [s["action"] for s in standing["payload"]["items"]]) == (200, ["view"])
+
+        for collection in ("tools", "skills"):
+            status, herself = await world.get(f"/v1/system/{collection}", headers=world.headers)
+            assert (status, herself["outcome"]) == (200, "ok")
+            assert herself["payload"]["items"], collection
 
         # The test stack runs no presence collector, so whose position may be shown is unknown.
         status, positions = await world.get("/v1/presence/positions", headers=world.headers)

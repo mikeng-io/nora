@@ -44,6 +44,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "queues"): "answers the whole list in one page",
+    ("system", "tools"): "answers the whole list in one page",
+    ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
