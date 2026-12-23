@@ -452,10 +452,10 @@ async def test_states_staleness_driving_and_multi_circle_isolation(aiohttp_clien
     assert body["payload"]["complete"] is True
     assert body["payload"]["next_cursor"] is None
 
-    by_id = {item["person_id"]: item for item in body["payload"]["items"]}
+    by_id = {item["person"]["id"]: item for item in body["payload"]["items"]}
     assert list(by_id) == sorted(by_id)
     for item in by_id.values():
-        assert set(item) == {"person_id", "name", "sharing", "position", "place", "since"}
+        assert set(item) == {"person", "sharing", "position", "place", "since"}
         if item["position"] is not None:
             assert set(item["position"]) == {
                 "coordinate", "taken_at", "age_seconds", "stale", "driving",
@@ -504,7 +504,7 @@ async def test_page_caps_at_max_page_limit_and_marks_incomplete(aiohttp_client: 
     assert resp.status == 200
     assert len(body["payload"]["items"]) == MAX_PAGE_LIMIT
     assert body["payload"]["complete"] is False
-    assert [i["person_id"] for i in body["payload"]["items"]] == sorted(members)[:MAX_PAGE_LIMIT]
+    assert [i["person"]["id"] for i in body["payload"]["items"]] == sorted(members)[:MAX_PAGE_LIMIT]
 
     # Dropping one person down to MAX_PAGE_LIMIT makes the page complete.
     world["circles"]["c1"] = frozenset(sorted(members)[:MAX_PAGE_LIMIT])
@@ -567,7 +567,7 @@ async def test_access_drift_between_first_check_and_release(
     else:
         assert resp.status == 200
         assert body["outcome"] == "ok"
-        returned = {item["person_id"] for item in body["payload"]["items"]}
+        returned = {item["person"]["id"] for item in body["payload"]["items"]}
         assert "bob" not in returned
         if drift == "retract_view":
             assert returned == set()
@@ -634,7 +634,7 @@ async def test_source_failures_return_503_and_nothing_leaks_to_logs_metrics_or_t
             ok_resp = await client.get("/v1/presence/positions", headers=HEADERS_A)
             assert ok_resp.status == 200
             assert ok_resp.headers.get("Cache-Control") == "no-store"
-            ok_items = {i["person_id"]: i for i in (await ok_resp.json())["payload"]["items"]}
+            ok_items = {i["person"]["id"]: i for i in (await ok_resp.json())["payload"]["items"]}
             assert ok_items[planted_person]["position"]["coordinate"]["latitude"] == planted_lat
 
             fail_circles = True

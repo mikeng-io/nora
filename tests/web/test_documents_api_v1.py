@@ -31,7 +31,7 @@ from nora.domain.access_contract import (
 from nora.domain.api import encode_cursor
 from nora.domain.authentication import PersonSession
 from nora.domain.documents import DOCUMENT_QUERY_MAX, RevisionIn, handle_of
-from nora.domain.identity import Identifier
+from nora.domain.identity import Identifier, room_handle
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -258,18 +258,18 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
     )
     assert bad_json.status == 400
     for payload in (
-        {"collection": "unknown", "query": "hi"},
-        {"query": "hi"},
-        {"collection": "documents", "query": "   "},
-        {"collection": "documents", "query": "a\x00b"},
-        {"collection": "documents", "query": "a\ud800b"},
-        {"collection": "documents", "query": "x" * (DOCUMENT_QUERY_MAX + 1)},
-        {"collection": "documents", "query": "hi", "state": "deleted"},
-        {"collection": "documents", "query": "hi", "extra": True},
-        {"collection": "documents", "query": "hi", "limit": 51},
-        {"collection": "documents", "query": "hi", "limit": True},
-        {"collection": "documents", "query": "hi", "limit": None},
-        {"collection": "documents", "query": "hi", "cursor": "%%%"},
+        {"collection": "unknown", "words": "hi"},
+        {"words": "hi"},
+        {"collection": "documents", "words": "   "},
+        {"collection": "documents", "words": "a\x00b"},
+        {"collection": "documents", "words": "a\ud800b"},
+        {"collection": "documents", "words": "x" * (DOCUMENT_QUERY_MAX + 1)},
+        {"collection": "documents", "words": "hi", "state": "deleted"},
+        {"collection": "documents", "words": "hi", "extra": True},
+        {"collection": "documents", "words": "hi", "limit": 51},
+        {"collection": "documents", "words": "hi", "limit": True},
+        {"collection": "documents", "words": "hi", "limit": None},
+        {"collection": "documents", "words": "hi", "cursor": "%%%"},
     ):
         r = await client.post("/v1/files/queries", json=payload, headers=HEADERS_A)
         assert r.status == 400, payload
@@ -325,7 +325,8 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
     assert "room-a" not in json.dumps(body)
     by_id = {item["id"]: item for item in body["payload"]["items"]}
     assert set(by_id) == {str(doc_own), str(doc_outsider)}
-    assert by_id[str(doc_own)]["room"] == "Kitchen"
+    assert by_id[str(doc_own)]["room"] == {
+        "id": room_handle(":".join(ROOM_A)), "name": "Kitchen"}
     assert by_id[str(doc_own)]["platform"] == "signal"
     assert by_id[str(doc_own)]["created_by"] == {"id": "alice", "name": "Alice"}
     assert "spec" not in by_id[str(doc_own)]
@@ -403,7 +404,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
     revs_resp = await client.get(f"/v1/files/documents/{doc_own}/revisions", headers=HEADERS_A)
     assert revs_resp.status == 200
     revs = (await revs_resp.json())["payload"]["items"]
-    assert [(r["revision"], r["title"], r["written_by"]) for r in revs] == [
+    assert [(r["revision"], r["title"], r["author"]) for r in revs] == [
         (2, "Alice v2", "person"),
         (1, "Alice v1", "nora"),
     ]
@@ -424,7 +425,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
     assert rev1_resp.status == 200
     rev1 = (await rev1_resp.json())["payload"]
     assert rev1["revision"] == 1
-    assert rev1["written_by"] == "nora"
+    assert rev1["author"] == "nora"
     assert rev1["spec"]["root"]["props"]["title"] == "Alice v1"
     assert rev1["media"] == [SHA_MEDIA]
 
@@ -480,7 +481,7 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
 
     routes_to_check: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         ("GET", "/v1/files/documents", None),
-        ("POST", "/v1/files/queries", {"collection": "documents", "query": "Shared"}),
+        ("POST", "/v1/files/queries", {"collection": "documents", "words": "Shared"}),
         ("GET", f"/v1/files/documents/{doc_id}", None),
         ("GET", f"/v1/files/documents/{handle_of(doc_id)}", None),
         ("GET", f"/v1/files/documents/{doc_id}/revisions", None),
@@ -537,7 +538,7 @@ async def test_a_page_whose_last_row_is_lost_gives_no_cursor_naming_it(aiohttp_c
 
 @pytest.mark.parametrize("method,path,payload", [
     ("GET", "/v1/files/documents", None),
-    ("POST", "/v1/files/queries", {"collection": "documents", "query": "Shared"}),
+    ("POST", "/v1/files/queries", {"collection": "documents", "words": "Shared"}),
     ("GET", "/v1/files/documents/{doc}", None),
 ])
 async def test_losing_access_while_creators_are_looked_up_never_leaks(
@@ -591,7 +592,7 @@ async def test_anyone_viewable_room_gives_nobody_its_documents_except_creator(
     assert (await bob_list.json())["payload"]["items"] == []
     bob_query = await client.post(
         "/v1/files/queries",
-        json={"collection": "documents", "query": "Open room"},
+        json={"collection": "documents", "words": "Open room"},
         headers=HEADERS_B,
     )
     assert (await bob_query.json())["payload"]["items"] == []
@@ -718,13 +719,13 @@ async def test_query_metacharacters_and_planted_phrase_absent_from_logs_metrics_
         with caplog.at_level(logging.DEBUG):
             ok_resp = await client.post(
                 "/v1/files/queries",
-                json={"collection": "documents", "query": f"% {planted}"},
+                json={"collection": "documents", "words": f"% {planted}"},
                 headers=HEADERS_A,
             )
             # Also trigger a 400 carrying the planted phrase to confirm errors never log it.
             bad_resp = await client.post(
                 "/v1/files/queries",
-                json={"collection": "documents", "query": f"% {planted}", "bogus": 1},
+                json={"collection": "documents", "words": f"% {planted}", "bogus": 1},
                 headers=HEADERS_A,
             )
 

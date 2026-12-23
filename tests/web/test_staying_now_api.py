@@ -40,7 +40,7 @@ async def _bob(aiohttp_client: Any, world: World) -> tuple[dict[str, Any], dict[
     client = await aiohttp_client(world.app())
     body = await (await client.get("/v1/presence/positions", headers=HEADERS)).json()
     assert body["outcome"] == "ok"
-    (bob,) = [i for i in body["payload"]["items"] if i["person_id"] == "bob"]
+    (bob,) = [i for i in body["payload"]["items"] if i["person"]["id"] == "bob"]
     assert bob["position"] is not None  # the position never depends on the stay
     return bob, body["from"]
 
