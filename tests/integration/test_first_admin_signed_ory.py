@@ -38,6 +38,10 @@ pytestmark = pytest.mark.integration
 __all__ = ["ory", "region_gateway"]
 
 ADMIN, UNIT = "ada", "family"
+#: Without a Discord server, whose rooms only a running Nora can list before access is published.
+POLICY = FULL_POLICY.replace(
+    'platform = "discord"\nguild = "100000000000000901"', 'platform = "signal"\nid = "work-room"')
+assert "discord" not in POLICY
 MANAGES = ("manage_members", "manage_grants", "delegate")
 
 #: Runs a command with an action, against the addresses of `at`.
@@ -48,7 +52,7 @@ Command = Callable[..., Awaitable[int]]
 def commands(tmp_path: Path, clean_pg_url: str) -> dict[str, Command]:
     identity, policy = tmp_path / "identity.toml", tmp_path / "policy.toml"
     identity.write_text(IDENTITY)
-    policy.write_text(FULL_POLICY)
+    policy.write_text(POLICY)
 
     def _target(at: ManagedOryConfig) -> list[str]:
         return ["--policy", str(policy), "--database-url", clean_pg_url,
@@ -176,7 +180,7 @@ async def test_without_the_setting_each_byte_is_as_it_was(
     start = f"HTTP/1.1\r\nHost: {at}\r\nAccept: application/json\r\n"
     assert [one.decode() for one in seen] == [
         f"GET /admin/identities/by/external/{ADMIN} {start}\r\n",
-        f"POST /relation-tuples/batch/check {start}Content-Type: application/json\r\n"
-        'Content-Length: 109\r\n\r\n{"tuples": [{"namespace": "Unit", "object": "family", '
-        '"relation": "delegate", "subject_id": "identity:ada"}]}',
+        # An access answer first reads what the last publish reached.
+        "GET /relation-tuples?page_size=500&namespace=Identity&object=grants&relation=stamp "
+        f"{start}\r\n",
     ]
