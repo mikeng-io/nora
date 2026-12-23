@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, TypeVar, get_args
@@ -227,30 +227,22 @@ _TRACE_HEADERS = ("traceparent", "tracestate", "baggage")
 
 def _what_a_span_may_say(request: Any) -> Any:
     """The request as its route template, this server's own address and its trace, no more."""
-    from opentelemetry.util.http import sanitize_method
-
     resource = getattr(request.match_info.route, "resource", None)
     route = resource.canonical if resource is not None else "/{unmatched}"
-    here = request.transport.get_extra_info("sockname") if request.transport else None
-    host, port = here[:2] if isinstance(here, tuple) else ("localhost", 0)
+    # Without a `Host` header aiohttp names the address the request arrived on.
     return request.clone(
-        method=sanitize_method(request.method),
         rel_url=type(request.rel_url).build(path=route, encoded=True),
-        host=f"[{host}]:{port}" if ":" in host else f"{host}:{port}",
         headers={name: request.headers[name] for name in _TRACE_HEADERS
                  if name in request.headers},
     )
 
 
-def instrument_aiohttp_app(app: object, *, untraced: Collection[str] = ()) -> None:
+def instrument_aiohttp_app(app: object) -> None:
     """Give each request of `app` one server span, around its other middlewares, so a refused
-    request has one as well. The routes in `untraced` have none: a stream open for hours would
-    only leave when it closes.
-
-    Initialize contrib before attaching middleware because bare middleware lacks required state.
-    Filter paths per app because contrib exclusions are global. Missing tracing must not prevent
-    startup."""
-    excluded_paths = frozenset({"/health", "/metrics", *untraced})
+    request has one as well. A stream's ends when the stream does. Missing tracing must not
+    prevent startup."""
+    # Filtered per app because contrib exclusions are global.
+    excluded_paths = frozenset({"/health", "/metrics"})
     try:
 
         from aiohttp import web
@@ -259,6 +251,7 @@ def instrument_aiohttp_app(app: object, *, untraced: Collection[str] = ()) -> No
             create_aiohttp_middleware,
         )
 
+        # Initialize contrib first because bare middleware lacks required state.
         instrumentor = AioHttpServerInstrumentor()
         if not instrumentor.is_instrumented_by_opentelemetry:
             instrumentor.instrument(
@@ -440,6 +433,12 @@ def trace_attributes(ctx, doctrine) -> dict:
     }
 
 
+def join_no_callers_trace() -> None:
+    """For a process strangers call: no request joins a trace its caller names, carries the
+    caller's text or is kept out of the traces by it, whether or not spans are sent."""
+    set_global_textmap(CompositePropagator([]))
+
+
 #: For a process strangers call: how long one export may take, in seconds, and how many spans wait.
 #: With the collector away, a stop then waits for at most three exports, never the SDK's 30 s.
 _EXPORT_SECONDS = 2.0
@@ -452,10 +451,8 @@ def setup_process_tracing(
     service_version: str = "", environment: str = "", strangers_call: bool = False,
 ) -> None:
     """Configure processes outside the agent layer without Strands spans. Register the provider
-    globally last because construction alone leaves proxy tracers inert.
-
-    With `strangers_call`, no request joins a trace its caller names or is kept out by it, a span
-    has no events, since an exception's words can quote the request, and exports are bounded."""
+    globally last because construction alone leaves proxy tracers inert. With `strangers_call`
+    exports are bounded and no exception's words are sent, since they can quote a request."""
     if exporter not in ("console", "file", "otlp_http"):
         raise ValueError(f"unknown tracing exporter: {exporter!r}")
     from opentelemetry.sdk.trace.export import (
@@ -496,6 +493,4 @@ def setup_process_tracing(
             endpoint=endpoint, timeout=_EXPORT_SECONDS if strangers_call else None,
             headers=resolve_otlp_headers(headers_env, credentials)),
             max_queue_size=_SPANS_WAITING if strangers_call else None))
-    if strangers_call:
-        set_global_textmap(CompositePropagator([]))
     trace.set_tracer_provider(provider)

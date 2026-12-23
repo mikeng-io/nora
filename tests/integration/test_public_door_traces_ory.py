@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aiohttp import web
 from opentelemetry import propagate, trace
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.app.public_door_process import start_tracing
 from nora.config import TracingConfig
+from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from tests.builders import override_config
 from tests.integration.public_door_world import door_config, door_world, ory
 
@@ -75,7 +77,8 @@ async def test_each_request_has_one_span_that_says_neither_who_nor_what(
 
     assert [(s.name, s.attributes["http.status_code"]) for s in spans] == [
         ("GET /v1/files/documents/{id}", 200), ("GET /v1/files/documents", 400),
-        ("GET /v1/files/documents", 401), ("GET", 404), ("POST /v1/files/operations", 400)]
+        ("GET /v1/files/documents", 401), ("GET", 404), ("POST /v1/files/operations", 400),
+        ("GET /v1/changes", 200)]
     assert {s.resource.attributes["service.name"] for s in spans} == {"public-door"}
     assert all(s.kind is trace.SpanKind.SERVER and s.parent is None for s in spans)
     assert found["trace"] == f"{spans[0].context.trace_id:032x}"
@@ -124,12 +127,22 @@ def test_a_collector_that_never_answers_holds_neither_a_span_nor_the_stop(
     {"exporter": "file", "endpoint": "/generated-secret/nowhere/traces"},
     {"enabled": False, "exporter": "console", "endpoint": ""},
 ], ids=["an address that cannot be opened", "switched off"])
-def test_without_a_place_to_send_them_the_door_goes_on_untraced(
-    example_config: Any, registered_trace_providers: list[Any], tracing: dict[str, Any],
+async def test_without_a_place_to_send_them_the_door_goes_on_and_no_caller_names_its_trace(
+    example_config: Any, aiohttp_client: Any, registered_trace_providers: list[Any],
+    tracing: dict[str, Any],
     caplog: pytest.LogCaptureFixture, kept_propagator: None,
 ) -> None:
     start_tracing(override_config(example_config, {
         "obs.tracing": TracingConfig(**{"enabled": True, **tracing})}))
 
+    async def trace_named(_request: web.Request) -> web.Response:
+        return web.json_response(current_trace_id())
+
+    app = web.Application()
+    app.router.add_get("/", trace_named)
+    instrument_aiohttp_app(app)
+    answer = await (await aiohttp_client(app)).get(
+        "/", headers={"traceparent": f"00-{'ab' * 16}-{'cd' * 8}-01"})
+    assert (answer.status, await answer.json()) == (200, None)
     assert registered_trace_providers == []
     assert "generated-secret" not in caplog.text
