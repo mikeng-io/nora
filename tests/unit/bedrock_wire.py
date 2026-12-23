@@ -92,8 +92,7 @@ class _Raw:
 
 
 def _refused_mark(asked: dict[str, Any], *, nova: bool) -> str | None:
-    """Bedrock's refusal of a mark for what it keeps, or None. Measured on Nova 2 Lite: a mark in a
-    message is taken directly after a text, and never next to a tool's result alone."""
+    """Bedrock's refusal, as Nova 2 Lite gave it: in a message a mark goes directly after a text."""
     for place, message in enumerate(asked["messages"]):
         for at, block in enumerate(message["content"]):
             if "cachePoint" in block and not (nova and at and "text" in message["content"][at - 1]):

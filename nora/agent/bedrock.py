@@ -173,8 +173,7 @@ def _tool_choice(choice: Any) -> dict[str, Any]:
 
 
 def _mark_what_people_said(messages: list[dict[str, Any]]) -> None:
-    """A mark after the last message of words alone. In a turn that is its first one, which holds
-    the room and stays in place while tool calls and their results come after it."""
+    """A mark after the last message of words alone, which tool calls and results leave in place."""
     for message in reversed(messages):
         if message["role"] == "user" and all("text" in block for block in message["content"]):
             message["content"].append({"cachePoint": {"type": "default"}})
