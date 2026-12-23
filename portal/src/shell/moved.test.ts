@@ -12,5 +12,6 @@ test("an address of the portal before this one leads to where the thing is now, 
 
 test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
   expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/artifacts/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/artifacts/a1", "/nowhere"]);
+  expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);
   expect(["/nowhere", "/settings/more", "/today/more", "/english"].map(moved)).toEqual([null, null, null, null]);
 });

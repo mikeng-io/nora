@@ -24,7 +24,7 @@ const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.playe
 export default function MusicPage({ unit: chosen }: { unit?: string }) {
   // The music that plays here is what they come back to. Read on every turn, chosen or not.
   const playsHere = here.use();
-  const { units, unit, again, answered, error } = useGroup(chosen ?? playsHere);
+  const { units, unit, again, answered, error } = useGroup(chosen, playsHere);
   return (
     <div className="in wide"><div className="mus">
       <div className="mus-top">

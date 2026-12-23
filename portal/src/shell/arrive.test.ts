@@ -33,6 +33,14 @@ test("one that is still being read has it as soon as it says what it is called, 
   expect(at()).toBe("textarea");
 });
 
+test.each(["<input>", "<textarea></textarea>", "<div contenteditable tabindex='0'></div>"])("whoever is writing in %s goes on writing, whatever page opens beside it", (field) => {
+  document.body.insertAdjacentHTML("beforeend", field);
+  const written = document.body.lastElementChild as HTMLElement;
+  written.focus();
+  arrive();
+  expect(document.activeElement).toBe(written);
+});
+
 test("under an open conversation the page takes nothing from it", () => {
   document.querySelector("main")!.setAttribute("inert", "");
   document.querySelector("textarea")!.focus();

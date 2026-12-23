@@ -10,9 +10,10 @@ export function pick(units: Unit[], asked: string | null | undefined, last: stri
   return units.find((u) => u.id === asked) ?? units.find((u) => u.id === last) ?? units[0];
 }
 
-/** Their groups, and the one a page shows, which every other page then shows too. */
-export function useGroup(asked?: string | null) {
-  const all = useUnits(), last = group.use(), unit = pick(all.units, asked, last);
-  useEffect(() => { if (unit) group.set(unit.id); }, [unit?.id]);
+/** Their groups, and the one a page shows. Only one that was chosen, which its address says, is shown by the others too. `instead` goes before the one
+    they were at last, but nobody chose it. */
+export function useGroup(chosen?: string, instead?: string | null) {
+  const all = useUnits(), last = group.use(), unit = pick(all.units, chosen ?? instead, last), known = !!chosen && unit?.id === chosen;
+  useEffect(() => { if (known) group.set(chosen); }, [known, chosen]);
   return { ...all, unit };
 }

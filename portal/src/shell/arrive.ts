@@ -29,8 +29,8 @@ export function arrive() {
   let left = document.activeElement;
   const seek = () => {
     const at = document.activeElement;
-    // A conversation over the page keeps what it has.
-    if ((at && at !== document.body && at !== left) || document.querySelector("main[inert]")) return stop();
+    // Whoever writes goes on writing, also when they went back a page, and a conversation over the page keeps what it has.
+    if (at?.matches("input, textarea, [contenteditable]") || (at && at !== document.body && at !== left) || document.querySelector("main[inert]")) return stop();
     if (toPage()) return stop();
     left = document.activeElement;
   };

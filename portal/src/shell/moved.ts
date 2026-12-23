@@ -14,7 +14,8 @@ const NOW: [RegExp, string][] = [
     most with a language in front, which this device chooses for itself. */
 export function moved(href: string): string | null {
   const { pathname, search, hash } = new URL(href, location.origin);
-  const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+$/, "") || "/";
+  // Two strokes at the front would name another site.
+  const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
   const known = NOW.find(([old]) => old.test(path));
   // What was asked of a page that is another one now means nothing to that. A sign-in still knows where somebody was going.
   if (known) return path.replace(...known) + (path === "/login" ? search : "");
