@@ -36,6 +36,7 @@ from nora.app.composition_notifications import device_notifications
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
+from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
@@ -142,6 +143,7 @@ class DoorParts:
     recorded_health: RecordedHealth
     notifications: DeviceNotifications
     looked_at: LookedAt
+    installation: InstallationItem
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -349,6 +351,7 @@ def _parts(
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=LookedAt(SqlOpenPortals(engine)),
+        installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -387,6 +390,8 @@ def public_door(parts: DoorParts) -> web.Application:
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, notifications=parts.notifications,
+        recorded_health=parts.recorded_health,
+        installation=parts.installation,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
