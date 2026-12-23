@@ -8,7 +8,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   document.body.append((box = document.createElement("div")));
 });

@@ -309,3 +309,16 @@ test("a belief somebody else questions says that, and its person can still call 
   await sees(() => expect(slip(TEA.text!).textContent).toContain(HERS));
   expect(slip(TEA.text!).textContent).not.toContain(OTHERS);
 });
+
+test("what was forgotten does not come back with the page while the beliefs cannot be read", async () => {
+  const { held, client } = await open(off, [done], [TEA, RUN]);
+  held.beliefs = undefined;
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(client.getQueryState(["claims", "unit-sample"])?.status).toBe("error"));
+  await act(async () => root!.unmount());
+  const { YouPage } = await import("./YouPage");
+  root = createRoot(box);
+  await act(async () => root!.render(<QueryClientProvider client={client}><YouPage /></QueryClientProvider>));
+  expect(slips()).toEqual([RUN.text]);
+});

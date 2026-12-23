@@ -61,21 +61,26 @@ export function YouPage() {
   );
 }
 
-/** What became of the beliefs their person spoke about on this visit: called wrong, or forgotten. */
-type Own = ReadonlyMap<string, Claim | null>;
-
-/** Nora hides both at once. What was called wrong stays where it was for this visit, so that it can still be forgotten. */
-function withOwn(said: Schemas["claims.list"], own: Own): Schemas["claims.list"] {
-  if (!own.size) return said;
-  const items = [...(said.payload?.items ?? []).filter((c) => !own.has(c.id)), ...[...own.values()].filter((c) => c !== null)];
-  items.sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
+type Claims = Schemas["claims.list"];
+/** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
+const without = (id: string) => (said?: Claims): Claims | undefined => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((c) => c.id !== id) } } : said;
+/** The list with what its person called wrong on this visit, each where it stood, so that it can still be forgotten. */
+function withWrong(said: Claims, wrong: ReadonlyMap<string, Claim>): Claims {
+  if (!wrong.size) return said;
+  const items = [...(said.payload?.items ?? []).filter((c) => !wrong.has(c.id)), ...wrong.values()].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
   return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
 }
 
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
-  const [own, setOwn] = useState<Own>(new Map());
-  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Schemas["claims.list"]) => withOwn(said, own), [own]) });
+  const [wrong, setWrong] = useState<ReadonlyMap<string, Claim>>(new Map());
+  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withWrong(said, wrong), [wrong]) });
+  const mark = (claim: Claim, kind: "dispute" | "forget") => setWrong((was) => {
+    const now = new Map(was);
+    if (kind === "dispute") now.set(claim.id, claim);
+    else now.delete(claim.id);
+    return now;
+  });
   return (
     <>
       {named && <p className="tag">{named}</p>}
@@ -88,7 +93,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
             <ul className="slips">{held.map((c) => (
-              <Belief key={c.id} claim={c} wrong={own.has(c.id)} onDone={(kind) => setOwn((was) => new Map(was).set(c.id, kind === "forget" ? null : c))} />
+              <Belief key={c.id} claim={c} wrong={wrong.has(c.id)} onDone={(kind) => mark(c, kind)} />
             ))}</ul>
           </section>
         );
@@ -117,6 +122,8 @@ function Belief({ claim, wrong, onDone }: { claim: Claim; wrong: boolean; onDone
       const next = kind === "dispute" ? last.current : (slip.current?.nextElementSibling ?? slip.current?.previousElementSibling)?.querySelector<HTMLElement>("[aria-expanded]");
       if (document.activeElement === document.body || slip.current?.contains(document.activeElement)) next?.focus({ preventScroll: true });
       onDone(kind);
+      // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
+      client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
     }
