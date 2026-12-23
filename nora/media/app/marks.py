@@ -190,14 +190,14 @@ class MarkReads:
 
 
 async def _by_person(references: UnitReferences, unit: str) -> dict[str, list[Reference]]:
-    """The unit's references of whoever may be matched now, under their canonical id."""
+    """The unit's references under each person's canonical id. Who of them may be named now is
+    asked with the names, and for the person looking; nobody else's are compared."""
     held = await references.held(unit)
     people = await references.standings(unit, {ref.person_id for ref in held})
     found: dict[str, list[Reference]] = {}
     for ref in held:
-        person = people[ref.person_id]
-        if person.standing == "nameable":
-            found.setdefault(person.ids[0], []).append(as_reference(ref, person.ids[0]))
+        canonical = people[ref.person_id].ids[0]
+        found.setdefault(canonical, []).append(as_reference(ref, canonical))
     return found
 
 

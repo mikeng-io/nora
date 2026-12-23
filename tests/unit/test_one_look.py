@@ -79,7 +79,8 @@ async def test_the_turn_is_not_over_because_whoever_asked_left(blobs: Any) -> No
     left.cancel()
     with pytest.raises(asyncio.CancelledError):
         await left
-    assert await look.at(_medium()) is None
+    async with asyncio.timeout(20):  # Another turn would begin a look that never ends.
+        assert await look.at(_medium()) is None
     assert finder.at_work == finder.most == 1, "it is still at that picture"
     finder.let_go.set()
     patient = OneLook(finder=finder, blobs=blobs)
