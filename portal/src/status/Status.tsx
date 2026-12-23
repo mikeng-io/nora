@@ -11,16 +11,19 @@ import { Waiting } from "../shell/states";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, begun, days, DAYS, fromBefore, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
+import { atPresent, begun, days, DAYS, faults, fromBefore, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
 import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
 
 /** Whether every part of Nora works: each one a thread that runs to her. Whoever may manage finds the days before as well. */
 export function Status({ read }: { read: Schemas["health.list"] }) {
-  const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), well = parts.filter((p) => p.state === "ok").length;
+  const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), worst = faults(parts)[0], well = parts.filter((p) => p.state === "ok").length;
   // Whether somebody sees more than others is hers to say: only then the days before are answered. While none of them can be read, it stands that they look after something.
-  const manages = useManages(), fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) || (all.some((r) => r.error) && !all.some((r) => r.data)) });
+  const manages = useManages(), { fuller, sewn } = useQueries({
+    queries: manages ? parts.map((p) => q.interruptions(p.id)) : [],
+    combine: (all) => { const fuller = all.some((r) => r.data?.payload) || (all.some((r) => r.error) && !all.some((r) => r.data)); return { fuller, sewn: fuller || all.some((r) => r.isPending) }; },
+  });
   const unasked = !parts.some((p) => p.id === "model");
   return (
     <>
@@ -29,10 +32,12 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         <header>
           <div>
             <h2>{first}</h2>
+            {worst?.parts.length === 1 && <p className="soft">{meaning(worst.parts[0]!)}</p>}
             {(well < parts.length || unasked) && <p className="soft">{sentences([...more, well < parts.length && well && tn("status.rest", well), unasked && t("status.unasked")])}</p>}
           </div>
           <Rosette size={132} />
         </header>
+        {sewn && <Key />}
         {grouped(parts).map(([group, all]) => (
           <section key={group}>
             <h3>{t(`status.group.${group}`)}</h3>
@@ -57,7 +62,7 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
   );
 }
 
-const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is"><Now part={part} now={now} /></div></li>;
+const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is"><Now part={part} now={now} /></div><Stub state={part.state} /></li>;
 
 /** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
 function Remembered({ part, now }: { part: HealthPart; now: number }) {
@@ -76,8 +81,10 @@ function Remembered({ part, now }: { part: HealthPart; now: number }) {
         </summary>
         <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
         {read.isPending && <Waiting what={t("read.past")} many={1} />}
+        {past && <p className="scale small soft" aria-hidden="true"><span>{t("status.daysAgo", { count: DAYS })}</span><span>{t("status.today")}</span></p>}
         {past && <Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} />}
       </details>
+      <Stub state={part.state} />
     </li>
   );
 }
@@ -88,6 +95,17 @@ const STITCH: Record<Exclude<Day["state"], null> | "none", (x: number) => string
   unavailable: (x) => `M${x + 0.6} 6L${x + 4.4} 14M${x + 4.4} 6L${x + 0.6} 14`,
   none: (x) => `M${x + 2.5} 10h.01`,
 };
+/** What each stitch of the seams says. */
+const Key = () => (
+  <p className="sewn small soft" aria-hidden="true">
+    {(["ok", "degraded", "unavailable", "none"] as const).map((s) => <span key={s}><svg viewBox="-3 0 12 20"><path data-state={s} d={STITCH[s](0)} /></svg>{t(`status.key.${s}`)}</span>)}
+  </p>
+);
+
+const STUB: Record<PartState, string> = { ok: "M2 11H36", degraded: "M2 9q5 9 11 3t11 1t12-1", unavailable: "M2 11h11q5 0 7-6M11 11q7 1 9 6M27 11h9", unknown: "M2 11H36" };
+/** The end of its thread, for a page too narrow for the whole of it. */
+const Stub = ({ state }: { state: PartState }) => <svg className="stub" viewBox="0 0 36 22" aria-hidden="true"><path data-state={state} d={STUB[state]} /></svg>;
+
 /** The last days as stitches of a seam. The one under the pointer is named. */
 function Seam({ days: all }: { days: Day[] }) {
   const [at, setAt] = useState<number | null>(null);
@@ -130,8 +148,8 @@ function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; n
   );
 }
 
-/** How far apart the threads run, how far one reaches into its row, and the size of the bend. */
-const LANE = 7, REACH = 26, BEND = 16;
+/** How far one reaches into its row, the size of the bend, and what the threads leave free. How far apart they run is the style's to say. */
+const REACH = 26, BEND = 16, FREE = 50;
 type Run = { y: number; state: PartState };
 /** The threads themselves. They fall from her side by side and each turns into its row, the nearest first, so none crosses another. */
 function Weft({ parts }: { parts: HealthPart[] }) {
@@ -151,11 +169,11 @@ function Weft({ parts }: { parts: HealthPart[] }) {
     seen.observe(all);
     return () => seen.disconnect();
   }, [parts.map((p) => p.id + p.state).join()]);
-  const middle = wide - 66;
+  const middle = wide - 66, lanes = (wide - FREE) / Math.max(1, runs.length);
   return (
     <svg ref={svg} aria-hidden="true">
       {runs.map(({ y, state }, i) => {
-        const lane = REACH + BEND + i * LANE, from = middle + (i - (runs.length - 1) / 2) * 2.4, down = top + 118;
+        const lane = REACH + BEND + i * lanes, from = middle + (i - (runs.length - 1) / 2) * 2.4, down = top + 118;
         const falls = `M${from} ${top + 34}C${from} ${top + 84} ${lane} ${top + 70} ${lane} ${down}`, turns = `Q${lane} ${y} ${lane - BEND} ${y}H4`;
         if (state === "unavailable") {
           const end = y - 66, stub = lane - BEND - 10;

@@ -56,14 +56,16 @@ test("it says first what is wrong, all of it, and that all is well only of what 
   const unasked = "Whether her AI model answers is not checked.";
   await show([part("platform.signal"), part("messages")]);
   expect(head()).toEqual(["Every part here works.", unasked]);
+  const cut = "What is written on Signal doesn't reach her, and she can't answer there.";
   await show([part("platform.signal", { state: "unavailable" }), part("messages")]);
-  expect(head()).toEqual(["Signal is down.", `The other part works. ${unasked}`]);
+  expect(head()).toEqual(["Signal is down.", cut, `The other part works. ${unasked}`]);
   await show([part("platform.signal", { state: "unavailable" }), part("social", { state: "degraded" }), part("computer", { state: "unknown" }), part("model"), part("files")]);
-  expect(head()).toEqual(["Signal is down.", "Social reading is slow. Her computer can't be checked. The other 2 parts work."]);
+  expect(head()).toEqual(["Signal is down.", cut, "Social reading is slow. Her computer can't be checked. The other 2 parts work."]);
   await show([part("model", { state: "unknown" })]);
-  expect(head()).toEqual(["Her AI model can't be checked.", ""]);
+  expect(head()).toEqual(["Her AI model can't be checked.", "Nobody can say whether it works.", ""]);
+  // What several faults mean stands beside each of them.
   await show([part("platform.signal", { state: "unavailable" }), part("platform.whatsapp", { state: "unavailable" }), part("model", { state: "unavailable" }), part("files")]);
-  expect(head()[0]).toBe("Signal, WhatsApp, and her AI model are down.");
+  expect(head()).toEqual(["Signal, WhatsApp, and her AI model are down.", "The other part works."]);
   await show([part("platform.signal", { state: "unknown" }), part("model", { state: "unknown" })]);
   expect(head()).toEqual(["Nothing can be checked.", ""]);
 });
@@ -98,6 +100,25 @@ test("beside other pages a mark says what is wrong, and there is none while all 
   expect(await lamp([part("model"), part("files", { state: "degraded" })])).toEqual(["degraded", "File storage is slow."]);
   expect(await lamp([part("model"), part("files", { state: "unknown" })])).toEqual(["unknown", "File storage can't be checked."]);
   expect(await lamp([part("model"), part("files", { state: "degraded" }), part("messages", { state: "unavailable" })])).toEqual(["unavailable", "Message handling is down."]);
+});
+
+test("the days before have their scale and a key, for whoever sees them and nobody else", async () => {
+  const told = () => [...box.querySelectorAll(".scale span, .sewn span")].map((e) => e.textContent);
+  await show([part("messages")]);
+  expect(told()).toEqual(["Worked that day", "Slow, or away for a while", "Down", "Not measured", "90 days ago", "Today"]);
+  past.of = () => nothing;
+  await show([part("messages")]);
+  expect(told()).toEqual([]);
+});
+
+test("each part ends in a thread of its state where the page is too narrow for the whole of it, whoever looks", async () => {
+  for (const manages of [true, false]) {
+    demo.manages.set(manages);
+    await show((["ok", "degraded", "unavailable", "unknown"] as const).map((state, i) => part(`part-${i}`, { state })));
+    const ends = [...box.querySelectorAll<SVGPathElement>("[data-part] > .stub path")];
+    expect(ends.map((e) => e.dataset.state)).toEqual(["ok", "degraded", "unavailable", "unknown"]);
+    expect(new Set(ends.slice(0, 3).map((e) => e.getAttribute("d"))).size).toBe(3);
+  }
 });
 
 test("a fault is said by what it means for people, and why only where that is known", async () => {
@@ -173,7 +194,7 @@ test("that nothing was interrupted is said only of a part that works, and by an 
   past.of = () => read([{ state: "unavailable", reason: null, from: ago(60 * 50), until: null }], ago(60 * 48));
   await show([part("sign_in")]);
   expect(said("sign_in")).toMatch(/Since [^,]+, [\d:]+Down/);
-  expect(said("sign_in")).not.toContain("days");
+  expect(box.querySelector(".gaps")!.textContent).not.toContain("days");
 });
 
 test("the days end with the answer they are drawn from", async () => {
