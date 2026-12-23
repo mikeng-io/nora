@@ -248,6 +248,7 @@ export const en = {
   "graph.search": "Find words or a name",
   "graph.listPart": "This finds what Nora believes and means to do, and other words only once they were read here. It is not all of it.",
   "graph.older": "Read further back",
+  "graph.readingOlder": "Reading further back…",
   "graph.nothingFound": "Nothing here has those words.",
   "graph.nothing": "There is nothing here from the last year. What is said in your rooms, and what Nora makes of it, shows here.",
   "graph.nothingLately": "There is nothing from the last months. Reading further back.",
