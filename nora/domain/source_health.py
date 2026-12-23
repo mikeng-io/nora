@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
+#: The scope of a reading taken for the status read alone. An empty scope tells memory that a
+#: source was watched, so what is written there decides what it takes for covered.
+STATUS_SCOPE = "status"
+
 PartState = Literal["ok", "degraded", "unavailable", "unknown"]
 FaultReason = Literal["signed_out", "reconnecting", "not_answering", "behind", "refused"]
 

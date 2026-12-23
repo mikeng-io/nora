@@ -29,6 +29,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed import Outcome, OutcomeStatus
 from nora.domain.source_health import (
+    STATUS_SCOPE,
     FaultReason,
     HealthTrack,
     PartNow,
@@ -104,12 +105,12 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     if activity:
         silence = _silence(ACTIVITY_POLL_SECONDS)
         parts.append(RecordedPart(
-            "activity", tuple(HealthTrack(f"activity.{name}") for name in activity),
+            "activity", tuple(HealthTrack(f"activity.{name}", STATUS_SCOPE) for name in activity),
             silence, silence))
     if cfg.social.poll.enabled:
         silence = _silence(cfg.social.poll.tick_seconds)
         parts.append(RecordedPart(
-            "social", (HealthTrack("social.instagram"),), silence, silence))
+            "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence))
     return tuple(sorted(parts, key=lambda part: part.id))
 
 

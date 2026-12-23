@@ -1132,6 +1132,11 @@ class SocialSource(Protocol):
         False when it is not, or when that cannot be told."""
         ...
 
+    async def connected(self) -> bool:
+        """`healthy`, and the network's own connection is up now. A session that was signed in
+        stays so while its network is gone."""
+        ...
+
 
 @runtime_checkable
 class LinkPreviewSource(Protocol):

@@ -71,7 +71,7 @@ class DiscordPresence:
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
         """Live per-member presence for `member_ids`, keyed by Discord user
-        id. None when there is no live client or the scan failed; a member
+        id. None when the gateway is not connected or the scan failed; a member
         the client cannot see is simply absent."""
         if not member_ids:
             return {}
@@ -84,7 +84,7 @@ class DiscordPresence:
     def _scan(
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
-        client = self._adapter.current_client()
+        client = self._adapter.live_client()
         members = find_members(client, member_ids, accepts=lambda _: True)
         if members is None:
             return None

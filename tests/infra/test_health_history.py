@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
-from nora.domain.source_health import HealthTrack, PartNow, RecordedPart, Stretch
+from nora.domain.source_health import STATUS_SCOPE, HealthTrack, PartNow, RecordedPart, Stretch
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import HISTORY_MS, LOOK_BACK_MS, SqlHealthHistory
 from nora.infra.sql.item_retention import prune_sources
@@ -30,9 +30,11 @@ POSITIONS = RecordedPart(
     "positions", (HealthTrack("presence", "c1"), HealthTrack("presence", "c2")),
     20 * MINUTE, 80 * MINUTE)
 ACTIVITY = RecordedPart(
-    "activity", (HealthTrack("activity.steam"), HealthTrack("activity.discord")),
+    "activity",
+    tuple(HealthTrack(f"activity.{name}", STATUS_SCOPE) for name in ("steam", "discord")),
     5 * MINUTE, 5 * MINUTE)
-SOCIAL = RecordedPart("social", (HealthTrack("social.instagram"),), 40 * MINUTE, 40 * MINUTE)
+SOCIAL = RecordedPart(
+    "social", (HealthTrack("social.instagram", STATUS_SCOPE),), 40 * MINUTE, 40 * MINUTE)
 
 Row = tuple[str, str, str, int]
 
@@ -220,7 +222,9 @@ async def test_a_circle_that_waits_out_a_refusal_is_still_down(record: Record) -
     assert (await record.now(POSITIONS)).state == "unavailable"
 
 
-def _rounds(source: str, outcome: str, begin: int, end: int, scope: str = "") -> list[Row]:
+def _rounds(
+    source: str, outcome: str, begin: int, end: int, scope: str = STATUS_SCOPE,
+) -> list[Row]:
     return [(source, scope, outcome, ago) for ago in range(begin, end - 1, -1)]
 
 
@@ -250,18 +254,16 @@ async def test_one_activity_source_failing_is_degraded_and_both_unavailable(
     assert (now.state, now.since_ms) == ("unavailable", NOW - 30 * MINUTE)
 
 
-async def test_an_operators_clearing_is_no_reading_and_a_kind_of_read_no_login(
+async def test_what_memory_reads_of_the_social_login_says_nothing_of_the_part(
     record: Record,
 ) -> None:
     s = "social.instagram"
     await record.write([
-        (s, "", "up", 200), (s, "", "halted", 190), (s, "", "cleared", 185), (s, "", "up", 180),
-        (s, "story", "stale_query", 170), (s, "", "backed_off", 160), (s, "", "up", 140),
-        (s, "", "stale_query", 120), (s, "", "up", 110), (s, "", "up", 80), (s, "", "up", 50),
-        (s, "", "up", 20),
-    ])
-    assert await record.told(SOCIAL) == [
-        ("degraded", 120, 110), ("degraded", 160, 140), ("unavailable", 190, 180)]
+        (s, "", "halted", 90), (s, "", "cleared", 85), (s, "story", "stale_query", 70)])
+    await record.write(_rounds(s, "up", 60, 0))
+    now = await record.now(SOCIAL)
+    assert (now.state, now.recorded_since_ms) == ("ok", NOW - 60 * MINUTE)
+    assert await record.told(SOCIAL) == []
 
 
 async def test_a_part_without_a_record_is_unknown_since_nobody_knows_when(record: Record) -> None:

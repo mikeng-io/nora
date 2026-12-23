@@ -23,7 +23,8 @@ _HALT = Failed(FailureKind.HALT, "needs_human")
 class FakeSocialSource:
     """Scripted per account (`probes`, `stories`, `pages`), per cursor
     (`after`) and per item (`items`, keyed by item id). `checkpointed` is the
-    session needing a human: every read halts and `healthy` is False."""
+    session needing a human: every read halts and `healthy` is False;
+    `disconnected` is its network gone while the session stays signed in."""
 
     def __init__(
         self, *, network: str = "instagram", probe_cost: int = 2,
@@ -38,6 +39,7 @@ class FakeSocialSource:
         self.after: dict[str, Page | Failed] = {}
         self.items: dict[str, SocialItem | Failed] = {}
         self.checkpointed = False
+        self.disconnected = False
         self.calls: list[tuple[str, str]] = []
         self.cursors: list[str | None] = []
 
@@ -69,6 +71,9 @@ class FakeSocialSource:
     async def healthy(self) -> bool:
         self.calls.append(("health", ""))
         return not self.checkpointed
+
+    async def connected(self) -> bool:
+        return await self.healthy() and not self.disconnected
 
 
 __all__ = ["FakeSocialSource"]

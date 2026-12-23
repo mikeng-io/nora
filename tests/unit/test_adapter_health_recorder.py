@@ -7,6 +7,7 @@ import pytest
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
+from nora.domain.source_coverage import CoverageReference, judge
 from nora.domain.source_health import OUTCOME_STATES
 from nora.obs.metrics import Metrics
 from nora.testing.stimuli import InMemorySourceHealthLog
@@ -118,3 +119,36 @@ async def test_a_hung_write_times_out_and_is_retried():
     log.hang = False
     await rec.sample(AdapterHealth(platform="signal", connected=True))
     assert log.outcomes("signal") == ["up"]
+
+
+async def test_a_steady_fault_recorded_again_changes_no_verdict_of_memory():
+    """The recorder wrote only a steady `up` again before; coverage says the same with the rest."""
+    log, clock = InMemorySourceHealthLog(), FakeClock(1_790_000_000.0)
+    rec = AdapterHealthRecorder(log=log, metrics=Metrics(), clock=clock)
+    start = int(clock() * 1000)
+    states = {
+        "up": AdapterHealth("signal", connected=True),
+        "stale": AdapterHealth("signal", connected=True, last_event_age_seconds=30_000),
+        "degraded": AdapterHealth("signal", connected=True, degraded=True),
+        "down": AdapterHealth("signal", connected=False),
+    }
+    for state in ("up", "stale", "up", "down", "degraded", "up", "unknown", "down", "up"):
+        for _ in range(4):
+            if state == "unknown":
+                await rec.unknown("signal")
+            else:
+                await rec.sample(states[state])
+            clock.advance(60)
+    before = [r for r in log.rows if r.event == "transition" or r.outcome == "up"]
+    assert len(before) < len(log.rows)
+    said = set()
+    for rule in ("deadline", "silence"):
+        for begin in range(-1, 37):
+            for end in range(begin, 38):
+                asked = CoverageReference(
+                    rule, (("signal", ""),), start + begin * 60_000 + 1, start + end * 60_000 + 2,
+                    start + end * 60_000 + 2, 2**62, 900_000)
+                verdict = judge(asked, log.rows).state
+                assert verdict == judge(asked, before).state, (rule, begin, end)
+                said.add(verdict)
+    assert said == {"covered", "outage", "unknown"}

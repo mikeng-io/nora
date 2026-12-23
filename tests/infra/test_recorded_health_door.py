@@ -19,6 +19,7 @@ from nora.app.api import build_public_door, public_routes
 from nora.app.status_api import RecordedHealth
 from nora.domain.access_contract import Action
 from nora.domain.api import Caller, CallerKind, ContractName, ServiceRegistration
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import SOURCE_HEALTH
@@ -73,7 +74,7 @@ async def _recorded(door: Door) -> None:
     await door.write("signal", "", "up", *range(30, 12, -1))
     await door.write("signal", "", "down", *range(12, -1, -1))
     await door.write("presence", CIRCLE, "banned", 10, 5)
-    await door.write("activity.steam", "", "ok", *range(30, 0, -1))
+    await door.write("activity.steam", STATUS_SCOPE, "ok", *range(30, 0, -1))
     for account in (ACCOUNT, "another"):
         await door.write("activity.steam", account, "ok", *range(30, 0, -1))
 

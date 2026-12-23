@@ -10,8 +10,18 @@ from __future__ import annotations
 import pytest
 from aiohttp import web
 
+from nora.domain.activity import SourceAnswer, round_outcome
 from nora.domain.models import ConversationTarget
+from nora.platform.bridge.client import BridgeEndpoint
+from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_app import DiscordBridge
+from nora.platform.discord.bridge_control import (
+    BridgeControlClient,
+    BridgeDiscordPresence,
+    BridgeVoicePresence,
+)
+from nora.platform.discord.discord_presence import DiscordActivity, DiscordPresence
+from nora.platform.discord.voice_presence import DiscordVoicePresence
 from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
 
 TOKEN = "unit-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
@@ -53,7 +63,8 @@ async def world(aiohttp_server, aiohttp_client):
         resp = await http.post("/v1/reads", json={"op": op, "params": params}, headers=AUTH)
         return await resp.json()
 
-    return {"bridge": bridge, "client": client, "guild": guild, "rest": rest, "read": read}
+    return {"bridge": bridge, "client": client, "guild": guild, "rest": rest, "read": read,
+            "url": str(http.make_url("")).rstrip("/")}
 
 
 async def test_a_loaded_guild_answers_its_members_with_no_rest_read(world):
@@ -98,3 +109,32 @@ async def test_a_held_list_that_may_be_wrong_answers_cache_unavailable(world, br
         assert body["value"] is None
         assert body["reason"] == "cache_unavailable"
     assert world["rest"]["member_reads"] == []
+
+
+@pytest.mark.parametrize("mode", ["direct", "bridge"])
+async def test_what_people_do_is_answered_only_while_the_gateway_is_connected(world, mode):
+    """The client keeps its members while it reconnects, and they say what was so before."""
+    if mode == "direct":
+        adapter = DiscordAdapter("tok")
+        adapter._current_client = world["client"]
+        adapter._listener = world["bridge"]._listener
+        source = DiscordActivity(
+            DiscordPresence(adapter=adapter), DiscordVoicePresence(adapter=adapter))
+    else:
+        control = BridgeControlClient(BridgeEndpoint(base_url=world["url"], token=TOKEN))
+        source = DiscordActivity(
+            BridgeDiscordPresence(control=control), BridgeVoicePresence(control=control))
+
+    async def told() -> tuple[str | None, set[str]]:
+        items = [item async for item in source.observations(frozenset({MEMBER}))]
+        return (round_outcome([i for i in items if isinstance(i, SourceAnswer)]),
+                {i.visibility for i in items if not isinstance(i, SourceAnswer)})
+
+    handlers = world["client"]._handlers
+    assert await told() == ("ok", {"observed"})
+    await handlers["on_disconnect"]()
+    assert await told() == ("unavailable", {"unavailable"})
+    await handlers["on_resumed"]()
+    assert await told() == ("ok", {"observed"})
+    world["bridge"]._listener.connected = False  # never ready, as before the first one
+    assert await told() == ("unavailable", {"unavailable"})

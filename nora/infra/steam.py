@@ -5,6 +5,7 @@ mean unavailable because neither establishes a player's state.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from itertools import batched
@@ -20,6 +21,7 @@ log = logging.getLogger("nora.steam")
 STEAM_SUMMARIES_URL = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/"
 
 _MAX_IDS_PER_REQUEST = 100
+_STEAM_ID = re.compile(r"[0-9]{17}")
 #: Steam turning Nora away: her key, or too many of her requests.
 _REFUSED = frozenset({401, 403, 429})
 
@@ -47,7 +49,13 @@ class SteamPresenceClient:
             0: "offline", 1: "online", 2: "busy", 3: "away", 4: "snooze",
             5: "looking_to_trade", 6: "looking_to_play",
         }
-        for batch in batched(sorted(accounts), _MAX_IDS_PER_REQUEST):
+        askable = {account for account in accounts if _STEAM_ID.fullmatch(account)}
+        for account in sorted(accounts - askable):
+            # Never sent: one malformed id may cost the answer for everybody in its batch.
+            yield ActivityObservation(self.source, account, datetime.now(UTC), "unavailable")
+        if accounts and not askable:  # nobody to ask, so nothing it should do is failing
+            yield SourceAnswer("ok")
+        for batch in batched(sorted(askable), _MAX_IDS_PER_REQUEST):
             found = await self._ask(steam_ids=frozenset(batch))
             values = {} if isinstance(found, SourceAnswer) else found
             yield found if isinstance(found, SourceAnswer) else SourceAnswer("ok")

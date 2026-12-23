@@ -158,13 +158,13 @@ class SocialPoller:
     async def tick(self) -> None:
         """Do the reads that are due, then record how the login stands."""
         self._login.begin_tick()
-        await self._read_due()
-        await self._login.end_tick(
-            locked=self._locked_at_ms is not None, halted=self._halted is not False,
-            paused=self._stopped())
+        if await self._read_due():
+            await self._login.end_tick(
+                locked=self._locked_at_ms is not None, halted=self._halted is not False,
+                paused=self._stopped())
 
-    async def _read_due(self) -> None:
-        """Probe the members due, oldest first, until the budget, a halt or a back-off."""
+    async def _read_due(self) -> bool:
+        """Do the reads that are due; False when Nora could not tell whom to ask."""
         self._calls_this_tick = 0
         self._listed = set()
         now = self._clock()
@@ -172,11 +172,16 @@ class SocialPoller:
             await self._restore(now)
             self._seeded = True
         if not await self._login_ready(now):
-            return
+            return True
         roster = await self._roster()
         if roster is None:
             self._skip("roster_unavailable")
-            return
+            return False
+        await self._read_members(roster, now)
+        return True
+
+    async def _read_members(self, roster: Sequence[Member], now: datetime) -> None:
+        """Probe the members due, oldest first, until the budget, a halt or a back-off."""
         # Least recently probed first, answered or not, so a member whose
         # probes keep failing never sorts ahead of the rest for good.
         due = sorted(
@@ -301,11 +306,12 @@ class SocialPoller:
             self._spent.append((at, self._source.probe_cost if stage == "probe" else 1))
         halted = False
         for row in rows:
-            if row.scope:
-                self._login.restore(row.scope, row.outcome)
-                continue
             at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
+            if row.scope:
+                self._login.restore(row.scope, row.outcome, at)
+                continue
             if row.outcome == "cleared":
+                self._login.stale.clear()
                 halted, self._halts, self._locked_at_ms = False, [], None
                 self._back_off = self._back_off_until = None
             elif row.outcome == "halted":
@@ -331,21 +337,19 @@ class SocialPoller:
         if self._halted is not False:
             if not await self._source.healthy():
                 if self._halted is None:
-                    await self._login.transition("halted", "session")
+                    await self._login.transition("", "halted", "session")
                 self._halted = True
                 self._skip("halted")
                 return False
             was_halted = self._halted is True
             self._halted = False
-            # A restart ends neither a pause nor a stale query, so it says `up` of neither.
-            if was_halted or not (self._stopped() or self._login.stale):
-                await self._login.transition("up", "session" if was_halted else "start")
+            await self._login.transition("", "up", "session" if was_halted else "start")
             if was_halted:
                 # A cleared checkpoint resumes on the ladder's top step.
                 self._back_off = self._back_off_max
                 self._back_off_until = now + self._back_off_max
                 await self._login.transition(
-                    "backed_off", f"after_halt {int(self._back_off_max.total_seconds())}s",
+                    "", "backed_off", f"after_halt {int(self._back_off_max.total_seconds())}s",
                 )
         if self._back_off_until is not None and now < self._back_off_until:
             self._skip("backed_off")
@@ -361,6 +365,7 @@ class SocialPoller:
             return False
         log.info("social poller: the login's lock was cleared by an operator")
         self._locked_at_ms, self._halts, self._halted = None, [], None
+        self._login.stale.clear()
         return True
 
     def _due(self, person: str, now: datetime) -> bool:
@@ -859,8 +864,10 @@ class SocialPoller:
         if failure.kind is FailureKind.STALE_QUERY and stage != "probe":
             await self._record(member, stage, "halted", ms, latest_reel_media=latest_reel_media)
             kind = "story" if stage == "story" else "items"
-            await self._login.went_stale(kind, failure.detail)
+            if kind not in self._stale:
+                await self._login.transition(kind, "stale_query", failure.detail)
             self._stale[kind] = self._clock()
+            self._login.stale[kind] = self._stale[kind]
             return None
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
         return None
@@ -869,11 +876,11 @@ class SocialPoller:
         now = self._clock()
         self._halted = True
         self._halts = [t for t in self._halts if now - t < _HALT_WINDOW] + [now]
-        await self._login.transition("halted", detail)
+        await self._login.transition("", "halted", detail)
         if len(self._halts) >= _HALTS_TO_LOCK and self._locked_at_ms is None:
             self._locked_at_ms = int(now.timestamp() * 1000)
             hours = int(_HALT_WINDOW.total_seconds() // 3600)
-            await self._login.transition("locked", f"{len(self._halts)} halts in {hours}h")
+            await self._login.transition("", "locked", f"{len(self._halts)} halts in {hours}h")
 
     async def _start_back_off(self, detail: str) -> SkipReason:
         step = (
@@ -882,17 +889,18 @@ class SocialPoller:
         )
         self._back_off = step
         self._back_off_until = self._clock() + step
-        await self._login.transition("backed_off", f"{detail} {int(step.total_seconds())}s")
+        await self._login.transition("", "backed_off", f"{detail} {int(step.total_seconds())}s")
         return "backed_off"
 
     async def _clean_probe(self) -> None:
         if self._back_off is not None:
             self._back_off = self._back_off_until = None
-            await self._login.transition("up", "clean_probe")
+            await self._login.transition("", "up", "clean_probe")
 
     async def _recovered(self, kind: str) -> None:
-        self._stale.pop(kind, None)
-        await self._login.recovered(kind)
+        restored = self._login.stale.pop(kind, None)
+        if self._stale.pop(kind, None) or restored:  # else a next restart would bring it back
+            await self._login.transition(kind, "up")
 
     # -- the Record ------------------------------------------------------------
 

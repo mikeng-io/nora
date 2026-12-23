@@ -58,7 +58,13 @@ class DigitalActivity:
         accounts: set[str] = set()
         linked: set[str] = set()
         for ref in await self._access.person_refs():
-            if await self._store.registration.scope.person_units(ref.person_id):
+            units = await self._store.registration.scope.known_person_units(ref.person_id)
+            if units is None:
+                # Not knowing who belongs here is neither «nobody to ask» nor «everybody left».
+                log.warning("Digital activity not read for %s: membership unavailable",
+                            source.source)
+                return
+            if units:
                 ids = await self._access.platform_ids(source.source, ref.person_id)
                 accounts.update(ids)
                 linked.update(digest(source.source, account, ref.person_id) for account in ids)

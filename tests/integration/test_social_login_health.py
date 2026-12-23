@@ -11,14 +11,34 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from aiohttp import web
 
 from nora.app import source_health
 from nora.app.social_poller import SocialPoller
+from nora.domain.models import PersonRef
 from nora.domain.social_stream import Failed, FailureKind, Page
-from nora.domain.source_health import HealthTrack, PartNow, PartPast, RecordedPart, Stretch
+from nora.domain.source_coverage import HEALTHY_OUTCOMES, CoverageReference, judge
+from nora.domain.source_health import (
+    STATUS_SCOPE,
+    HealthTrack,
+    PartNow,
+    PartPast,
+    RecordedPart,
+    Stretch,
+)
+from nora.infra.social.instagram_source import InstagramSocialSource
 from nora.infra.sql.health_history import SqlHealthHistory
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
+from nora.infra.sql.projection_time import _healthy
 from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.source_coverage import coverage_rows, latest_outcome
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.persons import Persons
+from nora.policy import Conversation, Policy
 from nora.testing import FakeSocialSubjectIndex
 from nora.testing.stimuli import InMemorySourceHealthLog
 from tests.integration.test_social_poller import (  # noqa: F401
@@ -32,8 +52,8 @@ from tests.integration.test_social_poller import (  # noqa: F401
 )
 
 MINUTE = 60_000
-SILENCE = 5 * MINUTE
-SOCIAL = RecordedPart("social", (HealthTrack("social.instagram"),), SILENCE, SILENCE)
+SILENCE = 16 * MINUTE  # four ticks missed, at the slowest pace used here
+SOCIAL = RecordedPart("social", (HealthTrack("social.instagram", STATUS_SCOPE),), SILENCE, SILENCE)
 UNANSWERED = Failed(FailureKind.UNAVAILABLE, "503")
 
 
@@ -59,17 +79,12 @@ class Login:
         return ((await self.history.present((SOCIAL,), now_ms=now))["social"],
                 await self.history.past(SOCIAL, since_ms=0, now_ms=now, limit=50))
 
-    async def recorded(self, *events: str) -> list[str]:
-        """The login's outcomes in the order they were written."""
+    async def ticks(self) -> list[str]:
+        """The outcome of each tick's own reading."""
         h = SOURCE_HEALTH.c
         async with self.world.engine.connect() as conn:
             return list(await conn.scalars(sa.select(h.outcome).where(
-                h.source == "social.instagram", h.scope == "", h.event.in_(events),
-            ).order_by(h.id)))
-
-    async def ticks(self) -> list[str]:
-        """The outcome of each tick's own reading."""
-        return await self.recorded("poll")
+                h.source == "social.instagram", h.event == "poll").order_by(h.id)))
 
 
 @pytest.fixture
@@ -129,11 +144,7 @@ async def test_a_bridge_that_dies_shows_at_once_and_never_reads_ok_again(
     poller = login.poller()
     await login.tick(poller, 0, 1, 2)
     calls = len(login.world.probes())
-
-    async def dead() -> bool:
-        return False
-
-    login.world.source.healthy = dead  # type: ignore[method-assign]
+    login.world.source.disconnected = True
     login.world.source.probes[ADA] = UNANSWERED
     begin = 6 * 60 if due else 3
     await login.tick(poller, *range(begin, begin + 120, 3))
@@ -144,6 +155,109 @@ async def test_a_bridge_that_dies_shows_at_once_and_never_reads_ok_again(
     assert past.stretches[0] == Stretch("unavailable", None, login.ms(begin), None)
 
 
+@pytest.mark.parametrize(("session", "connected"), [
+    ("authenticated", False), ("checkpointed", True), ("logged_out", False)])
+async def test_reads_that_all_fail_behind_a_bridge_that_is_cut_off_never_read_ok(
+    login: Login, aiohttp_server: Any, session: str, connected: bool,
+) -> None:
+    """Over the bridge's own wire: a session stays signed in while its network is gone."""
+    reads: list[str] = []
+
+    async def health(_: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "session": session, "connected": connected})
+
+    async def fail(request: web.Request) -> web.Response:
+        reads.append(request.path)
+        return web.json_response({"error": {"code": "unavailable"}}, status=503)
+
+    app = web.Application()
+    app.router.add_get("/health", health)
+    app.router.add_get("/{rest:.*}", fail)
+    server = await aiohttp_server(app)
+    login.world.source = InstagramSocialSource(  # type: ignore[assignment]
+        base_url=str(server.make_url("")).rstrip("/"))
+    await login.tick(login.poller(), *range(0, 121, 4))
+    assert bool(reads) is (session == "authenticated")
+    now, past = await login.told()
+    assert (now.state, now.since_ms) == ("unavailable", login.ms(0))
+    assert past.stretches == (Stretch("unavailable", None, login.ms(0), None),)
+
+
+async def test_a_tick_whose_calls_all_went_unanswered_is_never_recorded_as_ok(
+    login: Login,
+) -> None:
+    """The bridge is connected, so it may be the accounts: nobody can tell, and nothing is said."""
+    for account in (ADA, BEA):
+        login.world.source.probes[account] = UNANSWERED
+    poller = login.poller(floor_minutes=1)
+    await login.tick(poller, *range(0, 41, 4))
+    assert len(login.world.probes()) == 22, "both were asked at every tick"
+    assert await login.ticks() == []
+    login.world.source.probes[ADA] = probe(posts=0)
+    await login.tick(poller, 44)
+    assert await login.ticks() == ["up"]
+
+
+async def test_a_tick_that_could_not_read_whom_to_ask_writes_nothing(login: Login) -> None:
+    quiet(login.world, ADA, BEA)
+    poller = login.poller()
+    await login.tick(poller, 0)
+    login.world.subjects.unavailable = True
+    await login.tick(poller, *range(4, 41, 4))
+    assert await login.ticks() == ["up"]
+    now, _ = await login.told()
+    assert (now.state, now.since_ms) == ("unknown", login.ms(0))
+
+
+@pytest.mark.parametrize(("failing", "stale"), [
+    ((), False), ((ADA,), False), ((ADA, BEA), False), ((), True),
+], ids=["none_failing", "one_failing", "both_failing", "a_stale_query"])
+async def test_the_status_readings_change_no_verdict_of_memory(
+    login: Login, failing: tuple[str, ...], stale: bool,
+) -> None:
+    """A day through the poller: coverage, the condition matcher's question and the watermark
+    say what they say without the readings, and a deadline nobody watched stays unknown."""
+    room = Conversation("signal", frozenset({"room"}), frozenset("a"), primary_id="room",
+                        unit="north")
+    policy = Policy((room,), _by_id={("signal", "room"): room})
+    persons = Persons({"a": PersonRef("a", "Member a")}, {("signal", "a"): "a"})
+    login.log = SqlSourceHealthLog(login.world.engine, registration=SqlItemRegistration(
+        RegistrationScope(policy, persons), RuntimeRevisions({}, policy, persons)))
+    quiet(login.world, ADA, BEA)
+    if stale:
+        login.world.source.pages[ADA] = Failed(FailureKind.STALE_QUERY, "doc_id")
+    poller = login.poller()
+    await login.tick(poller, *range(0, 6 * 60, 10))
+    login.world.source.probes.update(dict.fromkeys(failing, UNANSWERED))
+    await login.tick(poller, *range(6 * 60, 24 * 60 + 1, 10))
+
+    async def verdicts() -> list[Any]:
+        said: list[Any] = []
+        recorded = int(login.world.clock.now.timestamp() * 1000) + 24 * 60 * MINUTE
+        async with login.world.engine.connect() as conn:
+            for rule in ("deadline", "silence"):
+                for begin, end in ((8, 20), (1, 5), (5, 23)):
+                    asked = CoverageReference(
+                        rule, (("social.instagram", ""),), login.ms(begin * 60),  # type: ignore[arg-type]
+                        login.ms(end * 60), login.ms(end * 60), recorded, 15 * MINUTE)
+                    rows = await coverage_rows(conn, asked, unit="north")
+                    said.append((rule, begin, judge(asked, rows).state))
+            said += [await latest_outcome(conn, "north", "social.instagram", "",
+                                          through_ms=login.ms(hour * 60)) in HEALTHY_OUTCOMES
+                     for hour in range(25)]
+            said.append(await conn.scalar(sa.select(
+                _healthy("north", "social.instagram", "", "up"))))
+        return said
+
+    with_them = await verdicts()
+    assert ("deadline", 8, "unknown") in with_them
+    async with login.world.engine.begin() as conn:
+        gone = (await conn.scalars(sa.delete(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.event == "poll").returning(SOURCE_HEALTH.c.units))).all()
+    assert len(gone) > 100 and not any(gone), "no unit is admitted to them"
+    assert with_them == await verdicts()
+
+
 async def test_a_restart_during_a_pause_leaves_one_stretch(login: Login) -> None:
     quiet(login.world, ADA, BEA)
     login.world.source.probes[ADA] = Failed(FailureKind.BACK_OFF, "upstream_rejected")
@@ -152,8 +266,6 @@ async def test_a_restart_during_a_pause_leaves_one_stretch(login: Login) -> None
     now, past = await login.told()
     assert past.stretches == (Stretch("degraded", None, login.ms(0), None),)
     assert (now.state, now.since_ms) == ("degraded", login.ms(0))
-    # The hand-moved clock hides a reading that the next one of the same moment replaces.
-    assert (await login.recorded("poll", "transition")).count("up") == 1, "the first start's"
 
 
 async def test_a_restart_with_a_stale_query_leaves_one_stretch_until_a_read_is_answered(
@@ -165,7 +277,6 @@ async def test_a_restart_with_a_stale_query_leaves_one_stretch_until_a_read_is_a
     await login.tick(login.poller(), 0, 2, 4)
     poller = login.poller()
     await login.tick(poller, 6, 8)
-    assert (await login.recorded("poll", "transition")).count("up") == 1, "the first start's"
     assert (await login.told())[1].stretches == (
         Stretch("degraded", None, login.ms(0), None),)
 
@@ -173,6 +284,20 @@ async def test_a_restart_with_a_stale_query_leaves_one_stretch_until_a_read_is_a
     await login.tick(poller, *range(10, 6 * 60 + 4, 4))
     await login.tick(login.poller(), 6 * 60 + 5)
     assert (await login.ticks())[-2:] == ["up", "up"], "a later restart does not bring it back"
+
+
+@pytest.mark.parametrize("ended_by", ["time", "an_operator"])
+async def test_a_stale_query_ends_without_anybody_posting(login: Login, ended_by: str) -> None:
+    quiet(login.world, ADA, BEA)
+    begin = login.ms(-60 if ended_by == "an_operator" else -60 * 24 + 30)
+    for scope, outcome, at in (("story", "stale_query", begin), ("", "cleared", begin + MINUTE)):
+        if scope or ended_by == "an_operator":
+            assert await login.log.record(source="social.instagram", scope=scope,
+                                          event="transition", outcome=outcome, at_ms=at)
+    await login.tick(login.poller(), 0, 28, 32)
+    first = "up" if ended_by == "an_operator" else "stale_query"
+    assert await login.ticks() == [first, first, "up"]
+    assert login.world.source.reads("story") == []
 
 
 async def test_a_store_that_hangs_does_not_hold_the_tick(

@@ -20,7 +20,9 @@ from nora.app import source_health
 from nora.app.activity import DigitalActivity
 from nora.domain.activity import ActivitySource
 from nora.domain.models import PersonRef
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.activity import SqlActivityStore
+from nora.infra.sql.activity_schema import HEAD
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -29,7 +31,13 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
-from tests.contract.test_steam_presence_contract import _PLAYERS, _SteamAdapter
+from tests.contract.test_steam_presence_contract import (
+    _PLAYERS,
+    ABSENT,
+    PRIVATE,
+    PUBLIC,
+    _SteamAdapter,
+)
 from tests.infra.test_health_history import MINUTE
 from tests.infra.test_recorded_health_door import HEALTH, Door, door  # noqa: F401
 
@@ -41,9 +49,11 @@ class Installation:
     """Who belongs to a unit, and the Steam accounts they linked."""
 
     members: str = "ab"
-    linked: dict[str, str] = field(default_factory=lambda: {"111": "a"})
+    linked: dict[str, str] = field(default_factory=lambda: {PUBLIC: "a"})
 
-    async def round(self, engine: Any, source: ActivitySource, at_ms: int) -> None:
+    async def round(
+        self, engine: Any, source: ActivitySource, at_ms: int, *, managed: Any = None,
+    ) -> None:
         room = Conversation("signal", frozenset({"room"}), frozenset(self.members),
                             primary_id="room", unit="north")
         policy = Policy((room,), _by_id={("signal", "room"): room})
@@ -53,7 +63,8 @@ class Installation:
              **{("steam", account): person for account, person in self.linked.items()}})
         access = IdentityAccess.for_files(persons, policy)
         registration = SqlItemRegistration(
-            RegistrationScope(policy, persons), RuntimeRevisions({}, policy, persons),
+            RegistrationScope(policy, persons, access=managed),
+            RuntimeRevisions({}, policy, persons),
             clock=lambda: datetime.fromtimestamp(at_ms / 1000, UTC))
         graph = memory.wire.graph_query_engine(
             engine, access, LineagePolicy.from_policy(policy, access=access))
@@ -85,14 +96,14 @@ async def _answers(
 
 
 @pytest.mark.parametrize(("before", "after"), [
-    (Installation(), Installation(linked={"111": "a", "222": "b"})),
-    (Installation(linked={"111": "a", "222": "b"}), Installation()),
+    (Installation(), Installation(linked={PUBLIC: "a", PRIVATE: "b"})),
+    (Installation(linked={PUBLIC: "a", PRIVATE: "b"}), Installation()),
     (Installation(), Installation(linked={})),
     (Installation(linked={}), Installation()),
     (Installation(), Installation(members="b")),
     (Installation(members="b"), Installation()),
-    (Installation(linked={"999": "a"}), Installation(linked={"999": "a"})),
-    (Installation(), Installation(linked={"111": "a", "999": "b"})),
+    (Installation(linked={ABSENT: "a"}), Installation(linked={ABSENT: "a"})),
+    (Installation(), Installation(linked={PUBLIC: "a", ABSENT: "b"})),
 ], ids=["linked", "unlinked", "last_one_unlinked", "first_one_linked", "left", "returned",
         "alone_and_never_answered", "another_never_answered"])
 async def test_nothing_one_person_does_changes_a_byte_while_the_source_answers(
@@ -112,12 +123,12 @@ async def test_an_account_turning_private_changes_no_byte(
     nothing_happened = await _answers(door, steam, base, alone, alone)
 
     def turns_private() -> None:
-        monkeypatch.setitem(_PLAYERS, "111", {**_PLAYERS["111"], "communityvisibilitystate": 1})
+        monkeypatch.setitem(_PLAYERS, PUBLIC, {**_PLAYERS[PUBLIC], "communityvisibilitystate": 1})
 
     assert await _answers(door, steam, base, alone, alone, turns_private) == nothing_happened
     async with door.engine.connect() as conn:
         theirs = (await conn.scalars(sa.select(SOURCE_HEALTH.c.outcome).where(
-            SOURCE_HEALTH.c.scope != "").order_by(SOURCE_HEALTH.c.id))).all()
+            SOURCE_HEALTH.c.scope != STATUS_SCOPE).order_by(SOURCE_HEALTH.c.id))).all()
     assert theirs == ["ok"] * 5 + ["private_hidden"] * 5, "the account's own rows do say it"
 
 
@@ -137,7 +148,7 @@ async def _source_rows(engine: Any) -> list[tuple[str, list[str] | None]]:
     h = SOURCE_HEALTH.c
     async with engine.connect() as conn:
         rows = await conn.execute(
-            sa.select(h.outcome, h.units).where(h.scope == "").order_by(h.id))
+            sa.select(h.outcome, h.units).where(h.scope == STATUS_SCOPE).order_by(h.id))
         return [(row.outcome, row.units) for row in rows]
 
 
@@ -145,9 +156,33 @@ async def test_a_round_writes_one_reading_of_its_source_that_no_unit_reads(
     door: Door, steam: _SteamAdapter,  # noqa: F811
 ) -> None:
     """Coverage, rollups and watermarks ask for readings a unit is admitted to."""
-    both = Installation(linked={"111": "a", "222": "b"})
+    both = Installation(linked={PUBLIC: "a", PRIVATE: "b"})
     await both.round(door.engine, steam.provider, int(time.time() * 1000))
     assert await _source_rows(door.engine) == [("ok", [])]
+
+
+async def test_a_round_that_could_not_read_who_belongs_here_asks_and_ends_nothing(
+    door: Door, steam: _SteamAdapter,  # noqa: F811
+) -> None:
+    class Unavailable:
+        is_file_backend = False
+
+        async def member_units(self, _: str) -> tuple[str, ...]:
+            raise RuntimeError("generated")
+
+    now = int(time.time() * 1000)
+    await Installation().round(door.engine, steam.provider, now - MINUTE)
+
+    async def kept() -> Any:
+        async with door.engine.connect() as conn:
+            return (await conn.execute(sa.select(HEAD))).all()
+
+    before, asked = await kept(), len(steam.requests)
+    assert len(before) == asked == 1
+    await Installation().round(door.engine, steam.provider, now, managed=Unavailable())
+    assert len(steam.requests) == asked
+    assert await _source_rows(door.engine) == [("ok", [])], "the round before is the last word"
+    assert await kept() == before, "nobody's activity was ended"
 
 
 async def test_an_account_whose_row_cannot_be_written_is_no_fault_of_the_source(
