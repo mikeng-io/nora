@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from nora.domain.access_contract import (
@@ -54,6 +55,10 @@ from nora.testing.managed_registry import (
 from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
+
+
+#: When every operation here was recorded.
+RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
 class FakeBindingStore(BindingStore):
@@ -508,7 +513,7 @@ class FakeBindingStore(BindingStore):
         self._up()
         existing = self.operations.get(record.operation_id)
         if existing is None:
-            self.operations[record.operation_id] = record
+            self.operations[record.operation_id] = replace(record, recorded_at=RECORDED_AT)
             return complete()
         if existing.kind != record.kind or existing.snapshot != record.snapshot:
             raise OperationConflictError(
@@ -524,9 +529,10 @@ class FakeBindingStore(BindingStore):
         self._up()
         if record.operation_id not in self.operations:
             return denied("absent")
-        # As the table does: who asked is written once.
-        actor = self.operations[record.operation_id].actor
-        self.operations[record.operation_id] = replace(record, actor=actor)
+        # As the table does: who asked, and when, are written once.
+        held = self.operations[record.operation_id]
+        self.operations[record.operation_id] = replace(
+            record, actor=held.actor, recorded_at=held.recorded_at)
         return complete()
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:

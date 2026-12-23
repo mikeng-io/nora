@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Literal
@@ -281,6 +282,8 @@ class OperationRecord:
     #: The person who asked, None for a service or where nobody recorded it. Never compared
     #: with a replay's: it is no part of the effect.
     actor: str | None = None
+    #: When the store first recorded it; None on a record not read from one.
+    recorded_at: datetime | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _nonblank("operation_id", self.operation_id)

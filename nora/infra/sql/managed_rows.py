@@ -56,4 +56,5 @@ def _operation_from(r: Row[Any]) -> OperationRecord:
         detail=r.detail,
         snapshot=MappingProxyType(dict(r.snapshot or {})),
         actor=r.actor,
+        recorded_at=r.created_at,
     )

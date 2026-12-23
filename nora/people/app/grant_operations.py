@@ -265,8 +265,10 @@ class GrantOperations:
                 snapshot=MappingProxyType({**asked.snapshot(), "resource": asked.resource}),
                 actor=person,
             ))
-            if written.status is not OutcomeStatus.COMPLETE:
-                refused = _UNAVAILABLE
+            record = await self._bindings.operation(key)
+            if written.status is not OutcomeStatus.COMPLETE or record is None:
+                return _ended(asked, _UNAVAILABLE)
+            return replace(_from_record(record, asked.id), revision=refused.revision)
         return _ended(asked, refused)
 
     async def _carry_out(
@@ -350,7 +352,7 @@ class GrantOperations:
             return _rejected("no_such_subject")
         now = await self._revision(asked, reach, place)
         if now != asked.revision:
-            return _rejected("stale", now)
+            return _rejected("stale_revision", now)
         if not asked.management or not isinstance(asked.subject, Identity):
             return None
         if asked.kind == GRANT and asked.effect is Effect.ALLOW and asked.subject.id != person:
@@ -441,4 +443,4 @@ def _from_record(record: OperationRecord, operation_id: UUID) -> ManagementOpera
     return ManagementOperation(
         operation_id, _KINDS[record.kind], record.snapshot["subject"] or "anyone",
         OperationOutcome(record.outcome) if closed else OperationOutcome.INCOMPLETE,
-        REASONS.get(record.detail), still)
+        REASONS.get(record.detail), still, recorded_at=record.recorded_at)

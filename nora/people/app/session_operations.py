@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal, get_args
@@ -46,7 +46,7 @@ _STEP = "kratos"
 #: Why an operation was refused; `docs/design/web/manage.md` says what the grant ones stand for.
 ManagementRejection = Literal[
     "no_such_session", "operation_conflict", "not_allowed", "no_second_factor", "own_management",
-    "no_such_subject", "invalid_statement", "stale", "subject_without_second_factor",
+    "no_such_subject", "invalid_statement", "stale_revision", "subject_without_second_factor",
     "last_administrator", "own_last_management_action",
 ]
 REASONS: Mapping[str, ManagementRejection] = MappingProxyType(
@@ -66,6 +66,8 @@ class ManagementOperation:
     still: tuple[str, ...] | None = None
     #: What stands for the subject on the resource now, as `statements` names it.
     revision: str | None = None
+    #: None where nothing was recorded for this request.
+    recorded_at: datetime | None = None
 
 
 def _now_utc() -> datetime:
@@ -91,6 +93,7 @@ def from_record(record: OperationRecord) -> ManagementOperation:
         subject=record.snapshot.get("subject"),
         outcome=OperationOutcome.UNCERTAIN if pending else OperationOutcome(record.outcome),
         reason=REASONS.get(record.detail),
+        recorded_at=record.recorded_at,
     )
 
 
@@ -99,10 +102,9 @@ def final_record(
 ) -> OperationRecord:
     """`record` closed with `outcome`: its one step done, or skipped when nothing applied."""
     done = "done" if outcome is OperationOutcome.COMPLETE else "skipped"
-    return OperationRecord(
-        record.operation_id, record.kind, OperationJournalState.COMPLETE,
-        MappingProxyType({step: done}), outcome=outcome.value, detail=detail,
-        snapshot=record.snapshot,
+    return replace(
+        record, state=OperationJournalState.COMPLETE, steps=MappingProxyType({step: done}),
+        outcome=outcome.value, detail=detail,
     )
 
 
@@ -220,7 +222,7 @@ class SessionOperations:
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         if intended is not pending or stored.state is not OperationJournalState.PENDING:
             return self._replay(stored, pending, operation_id, session_id, observed_at)
-        return await self._end_and_read_back(pending, actor, session_id, observed_at)
+        return await self._end_and_read_back(stored, actor, session_id, observed_at)
 
     async def _end_and_read_back(
         self, pending: OperationRecord, actor: str, session_id: str, observed_at: datetime,

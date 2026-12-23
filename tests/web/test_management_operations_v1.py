@@ -171,8 +171,9 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     body = await resp.json()
     assert resp.status == 200 and body["outcome"] == "complete"
     record = {"id": op_id, "kind": "end_session", "subject": "sess-a2",
-              "outcome": "complete", "reason": None, "still": None, "revision": None}
-    assert body["payload"] == record
+              "outcome": "complete", "reason": None, "still": None, "revision": None,
+              "recorded_at": body["payload"]["recorded_at"]}
+    assert body["payload"] == record and record["recorded_at"] is not None
 
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 401
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A1))).status == 200

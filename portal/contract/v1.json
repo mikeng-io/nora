@@ -1601,7 +1601,7 @@
          "own_management",
          "no_such_subject",
          "invalid_statement",
-         "stale",
+         "stale_revision",
          "subject_without_second_factor",
          "last_administrator",
          "own_last_management_action"
@@ -1614,6 +1614,19 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
      },
      "revision": {
       "anyOf": [
@@ -6021,7 +6034,7 @@
       "type": "string"
      },
      "revision": {
-      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale`.",
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
       "maxLength": 64,
       "minLength": 1,
       "title": "Revision",
@@ -6212,7 +6225,7 @@
       "type": "string"
      },
      "revision": {
-      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale`.",
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
       "maxLength": 64,
       "minLength": 1,
       "title": "Revision",

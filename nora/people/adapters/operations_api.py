@@ -100,6 +100,8 @@ class ManagementOperationItem(BaseModel):
     subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
+    #: Null where nothing was recorded for it, as for an id that another operation already has.
+    recorded_at: datetime | None = None
     #: Only after an allow was taken back: the asked actions something allows even so, not what
     #: or where; null when that could not be told.
     still: list[_ActionName] | None = None
@@ -115,6 +117,7 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "subject": record.subject,
         "outcome": record.outcome.value,
         "reason": record.reason,
+        "recorded_at": record.recorded_at,
         "still": None if record.still is None else list(record.still),
         "revision": record.revision,
     })

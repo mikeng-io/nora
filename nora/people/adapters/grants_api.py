@@ -35,7 +35,7 @@ class _StatementOperation(BaseModel):
     resource: Annotated[_Named, Field(description="A resource id, as `resources` gives it.")]
     revision: Annotated[str, Field(min_length=1, max_length=64, description=(
         "The `revision` that this subject's statements on this resource showed, or `nothing` "
-        "where none was shown. Another one there now refuses the change as `stale`."))]
+        "where none was shown. Another one there now refuses the change as `stale_revision`."))]
 
     @model_validator(mode="after")
     def _one_class(self) -> _StatementOperation:
