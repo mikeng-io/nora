@@ -88,6 +88,39 @@ test("a list that goes on without end is asked for a few pages at a time, and is
   expect(asked.mock.calls.at(-1)![0].cursor).toBe(String(2 * AT_ONCE - 1));
 });
 
+test("where no sent file was found yet, what Nora made stands, it is said that others may come between, and none of it goes when they do", async () => {
+  const hers = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"];
+  vi.spyOn(sample, "attachmentList").mockImplementation(({ cursor }) => (Number(cursor ?? 0) < AT_ONCE ? listed([], String(Number(cursor ?? 0) + 1)) : listed(Array.from({ length: 10 }, (_, i) => file(`late-${i}`, 22 + i / 100)), "on")));
+  await open(LIST);
+  await shows(() => expect([names(), box.textContent!.includes(t("files.between"))]).toEqual([hers, true]));
+  await press();
+  await shows(() => expect(names().length).toBe(13));
+  expect([names()[0], names()[1], names().slice(-2), document.activeElement?.textContent]).toEqual([hers[0], "late-0.pdf", hers.slice(1), expect.stringContaining("late-0.pdf")]);
+});
+
+test("whoever may see a room but not its files is told so, and an empty room says that pictures are not listed", async () => {
+  vi.spyOn(sample, "files").mockReturnValue(ok(page([])));
+  const sent = vi.spyOn(sample, "attachmentList").mockReturnValue(nothing());
+  await open("/few");
+  await shows(() => expect(box.textContent).toBe(t("room.filesHidden")));
+  await act(async () => root.unmount());
+  sent.mockReturnValue(listed([]));
+  await open("/few");
+  await shows(() => expect(box.textContent).toBe(`${t("room.noFiles")} ${t("files.noPictures")}`));
+});
+
+test("a sent file whose bytes are kept back is not said to be gone while it is still listed", async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  await open("/files/came-0");
+  await shows(() => expect([box.querySelector(".nothing")?.textContent, box.querySelector("a[download]")]).toEqual([t("file.notGiven"), null]));
+  await act(async () => root.unmount());
+  // It was taken back after the page had read it.
+  const item = vi.spyOn(sample, "attachmentItem").mockReturnValueOnce(ok(file("came-0", 5))).mockReturnValue(nothing());
+  await open("/files/came-0");
+  await shows(() => expect([box.querySelector(".nothing")?.textContent, box.querySelector("h1")]).toEqual([t("file.notThere"), null]));
+  expect(item).toHaveBeenCalledTimes(2);
+});
+
 test("a list with something missing says so, never that there is more or nothing", async () => {
   vi.spyOn(sample, "attachmentList").mockReturnValue(listed([], null, false));
   vi.spyOn(sample, "files").mockReturnValue(ok(page([])));

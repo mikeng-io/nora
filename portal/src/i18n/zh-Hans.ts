@@ -665,6 +665,7 @@ export const hans: Catalogue = {
   "room.noThreads": "这个聊天室里还没了结的事会放在这里。",
   "room.noDocuments": "Nora 为这个聊天室写的会放在这里。",
   "room.noFiles": "大家在这个聊天室发送的文件，以及 Nora 为它制作的，会放在这里。",
+  "room.filesHidden": "只有这个聊天室所属群组的人，才能看到大家在这里发送的文件。",
   "room.nextAt": "下一步：{time}",
 
   "nora.state.awake": "醒着",
@@ -871,6 +872,8 @@ export const hans: Catalogue = {
   "files.madeByNora": "Nora 制作",
   "files.all": "这个聊天室的所有文件",
   "files.soFar": "最近的里面没有，可能还有更早的。",
+  "files.noPictures": "大家发送的照片和视频不在这里。",
+  "files.between": "这些文件之间，可能还有大家发送的。",
   "files.partly": "有些文件读取不到，所以可能有遗漏。",
   "file.notThere": "这个文件已经不在了，或者你看不到。",
   "file.open": "打开",
@@ -889,6 +892,7 @@ export const hans: Catalogue = {
   "file.packed": "压缩文件",
   "file.other": "文件",
   "file.unnamed": "未命名的文件",
+  "file.notGiven": "Nora 不能在这里提供这个文件。",
   "file.sentIn": "{when}由{name}在“{room}”发送。",
   "file.sent": "{when}由{name}发送。",
 

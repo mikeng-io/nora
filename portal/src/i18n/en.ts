@@ -668,6 +668,7 @@ export const en = {
   "room.noThreads": "What comes up in this room and stays open is kept here.",
   "room.noDocuments": "What Nora writes for this room is kept here.",
   "room.noFiles": "Files that people send in this room, and what Nora makes for it, are kept here.",
+  "room.filesHidden": "Only people in this room's group see the files that were sent here.",
   "room.nextAt": "Next: {time}",
 
   "nora.state.awake": "Awake",
@@ -882,6 +883,8 @@ export const en = {
   "files.madeByNora": "made by Nora",
   "files.all": "All files of this room",
   "files.soFar": "Nothing among the newest. There may be older ones.",
+  "files.noPictures": "Pictures and videos that people send are not listed.",
+  "files.between": "Files that people sent may still come between these.",
   "files.partly": "Not every file could be read, so some may be missing.",
   "file.notThere": "This file is not there any more, or not for you.",
   "file.open": "Open",
@@ -900,6 +903,7 @@ export const en = {
   "file.packed": "Packed files",
   "file.other": "File",
   "file.unnamed": "A file without a name",
+  "file.notGiven": "Nora can't give this file out here.",
   "file.sentIn": "Sent by {name} in {room}, {when}.",
   "file.sent": "Sent by {name}, {when}.",
 

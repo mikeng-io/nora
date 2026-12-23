@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Download, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SignedOut, Unavailable } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { q } from "../api/queries";
@@ -29,22 +29,23 @@ function Sent({ id }: { id: string }) {
   const file = useQuery(q.attachment(id)), f = file.data?.payload, names = useNames();
   const room = f?.source.kind === "room" ? f.source.room : null;
   const by = f && { name: names([f.sent_by ?? NOBODY], true), when: age(f.sent_at) };
-  return <One file={file} room={room?.id} held={f && { key: f.blob.key, name: f.name, type: f.blob.media_type, size: f.blob.size, about: room ? t("file.sentIn", { ...by!, room: room.name ?? t("room.unnamedInside") }) : t("file.sent", by!) }} />;
+  return <One file={file} room={room?.id} again={() => void file.refetch()} held={f && { key: f.blob.key, name: f.name, type: f.blob.media_type, size: f.blob.size, about: room ? t("file.sentIn", { ...by!, room: room.name ?? t("room.unnamedInside") }) : t("file.sent", by!) }} />;
 }
 
-function One({ file, held, room }: { file: Pick<UseQueryResult<{ outcome: string }>, "data" | "error" | "isPending" | "dataUpdatedAt">; held: Held | null | undefined; room?: string | undefined }) {
+function One({ file, held, room, again }: { file: Pick<UseQueryResult<{ outcome: string }>, "data" | "error" | "isPending" | "dataUpdatedAt">; held: Held | null | undefined; room?: string | undefined; again?: () => void }) {
   return (
     <div className="in wide read">
       <Link to="/documents" search={{ tab: "files", ...(room && { room }) }} className="back" viewTransition><ChevronLeft className="i" aria-hidden="true" />{t("files.tab")}</Link>
       <ReadNotice error={file.error} what={t("read.file")} shownAt={file.data ? file.dataUpdatedAt : undefined} />
       {file.isPending && <Waiting what={t("read.file")} like="page" many={1} />}
       {file.data?.outcome === "nothing_found" && <NotThere>{t("file.notThere")}</NotThere>}
-      {held && <Opened key={held.key} file={held} />}
+      {held && <Opened key={held.key} file={held} again={again} />}
     </div>
   );
 }
 
-function Opened({ file: f }: { file: Held }) {
+/** `again` asks once more for a file that somebody sent: its bytes may be kept back while it is still listed. */
+function Opened({ file: f, again }: { file: Held; again?: (() => void) | undefined }) {
   const kind = kindOf(f.type), { icon: Icon, name } = KIND[kind], title = f.name ?? t("file.unnamed");
   const url = blobUrl(f.key), shown = isShown(f.type);
   const [losses, setLosses] = useState(0), lost = () => setLosses((n) => n + 1);
@@ -53,6 +54,7 @@ function Opened({ file: f }: { file: Held }) {
   // If they are, it is tried once more, and no more than that.
   const failed = losses > 1 || (losses === 1 && !held.data);
   const gone = held.data === false;
+  useEffect(() => { if (gone) again?.(); }, [gone]);
   return (
     <article className="onefile" data-shown={(shown && !gone) || undefined}>
       <header>
@@ -68,7 +70,7 @@ function Opened({ file: f }: { file: Held }) {
         </div>}
       </header>
       <ReadNotice error={held.error} what={t("read.file")} />
-      {gone ? <NotThere>{t("file.notThere")}</NotThere>
+      {gone ? <NotThere>{t(again ? "file.notGiven" : "file.notThere")}</NotThere>
         : !url || !shown ? <p className="small soft">{t("file.onlyKept")}</p>
         : failed ? held.data && <p className="soft" role="status">{t("file.failed")}</p>
         : kind === "picture" ? <img src={url} alt={title} onError={lost} />

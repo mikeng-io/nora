@@ -38,18 +38,21 @@ export function RoomFiles({ unit, room, few }: { unit: string; room: string; few
   const sent = useInfiniteQuery(q.attachments(unit, room)), made = useQuery(q.filesOf(room));
   const pages = sent.data?.pages.map((p) => p.payload) ?? [], more = sent.hasNextPage;
   // One page that is not theirs to see any more says the same of those before it.
-  const theirs = pages.every(Boolean) ? pages.flatMap((p) => p!.items).map(sentRow) : [], oldest = theirs.at(-1);
+  const hidden = pages.some((p) => !p), theirs = hidden ? [] : pages.flatMap((p) => p!.items).map(sentRow), oldest = theirs.at(-1);
+  // Where the first look found none, it is not known how far it went, so what Nora made stands there and others may come between.
+  const between = more && !pages[0]?.items.length;
   // While older ones are still to come, one that Nora made earlier than those here would stand where they belong.
-  const hers = (made.data?.payload?.items ?? []).map(madeRow).filter((f) => !more || !oldest || later(oldest, f) >= 0);
+  const hers = (made.data?.payload?.items ?? []).map(madeRow).filter((f) => !more || between || !oldest || later(oldest, f) >= 0);
   const all = [...theirs, ...hers].sort(later), rows = all.slice(0, few);
   const partly = made.data?.payload?.complete === false || pages.some((p) => p?.complete === false) || (!more && !!pages.at(-1)?.next_cursor);
   const both = sent.error && made.error && (sent.error instanceof Unserved) === (made.error instanceof Unserved);
-  const list = useRef<HTMLUListElement>(null), from = useRef<number | null>(null);
+  const list = useRef<HTMLUListElement>(null), had = useRef<Set<string> | null>(null);
   // The button may go with the last of them, so the keyboard is put on the first of those that came.
   useEffect(() => {
-    if (from.current === null) return;
-    if (!more || all.length > from.current) list.current?.querySelectorAll("a")[Math.min(from.current, all.length - 1)]?.focus();
-    from.current = null;
+    const before = had.current;
+    had.current = null;
+    const first = before ? all.findIndex((f) => !before.has(f.id)) : -1;
+    if (before && (first >= 0 || !more)) [...(list.current?.querySelectorAll("a") ?? [])].at(first)?.focus();
   }, [pages.length]);
   if (sent.isPending || made.isPending) return <Waiting what={t("read.files")} />;
   const answered = !sent.error && !made.error;
@@ -57,11 +60,13 @@ export function RoomFiles({ unit, room, few }: { unit: string; room: string; few
     <>
       <ReadNotice error={sent.error} what={t(both ? "read.files" : "read.sentFiles")} shownAt={sent.data ? sent.dataUpdatedAt : undefined} />
       {!both && <ReadNotice error={made.error} what={t("read.madeFiles")} shownAt={made.data ? made.dataUpdatedAt : undefined} />}
-      {!rows.length && answered && !partly && (more ? <p className="soft">{t("files.soFar")}</p> : few ? <p className="soft">{t("room.noFiles")}</p> : <Nothing>{t("room.noFiles")}</Nothing>)}
+      {hidden && <p className="soft">{t("room.filesHidden")}</p>}
+      {!rows.length && answered && !partly && !hidden && (more ? <p className="soft">{t("files.soFar")}</p> : few ? <p className="soft">{t("room.noFiles") + t("join.sentences") + t("files.noPictures")}</p> : <Nothing>{t("room.noFiles")}</Nothing>)}
       <ul className="list" ref={list}>{rows.map((r) => <FileRow key={r.id} row={r} whose />)}</ul>
+      {between && rows.length > 0 && <p className="small soft">{t("files.between")}</p>}
       {partly && <p className="small soft">{t("files.partly")}</p>}
       {few ? (all.length > few || more) && <Link className="b sm show-all" to="/documents" search={{ tab: "files", room }} viewTransition>{t("files.all")}</Link>
-        : more && <button type="button" className="b further" aria-busy={sent.isFetchingNextPage} onClick={() => { if (sent.isFetching) return; from.current = all.length; void sent.fetchNextPage().then(({ isError }) => { if (isError) from.current = null; }); }}>{t("documents.further")}</button>}
+        : more && <button type="button" className="b further" aria-busy={sent.isFetchingNextPage} onClick={() => { if (sent.isFetching) return; had.current = new Set(all.map((f) => f.id)); void sent.fetchNextPage().then(({ isError }) => { if (isError) had.current = null; }); }}>{t("documents.further")}</button>}
     </>
   );
 }

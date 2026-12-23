@@ -116,7 +116,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "the files of a room", draw: () => <DocumentsPage tab="files" room={rooms.hikers.id} />, main: /^rooms/,
     whole: { late: [["Files"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Files"], ["Files"], ["Files"]], nothing: ["Files that people send in this room, and what Nora makes for it, are kept here."], unread: ["Files"] },
+    parts: { late: [["Files"], ["Files"], ["Files"]], nothing: [], unread: ["Files"] },
   },
   { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["What Nora makes as a file comes here."], unread: ["Files"] } },
   {
