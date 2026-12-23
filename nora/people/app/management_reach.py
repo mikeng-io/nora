@@ -256,6 +256,8 @@ async def read_reach(
         if held.retired and held.parent in reached:
             reached[held.address] = reached[held.parent]
     unlisted |= registry.unlisted_spaces
+    if unlisted and registry.live_only:
+        return unavailable("room-discovery-unavailable"), None
     primary = registry.primary_unit()
     resources = sorted(
         (

@@ -15,6 +15,8 @@ from nora.domain.access_contract import (
     Verdict,
     evaluate,
 )
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import (
     ChannelObservation,
     DiscoveredRooms,
@@ -22,6 +24,7 @@ from nora.domain.resource_registry import (
     space_address,
 )
 from nora.obs.metrics import Metrics
+from nora.people.adapters.file_backend import FileTopologySource
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy, PolicyError, load_policy
 from tests.unit.test_registry_keeps_policy_answers import (
@@ -253,6 +256,24 @@ def test_a_look_up_sees_the_rooms_restored_after_the_first_reading(shape):
     sightings.restore([ChannelObservation(FIRST_GUILD, DISCOVERED, "Projects", registered=True)])
 
     assert policy.conversation("discord", CID) is not None
+
+
+async def test_a_follower_refuses_a_room_of_a_server_it_cannot_list_and_only_that(shape):
+    path, channels, directory = shape
+    policy = load_policy(path, channels=directory, discovery=DiscoveredRooms(live_only=True))
+    topology = FileTopologySource(policy)
+    room, declared, elsewhere = (
+        Scope(ScopeKind.ROOM, room_scope_id("discord", cid))
+        for cid in (CID, f"{FIRST_GUILD}/{DECLARED}", f"{SECOND_GUILD}/{DISCOVERED}"))
+    assert await topology.address_of(room) == CHANNEL
+
+    del channels[FIRST_GUILD]
+
+    for asked in (topology.address_of, topology.scope_exists, topology.parent_of):
+        with pytest.raises(RuntimeError, match="discovery is incomplete"):
+            await asked(room)
+        assert await asked(declared)
+        assert await asked(elsewhere)
 
 
 def _reload_files(path, directory):

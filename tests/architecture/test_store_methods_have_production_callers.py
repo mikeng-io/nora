@@ -282,6 +282,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "revisions",
         # The graph embedding tick shares its name with other workers.
         "run_once",
+        # The stored channel directory answers the port the Discord directories answer.
+        "guild_channels", "listing_age", "parent_channel", "refresh",
         # `SqlObservationStore.current` shares the name with
         # `VersionManifest.current`, `WeatherSource.current` and the two
         # config watchers (`nora/config_reload.py`,

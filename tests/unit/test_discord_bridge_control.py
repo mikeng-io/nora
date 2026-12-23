@@ -10,7 +10,7 @@ non-200s, unknown ops).
 
 from __future__ import annotations
 
-import time
+import asyncio
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -34,6 +34,7 @@ from nora.platform.discord.bridge_control import (
     BridgeMusicTool,
     BridgeVoicePresence,
 )
+from tests.fakes import FakeClock
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
 GUILD = "100000000000000001"
@@ -216,15 +217,16 @@ async def test_channel_directory_snapshot_and_staleness(control, bridge_state):
         "value": {"channels": {CHANNEL: "general"},
                   "threads": {"999": CHANNEL}},
     }
+    clock = FakeClock()
     directory = BridgeChannelDirectory(
-        control=control, guild_ids=[GUILD], ttl_seconds=30.0)
+        control=control, guild_ids=[GUILD], ttl_seconds=30.0, clock=clock)
     # Nothing refreshed yet — unknown, not empty.
     assert directory.guild_channels(guild_id=GUILD) is None
     await directory.refresh()
     assert directory.guild_channels(guild_id=GUILD) == {CHANNEL: "general"}
     assert directory.parent_channel(channel_id="999") == CHANNEL
     # A stale snapshot is unavailable, not silently old.
-    directory._fetched_at = time.monotonic() - 120
+    clock.advance(120)
     assert directory.guild_channels(guild_id=GUILD) is None
     assert directory.parent_channel(channel_id="999") is None
 
@@ -248,8 +250,9 @@ async def test_channel_directory_refresh_binds_the_real_guild_ids(
         "value": {"channels": {CHANNEL: "general"}, "threads": {}}}
     bridge_state["reads_by_guild"][("channels", other_guild)] = {
         "available": False, "reason": "cache_unavailable"}
+    clock = FakeClock()
     directory = BridgeChannelDirectory(
-        control=control, guild_ids=[GUILD, other_guild], ttl_seconds=30.0)
+        control=control, guild_ids=[GUILD, other_guild], ttl_seconds=30.0, clock=clock)
     await directory.refresh()
     # Both guilds were queried — the refresh really walks the configured set.
     queried = {
@@ -258,10 +261,35 @@ async def test_channel_directory_refresh_binds_the_real_guild_ids(
     assert {("channels", GUILD), ("channels", other_guild)} <= queried
     assert directory.guild_channels(guild_id=GUILD) == {CHANNEL: "general"}
     assert directory.guild_channels(guild_id=other_guild) is None
-    # Stale → the whole snapshot closes, not just the guild that failed.
-    directory._fetched_at = time.monotonic() - 120
+    clock.advance(120)
     assert directory.guild_channels(guild_id=GUILD) is None
     assert directory.guild_channels(guild_id=other_guild) is None
+
+
+async def test_a_server_whose_read_hangs_holds_up_no_other_and_is_unavailable():
+    """Each server's listing is as old as its own read, counted from before it."""
+    clock, answered, hung = FakeClock(), asyncio.Event(), "100000000000000009"
+
+    class _Control:
+        async def read(self, _op, params):
+            if params["guild_id"] == hung:
+                await asyncio.Event().wait()
+            clock.advance(4)
+            answered.set()
+            return {"available": True, "value": {"channels": {CHANNEL: "general"}}}
+
+    directory = BridgeChannelDirectory(
+        control=_Control(), guild_ids=[GUILD, hung], read_seconds=0.05, clock=clock)
+    refreshing = asyncio.ensure_future(directory.refresh())
+    await answered.wait()
+    await asyncio.sleep(0)
+    assert not refreshing.done()
+    assert directory.guild_channels(guild_id=GUILD) == {CHANNEL: "general"}
+    assert directory.listing_age(guild_id=GUILD) == 4
+
+    await refreshing
+    assert directory.guild_channels(guild_id=GUILD) == {CHANNEL: "general"}
+    assert directory.guild_channels(guild_id=hung) is None
 
 
 def _speaker(audio: bytes = b"pcm") -> Speaker:

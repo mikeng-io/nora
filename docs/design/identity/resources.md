@@ -98,6 +98,12 @@ channel id.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
   unavailable, never empty. Only a complete, fresh read that no longer shows a
   channel retires it.
+- **A process without the platform's adapter goes by what Nora stored.** With a space's
+  channels she records when she last read them whole. A process that shares only her
+  database, as the public door does, answers for the space's rooms while that read is
+  fresh. After that, access to them is unavailable, even to those it still remembers, and
+  so is every read that needs them. It never asks the adapter, whose credential is
+  [not its own](../api/callers.md#her-services).
 - **A retired resource keeps its statements, inert**, except that a room an administrator
   removes loses its allow for *anyone*, and one registered from a chat
   [starts clean](administration.md#registering-a-room). They match

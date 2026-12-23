@@ -158,7 +158,8 @@ class ClientChannelDirectory:
             guild = client.get_guild(int(guild_id))
         except (TypeError, ValueError):
             return None
-        if guild is None:
+        if guild is None or guild.unavailable:
+            # Until Discord has sent the server, its channels are missing here, not gone.
             return None
         return {
             str(ch.id): ch.name
@@ -166,6 +167,9 @@ class ClientChannelDirectory:
             if _type_value(ch) in _ROOM_CHANNEL_TYPES
             and getattr(ch, "name", None)
         }
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return 0.0
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         client = self._client_getter()
@@ -195,6 +199,9 @@ class StaticChannelDirectory:
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         return self._channels.get(guild_id)
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return 0.0
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         return self._threads.get(channel_id)

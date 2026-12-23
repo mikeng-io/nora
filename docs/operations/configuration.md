@@ -286,9 +286,13 @@ What it does not do:
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder. With
   [`region`](#files-in-amazon-s3), a door without the media key or an AWS sign-in does not start.
-- A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door logs it when the
-  policy first names a server, at start or on a reload.
+- It never lists a Discord server's channels itself. It takes them from the database,
+  where a running Nora stores them and says when she last read them whole. While that is
+  under a minute old the door serves the server's rooms, and a channel added, renamed or
+  removed shows within about 15 seconds, or 25 while the bridge hangs on another server,
+  and never later than a minute after the bridge last read the old one. Without it, as when Nora or her bridge has been
+  down for a minute, every read that needs rooms answers unavailable, for every platform,
+  until she lists the server again; the log says so once, naming no server.
 - It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the
