@@ -4,8 +4,8 @@ import { atPresent, days, DAYS, faults, grouped, type HealthPart, type Interrupt
 
 const NOW = new Date(2026, 5, 20, 18).getTime(), HOUR = 3_600_000;
 const iso = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
-const part = (more: Partial<HealthPart> = {}): HealthPart => ({ id: "platform.signal", state: "ok", reason: null, since: null, last_event_at: null, recorded_since: iso(24 * 20), ...more });
-const gap = (state: Interruption["state"], from: number, until: number | null): Interruption => ({ state, reason: null, from: iso(from), until: until === null ? null : iso(until) });
+const part = (more: Partial<HealthPart> = {}): HealthPart => ({ id: "platform.signal", state: "ok", reason: null, since: null, last_event_at: null, first_recorded_at: iso(24 * 20), ...more });
+const gap = (state: Interruption["state"], from: number, until: number | null): Interruption => ({ state, reason: null, since: iso(from), until: until === null ? null : iso(until) });
 /** The last days as one letter each, today last: works, slow, cut, or nobody measured it. */
 const drawn = (items: Interruption[], more: Partial<HealthPart> = {}, told = 0, since = 24 * 90) =>
   days(part(more), { items, covers: { since: iso(since), until: iso(told) } }, NOW).map((d) => (d.state === null ? "." : { ok: "o", degraded: "s", unavailable: "x" }[d.state])).join("");
@@ -24,7 +24,7 @@ test("a day is what a part was for more than a few minutes, and today counts onl
 });
 
 test("what nobody measured is never drawn as working", () => {
-  expect(drawn([], { recorded_since: null })).toBe(".".repeat(DAYS));
+  expect(drawn([], { first_recorded_at: null })).toBe(".".repeat(DAYS));
   // Nothing was heard for most of a day, and for an hour of another.
   expect(drawn([gap("unknown", 24 + 17, 24 + 3), gap("unknown", 24 * 3 + 1, 24 * 3)]).slice(-5)).toBe("ooo.o");
   // Ten hours are most of a day that is eighteen hours old.

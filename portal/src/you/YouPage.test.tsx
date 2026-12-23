@@ -34,7 +34,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
     : path === "/v1/management/sessions" && held.devices
     ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: held.devices.map(device), complete: true, next_cursor: null } }, response: new Response() })
     : path === "/v1/management/identities"
-    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
+    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, name: "Ines", recognition: held.recognition }] } }, response: new Response() })
     : path === "/v1/graph/claims" && beliefs
       ? Promise.resolve(held.beliefs ? { data: { outcome: held.beliefs.length ? "ok" : "nothing_found", when: "2026-12-01T00:00:00Z", payload: held.beliefs.length ? { items: held.beliefs, complete: true, next_cursor: null, order: "asserted_at desc,id" } : null }, response: new Response() } : { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) })
       : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
@@ -245,8 +245,8 @@ test("a device whose end Nora did not confirm stays, and the next try is the sam
 /* What its person says about a belief. */
 
 const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
-  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, window_end: null,
-  sources: [{ text: "as they said it", said_at: `2026-11-${day}T09:00:00Z`, said_by: null }], ...more,
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, until: null,
+  sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null }], ...more,
 });
 const TEA = belief("tea", "You drink tea.", 20), RUN = belief("run", "You run on Tuesdays.", 15), CAT = belief("cat", "You have a cat.", 10);
 const slips = () => [...box.querySelectorAll(".slip .belief")].map((b) => b.textContent);
@@ -620,13 +620,13 @@ test("signing out with something unsent takes the keyboard to staying, and gives
   const { unsent } = await import("../conversation/unsent");
   const { sent } = await open(off, [], undefined, ["here"]);
   await sees(() => expect(row("This device")).toHaveLength(1));
-  await act(async () => unsent.set({ who: "person-you", draft: "not sent yet", waiting: [] }));
+  await act(async () => unsent.set({ who: "person-you", draft: "not sent yet", about: null, answers: null, waiting: [] }));
   await press(button("Sign out"));
   expect(document.activeElement).toBe(button("Stay"));
   await press(button("Stay"));
   expect(document.activeElement).toBe(button("Sign out"));
   expect(sent).toEqual([]);
-  unsent.set({ who: null, draft: "", waiting: [] });
+  unsent.set({ who: null, draft: "", about: null, answers: null, waiting: [] });
 });
 
 test("this device comes first, the rest of many is asked for, and the keyboard goes on to the next where one is ended", async () => {

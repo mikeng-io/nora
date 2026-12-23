@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PortalLine } from "../api/messages";
-import { answered, answering, partOf, shown } from "./lines";
+import { addresses, answered, answering, partOf, shown } from "./lines";
 
 const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: 0, about: null, answers: null, answer: null, card: null }));
 
@@ -19,4 +19,22 @@ it("what is picked is kept as where it stands in her line, and reads the same ag
   expect(partOf("Bring  the (blue)\n\n  form. ", "the (blue)\nform.")).toEqual([7, 26]);
   expect([partOf(hers.text, hers.text), partOf(hers.text, "1 picture"), partOf("a".repeat(5000), "a".repeat(4001))]).toEqual([null, null, null]);
   expect([answered({ line: "h", part: null }, [hers]), answered({ line: "gone", part: null }, [hers]), answered({ line: "gone", part: "nine" }, [hers])]).toEqual([hers.text, "", "nine"]);
+});
+
+it("tells a web address in what was said apart, without what closes the sentence around it", () => {
+  const found = (text: string) => addresses(text).filter((p) => p.address).map((p) => p.text);
+  const all: [string, string[]][] = [
+    ["see https://example.org/a.", ["https://example.org/a"]],
+    ["(https://example.org/a_(b)), or HTTP://example.org:81?x=1&y=2!", ["https://example.org/a_(b)", "HTTP://example.org:81?x=1&y=2"]],
+    ["[the form](https://example.org/form).", ["https://example.org/form"]],
+    ["睇https://example.org/a，聽日再講。https://example.org/b」", ["https://example.org/a", "https://example.org/b"]],
+    // Only the web, and only where the site can be read for what it is.
+    ["javascript:alert(1) data:text/html,x ftp://example.org mailto:a@example.org example.org https://", []],
+    ["https://example.org@example.net/a https://ex\u0430mple.org/a", []],
+  ];
+  for (const [text, links] of all) {
+    expect(found(text)).toEqual(links);
+    // Not a letter of it is lost or changed.
+    expect(addresses(text).map((p) => p.text).join("")).toBe(text);
+  }
 });

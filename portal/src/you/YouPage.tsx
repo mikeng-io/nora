@@ -13,7 +13,7 @@ import { askAbout, talk } from "../conversation/state";
 import { parts, t, type MessageKey } from "../i18n";
 import { Spool } from "../shell/icons";
 import { withProof } from "../shell/proof";
-import { Avatar } from "../shell/people";
+import { Avatar, nameOf } from "../shell/people";
 import { useUnits } from "../threads/data";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
@@ -148,7 +148,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
           {wrong ? t("you.disputed") : (
             <>
               {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-              <span>{claim.room ?? t("you.privately")}</span>
+              <span>{claim.room ? claim.room.name ?? t("room.unnamed") : t("you.privately")}</span>
               <span className="ago">{age(claim.asserted_at)}</span>
             </>
           )}
@@ -159,11 +159,11 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
         <div>
           <ul>
             {claim.sources.map((s, i) => (
-              <li key={i} className={s.said_by ? "src" : "src glimpse"}>
-                {s.said_by && <Avatar person={s.said_by} />}
+              <li key={i} className={s.sent_by ? "src" : "src glimpse"}>
+                {s.sent_by && <Avatar person={s.sent_by} />}
                 <div>
                   <p>{s.text}</p>
-                  <span className="small soft">{parts([s.said_by?.name, clock(s.said_at)])}</span>
+                  <span className="small soft">{parts([s.sent_by && nameOf(s.sent_by), clock(s.sent_at)])}</span>
                 </div>
               </li>
             ))}

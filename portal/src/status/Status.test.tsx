@@ -20,7 +20,7 @@ vi.mock("../api/sample/health", async (real) => { const its = await real<typeof 
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
 
 const ago = (minutes: number) => new Date(nowMs() - minutes * 60_000).toISOString();
-const part = (id: string, more: Partial<HealthPart> = {}): HealthPart => ({ id, state: "ok", reason: null, since: null, last_event_at: null, recorded_since: ago(60 * 24 * 30), ...more });
+const part = (id: string, more: Partial<HealthPart> = {}): HealthPart => ({ id, state: "ok", reason: null, since: null, last_event_at: null, first_recorded_at: ago(60 * 24 * 30), ...more });
 /** What is told of the days before, for the time until `told`. */
 const read = (items: Interruption[], told = ago(0), since = ago(60 * 24 * 90)) => ok({ ...page(items, "newest"), covers: { since, until: told } }, told);
 const nothing = { outcome: "nothing_found", when: "w", payload: null };
@@ -137,10 +137,10 @@ test("what is on screen stops saying that it works when nothing new comes for so
 
 test("a part lists what was interrupted, and says from when on it was measured and when that cannot be read", async () => {
   past.of = (id) => ({
-    model: read([{ state: "unavailable", reason: "not_answering", from: ago(50), until: null }, { state: "degraded", reason: null, from: ago(60 * 24 * 9), until: ago(60 * 24 * 9 - 30) }]),
+    model: read([{ state: "unavailable", reason: "not_answering", since: ago(50), until: null }, { state: "degraded", reason: null, since: ago(60 * 24 * 9), until: ago(60 * 24 * 9 - 30) }]),
     social: { outcome: "unavailable", when: "w", payload: null },
   })[id] ?? read([]);
-  await show([part("model", { state: "unavailable" }), part("social"), part("files"), part("computer", { recorded_since: null })]);
+  await show([part("model", { state: "unavailable" }), part("social"), part("files"), part("computer", { first_recorded_at: null })]);
   expect(said("model")).toMatch(/Since .*Down, 50 minutes, it did not answer.* to .*Slow, 30 minutes/);
   expect(said("social")).toContain("What happened before can't be read right now.");
   expect(said("files")).toContain("Nothing was interrupted since");
@@ -172,7 +172,7 @@ test("that nothing was interrupted is said only of a part that works, and by an 
   expect(said("files")).toContain("Measured since");
   expect(said("social")).toContain("Nothing was interrupted since");
   // Nor is what was still so in an old answer counted on until now.
-  past.of = () => read([{ state: "unavailable", reason: null, from: ago(60 * 50), until: null }], ago(60 * 48));
+  past.of = () => read([{ state: "unavailable", reason: null, since: ago(60 * 50), until: null }], ago(60 * 48));
   await show([part("sign_in")]);
   expect(said("sign_in")).toMatch(/Since [^,]+, [\d:]+Down/);
   expect(said("sign_in")).not.toContain("days");
@@ -190,7 +190,7 @@ test("the days end with the answer they are drawn from", async () => {
 test("whoever looks after nothing is shown how each part is and never that there is more", async () => {
   demo.manages.set(false);
   past.of = () => nothing;
-  await show([part("platform.whatsapp", { state: "unavailable", since: ago(47), recorded_since: null }), part("positions", { state: "unavailable", recorded_since: null }), part("messages", { recorded_since: null })]);
+  await show([part("platform.whatsapp", { state: "unavailable", since: ago(47), first_recorded_at: null }), part("positions", { state: "unavailable", first_recorded_at: null }), part("messages", { first_recorded_at: null })]);
   expect([said("platform.whatsapp"), said("positions"), said("messages")]).toEqual([
     "WhatsAppWhat is written on WhatsApp doesn't reach her, and she can't answer there.Down for 47 minutes",
     "LocationShe doesn't know where anybody is now.Down", "Message handlingWorks",
@@ -216,7 +216,7 @@ test("whoever may manage is told that others see less, once Nora has answered as
 });
 
 test("since when a state holds that is older than a day is told by the days before, unless it began before those", async () => {
-  const down = part("model", { state: "unavailable", recorded_since: ago(60 * 24 * 400) }), going = (from: string, state: Interruption["state"] = "unavailable"): Interruption => ({ state, reason: null, from, until: null });
+  const down = part("model", { state: "unavailable", first_recorded_at: ago(60 * 24 * 400) }), going = (since: string, state: Interruption["state"] = "unavailable"): Interruption => ({ state, reason: null, since, until: null });
   past.of = () => read([going(ago(60 * 24 * 3))]);
   await show([down]);
   expect(said("model")).toContain("Down for 3 days");
@@ -230,25 +230,25 @@ test("since when a state holds that is older than a day is told by the days befo
 });
 
 test("what goes back further than is told has neither a beginning nor a length, and nothing is promised of the time before", async () => {
-  const edge = ago(60 * 24 * 90), day = dayLabel(Date.parse(edge)), long = part("files", { recorded_since: ago(60 * 24 * 400) }), ended = ago(60 * 24 * 88);
+  const edge = ago(60 * 24 * 90), day = dayLabel(Date.parse(edge)), long = part("files", { first_recorded_at: ago(60 * 24 * 400) }), ended = ago(60 * 24 * 88);
   const gaps = async (one: HealthPart, items: Interruption[], since = edge) => { past.of = () => read(items, ago(0), since); await show([one]); return [...box.querySelectorAll(".gaps li, .gaps > p")].map((e) => e.textContent); };
-  const gap = (from: string, until: string | null): Interruption => ({ state: "unavailable", reason: null, from, until });
+  const gap = (since: string, until: string | null): Interruption => ({ state: "unavailable", reason: null, since, until });
   expect(await gaps(long, [])).toEqual([`Nothing was interrupted since ${day}, which is as far back as this goes.`]);
   expect(await gaps({ ...long, state: "unavailable" }, [gap(edge, null)])).toEqual([`Since ${day} or beforeDown`, `This goes back to ${day}.`]);
   expect(await gaps(long, [gap(edge, ended)])).toEqual([`${day} or before, to ${dayLabel(Date.parse(ended))}, ${hourMinute(Date.parse(ended))}Down`, `This goes back to ${day}.`]);
   // Where measuring itself began, that is the beginning.
   const born = ago(60 * 24 * 30);
-  expect(await gaps(part("files", { state: "unavailable", recorded_since: born }), [gap(born, null)], born)).toEqual([`Since ${dayLabel(Date.parse(born))}, ${hourMinute(Date.parse(born))}Down, 30 days`, `Measured since ${dayLabel(Date.parse(born))}.`]);
+  expect(await gaps(part("files", { state: "unavailable", first_recorded_at: born }), [gap(born, null)], born)).toEqual([`Since ${dayLabel(Date.parse(born))}, ${hourMinute(Date.parse(born))}Down, 30 days`, `Measured since ${dayLabel(Date.parse(born))}.`]);
   expect(said("files")).toContain("Down for 30 days");
 });
 
 test("once a part is in another state its days before are read again", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), files = (state: HealthPart["state"]) => <QueryClientProvider client={client}><Status read={ok(page([part("files", { state })], "id"), ago(0))} /></QueryClientProvider>;
   await client.prefetchQuery(q.places);
-  past.of = () => read([{ state: "unavailable", reason: null, from: ago(50), until: null }]);
+  past.of = () => read([{ state: "unavailable", reason: null, since: ago(50), until: null }]);
   await act(async () => root.render(files("unavailable")));
   await vi.waitFor(() => act(async () => expect(said("files")).toContain("Down, 50 minutes")));
-  past.of = () => read([{ state: "unavailable", reason: null, from: ago(50), until: ago(1) }]);
+  past.of = () => read([{ state: "unavailable", reason: null, since: ago(50), until: ago(1) }]);
   await act(async () => root.render(files("ok")));
   await vi.waitFor(() => act(async () => expect(said("files")).toContain("Down, 49 minutes")));
 });
@@ -258,12 +258,12 @@ test("the sample tells whoever looks after nothing no more than Nora does, and n
   vi.mocked(interruptionList).mockImplementation((await vi.importActual<typeof import("../api/sample/health")>("../api/sample/health")).interruptionList);
   expect(told().map((p) => p.id)).toContain("activity");
   expect(told().some((p) => p.reason)).toBe(true);
-  for (const { id, recorded_since } of told()) {
+  for (const { id, first_recorded_at } of told()) {
     const { items, covers } = days(id), first = Date.parse(covers.since);
-    expect([id, Math.abs(first - Math.max(Date.parse(recorded_since!), nowMs() - 90 * 24 * 60 * 60_000)) < 60_000, items.every((g) => Date.parse(g.from) >= first - 60_000)]).toEqual([id, true, true]);
+    expect([id, Math.abs(first - Math.max(Date.parse(first_recorded_at!), nowMs() - 90 * 24 * 60 * 60_000)) < 60_000, items.every((g) => Date.parse(g.since) >= first - 60_000)]).toEqual([id, true, true]);
   }
   demo.manages.set(false);
-  expect(told().filter((p) => p.id === "activity" || p.reason || p.recorded_since || (p.id === "positions" && p.since))).toEqual([]);
+  expect(told().filter((p) => p.id === "activity" || p.reason || p.first_recorded_at || (p.id === "positions" && p.since))).toEqual([]);
   expect(interruptionList("files").payload).toBeNull();
   vi.mocked(interruptionList).mockImplementation((id: string) => past.of(id) as never);
 });

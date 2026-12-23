@@ -19,7 +19,7 @@ export const noted = (...said: (string | null | undefined)[]) => said.filter(Boo
  * The picture people know the song by is laid over it once it is there; without one the cloth stays.
  */
 export function Cover({ song, free = false, children }: { song: Any; free?: boolean; children?: ReactNode }) {
-  const { warp, second, weft } = cloth(`${song.title}\n${song.by}`);
+  const { warp, second, weft } = cloth(`${song.title}\n${song.artist}`);
   const by = free ? null : song.added_by;
   const [there, setThere] = useState(false), src = pictureOf(song.picture);
   return (

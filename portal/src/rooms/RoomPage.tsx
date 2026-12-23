@@ -37,9 +37,9 @@ export function RoomPage({ id }: { id: string }) {
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
   const members = people.data?.payload ?? [];
-  // A document and a file say their room by name only, which tells one room from another only where no other bears it.
+  // A file says its room by name only, which tells one room from another only where no other bears it.
   const told = !!r?.name && rooms.data?.payload?.items.every((o) => o.id === r.id || o.name !== r.name);
-  const docs = told ? documents.data?.payload?.items.filter((d) => d.room === r!.name) ?? [] : [];
+  const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
   const roomFiles = told ? files.data?.payload?.filter((f) => f.room === r!.name) ?? [] : [];
   const noPeople = people.error instanceof Unserved;
   return (
@@ -88,7 +88,7 @@ export function RoomPage({ id }: { id: string }) {
                 <ReadNotice error={rooms.error} what={t("read.rooms")} />
                 {(documents.isPending || files.isPending || (rooms.isPending && !!r.name)) && <Waiting what={t("read.documents")} many={2} />}
                 {documents.data && (files.data || files.error instanceof Unserved) && rooms.data && (
-                  !told ? <p className="soft">{t("room.documentsUntold")}</p> : docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>
+                  files.data && !told ? <p className="soft">{t("room.filesUntold")}</p> : docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>
                 )}
                 <ul className="list">
                   {docs.map((d) => (
@@ -97,7 +97,7 @@ export function RoomPage({ id }: { id: string }) {
                         <FileText className="i" aria-hidden="true" />
                         <div>
                           <b>{d.title}</b>
-                          <div className="small soft">{t("documents.updated", { time: clock(d.updated_at) })}</div>
+                          <div className="small soft">{t("documents.updated", { time: clock(d.changed_at) })}</div>
                         </div>
                       </Link>
                     </li>

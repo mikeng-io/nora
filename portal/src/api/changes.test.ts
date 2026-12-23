@@ -51,7 +51,7 @@ test("a notice that a part of her is in another state has all of them read again
 });
 
 test("a notice that somebody changed how they are drawn, or who may be seen, has the people read again", () => {
-  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["claims"]];
+  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["documents"]];
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
   expect(all.map(stale)).toEqual([true, true, true, false]);
