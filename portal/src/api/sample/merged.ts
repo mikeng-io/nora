@@ -2,8 +2,7 @@
 import type { components } from "../contract.gen";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, roomRef, rooms, UNIT } from "./common";
-import { legAt, placeAt, tracksOf } from "../../circle/movement";
-import { sampleStays, sampleTrips, today } from "./days";
+import { coordinate, newestOf } from "./days";
 import { written } from "./documents";
 import { blobs } from "./pictures";
 import { announce, quiet, sampleState } from "./state";
@@ -155,20 +154,12 @@ export function changeDocument(op: DocumentChange, now = clockNow()): S["documen
   return { ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome, reason, revision: null, state: null, recorded_at: now.toISOString() }), outcome };
 }
 
-/** A phone is heard every half minute; the lost one stopped when it was lost. */
 export function positions(now = clockNow()): S["positions.list"] {
   if (demo.locationDown.get()) return { ...nothing(), outcome: "unavailable" };
-  const heard = Math.floor(now.getTime() / 30_000) * 30_000;
-  const tracks = tracksOf(sampleStays(today())!.items, sampleTrips(today())!.items, () => undefined);
-  const reading = (person: string, lost: number | null = null) => {
-    const taken = lost ?? heard, track = tracks.find((tr) => tr.person.id === person)!;
-    const [longitude, latitude] = placeAt(track, taken)!, driving = legAt(track, taken)?.by === "driving";
-    return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
+  const heard = (person: { id: string; name: string }): S["PositionItem"] => {
+    const { at, place, driving, stay } = newestOf(person.id);
+    const position = { coordinate: coordinate(place), taken_at: new Date(at).toISOString(), age_seconds: Math.round((now.getTime() - at) / 1000), stale: person === theo && quiet() !== null, driving };
+    return { person, sharing: "sharing", position, place: stay?.place ?? null, since: stay?.since ?? null };
   };
-  return ok(page([
-    { person: you, sharing: "sharing", position: reading(you.id), place: null, since: null },
-    { person: theo, sharing: "sharing", position: reading(theo.id, quiet()), place: null, since: null },
-    { person: mei, sharing: "sharing", position: reading(mei.id), place: null, since: null },
-    { person: ravi, sharing: "not_sharing", position: null, place: null, since: null },
-  ]));
+  return ok(page([heard(you), heard(theo), heard(mei), { person: ravi, sharing: "not_sharing", position: null, place: null, since: null }]));
 }

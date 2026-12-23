@@ -48,3 +48,37 @@ test("a question that Nora refuses is not asked again, and one that nobody answe
     expect(await times(() => Promise.reject(new TypeError("no way there")))).toBe(3);
   } finally { vi.useRealTimers(); }
 });
+
+test("a day is read page by page, and one that was read whole after it was over is not asked for again", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const asked: URL[] = [], END = Date.parse("2026-12-20T16:00:00Z"), HOUR = 3_600_000;
+  let when = END + 2 * HOUR, complete = true;
+  vi.stubGlobal("fetch", async (r: Request) => {
+    const url = new URL(r.url), first = !url.searchParams.has("cursor");
+    asked.push(url);
+    return new Response(JSON.stringify({ outcome: "ok", when: new Date(when).toISOString(), payload: { items: [first ? "a" : "b"], complete, next_cursor: first ? "more" : null } }), { headers: { "Content-Type": "application/json" } });
+  });
+  const [{ q }, { newCache }, { zone }] = [await import("./queries"), await import("./cache"), await import("../zone")];
+  zone.set("Asia/Hong_Kong");
+  const again = async () => {
+    const cache = newCache();
+    vi.setSystemTime(when);
+    const read = await cache.fetchQuery(q.trips("2026-12-20") as never) as { payload: { items: string[] } };
+    vi.setSystemTime(when + HOUR);
+    asked.length = 0;
+    await cache.fetchQuery(q.trips("2026-12-20") as never);
+    return [read.payload.items, asked.length];
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    expect(await again()).toEqual([["a", "b"], 0]);
+    expect(asked).toEqual([]);
+    complete = false;
+    expect(await again()).toEqual([["a", "b"], 2]);
+    expect(asked.map((u) => u.pathname + u.search)).toEqual(["/v1/presence/trips?date=2026-12-20&limit=200", "/v1/presence/trips?date=2026-12-20&limit=200&cursor=more"]);
+    // The day was over by then, and its record not.
+    [complete, when] = [true, END + HOUR / 2];
+    expect(await again()).toEqual([["a", "b"], 2]);
+  } finally { vi.useRealTimers(); }
+});

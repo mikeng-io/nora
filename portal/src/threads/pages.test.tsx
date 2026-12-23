@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { api, type ThreadDetail } from "../api/client";
 import { proposed } from "../api/proposed";
@@ -12,6 +12,10 @@ import { sampleState } from "../api/sample/state";
 import { sampleThreads } from "../api/sample/threads";
 import { useLiveChanges } from "../shell/live";
 import { askAgain, present } from "../shell/session";
+import { nowMs } from "../now";
+import { calendarDay, onDay } from "../time";
+import { zone } from "../zone";
+import { Ahead } from "./Ahead";
 import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
@@ -127,7 +131,7 @@ test("stopping says what it does and is pressed once more; the end is said once,
   await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped, /));
   expect(document.activeElement).toBe(box.querySelector(".meta [role=status]"));
   expect(box.textContent!.match(/Stopped/g)).toHaveLength(1);
-  expect([button("Stop this"), button("Ask to change it"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
+  expect([button("Stop this"), button("Ask Nora about this"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
   await sees(() => expect(headings()).toEqual(["What it rests on"]));
 });
 
@@ -186,4 +190,14 @@ test("a thread whose answers cannot be asked for says nothing about them", async
   expect(box.querySelector(".note")).toBeNull();
   // Whether it may be stopped is the thread's own word, not theirs.
   expect(button("Stop this")).toBeTruthy();
+});
+
+test("what comes next is parted where the group's day ends", async () => {
+  const home = zone.get();
+  onTestFinished(() => zone.set(home));
+  zone.set("America/New_York");
+  const midnight = onDay(calendarDay(nowMs()) + 3), step = (id: string, ms: number) => ({ ...sample("thread-dinner"), id, next: [{ text: id, people: [], next_delivery_at: new Date(ms).toISOString() }] });
+  await show(() => <Ahead threads={[step("last", midnight - 60_000), step("first", midnight)] as never} />);
+  expect([...box.querySelectorAll(".when-day")].map((d) => !!d.textContent)).toEqual([true, true]);
+  expect([...box.querySelectorAll(".mono")].map((d) => d.textContent)).toEqual(["23:59", "00:00"]);
 });

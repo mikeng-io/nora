@@ -98,6 +98,18 @@ test("a session that ends by itself says so and leads back; whoever comes after 
   await sees(() => expect([at(), box.textContent!.includes("You were signed out")]).toEqual(["/sign-in", false]));
 }, 20_000);
 
+test.each([["reload", "/sign-in"], ["navigate", "/sign-in?next=%2Fsettings"]])("a page of before that is gone back to after a %s of the tab, once somebody has left, leads to %s", async (type, to) => {
+  await open("/settings", true);
+  await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Settings"));
+  await act(async () => root!.unmount());
+  localStorage.clear();
+  localStorage.setItem("nora/turn", "1");
+  vi.resetModules();
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type }] as never);
+  await open("/settings");
+  await sees(() => expect(at()).toBe(to));
+});
+
 test.each([["ended by itself", "ended 1", "/sign-in?next=%2Fsettings", true], ["was left", "1", "/sign-in", false]])("where the session %s on another page of the device, this one does the same", async (_, turn, to, told) => {
   const { demo } = await open("/settings", true);
   await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Settings"));

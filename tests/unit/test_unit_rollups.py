@@ -116,6 +116,24 @@ def test_a_colocation_that_runs_to_now_is_open():
     assert c.open
 
 
+def test_a_colocation_two_people_are_still_in_is_open_after_a_third_left():
+    # The third left after the last position of one of the two, whose phone is at rest.
+    [c] = _colo([
+        _stay("a", _t(20, 19), _t(20, 21), PUB),
+        _stay("b", _t(20, 19), _t(20, 21.5), PUB, open_=True),
+        _stay("c", _t(20, 19), _t(20, 20.5), PUB, open_=True),
+    ], as_of=_t(20, 21.5))
+    assert c.open
+
+
+def test_a_colocation_only_one_person_is_still_in_is_over():
+    [c] = _colo([
+        _stay("a", _t(20, 19), _t(20, 21), PUB),
+        _stay("b", _t(20, 19.5), _t(20, 22), PUB, open_=True),
+    ], as_of=_t(20, 22))
+    assert not c.open
+
+
 # -- outing ----------------------------------------------------------------
 
 

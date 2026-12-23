@@ -1,9 +1,10 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
-import { holders, keepers, places, standing } from "./managed";
+import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
-import { pace } from "../now";
+import { nowMs, pace } from "../now";
+import { dayOfDate, onDay } from "../time";
 import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -37,8 +38,20 @@ export async function own(): Promise<Read<Me>> {
 
 /** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */
 const WATCHED = { retryOnMount: false } as const;
-/** A day that is looked at is read again now and then: today goes on, and an older one may be worked out anew. */
-const DAY = { ...WATCHED, refetchInterval: 5 * 60_000 } as const;
+/** What every read of a day is kept under, and after it the day's own date. */
+export const DAYS = ["map", "days"];
+/** How far the record of a day usually runs behind: a phone at rest reports every half hour, and the day is worked out after that. */
+export const LAG = 60 * 60_000;
+const over = (date: string) => onDay(dayOfDate(date) + 1) + LAG;
+/** A list of one day. One read whole after the day was over is not asked for again; until then it may grow without a new position. */
+const dayList = <T extends { when: string; payload: { complete: boolean } | null }>(date: string, list: string, read: (query: { date: string; limit: number; cursor?: string }, signal: AbortSignal) => Promise<T>) => queryOptions({
+  queryKey: [...DAYS, date, list],
+  // Somebody who steps on to another day waits for this one no longer, and Nora need not go on.
+  queryFn: ({ signal }) => every((cursor) => read({ date, limit: 200, ...(cursor && { cursor }) }, signal) as Promise<never>) as Promise<T>,
+  staleTime: ({ state: { data } }) => (data?.payload?.complete && Date.parse(data.when) > over(date) ? Infinity : 15_000),
+  refetchInterval: () => nowMs() < over(date) && 5 * 60_000,
+  ...WATCHED,
+});
 
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
@@ -78,21 +91,19 @@ export const q = {
   /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
   mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: () => proposal(proposed.mapPlaces()), ...WATCHED }),
   mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
-  stays: (date: string) => queryOptions({ queryKey: ["map", "stays", date], queryFn: () => proposal(proposed.stays(date)), ...DAY }),
-  trips: (date: string) => queryOptions({ queryKey: ["map", "trips", date], queryFn: () => proposal(proposed.trips(date)), ...DAY }),
-  together: (date: string) => queryOptions({ queryKey: ["map", "together", date], queryFn: () => proposal(proposed.together(date)), ...DAY }),
-  rail: queryOptions({ queryKey: ["map", "rail"], queryFn: () => proposal(proposed.rail()), staleTime: Infinity, ...WATCHED }),
-  guess: queryOptions({ queryKey: ["map", "guess"], queryFn: () => proposal(proposed.guess()), ...WATCHED }),
+  stays: (date: string) => dayList(date, "stays", (query, signal) => read(api.GET("/v1/presence/stays", { params: { query }, signal }))),
+  /** Each with its line, for a day is asked for by its date; the page draws the line of one person alone. */
+  trips: (date: string) => dayList(date, "trips", (query, signal) => read(api.GET("/v1/presence/trips", { params: { query }, signal }))),
+  together: (date: string) => dayList(date, "together", (query, signal) => read(api.GET("/v1/presence/times-together", { params: { query }, signal }))),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
-  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
+  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen; only a notice begins with the newest page (./newest.ts). */
   portalLines: infiniteQueryOptions({
     queryKey: ["portal-lines"],
     queryFn: ({ pageParam }) => portalLines(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.payload?.before ?? null,
   }),
-  progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
   draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
   offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
@@ -113,6 +124,8 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */
+  installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
@@ -125,7 +138,16 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   }),
-  /** What was given to somebody and taken back within a place, newest first. */
-  managedChanges: (within: string, person: string) => queryOptions({ queryKey: ["managed", "changes", within, person], queryFn: () => proposal(proposed.managedChanges(within, person)) }),
-  managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
+  managedPeople: (within: string, named = "") => infiniteQueryOptions({
+    queryKey: ["managed", "people", within, named],
+    queryFn: ({ pageParam }) => people(within, named, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
+  managedChanges: (within: string, person: string) => infiniteQueryOptions({
+    queryKey: ["managed", "changes", within, person],
+    queryFn: ({ pageParam }) => changes(within, person, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
 };

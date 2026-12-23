@@ -416,7 +416,7 @@ async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine)
 
 async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engine):
     from nora.domain.presence import PresenceFix, WireState
-    from nora.domain.rollup import EventPosition, FixEvent
+    from nora.domain.rollup import EventPosition
     from nora.infra.sql.mobility import SqlMobilityStore
     from nora.infra.sql.presence import PresenceStore
     from nora.infra.sql.schema import PRESENCE_FIXES
@@ -444,11 +444,10 @@ async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engi
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(PRESENCE_FIXES.c.unit))).scalars().all()
     assert len(rows) == 3 and rows.count(None) == 1
-    events = await SqlMobilityStore(engine).events_since(
-        person_ids=[_PERSON], circle_ids=[_CIRCLE], after=EventPosition(0, -1, 0),
-        through_ms=_UPDATED, limit=10,
+    events = await SqlMobilityStore(engine).fixes_since(
+        person_ids=[_PERSON], after=EventPosition(0, 0), through_ms=_UPDATED, limit=10,
     )
-    assert len([event for event in events if isinstance(event, FixEvent)]) == 1
+    assert len(events) == 1
 
 
 async def test_discord_backfill_uses_the_offline_directory_and_refuses_missing_guilds(

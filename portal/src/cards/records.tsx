@@ -12,7 +12,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { dateOf, dayOf } from "../circle/moment";
 import { legAt } from "../circle/movement";
-import { knownUntil, lived, whereAt } from "../circle/signal";
+import { knownUntil, whereAt } from "../circle/signal";
 import { legName } from "../circle/words";
 import { t } from "../i18n";
 import { useNow } from "../now";
@@ -44,7 +44,7 @@ export function NamedPlaces({ ids }: InCard<{ ids: unknown }>) {
 export function Moment({ at, people }: InCard<{ at: unknown }>) {
   const ms = Date.parse(at);
   const day = dayOf(ms);
-  const week = useWeek(day);
+  const week = useWeek([day]);
   const { error, data } = useQuery(q.stays(dateOf(day)));
   if (!data) return <Missing error={error} answered={false} what={t("read.map")} />;
   const seen = week.tracks(day).filter((track) => people.includes(track.person.id)).flatMap((track) => {
@@ -52,7 +52,7 @@ export function Moment({ at, people }: InCard<{ at: unknown }>) {
     return spot ? [{ track, mark: { key: track.person.id, at: spot, person: track.person } }] : [];
   });
   const until = seen[0] ? Math.min(ms, knownUntil(seen[0].track.person.id)) : 0;
-  const leg = seen[0] && legAt(lived(seen[0].track), until);
+  const leg = seen[0] && legAt(seen[0].track, until);
   if (!leg) return <Missing error={null} answered what="" />;
   return (
     <Link className="bleed moment" to="/circle" search={{ ...(people.length === 1 && { who: people[0] }), at }} viewTransition>

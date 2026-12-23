@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import * as merged from "../api/sample/merged";
 import { people } from "../api/sample/common";
-import { useRecord } from "./records";
+import { matching, useRecord } from "./records";
 import { present } from "./session";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -19,4 +19,10 @@ test("a document is found by its id and by the short form that Nora's links and 
   await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><One of={id} /><One of={short} /><One of={short.slice(0, 8)} /></QueryClientProvider>));
   await vi.waitFor(() => act(async () => expect([...box.children].map((e) => e.textContent)).toEqual(["The Peak on Sunday", "The Peak on Sunday", "none"])));
   await act(async () => root.unmount());
+});
+
+test("what is called just as it was typed comes first, then what begins so, then what only has it somewhere", () => {
+  const all = ["Print night at Mei's studio", "Remeinder", "Mei's studio", "Mei"].map((name) => ({ name }));
+  expect(matching(all, " mei ").map((r) => r.name)).toEqual(["Mei", "Mei's studio", "Print night at Mei's studio", "Remeinder"]);
+  expect(matching([{ name: "Dinner", note: "Thread" }, { name: "Thread and needle" }, { name: "Music" }], "thread").map((r) => r.name)).toEqual(["Thread and needle", "Dinner"]);
 });

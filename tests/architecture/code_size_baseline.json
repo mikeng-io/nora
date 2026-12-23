@@ -119,12 +119,6 @@
    "Whereis.locate": 183
   }
  },
- "nora/analytics/rollup.py": {
-  "file_lines": 808,
-  "functions": {
-   "MobilityRollup._segment_batch": 159
-  }
- },
  "nora/app/bridge_queue.py": {
   "file_lines": 1132,
   "functions": {
@@ -168,9 +162,6 @@
    "AdmissionState._admit": 171,
    "AdmissionState._walk": 162
   }
- },
- "nora/domain/mobility.py": {
-  "file_lines": 990
  },
  "nora/domain/mobility_forecast.py": {
   "file_lines": 908

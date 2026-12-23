@@ -3,7 +3,7 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Archive, ChevronLeft, History, MessageCircle, Presentation, Printer } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Schemas } from "../api/client";
-import { refers } from "../api/messages";
+import { askable } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
@@ -85,7 +85,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
               {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
               {root && <button type="button" className="b sm" onClick={() => void print()}><Printer className="i" aria-hidden="true" />{t(busy ? "document.preparing" : "document.print")}</button>}
               <span className="sr" role="status">{busy && t("document.preparing")}</span>
-              {refers && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
+              {d && askable.document(d) && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id: d.id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
             </span>
             {!old && d && <Actions of={{ ...d, state: latest!.state }} />}
           </div>

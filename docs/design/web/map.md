@@ -44,18 +44,18 @@ too far off for that stands at the edge until everyone is asked for.
 
 **One time for everything.** The map shows one moment. Moving it through a past day
 moves every person at once, and the list says the same in words; a past day can also
-be played. A day runs from midnight to midnight, and any day that can be read can be opened;
-only the one opened is read. Choosing a day ahead shows only what is planned. The light on the city
+be played. A day runs from midnight to midnight, and any day can be opened back to the first
+whose positions are all still kept; only the one opened is read. Choosing a day ahead shows only what is planned. The light on the city
 follows the same moment.
 
 **What was not observed stays empty.** Before the first record of a day, and between two
-that nothing joins, nobody stands anywhere, and the list says that they were not seen. Where
-somebody is now is told from their position alone, because the record of a day runs behind
-it: a place is named only while the position lies on its ground, and where the two differ the
-position decides. The stay a record ends on goes on only while the newest position is still
-there, and only over a silence no longer than the hour the record usually runs behind; of a
-longer one the page says that they were not seen. Wherever the portal says where somebody is,
-it says how old that is.
+that nothing joins, nobody stands anywhere, and the list says that they were not seen. On a
+trip a picture goes from one received position to the next; over a longer quiet than is usual
+on the way it stands at the last one, and that stretch of the route is not drawn. Where
+somebody is now and since when is told with their position, because the record of a day runs
+behind it: the stay that the position is in goes on up to it, and any other has ended where the
+record ends it. Of one that could not be told the page says only when they were last seen
+there. Wherever the portal says where somebody is, it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
