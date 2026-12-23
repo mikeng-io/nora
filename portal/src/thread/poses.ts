@@ -7,9 +7,6 @@ type Box = { left: number; top: number; width: number; height: number };
 type Way = Omit<Pose, "line" | "wide"> & { line: [number, number][]; wide: [number, number, number] };
 
 const WAYS = {
-  threads: { line: [[1.46, -0.1], [0.62, 0.2], [1.1, 0.62], [0.5, 1.12]], wide: [0.16, 0.1, 0.2], turns: 2.2, shown: 0.55, gilt: 0, tied: 0.12 },
-  thread: { line: [[-0.36, 0.12], [0.5, -0.1], [0.7, 0.5], [1.5, 0.24]], wide: [0.08, 0.12, 0.2], turns: 1.8, shown: 0.5, gilt: 0, tied: 0.12 },
-  people: { line: [[1.5, 0.2], [0.7, 0.05], [0.9, 0.7], [0.3, 1.1]], wide: [0.2, 0.09, 0.16], turns: 2, shown: 0.5, gilt: 0, tied: 0.12 },
   documents: { line: [[1.5, 0.16], [0.86, 0.5], [1.02, 0.8], [0.7, 1.1]], wide: [0.1, 0.07, 0.18], turns: 1.6, shown: 0.5, gilt: 0, tied: 0.12 },
   music: { line: [[-0.36, 0.3], [0.2, 0.02], [0.5, 0.62], [1.5, 0.5]], wide: [0.1, 0.07, 0.2], turns: 2.2, shown: 0.45, gilt: 0, tied: 0.12 },
   you: { line: [[-0.36, 0.5], [0.3, 0.06], [0.66, 0.4], [1.5, 0.04]], wide: [0.2, 0.09, 0.2], turns: 2, shown: 0.55, gilt: 0, tied: 0.12 },
@@ -18,8 +15,7 @@ const WAYS = {
 } satisfies Record<string, Way>;
 
 const PAGES: [RegExp, keyof typeof WAYS][] = [
-  [/^\/$/, "threads"], [/^\/threads\//, "thread"], [/^\/(people|rooms)\//, "people"], [/^\/documents/, "documents"], [/^\/music/, "music"],
-  [/^\/you/, "you"], [/^\/(settings|manage|approve)/, "settings"],
+  [/^\/documents/, "documents"], [/^\/music/, "music"], [/^\/you/, "you"], [/^\/(settings|manage|approve)/, "settings"],
 ];
 
 /** The ribbon's lie on a page. The map is a world of its own, so there it is put away. */
@@ -48,6 +44,29 @@ export function poseUnder(y: number, width: number, height: number): Pose {
   return {
     line: [[width * -0.12, y + tall * 0.85], [width * 0.3, y + half * 0.6], [width * 0.62, y + tall], [width * 1.12, y + half * 0.8]],
     wide: [half * 0.7, half * 0.8, half], turns: 2.2, shown: 0.85, gilt: 0, tied: 1,
+  };
+}
+
+/** Beside the list of threads, whose words leave it the right side of a wide page: from the edge below `under`, where the line of what comes next ends, and down. A phone has no such side, so there it hangs in the corner beside the title, which ends at `head`. */
+export function poseBeside(under: number, head: number, { left, width, height }: Box): Pose {
+  if (width < 704) return {
+    line: [[left + width * 0.36, -56], [left + width * 0.62, head * 0.9], [left + width * 0.8, head * 0.5], [left + width * 1.16, head * 1.1]],
+    wide: [26, 15, 30], turns: 1.7, shown: 0.6, gilt: 0, tied: 1,
+  };
+  const down = Math.max(height - under, 360);
+  return {
+    line: [[left + width * 1.3, under - 10], [left + width * 0.6, under + down * 0.26], [left + width * 1.04, under + down * 0.66], [left + width * 0.8, under + down * 1.2]],
+    wide: [30, width * 0.08, width * 0.12], turns: 2.2, shown: 0.6, gilt: 0, tied: 0.12,
+  };
+}
+
+/** Under a page about one thing, whose words end at `under`: across what is left of the window, and it goes with the page. Where the window ends with it but a longer column stands to the right, from `beside` on, it takes what is free under the shorter one and turns down. */
+export function poseAfter(under: number, { left, width, height }: Box, beside?: number): Pose {
+  const room = beside && beside - left, tall = Math.min(Math.max(height - under, 120), room ? Infinity : 460);
+  const at = (x: number, y: number): [number, number] => [left + (room || width) * x, under + tall * y];
+  return {
+    line: room ? [at(-0.5, 1), at(0.42, 0.1), at(0.92, 0.42), at(0.5, 1.36)] : [at(-0.3, 1.04), at(0.36, 0.5), at(0.6, 1.16), at(1.26, 0.2)],
+    wide: [tall * 0.2, tall * (room ? 0.12 : 0.16), tall * 0.26], turns: 2, shown: 0.6, gilt: 0, tied: 1,
   };
 }
 
