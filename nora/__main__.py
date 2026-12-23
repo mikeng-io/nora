@@ -6,13 +6,12 @@ import argparse
 import asyncio
 import functools
 import logging
-import signal
 import sys
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from aiohttp.web import AppRunner
 
@@ -27,6 +26,8 @@ from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
+from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
+from .app.stopping import run_until_stopped as run_until_stopped
 from .app.telegram_inside import TelegramInside
 from .app.work_door import PORT as WORK_DOOR_PORT
 from .app.work_door import WorkDoorProcess
@@ -59,10 +60,6 @@ ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 log = logging.getLogger("nora.__main__")
 
 __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_until_stopped"]
-
-#: The signals that stop the process gracefully. `docker stop` (and so a compose
-#: recreate) sends SIGTERM; a terminal's Ctrl-C sends SIGINT.
-STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
 
 
 def _read_config(path: Path) -> bytes:
@@ -489,60 +486,9 @@ async def _work_door(args: argparse.Namespace) -> int:
 
 
 async def _public_door(args: argparse.Namespace) -> int:
-    """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
-    from .app.public_door_process import (
-        PublicDoorStartupError,
-        public_door_process,
-        start_tracing,
-    )
+    from .app.public_door_process import serve_door
 
-    try:
-        process = public_door_process(Path(args.config))
-        logging_cfg = process.cfg.obs.logging
-        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
-                      secrets=process.cfg.redaction_values())
-        start_tracing(process.cfg)
-        await run_until_stopped(process)
-    except PublicDoorStartupError as exc:
-        print(f"public door not started: {exc}", file=sys.stderr)
-        return 1
-    return 0
-
-
-class _Serving(Protocol):
-    async def run(self) -> None: ...
-
-    async def shutdown(self) -> None: ...
-
-
-async def run_until_stopped(
-    app: _Serving, *, signals: Sequence[signal.Signals] = STOP_SIGNALS,
-) -> None:
-    """On the first stop signal, cancel new work and unwind through shutdown even on Docker SIGTERM.
-    Restore default handlers so a second signal can force exit."""
-    loop = asyncio.get_running_loop()
-    serving = asyncio.ensure_future(app.run())
-    stopping: list[signal.Signals] = []
-
-    def _stop(received: signal.Signals) -> None:
-        stopping.append(received)
-        log.warning("received %s: stopping (a second signal ends the process at once)",
-                    received.name)
-        for sig in signals:
-            loop.remove_signal_handler(sig)
-        serving.cancel()
-
-    for sig in signals:
-        loop.add_signal_handler(sig, _stop, sig)
-    try:
-        await serving
-    except asyncio.CancelledError:
-        if not stopping:
-            raise
-    finally:
-        for sig in signals:
-            loop.remove_signal_handler(sig)
-        await app.shutdown()
+    return await serve_door(Path(args.config))
 
 
 def main() -> int:

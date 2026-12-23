@@ -871,6 +871,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
+# live_changes = true              # false: no change stream, for a door paid for by the second
 
 # [api.notifications] — tell a device a person let be notified that Nora wrote to the portal, never
 # what. Off by default. Needs [api.public] with an https portal_origin. The push service of the

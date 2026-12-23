@@ -26,6 +26,7 @@ from nora.ingest.policy import (
 from nora.obs.metrics import Metrics
 from nora.persons import DIRECT_PLATFORMS, Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
+from nora.platform.bridged import bridge_platforms
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeChannelDirectory,
@@ -34,7 +35,7 @@ from nora.platform.discord.bridge_control import (
 )
 from nora.platform.discord.channels import ClientChannelDirectory
 from nora.platform.discord.command_acts import DiscordCommandActs
-from nora.platform.registry import AdapterRegistry, AdapterRegistryError, bridge_platforms
+from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.roster import SignalRoster
 from nora.policy import Policy

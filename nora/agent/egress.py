@@ -12,10 +12,9 @@ from collections.abc import Iterable, Iterator, Mapping
 
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
-from ..domain.prompt import escape_attr
+from ..domain.prompt import escape_attr, undash
 from ..memory import corpus_kept_from, internal_corpus, portal_corpus
 from .markdown import strip_markdown
-from .punctuation import undash
 
 # Match the directory's leading plus and 6 to 15 digits, allowing separators. Use ASCII boundaries
 # because Unicode word boundaries can miss numbers next to CJK text.

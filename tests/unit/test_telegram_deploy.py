@@ -14,7 +14,8 @@ import yaml
 
 from nora.config import load
 from nora.obs.metrics import Metrics
-from nora.platform.registry import AdapterRegistry, bridge_platforms
+from nora.platform.bridged import bridge_platforms
+from nora.platform.registry import AdapterRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
 

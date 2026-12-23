@@ -117,6 +117,8 @@ log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
 
+#: The areas whose wiring builds the door's parts, loaded when it starts.
+AREAS = ("documents", "location", "media", "memory", "music", "people")
 #: How many music searches run at once, how many reads of a piece of a file, and how many checks
 #: of a whole file.
 SEARCH_THREADS = 4
@@ -207,6 +209,8 @@ class DoorParts:
     gallery: Callable[[Any], Any] | None = None
     #: The files people sent, given the same and the reads of a direct line's files.
     attachments: Callable[[Any, LineFileReads], Any] | None = None
+    #: Whether the change stream is served.
+    live_changes: bool = True
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -359,8 +363,7 @@ def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
     owned: list[Close],
 ) -> DoorParts:
-    wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "media", "memory", "music", "people")}
+    wires = {name: importlib.import_module(f"nora.{name}").wire for name in AREAS}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
     page_faults = page_fault_sender(cfg)
@@ -451,6 +454,7 @@ def _parts(
         installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
+        live_changes=cfg.api.public.live_changes,
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(
             engine, shared.managed, room_label=functools.partial(room_label, policy)),
@@ -559,12 +563,13 @@ def public_door(parts: DoorParts) -> web.Application:
                              access=access, primary_unit=unit, rows=parts.transcript,
                              screen=parts.screen, blobs=parts.shared.blobs),
                          line_files=line_files, attachments=attachments)
-    changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit,
-                           thread_graph=parts.thread_graph, gallery=gallery,
-                           people=parts.people.audiences,
-                           music=parts.music and parts.music.audience, looked_at=parts.looked_at,
-                           places=parts.places and parts.places.audience)
+    changes = live_changes(
+        database_url=parts.database_url, topology=topology, authority=authority,
+        direct_access=access, primary_unit=unit, thread_graph=parts.thread_graph,
+        gallery=gallery, people=parts.people.audiences,
+        music=parts.music and parts.music.audience, looked_at=parts.looked_at,
+        places=parts.places and parts.places.audience,
+    ) if parts.live_changes else None
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

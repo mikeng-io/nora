@@ -378,7 +378,8 @@ async def test_a_unit_not_read_is_said_and_never_shown_as_a_unit_without_skills(
     assert failed.outcome is ReadOutcome.UNAVAILABLE and failed.payload is None
 
 
-def test_the_door_built_from_its_parts_serves_both_reads(quiet, doctrine):
+@pytest.mark.parametrize("live_changes", [True, False])
+def test_the_door_built_from_its_parts_serves_both_reads(quiet, doctrine, live_changes):
     """`public_door` itself, over stand-ins: building a route reads no store."""
     class _StandIn:
         def __getattr__(self, _name: str) -> Any:
@@ -393,10 +394,12 @@ def test_the_door_built_from_its_parts_serves_both_reads(quiet, doctrine):
         "herself": Herself.from_config(quiet, doctrine), "portal_origin": "https://portal.example",
         "database_url": "postgresql+asyncpg://door@127.0.0.1:9/none",
         "fresh_proof_seconds": 300.0, "roster_services": {}, "music": None, "sign_in": None,
+        "live_changes": live_changes,
         "people": SimpleNamespace(audiences={}, reach=absent, looks=absent), "owned": ()})
     served = {route.resource.canonical for route in public_door.public_door(parts).router.routes()
               if route.resource is not None}
     assert {"/v1/system/tools", "/v1/system/skills"} <= served
+    assert ("/v1/changes" in served) is live_changes  # `[api.public] live_changes`
 
 
 def test_what_is_told_is_read_from_the_settings_and_files_alone(quiet, doctrine):

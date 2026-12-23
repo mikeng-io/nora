@@ -10,8 +10,6 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any
 
-from strands import tool as _strands_tool
-
 log = logging.getLogger(__name__)
 
 # Keep success, empty results and unavailable reads distinct.
@@ -152,6 +150,9 @@ def _validated(spec: ToolSpec) -> Callable[..., Awaitable[Any]]:
 def adapt(spec: ToolSpec) -> Any:
     """Infer missing metadata from the callable. Wrap explicit input schemas under the SDK's json
     key and validate declared output contracts."""
+    # Here, so that a process that only reads the specifications never loads the framework.
+    from strands import tool as _strands_tool
+
     # Request injection only for declared tool_context parameters so Strands keeps them out of the
     # model schema.
     wants_context = "tool_context" in inspect.signature(spec.call).parameters
