@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { CatchBoundary, Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,7 +9,9 @@ import { SignedOut } from "../api/client";
 import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
-import { talk } from "../conversation/state";
+import { Wrote } from "../conversation/Wrote";
+import { talk, toTalk, WIDE } from "../conversation/state";
+import { useStep } from "../conversation/step";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { wanted } from "../gate/way";
@@ -29,7 +31,6 @@ import { setTheme, theme, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { Rosette } from "../thread/Rosette";
 
-const WIDE = "(min-width: 1100px)";
 const PHONE = "(max-width: 639px)";
 
 function useMedia(query: string): boolean {
@@ -127,13 +128,15 @@ function Inside({ away }: { away: boolean }) {
   const offline = useOffline();
   const open = talk.open.use();
   const wide = useMedia(WIDE);
-  // Where the conversation covers the page, following a link out of it shows the page.
-  const href = useRouterState({ select: (s) => s.location.href });
+  useStep();
+  // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
+  const navigate = useNavigate(), asked = useRouterState({ select: (s) => "talk" in s.location.search });
   useEffect(() => {
-    if (!matchMedia(WIDE).matches) talk.open.set(false);
-  }, [href]);
+    if (asked) void navigate({ to: ".", search: ({ talk: _, ...rest }) => rest, hash: true, replace: true, viewTransition: false }).then(() => talk.open.set(true));
+  }, [asked, navigate]);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !matchMedia(WIDE).matches && talk.open.set(false);
+    // A dialog over the conversation is closed by itself.
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.("dialog") && !matchMedia(WIDE).matches && talk.open.set(false);
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
@@ -148,6 +151,13 @@ function Inside({ away }: { away: boolean }) {
     return () => was?.focus();
   }, [sheet]);
 
+  // Beside the page it takes no focus with it when it goes: that returns to what opens it again.
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    talk.open.set(false);
+    if (wide) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  };
+
   const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
@@ -160,14 +170,14 @@ function Inside({ away }: { away: boolean }) {
           </span>
         </div>
         {wide && !open && (
-          <Button className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={() => talk.open.set(true)}>Nora</Button>
+          <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}
         {me ? <Suspense><Outlet /></Suspense> : <Away />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
         <CatchBoundary getResetKey={() => "talk"} errorComponent={Broken}>
-          <Suspense><Conversation onClose={() => talk.open.set(false)} /></Suspense>
+          <Suspense><Conversation onClose={close} away={sheet && away} /></Suspense>
         </CatchBoundary>
       </Glaze>
       <Jump />
@@ -210,6 +220,7 @@ function Rail({ inert }: { inert: boolean }) {
         <img className="nv" src={emblem} alt="" />
         <span className="l">Nora</span>
         <span className="sr">{t("talk.open")}</span>
+        <Wrote />
       </button>
       {wide && <NowMap map={path !== "/circle"} />}
       <NoraStatus />
