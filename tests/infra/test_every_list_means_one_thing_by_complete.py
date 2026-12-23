@@ -41,6 +41,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "identities"): "answers the whole list in one page",
     ("management", "accounts"): "answers the whole list in one page",
     ("management", "sessions"): "answers the whole list in one page",
+    ("management", "links"): "answers the whole list in one page",
+    ("management", "proofs"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",

@@ -12,13 +12,14 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
-  return ok(page([{ id: you.id, name: you.name, recognition: sampleState.recognition }], "id"));
+  const social_reading = { state: sampleState.socialReading ? "on" as const : "off" as const, since: null };
+  return ok(page([{ id: you.id, name: you.name, recognition: sampleState.recognition, social_reading }], "id"));
 }
 
 export function accounts(): S["accounts.list"] {
   return ok(page([
-    { id: "account-signal", platform: "signal", label: "Number ending 4821" },
-    { id: "account-discord", platform: "discord", label: "ines.k" },
+    { id: "account-signal", platform: "signal", label: "Number ending 4821", can: ["link", "unlink"], reason: null },
+    { id: "account-discord", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" },
   ]));
 }
 

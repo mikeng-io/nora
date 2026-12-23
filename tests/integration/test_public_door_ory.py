@@ -18,6 +18,7 @@ from nora.app.public_door import SharedParts, open_door_parts, public_door
 from nora.app.service_credentials import service_directory
 from nora.config_api import ServiceConfig
 from nora.documents.app.media import encode_blob_key
+from nora.domain.access_contract import Action
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import CONFIG_REVISION, FACE_REFERENCE
 from nora.obs.health import serve
@@ -122,6 +123,37 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
                 sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
     finally:
         await engine.dispose()
+
+
+async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choice(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        async def do(**body: str) -> str:
+            async with world.http.post(
+                f"{world.base}/v1/management/operations", headers=world.headers,
+                json={"id": str(uuid.uuid4()), **body},
+            ) as resp:
+                said = await resp.json()
+                return str(said.get("outcome") or said.get("reason"))
+
+        # Somebody who holds a management action and no strong proof is sent to the host first.
+        assert await do(kind="remove_proof", subject="passkey:000000000000") == "set_up_at_host"
+        statements = world.process.parts.shared.managed.statements
+        manages = tuple(held for held in await statements.all_statements()
+                        if held.action is Action.MANAGE_GRANTS)
+        await statements.change(release=manages, operation_id=uuid.uuid4().hex)
+        status, held = await world.get("/v1/management/proofs", headers=world.headers)
+        assert (status, held["outcome"], held["payload"]["items"]) == (200, "ok", [])
+        assert await do(kind="remove_proof", subject="passkey:000000000000") == "rejected"
+        assert await do(kind="turn_off_social_reading") == "complete"
+        _, read = await world.get("/v1/management/identities", headers=world.headers)
+        assert read["payload"]["items"][0]["social_reading"] == {"state": "off", "since": None}
+        # The test Kratos names another portal, so its passkeys could never work here.
+        async with world.http.post(f"{world.base}/v1/sign-in/ways", json={},
+                                   headers={"Origin": PORTAL_ORIGIN}) as resp:
+            assert (resp.status, await resp.json()) == (
+                200, {"code_platforms": [], "passkey": False, "providers": []})
 
 
 async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(

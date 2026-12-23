@@ -22,6 +22,7 @@ from nora.infra.ory import (
     HydraClient,
     KetoClient,
     KratosClient,
+    KratosProofClient,
     KratosProviderClient,
     KratosPublicClient,
     RelationTuple,
@@ -108,6 +109,10 @@ CALLS: dict[str, Callable[[Any, str], Awaitable[Any]]] = {
     "everybody's accounts": lambda s, at: KratosProviderClient(s, at, at).all_accounts(),
     "an account's holder": lambda s, at: KratosProviderClient(s, at, at).remove_stranger(
         "discord", ODD),
+    "a person's proofs": lambda s, at: KratosProofClient(s, at, at).proofs(ODD),
+    "a second factor removed": lambda s, at: KratosProofClient(s, at, at).remove_totp("id"),
+    "a passkey asked for": lambda s, at: KratosProofClient(s, at, at).begin_sign_in(),
+    "a passkey added": lambda s, at: KratosProofClient(s, at, at).add_passkey(SESSION, ODD, ODD),
     "rights checked": lambda s, at: KetoClient(s, at, at).batch_check([ROW]),
     "rights changed": lambda s, at: KetoClient(s, at, at).patch_tuples(inserts=[ROW]),
     "rights read": lambda s, at: KetoClient(s, at, at).all_tuples(),

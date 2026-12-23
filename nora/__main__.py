@@ -18,20 +18,20 @@ from aiohttp.web import AppRunner
 
 from . import config
 from .agent.bedrock_models import ModelChoiceError
-from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
+from .app.link_notices import notice_sender
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
+from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
-from .obs.tracing import build_sampler
 from .people import OPERATOR_TOKEN_ENV
 from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
@@ -47,6 +47,8 @@ DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
 # How long a recorded code request waits for this process to make and send its code.
 OTP_SEND_INTERVAL_SECONDS = 1.0
+# How long what is owed to a link's holders waits for this process to send it.
+LINK_NOTICE_INTERVAL_SECONDS = 5.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -92,21 +94,9 @@ async def build_app(config_path: Path) -> App:
         environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            setup_agent_tracing(
-                sampler=build_sampler(), service_name="nora",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing (nora.obs.tracing.span's own rule): a bad
-            # endpoint or an unreachable collector must never take the app down. The
-            # guard lives here because nora.obs may not import nora.agent.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="nora", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source))
@@ -351,6 +341,9 @@ class App:
         if deps.otp is not None and not self.driven:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
+        if self.cfg.identity.backend == "managed" and not self.driven:
+            deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
+                interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
 
     def _start_bridge(self) -> None:
         """Work on messages, its inspection and the record of whether it goes on: a task each."""

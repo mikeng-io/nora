@@ -28,6 +28,7 @@ GATE = (
     "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_runtime_recovery.py",
     "tests/integration/test_managed_community_cost.py",
+    "tests/integration/test_managed_circle_cost.py",
     "tests/integration/test_managed_lineage.py",
     "tests/integration/test_managed_presence.py",
     "tests/integration/test_managed_routes.py",
@@ -46,7 +47,6 @@ GATE = (
 JOURNEY = (
     "tests/integration/test_managed_identity_restore.py",
     "tests/integration/test_managed_analytics.py",
-    "tests/integration/test_managed_circle_cost.py",
     "tests/contract/test_session_authority_contract.py",
     "tests/contract/test_session_opener_contract.py",
     "tests/integration/test_managed_ingest_authority.py",

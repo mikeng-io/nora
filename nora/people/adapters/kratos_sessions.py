@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from nora.domain.authentication import OpenedSession, PersonSession
+from nora.domain.authentication import OpenedSession, PersonSession, StrongProofs
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
 from nora.people.domain.sessions import SessionAuthority, SessionOpener
+
+#: Kratos's names for the kinds of strong proof Nora has a step for.
+_PROOF_KINDS = {"passkey": "passkey", "totp": "second_factor"}
 
 
 def _to_person_session(session: KratosSession) -> PersonSession:
@@ -64,11 +67,15 @@ class KratosSessionAuthority(SessionAuthority):
             kratos_identity_id=identity.kratos_identity_id, session_id=session_id,
         )
 
-    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
+    async def strong_proofs(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, StrongProofs | None]:
         outcome, identity = await self._admin.get_by_external_id(external_id)
         if outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return outcome, None
-        return complete(), identity.second_factor
+        return complete(), StrongProofs(
+            frozenset(_PROOF_KINDS.get(kind, kind) for kind in identity.strong),
+            active=identity.state == "active")
 
 
 class KratosSessionOpener(SessionOpener):

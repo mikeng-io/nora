@@ -129,7 +129,10 @@ import-layer boundaries: composition roots wire collaborators, and an infra
 module does not import a higher layer for a tracer. An Agent call gets no second
 model wrapper and no overlapping OpenAI auto-instrumentor.
 
-Reuse the existing bootstrap functions at every actual process entry point.
+`nora.obs.bootstrap.start_tracing` is that one start: provider, exporter, propagator
+and the stock instrumentors. Nora, presence, analytics and the public door call it
+from their composition root; the Discord and Signal bridges still use `setup_agent_tracing`,
+which traces no library.
 Main Nora's startup cannot initialize presence, analytics or a bridge process.
 Cover application HTTP routes and measured DB/client gaps with standard OTel
 instrumentation where appropriate; retain domain spans for outcomes a successful
@@ -381,13 +384,35 @@ Two stages, and only the first is in this repo.
 children inherit under `ParentBased`, so a child never re-decides. A root
 declares `nora.trace_kind` (`generation`, `plumbing` or `queue`) as a retention
 hint; an undeclared or unknown kind is still exported, with a warning for an
-unknown one.
+unknown one. A call out (a `CLIENT` span) that has no parent is the one exception:
+it is a poll and is not recorded. A call you expected and cannot find ran outside
+every root span.
 
 * **`nora.trace_kind` on a non-root does nothing.** It is not an error, it is
   inert, and it reads to the next person as though it were working.
 * **Set it at span start.** `span()` takes its attributes as arguments for that
   reason; an attribute added by `annotate()` later is not part of the root's
   start attributes.
+
+**The libraries' own spans.** `nora/obs/bootstrap.py` instruments the libraries,
+so no area writes a span by hand around one query or one call:
+
+| source or destination | instrumentor |
+|---|---|
+| requests coming in | `aiohttp-server`, through `instrument_aiohttp_app` |
+| Postgres | `asyncpg`, at the driver: the SQLAlchemy one refuses SQLAlchemy 2.1 |
+| Redis | `redis` |
+| calls going out over aiohttp | `aiohttp-client` |
+
+Calls made with `httpx`, `urllib` or `boto3`, and the synchronous `psycopg` engine
+of the migrations, have no span of their own.
+
+What these spans may hold is in `nora/obs/span_content.py`: a path segment that is
+not a known route word leaves as `*`, literals in a statement as `?`, and an error as
+its type. A new route word is added there; until then it reads `*`. Whose trace is
+joined, and who is sent ours, is in `nora/obs/trace_context.py`. To see a host's
+stable attribute names (`url.full`, `db.query.text`) instead of the older ones, add
+`http,database` to `OTEL_SEMCONV_STABILITY_OPT_IN`.
 
 **② The backend's collector** decides retention from that hint and the trace's
 content. It is configured in `nora-observability`, not here; read its installed
@@ -401,7 +426,7 @@ verbatim — without the path it POSTs to the collector root and 404s.
 ### Session, loop and pass identity (`TraceIdentityProcessor`)
 
 `nora.obs.tracing.TraceIdentityProcessor` is registered on the provider in both
-`setup_agent_tracing` and `setup_process_tracing`, so it sees Strands spans and
+`start_tracing` and `setup_agent_tracing`, so it sees Strands spans and
 Nora's own spans alike:
 
 * **Session.** A span started with `nora.conversation_id`,

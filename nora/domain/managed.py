@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Literal
@@ -158,6 +159,11 @@ def room_scope_id(platform: str, conversation_id: str) -> str:
     return f"{platform}/{conversation_id}"
 
 
+def social_choice_id(person_id: str) -> str:
+    """The journal entry saying that somebody turned their social reading on themselves."""
+    return f"social-choice:{person_id}"
+
+
 def split_room_scope_id(scope_id: str) -> tuple[str, str]:
     """The inverse of `room_scope_id` — refuses a room id that does not carry
     its platform half rather than guessing one."""
@@ -186,6 +192,8 @@ class ManagedPerson:
     kratos_identity_id: str | None = None
     display_name: str = ""
     revision: int = 0
+    #: When the identity was registered; None where the store does not say.
+    registered_at: datetime | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _nonblank("person_id", self.person_id)

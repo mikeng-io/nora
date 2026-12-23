@@ -11,7 +11,8 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
-from ..domain.audience import ONE_TIME_CODE
+from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
+from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -25,7 +26,7 @@ from ..domain.models import (
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..memory import ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, internal_span, scan_reply
+from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -46,6 +47,7 @@ from .tool_hooks import (
 from .tool_hooks import (
     unknown_arguments_veto as unknown_arguments_veto,
 )
+from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
 
@@ -132,6 +134,7 @@ class Deliverer(PollActs):
         self._polled = False
         self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
@@ -197,9 +200,10 @@ class Deliverer(PollActs):
         return self._attempts >= self._message_cap
 
     def _log_failure(self, event: str, error: Exception) -> None:
-        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge
+        notice = self._audience in NOTICE_AUDIENCES  # an error may quote the row with its text
         log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
-                  type(error).__name__, exc_info=None if otp else error)
+                  type(error).__name__, exc_info=None if notice else error)
 
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""
@@ -242,6 +246,33 @@ class Deliverer(PollActs):
             self._last_outcome = "held"
             return False
         return True
+
+    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
+        its own whatever is wrong with the text, then with the text as it leaves. A text at fault
+        itself is `deliver`'s."""
+        def fault(written: str, drawn: str) -> str:
+            if self._leak.check(written) or self._leak.check(drawn):
+                return "doctrine_leak"
+            return internal_span(written, drawn=drawn) or next(
+                (k for f in (written, drawn)
+                 if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
+
+        card = card_texts(spec)
+        if any(self._links.scrub(form) != form for form in card):
+            return "document_link"
+        # The portal withholds positions from what it shows, whatever the content checks say.
+        found = fault(*card) or ("coordinate" if has_position(card_lines(spec)) else "")
+        if not found:
+            text = self._links.scrub(text)
+            plain = render_markdown(text).text
+            if not fault(text, plain):
+                found = fault(f"{text}\n{card[0]}", f"{plain}\n{card[1]}")
+        if found == "doctrine_leak":
+            self._metrics.inc("nora_leak_blocks_total")
+        elif found:
+            self._metrics.inc("nora_egress_blocks_total", kind=found)
+        return found
 
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
@@ -301,6 +332,14 @@ class Deliverer(PollActs):
             log.exception("reaction audit failed (tag=%s)", self._tag_id)
         self._on_delivered.settle()
         return True
+
+    def _settled(self, result: SendResult, *, answers: bool) -> bool:
+        """The send has its outcome; an answer that may have arrived stands for unsent words."""
+        self.send_unresolved -= 1
+        arrived = result.ok or getattr(result, "uncertain", False)
+        if self.unsent is not None and answers and arrived:
+            self.unsent.answered()
+        return result.ok
 
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
@@ -453,12 +492,12 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                otp = self._audience == ONE_TIME_CODE
+                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
                 result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
+                    "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
+                    self._target, self._tag_id.removeprefix("otp-"),
+                    self._attempts - 1, send, from_pass=turn, fulfils=fulfils and turn,
+                    author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:
@@ -520,5 +559,4 @@ class Deliverer(PollActs):
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )
-        self.send_unresolved -= 1
-        return result.ok
+        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))

@@ -235,7 +235,7 @@ def build_door(
         if session_cookie is None:
             raise ValueError("sign-in steps require a session_cookie")
 
-    sign_in_paths = frozenset(step.path for step in declared_steps)
+    sign_in_paths = frozenset(s.path for s in declared_steps if not s.needs_session)
     contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
                                            operations=declared_operations, blobs=blobs,
                                            changes=changes, reports=reports)

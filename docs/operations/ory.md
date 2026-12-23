@@ -140,6 +140,35 @@ identity's sessions, `DELETE /admin/sessions/{id}` for one session, and
 its identity; 401/403 when it is not valid). `GET /schemas/{id}` exposes the
 configured identity schema.
 
+People's own [passkeys and second factor](../design/web/sign-in.md#passkeys-and-the-second-factor)
+use Kratos's API flows on the public listener, called by Nora and never by a browser:
+`GET /self-service/login/api` and `POST /self-service/login` to sign in with a passkey or,
+with `aal=aal2`, to prove a second factor; `GET /self-service/settings/api` and
+`POST /self-service/settings` to add or remove one. What somebody has set up is read with
+`include_credential=passkey`, and a second factor is removed with
+`DELETE /admin/identities/{id}/credentials/totp`. Kratos answers 500 when a new passkey
+does not check out, so Nora reads its reason to tell that from a fault. A person's own word
+for a proof and the account it was added through are kept in the identity's
+`metadata_admin.proofs`, by Nora's id for the proof.
+
+Signing in with a code, and every change of a proof, need Kratos's recovery turned on with
+codes: Nora opens the session through Kratos's admin recovery code. An installation whose
+Kratos has `selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
+opens none, and Nora answers that sign-in is unavailable.
+
+An installation offers passkeys only once its Kratos is given these settings, as
+`deploy/ory/kratos/kratos.dev.yaml` shows. The released `ory-kratos` config has none of
+them, so there `ways` says that no passkey is offered.
+
+| setting | value | because |
+|---|---|---|
+| `selfservice.methods.passkey` | enabled; `rp.id` the portal's host, `rp.origins` its exact origin | a passkey belongs to one site; for another one Nora offers none |
+| `selfservice.methods.totp` | enabled, `issuer` as the app should name it | the second factor |
+| `selfservice.methods.code.passwordless_enabled` | `true` | Kratos otherwise refuses to remove a last passkey; no identity has an address, so it signs nobody in |
+| `session.whoami.required_aal`, `selfservice.flows.settings.required_aal` | `aal1` | otherwise whoever sets up a second factor can no longer sign in with a code |
+
+`rp.id` is final: passkeys made for one host stop working when it changes.
+
 `external_id` is identity correlation, not ownership evidence: it is unique across
 identities, and a duplicate create answers 409 — Nora reads back the existing
 identity by `external_id` and never assumes a colliding registration intended
@@ -176,7 +205,8 @@ whose trait is absent or malformed is unavailable to the reader — never
 inferred enabled. Background evidence reads and input assembly consult this
 same preference, including retained batches and retired identities. A changed
 preference after evidence reads prevents that input from reaching a model.
-No path grants authority to clear another holder's preference.
+No path grants authority to clear another holder's preference. The holder's own change
+patches `/traits/social`: off on the canonical identity, on under every retired one too.
 
 Identity `state` is `active` or `inactive`. The v26.2.0 specification text
 claims the value "has currently no effect", but the v26.2.0 source enforces it:

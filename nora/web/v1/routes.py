@@ -13,8 +13,10 @@ from pydantic import BaseModel
 from nora.domain.api import (
     LARGEST_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
+    Caller,
     CallerKind,
     ContractName,
+    MissingProof,
     Page,
     Read,
     ReadRequest,
@@ -54,14 +56,18 @@ def _check_reserved_fields(
 
 @dataclass(frozen=True)
 class SignInStepResult:
-    """Typed outcome of one unauthenticated sign-in step handler."""
+    """Typed outcome of one sign-in step handler. Refused is 401 before anyone is signed in,
+    and 403 after, where `needs` says which fresh proof is missing."""
 
-    status: Literal[200, 202, 401, 503]
+    status: Literal[200, 202, 401, 403, 503]
     payload: BaseModel | None = None
     session_token: str | None = field(default=None, repr=False)
     session_expires_at: datetime | None = None
+    needs: MissingProof | None = None
 
     def __post_init__(self) -> None:
+        if self.needs is not None and self.status != 403:
+            raise ValueError("only a refusal needs fresh proof")
         if self.status in (200, 202):
             if self.payload is None:
                 raise ValueError(f"status {self.status} requires a response payload")
@@ -80,18 +86,21 @@ class SignInStepResult:
 
 
 SignInHandler = Callable[[ReqT], Awaitable[SignInStepResult]]
+SessionStepHandler = Callable[[ReqT, Caller], Awaitable[SignInStepResult]]
 
 
 @dataclass(frozen=True)
 class SignInStep(Generic[ReqT, RespT]):
-    """One declared unauthenticated sign-in step, apart from the contracts."""
+    """One declared sign-in step, apart from the contracts. It runs before anyone is known,
+    unless it `needs_session`: then the browser's session names its caller."""
 
     step: SignInStepName
     request_type: type[ReqT]
     response_type: type[RespT]
     success_status: Literal[200, 202]
-    handler: SignInHandler[ReqT]
+    handler: SignInHandler[ReqT] | SessionStepHandler[ReqT]
     sets_session_cookie: bool = False
+    needs_session: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.step, SignInStepName):

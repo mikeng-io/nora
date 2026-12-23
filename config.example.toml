@@ -674,6 +674,9 @@ reasoning_effort = "low"
 learned_per_unit = 8                  # learned skills one unit's catalogue lists; 0 lists none
 learned_min_deeds = 3                 # achieved deeds from distinct passes that ground a learned skill
 
+[cards]
+enabled = false                        # true: Nora may put a card beside her words in the portal; needs [api.public]
+
 [presence]
 # Managed backend polls only these provider circles; bindings stay in managed identity.
 managed_circle_ids = []

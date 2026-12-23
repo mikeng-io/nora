@@ -3,8 +3,10 @@
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import asdict
 from types import MappingProxyType
+from typing import cast
 
 from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, Caller, CallerKind
 from nora.domain.authentication import (
@@ -16,6 +18,8 @@ from nora.domain.authentication import (
     SessionBinding,
 )
 from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
     ManagedPerson,
     OperationJournalState,
     OperationRecord,
@@ -30,6 +34,10 @@ from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.people.domain.sessions import SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
+
+_SESSION_RECORD = "authentication-session"
+#: Who issues the sessions a person signs in to.
+SESSION_ISSUER = "kratos"
 
 
 class PersonAuthenticationError(RuntimeError):
@@ -90,8 +98,21 @@ async def identify_person_token(
         raise PersonAuthenticationError("session check unavailable")
     if not session.active:
         return None
-    return await person_caller(session.external_id, session_id=session.session_id,
-                               bindings=bindings)
+    caller = await person_caller(session.external_id, session_id=session.session_id,
+                                 bindings=bindings)
+    if caller is None or await _account_unlinked(bindings, session):
+        return None
+    return caller
+
+
+async def _account_unlinked(bindings: BindingStore, session: PersonSession) -> bool:
+    """Whether the account that opened this session is no longer the person's, which ends it."""
+    recorded = await _opened_with(bindings, SESSION_ISSUER, session.session_id)
+    if recorded is None:
+        return False
+    account = await bindings.account_record(recorded["account_id"])
+    return (account is None or account.state is not AccountState.BOUND
+            or account.person_id != session.external_id)
 
 
 async def person_caller(
@@ -147,6 +168,35 @@ async def list_own_sessions(
     return complete(), live
 
 
+def authentication_id(issuer: str, session_id: str) -> str:
+    """Where the account that opened a session is recorded."""
+    raw = json.dumps([issuer, session_id])
+    return "authentication:" + hashlib.sha256(raw.encode()).hexdigest()
+
+
+async def _opened_with(
+    bindings: BindingStore, issuer: str, session_id: str,
+) -> Mapping[str, str] | None:
+    """The binding recorded when an account opened the session; None for one opened another way."""
+    recorded = await bindings.operation(authentication_id(issuer, session_id))
+    if recorded is None or recorded.kind != _SESSION_RECORD:
+        return None
+    return cast("Mapping[str, str]", recorded.snapshot["binding"])
+
+
+async def session_account(
+    bindings: BindingStore, *, session_id: str, own: Mapping[str, ManagedAccount],
+) -> ManagedAccount | None:
+    """The one of the person's `own` bound accounts that opened the session, while it is bound as
+    it was then; None for a session opened another way or an account that changed since."""
+    opened_with = await _opened_with(bindings, SESSION_ISSUER, session_id)
+    account = None if opened_with is None else own.get(opened_with["account_id"])
+    if (opened_with is None or account is None or opened_with["person_id"] != account.person_id
+            or str(account.revision) != opened_with["account_revision"]):
+        return None
+    return account
+
+
 class AccountSessions:
     def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
         self._bindings = bindings
@@ -196,8 +246,7 @@ class AccountSessions:
     async def _capture(
         self, authentication: AccountAuthentication, binding: SessionBinding,
     ) -> Verdict:
-        identity = json.dumps([authentication.issuer, authentication.session_id])
-        operation_id = "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
+        operation_id = authentication_id(authentication.issuer, authentication.session_id)
         evidence = {"issuer": authentication.issuer, "session_id": authentication.session_id,
                     "account": asdict(authentication.account), "method": authentication.method,
                     "proof_issuer": authentication.proof_issuer,
@@ -205,12 +254,12 @@ class AccountSessions:
         snapshot = {"authentication": evidence, "binding": asdict(binding)}
         recorded = await self._bindings.operation(operation_id)
         if recorded is not None:
-            valid = (recorded.kind == "authentication-session"
+            valid = (recorded.kind == _SESSION_RECORD
                      and recorded.state is OperationJournalState.COMPLETE
                      and recorded.snapshot == snapshot)
             return Verdict.ALLOWED if valid else Verdict.DENIED
         outcome = await self._bindings.record_operation(OperationRecord(
-            operation_id, "authentication-session", OperationJournalState.COMPLETE,
+            operation_id, _SESSION_RECORD, OperationJournalState.COMPLETE,
             MappingProxyType({}), snapshot=MappingProxyType(snapshot),
         ))
         return Verdict.ALLOWED if outcome.status is OutcomeStatus.COMPLETE else Verdict.UNAVAILABLE

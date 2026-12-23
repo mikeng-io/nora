@@ -3,9 +3,11 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
-  - sign-in step: "a request on the public door that opens a session or a client sign-in and does nothing else: made before anyone knows who is asking, except the issuer's hand-offs, which need the browser's session"
+  - sign-in step: "a request on the public door that takes part in proving who somebody is, or in a client sign-in, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
+  - strong proof: "a passkey or a second factor: what a person proves themselves with that no chat account receives"
+  - proof ceremony: "one challenge a person's device answers once, to sign in, or to become a new strong proof"
 area: web
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -88,15 +90,53 @@ lapses. Nora checks the code, and only then has Kratos open a session for that p
 Nora does this and not Kratos because Kratos tells an account it knows from one it does not,
 and writes only to a phone number, which not every chat account has.
 
+## Passkeys and the second factor
+
+Kratos holds a person's **strong proofs** and checks what their device answers. The browser
+never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
+
+- **A passkey signs in alone; a second factor never does.** The second factor is the code an
+  authenticator app shows, and serves as [fresh proof](#fresh-proof) only.
+- **A ceremony to sign in names nobody.** It is the same for everybody, and an unknown
+  passkey, a wrong answer, one already used, one given at another site and one of somebody
+  suspended are refused in the same words.
+- **The device checks its owner**, by a face, a finger or a PIN. A passkey that answers to a
+  touch alone is refused, because that proves only that somebody is there.
+- **An answer counts at the portal's own origin only**, and once. Kratos checks both, against
+  the one origin it is configured with.
+- **Only the person it was opened for can finish a ceremony that adds a proof.** Kratos
+  changes a credential only within a session of its holder. The door never passes the
+  browser's session on, so Nora opens one for that change and ends it with it.
+- **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code,
+  checks what was shown, and Nora records the time beside that one session: another browser of
+  the same person has proved nothing.
+- **A proof belongs to the account whose session added it**, and what a passkey let in belongs
+  to that passkey's account. When the account ends, the proofs added through it go with the
+  sessions it opened, so that whoever held the phone keeps no way in. Of somebody who holds a
+  management action the [last one stays](#fresh-proof), and the answer names it, so that they
+  add another and remove it.
+- **Removing a proof ends the person's other sessions**, because it may have opened them.
+- **A proof of an identity that was linked into another counts for nothing**: it opens
+  nothing, is not shown, and does not stand in the way of a code.
+- **A second factor's codes count once, and tries end.** Six digits can be guessed, so after
+  a few wrong ones none is checked for a while, and the right one is refused like a wrong one.
+  The code that set the app up has counted. One Kratos could not check has not.
+- A person sees their own proofs: what kind, their own word for it, or what holds it where they
+  gave none, when it was added, and whether it can be removed. Nobody else reads them. Kratos
+  keeps the word beside the proof, and it goes when the proof does.
+
 ## What people can reach of it
 
 A visitor who is not signed in reaches the **sign-in steps** on the
 [public door](../api/callers.md#two-doors-one-api), and nothing else there. A step proves who
-someone is, opens a session or a [client sign-in](../api/callers.md#client-sign-in), and reads
-nothing out.
+someone is, or opens a session or a [client sign-in](../api/callers.md#client-sign-in). It
+reads nothing out but which ways in this installation offers, the same for everybody and never
+whether somebody has set one up.
 
-The portal exposes only the steps it uses: signing in, the OAuth requests a client signs
-in with, and the issuer's hand-offs to Nora. Adding and removing a passkey is done while signed in, with
+The portal exposes only the steps it uses: signing in, proving again, the OAuth requests a
+client signs in with, and the issuer's hand-offs to Nora. Three need the browser's session and
+answer for its person only: proving again, the opening of a ceremony that adds a proof, and
+the hand-offs. Adding and removing a proof are `management` operations, with
 [fresh proof](#fresh-proof). Signing out, and ending a session or a client
 sign-in from You, is not a step: it is the `management` operation
 [end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
@@ -131,13 +171,16 @@ account. It goes once it is used.
 
 Some acts must not be possible on a phone left on a table. Every management operation a
 person makes needs fresh proof, except ending their own session or client sign-in and
-turning their own [recognition](../media/recognition.md#boundaries) off.
-Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
+turning their own [recognition](../media/recognition.md#boundaries) or
+[social reading](../identity/identity.md#social-consent) off.
+Approving a client sign-in, forgetting, unlinking, and adding or removing a strong proof also
 need it. A management operation asked for in a chat is proved by its own message instead, and
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
 Fresh proof is a proof made moments ago. A person who has set up a second factor or a
-passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
-waived because the check could not be made.
+passkey proves themselves again with it; for one who has not, a
+[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
+that would do for this person at this door; it is never waived because the check could not be made. What was
+asked is not recorded until then, so the same request is sent again after the proof.
 
 Every way of proving it opens a session, which may be somebody else's. So the page goes on only once
 Nora says that it is still the same person. When she names another, or keeps silent, the page is
@@ -150,13 +193,18 @@ the phone receives it.
   once it has a passkey or a second factor, and it keeps at least one while it holds any.
   Whoever gives the action first confirms with the person which of them are theirs; any
   other is removed, because it may have been added from a borrowed phone.
+- Removing the last one is refused while any management action is allowed to them, even one
+  denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
 - The first administrator's is set up with the operator at the host, and so is a
-  replacement when every one is lost.
+  replacement when every one is lost. Without one, every act that needs fresh proof is
+  refused, adding a proof too, and the refusal says that it is set up at the host. So it is
+  for whoever manages and has one only from an identity that was linked into theirs. When
+  what somebody may do cannot be read, the act is unavailable.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
-access away, so a borrowed device gains nothing by it. Turning recognition off is the same: it
-only takes away what Nora learned, and turning it on again needs the proof.
+access away, so a borrowed device gains nothing by it. Turning recognition or social reading
+off is the same: it only takes something from Nora, and turning it on again needs the proof.
 
 ## When it is down
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -107,6 +107,15 @@ class FakeIdentityRegistry(IdentityRegistry):
         ident["traits"]["display_name"] = display_name
         return complete()
 
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        if self.down:
+            return unavailable_outcome()
+        ident = self.identities.get(external_id)
+        if ident is None:
+            return denied("absent")
+        ident["traits"]["social"] = enabled
+        return complete()
+
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         if self.down:
             return unavailable_outcome()
@@ -192,17 +201,37 @@ class FakeLinkRequests(LinkRequestStore):
         self.requests[payload.request_id] = changed
         return changed
 
+    def _oldest_first(self) -> list[PendingLink]:
+        return sorted(self.requests.values(), key=lambda link: (link.created_at, link.request_id))
+
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        return tuple(
+            link for link in self._oldest_first() if person_id in link.owners.values()
+            and link.expire(now).state in {LinkState.PENDING, LinkState.COMMITTING})
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return tuple(link for link in self._oldest_first() if link.created_at >= moment)
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        return tuple(link for link in self._oldest_first()
+                     if link.state is LinkState.COMMITTED and link.brought & set(account_ids))
+
+    async def close(self, request_id: str) -> None:
+        link = self.requests.get(request_id)
+        if link is not None:
+            self.requests[request_id] = link.close()
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
         changed = link.begin_commit(
             now=now, owners=owners, active_people=active_people,
-            revisions=revisions)
+            revisions=revisions, kept=kept, brought=brought)
         self.requests[request_id] = changed
         return changed
 

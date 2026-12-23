@@ -109,14 +109,20 @@ class Debounce:
             self._last[(platform, conversation_id)] = at_ms / 1000.0
         return len(rows)
 
-    def allow(self, key: Hashable) -> bool:
-        now = self._clock()
+    def allow(self, key: Hashable, *, note: bool = True) -> bool:
+        """Whether a tag is no repeat. `note=False` leaves it to the caller to `note` it."""
         last = self._last.get(key)
-        if last is not None and (now - last) < self._interval:
+        if last is not None and (self._clock() - last) < self._interval:
             return False
+        if note:
+            self.note(key)
+        return True
+
+    def note(self, key: Hashable) -> None:
+        """Open the window: a tag of `key` within it is a repeat."""
+        now = self._clock()
         self._last[key] = now
         self._persist(key, now)
-        return True
 
     def _persist(self, key: Hashable, now: float) -> None:
         """Persist allowed tags off-path so write failures cannot refuse admission."""

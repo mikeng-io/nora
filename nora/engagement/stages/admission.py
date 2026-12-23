@@ -39,15 +39,16 @@ def run(
     slots: ConversationSlots,
     metrics: Any,
     slot_key: Key | None = None,
+    note: bool = True,
 ) -> Admission:
     """RUN_NOW hands the caller an acquired slot to release. QUEUED leaves actual enqueue to the
-    caller."""
+    caller, and `note=False` the debounce's note of a tag that is not REJECTED."""
     if message.sender_id in identity.aliases:
         log.info("ignoring a trigger from our own account")
         return Admission.REJECTED
 
     key = (message.platform, message.conversation_id)
-    if not debounce.allow(key):
+    if not debounce.allow(key, note=note):
         log.info("debounced tag in %s", _where(message))
         metrics.inc("nora_tags_debounced_total")
         return Admission.REJECTED

@@ -25,6 +25,7 @@ from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
 from nora.memory.app.act_scope import settle_pass as settle_pass
+from nora.memory.app.act_scope import shown_record as shown_record
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
 from nora.memory.app.acts import ActInvocation as ActInvocation
 from nora.memory.app.acts import PassItem as PassItem

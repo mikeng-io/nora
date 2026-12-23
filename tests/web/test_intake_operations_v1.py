@@ -206,7 +206,7 @@ async def make_world(
     app = build_public_door(
         routes=public_routes(**common, subject_claims=reader.read, screen=lambda _text: None),
         operations=public_operations(
-            **common, fresh_proof_seconds=300,
+            **common, statements=statements, fresh_proof_seconds=300,
             memory_operations=store or intake, claims=claims,
         ),
         metrics=metrics or Metrics(), bindings=bindings, sessions=sessions,
@@ -300,7 +300,8 @@ async def test_the_same_send_twice_acts_once_and_another_subject_on_its_id_chang
 
 async def test_a_forget_needs_a_fresh_proof_and_a_dispute_does_not(world: World) -> None:
     status, body, _ = await send(world, "claim-1", kind="forget", headers=HEADERS_A_OLD)
-    assert (status, body) == (403, {"error": "fresh_proof_required", "step": "sign_in"})
+    assert (status, body) == (
+        403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
     assert await count(world.engine, MEMORY_OPERATION) == 0
     assert await state(world.engine, "claim-1") == "live"
 

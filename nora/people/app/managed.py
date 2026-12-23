@@ -67,7 +67,9 @@ from nora.people.app.managed_profile import (
     ScopedProfileService,
 )
 from nora.people.app.presence_identity import ManagedPresenceAccounts
+from nora.people.app.unlinked_proofs import UNLINK_STEPS, UnlinkedProofs
 from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.proofs import ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
@@ -91,6 +93,7 @@ class ManagedServices:
         access: IdentityAccess | None = None,
         circle_observations: CircleObservations | None = None,
         record_circles: CircleRecord | None = None,
+        proofs: ProofAuthority | None = None,
     ) -> None:
         self.bindings = bindings
         self.statements = statements
@@ -99,12 +102,14 @@ class ManagedServices:
         self.registry = registry
         self.links = links
         self.freshness = freshness or ObservationFreshness()
-        self.registration = RegistrationService(bindings, registry)
+        self.proofs = proofs
+        unlinked = None if proofs is None else UnlinkedProofs(bindings, statements, proofs)
+        self.registration = RegistrationService(bindings, registry, unlinked)
         self.authority = AuthorityService(
             bindings, statements, grants, topology, self.freshness
         )
         self.publication = LinkPublicationService(
-            bindings, statements, self.authority, registry, links,
+            bindings, statements, self.authority, registry, links, unlinked,
         )
         self.profile = ProfileService(bindings, registry, self.publication)
         self.scoped_profile = ScopedProfileService(bindings, self.authority)
@@ -152,14 +157,19 @@ class RegistrationService:
     """Discovery, registration, lifecycle and unlink — the binding-half
     operations (`identity.md`)."""
 
-    def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
+    def __init__(
+        self, bindings: BindingStore, registry: IdentityRegistry,
+        proofs: UnlinkedProofs | None = None,
+    ) -> None:
         self._bindings = bindings
         self._registry = registry
+        self._proofs = proofs
 
     async def apply(self, op: Operation) -> Outcome:
         try:
             async with self._bindings.mutation():
-                return await self._apply(op)
+                outcome = await self._apply(op)
+            return await self._proofs_taken(op, outcome)
         except IdentifierConflictError:
             # A concurrent claim landed between the pre-flight read and the
             # write — the store's unique ownership is the authority, and a
@@ -465,10 +475,7 @@ class RegistrationService:
             # reinstatement only flips state back.
             outcome = await self._run_binding(
                 record, "kratos",
-                lambda: self._registry.set_state(
-                    external_id=person.person_id,
-                    active=to is PersonLifecycle.ACTIVE,
-                ),
+                lambda: self._set_state(person.person_id, to is PersonLifecycle.ACTIVE),
             )
             if outcome.status is OutcomeStatus.COMPLETE and to is PersonLifecycle.SUSPENDED:
                 outcome = await self._run_binding(
@@ -481,7 +488,12 @@ class RegistrationService:
                       "complete")
         return complete()
 
+    async def _set_state(self, person_id: str, active: bool) -> Outcome:
+        async with self._bindings.person_lock(person_id):  # Kratos writes an identity whole
+            return await self._registry.set_state(external_id=person_id, active=active)
+
     async def _unlink(self, op: Operation) -> Outcome:
+        """Everything of an unlink but its last step, which `apply` takes outside the lock."""
         payload = cast(Unlink, op.payload)
         account = op.target.account
         if account is None:
@@ -495,8 +507,7 @@ class RegistrationService:
         if (bound is None or bound.person_id != payload.expected_person
                 or bound.person_id != op.actor.person_id):
             return denied("binding-mismatch")
-        record = await _record(
-            self._bindings, op, ("binding", "sessions", "readback"))
+        record = await _record(self._bindings, op, UNLINK_STEPS)
         if isinstance(record, Outcome):
             return record
         outcome = await self._run_binding(
@@ -515,9 +526,18 @@ class RegistrationService:
             )
         if outcome.status is not OutcomeStatus.COMPLETE:
             return await _fail(self._bindings, record, outcome)
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
         return complete()
+
+    async def _proofs_taken(self, op: Operation, outcome: Outcome) -> Outcome:
+        """An unlink ends with the proofs added through the account; a replay has ended."""
+        if op.kind != "unlink_account" or outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        record = await self._bindings.operation(op.operation_id)
+        if record is None or record.state is OperationJournalState.COMPLETE:
+            return outcome
+        if self._proofs is None:
+            return await _fail(self._bindings, record, unavailable("proofs-unwired"))
+        return await self._proofs.finish(record)
 
     async def _binding_absent(self, account: Identifier) -> Outcome:
         bound = await self._bindings.account_for(

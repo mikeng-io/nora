@@ -230,7 +230,7 @@ ORY_OWN_RECORDS = {
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.set_state request": 1,
-        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient._set_trait request": 1, "KratosClient.list_sessions request": 1,
         "KratosClient.drop_sessions request": 1, "KratosClient.drop_session request": 1,
         "KratosClient.create_recovery_code request": 1,
         "KratosPublicClient.whoami request": 1,
@@ -242,6 +242,11 @@ ORY_OWN_RECORDS = {
         "KratosProviderClient.all_accounts request": 1,
         "KratosProviderClient.replace_accounts request": 1,
         "KratosProviderClient.remove_stranger request": 2,
+    },
+    "infra/ory/kratos_proofs.py": {
+        "KratosProofClient.proofs request": 1, "KratosProofClient.set_notes request": 1,
+        "KratosProofClient.remove_totp request": 1, "KratosProofClient._begin request": 1,
+        "KratosProofClient._submit request": 1,
     },
 }
 
@@ -261,6 +266,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'agent/room_routing.py': {'CheckedTool.stream self._tool.stream': 1,
                            'RoomRoutedTool.stream target.stream': 1},
  'agent/tool_deps.py': {'ToolDeps._keep_fetched_media self.blob_store.put': 1},
+ 'agent/unsent.py': {'UnsentWords.send h.send': 1},
  'app/compute_poller.py': {'ComputeJobPoller._keep self._blobs.put': 1},
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
@@ -278,6 +284,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                             '_make_relay_text.relay_text relay.send': 1},
  'documents/adapters/tools.py': {'_document_publish__publish c.documents.publish': 1,
                                  '_make_session_document_revise.document_revise service.publish': 1},
+ 'engagement/stages/deliver.py': {'send_unsent_words unsent.send': 1},
  'engagement/stages/indicate.py': {'_react.call react': 1},
  'infra/computer/browser.py': {'CdpConnection._request self._ws.send_str': 1,
                                'connect_browser_cdp.connect session.ws_connect ws_url': 1,
@@ -370,6 +377,11 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
+ # So are a link request's, on the write of each step.
+ 'infra/sql/account_links.py': {'_tell_both publish': 1},
+ # Hands on the one send the deliverer makes of a link notice, and keeps its answer.
+ 'app/link_notices.py': {'_Heard.send self._adapter.send': 1},
+ 'infra/sql/changes.py': {'publish_alone publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,
@@ -478,7 +490,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'web/otp.py': {'register_otp_routes.request_code otp.request': 1},
  'app/composition_onboarding.py': {"_signal_bridge_fetch.fetch session.post f'{endpoint.base_url}/v1/reads'": 1},
  'infra/sql/managed_handoff.py': {'complete_import sa.delete MANAGED_IDENTITY_HOLD': 1},
- 'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1},
+ 'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold publish': 1,
+                                   'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1,
+                                   'SqlBindingStore.revoke_binding publish': 1},
  'infra/sql/managed_publication.py': {'drop_membership_support sa.delete MANAGED_MEMBERSHIP_SUPPORT': 1,
                                       'retract_membership_support sa.delete MANAGED_MEMBERSHIP_SUPPORT': 1,
                                       '_merge_membership_rows sa.delete MANAGED_MEMBERSHIP': 1,
@@ -488,7 +502,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
  'infra/sql/statement_record.py': {'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
- 'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
+ 'people/app/holder_link.py': {'HolderLinkService._open PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {

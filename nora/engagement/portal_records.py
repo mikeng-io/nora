@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
+from nora.domain.cards import card_words, read_card
+from nora.domain.external_files import render_file_links
 from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
 from nora.domain.ports import RecordStore
+
+#: How much of a card a later turn reads back.
+_CARD_CHARS = 800
 
 
 async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
     """The person's canonical id and each former one: whose lines their portal room holds."""
     person = await access.canonical_person(conversation_id) or conversation_id
     return frozenset({person, *await access.former_persons(person)})
+
+
+def with_card(row: TranscriptRow) -> TranscriptRow:
+    """Her line with the start of what its card said after her words, so an answer that picks
+    something off the card has a subject. A line without a card is as it was."""
+    if not row.is_nora or not row.body or not row.raw_json or '"card"' not in row.raw_json:
+        return row
+    card = read_card(row.raw_json)
+    said = "" if card is None else render_file_links(" / ".join(card_words(card.spec)))
+    if not said:
+        return row
+    cut = said if len(said) <= _CARD_CHARS else said[:_CARD_CHARS] + "…"
+    return replace(row, body=f"{render_file_links(row.body)}\n[card: {cut}]")
 
 
 class PortalRoomRecords:
@@ -61,4 +80,4 @@ class PortalRoomRecords:
                 as_of_ms=now_ms, limit=limit, kind=kind)
         except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
             raise LookupError(f"portal lines unread ({type(error).__name__})") from None
-        return [hit.row for hit in hits]
+        return [with_card(hit.row) for hit in hits]

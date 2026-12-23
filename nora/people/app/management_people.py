@@ -116,13 +116,13 @@ async def _ready(people: tuple[KnownPerson, ...], sessions: SessionAuthority) ->
         async with gate:
             if failed:
                 return None
-            outcome, strong = await sessions.second_factor(external_id=person.person_id)
+            outcome, strong = await sessions.strong_proofs(external_id=person.person_id)
             if outcome.status is OutcomeStatus.DENIED:
                 return False  # nobody signs in as them, so they have no proof
             if outcome.status is not OutcomeStatus.COMPLETE or strong is None:
                 failed = True
                 return None
-            return strong
+            return bool(strong.kinds)
 
     return list(await asyncio.gather(*(one(person) for person in people)))
 

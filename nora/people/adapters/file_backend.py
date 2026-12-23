@@ -4,7 +4,7 @@ success would misrepresent that boundary."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
@@ -66,6 +66,9 @@ class FileBindingStore(BindingStore):
     def mutation(self) -> AbstractAsyncContextManager[None]:
         return nullcontext()
 
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        return nullcontext()
+
     async def identity_held(self, person_id: str) -> bool:
         return False
 
@@ -103,6 +106,10 @@ class FileBindingStore(BindingStore):
         return {one: frozenset(
             (account.platform, identifier.value) for account in await self.accounts_for(one)
             for identifier in account.identifiers) for one in person_ids}
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        # A file's account has no id or revision to answer with, as in `record_for`.
+        return ()
 
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
@@ -261,10 +268,19 @@ class FileBindingStore(BindingStore):
 
 class FileTopologySource(TopologySource):
     """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the units' workspaces."""
+    rooms, spaces, units, and the units' workspaces. `keeps_rooms`: this is the running Nora,
+    whose own sightings are the record of a space's rooms, also while its platform is away."""
 
-    def __init__(self, policy: Policy) -> None:
+    def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
         self._policy = policy
+        self._keeps_rooms = keeps_rooms
+
+    async def rooms_known(self) -> bool:
+        registry = self._policy.registry
+        if self._keeps_rooms or not isinstance(registry, PolicyRegistry):
+            return True
+        registry.refresh()
+        return registry.discovery_complete
 
     async def registry(self) -> ResourceRegistry:
         return self._policy.registry
@@ -437,10 +453,22 @@ class FileLinkRequests(LinkRequestStore):
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def close(self, request_id: str) -> None:
+        raise LinkStateError(_OPERATOR_MAINTAINED)
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 

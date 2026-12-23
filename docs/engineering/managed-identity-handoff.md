@@ -133,6 +133,10 @@ refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.
 
+With a Discord server in the policy, `apply` answers `incomplete: rooms-unknown`: this
+command cannot list the server's channels, so it records the delegation and the running
+Nora publishes it, at her start or within `retry_seconds`.
+
 ## What is preserved — and what is refused
 
 Preserved exactly: stable `person_id`s, multiple same-platform accounts

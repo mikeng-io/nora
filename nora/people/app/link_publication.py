@@ -8,11 +8,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Any
 
-from nora.domain.access_contract import Identity
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Effect, Identity
 from nora.domain.account_linking import (
     LinkObservation,
     LinkState,
@@ -23,6 +23,7 @@ from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
     CheckResult,
+    ManagedAccount,
     ManagedError,
     OperationConflictError,
     OperationJournalState,
@@ -51,7 +52,9 @@ from nora.people.app.managed_ops import (
     _pending,
     _person_authority,
     _step_done,
+    bound_records,
 )
+from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
@@ -59,7 +62,8 @@ log = logging.getLogger("nora.people.managed")
 _PUBLISH_KIND = "publish_link"
 _PUBLISH_STEPS = ("consolidate", "kratos", "publish", "readback")
 _UNLINK_KIND = "unlink_account"
-_UNLINK_STEPS = ("binding", "sessions", "readback")
+#: How far back an approved request is looked for that nobody began to carry out.
+_TAKEN_UP_WITHIN = timedelta(hours=1)
 _OWNERSHIP_KINDS = frozenset({_PUBLISH_KIND, _UNLINK_KIND})
 
 
@@ -82,6 +86,8 @@ class _CommitPlan:
     loser: str
     loser_kratos: str | None
     loser_supports: Mapping[Scope, frozenset[str]]
+    kept: frozenset[str]
+    brought: frozenset[str]
 
 
 class LinkPublicationService:
@@ -96,19 +102,41 @@ class LinkPublicationService:
         authority: AuthorityService,
         registry: IdentityRegistry,
         links: LinkRequestStore,
+        proofs: UnlinkedProofs | None = None,
     ) -> None:
+        self._proofs = proofs
         self._bindings = bindings
         self._statements = statements
         self._authority = authority
         self._registry = registry
         self._links = links
 
+    async def managers(self, persons: frozenset[str]) -> frozenset[str]:
+        """Those of `persons` who hold a management action anywhere; raises when the record
+        cannot be read."""
+        return frozenset(
+            s.subject.id for s in await self._statements.all_statements()
+            if isinstance(s.subject, Identity) and s.subject.id in persons
+            and s.effect is Effect.ALLOW and s.action in MANAGEMENT_ACTIONS)
+
+    async def first_survivor(self, persons: frozenset[str]) -> str:
+        """Whose identity stays: who manages access where only one does, else who was
+        registered first."""
+        managers = await self.managers(persons)
+        since: dict[str, datetime] = {}
+        for person_id in managers or persons:
+            person = await self._bindings.person(person_id)
+            if person is None or person.registered_at is None:
+                raise LookupError("an identity's registration time cannot be read")
+            since[person_id] = person.registered_at
+        return min(since, key=lambda person_id: (since[person_id], person_id))
+
     async def observe(
         self, *, initiating: Identifier, receiving: Identifier,
-        surviving_person: str,
+        surviving_person: str | None = None,
     ) -> LinkObservation | CheckResult:
-        """Capture both current owners and live identity, ownership and authority revisions so
-        approval binds exactly the observed state."""
+        """Capture both current owners, whose identity stays, and the live revisions that
+        approval binds. Refuse a proposed `surviving_person` that is not the one who stays."""
         try:
             return await self._observe(initiating, receiving, surviving_person)
         except Exception:
@@ -117,7 +145,7 @@ class LinkPublicationService:
 
     async def _observe(
         self, initiating: Identifier, receiving: Identifier,
-        surviving_person: str,
+        proposed: str | None,
     ) -> LinkObservation | CheckResult:
         bound = await self._bound({
             LinkSide.INITIATING: initiating, LinkSide.RECEIVING: receiving,
@@ -127,7 +155,7 @@ class LinkPublicationService:
         owners = {side: record.person_id for side, record in bound.items()}
         if owners[LinkSide.INITIATING] == owners[LinkSide.RECEIVING]:
             return check_denied("already-linked")
-        if surviving_person not in owners.values():
+        if proposed is not None and proposed not in owners.values():
             return check_denied("survivor-not-owner")
         people = await self._people(
             frozenset(owners.values()),
@@ -135,14 +163,29 @@ class LinkPublicationService:
         )
         if isinstance(people, CheckResult):
             return people
+        survivor = await self.first_survivor(frozenset(owners.values()))
+        if proposed not in (None, survivor):
+            return check_denied("link-refused")  # not why: who came first is not theirs to know
+        ends = next(side for side in LinkSide if owners[side] != survivor)
+        if await self._brought_in(bound[ends]):
+            # Only the asking side is told so, and only of its own account.
+            return check_denied(
+                "account-brought-in" if ends is LinkSide.INITIATING else "link-refused")
         revisions = await self._link_revisions(bound, people)
         if isinstance(revisions, CheckResult):
             return revisions
         return LinkObservation(
             owners=owners,
             receiving_person=owners[LinkSide.RECEIVING],
+            surviving_person=survivor,
             revisions=revisions,
         )
+
+    async def _brought_in(self, account: ManagedAccount) -> bool:
+        """Whether an account its identity held before a link that brought it in is still there."""
+        links = await self._links.that_brought((account.account_id,))
+        held = {a.account_id for a in await self._bindings.bound_accounts((account.person_id,))}
+        return any(link.kept & held for link in links)
 
     async def _bound(
         self, accounts: Mapping[LinkSide, Identifier]
@@ -243,6 +286,19 @@ class LinkPublicationService:
             return denied(f"request-{link.state.value}")
         if not link.ready:
             return denied("awaiting-approvals")
+        return await self._refused_for_good(link, now, await self._carry_out(link, record, now))
+
+    async def _refused_for_good(
+        self, link: PendingLink, now: datetime, outcome: Outcome,
+    ) -> Outcome:
+        """Close a request whose approvals can never be carried out; one that lapsed says so."""
+        if outcome.status is OutcomeStatus.DENIED and link.expire(now).ready:
+            await self._links.close(link.request_id)
+        return outcome
+
+    async def _carry_out(
+        self, link: PendingLink, record: OperationRecord | None, now: datetime,
+    ) -> Outcome:
         if record is not None and record.state is not OperationJournalState.COMPLETE:
             released = await self._release_holds(record)
             if released.status is not OutcomeStatus.COMPLETE:
@@ -283,7 +339,7 @@ class LinkPublicationService:
             await self._links.begin_commit(
                 link.request_id, owners=plan.owners,
                 active_people=plan.active_people,
-                revisions=plan.revisions, now=now)
+                revisions=plan.revisions, now=now, kept=plan.kept, brought=plan.brought)
         except LinkStateError as error:
             released = await self._release_holds(record)
             if released.status is not OutcomeStatus.COMPLETE:
@@ -340,6 +396,8 @@ class LinkPublicationService:
             if people.verdict is Verdict.UNAVAILABLE:
                 return unavailable(people.detail)
             return denied(people.detail)
+        if link.surviving_person != await self.first_survivor(person_ids):
+            return denied("survivor-changed")
         revisions = await self._link_revisions(bound, people)
         if isinstance(revisions, CheckResult):
             return unavailable(revisions.detail)
@@ -357,6 +415,8 @@ class LinkPublicationService:
             loser=loser,
             loser_kratos=people[loser].kratos_identity_id,
             loser_supports=MappingProxyType(supports),
+            kept=frozenset(await bound_records(self._bindings, link.surviving_person)),
+            brought=frozenset(await bound_records(self._bindings, loser)),
         )
 
     def _snapshot(self, link: PendingLink, plan: _CommitPlan) -> dict[str, Any]:
@@ -492,9 +552,11 @@ class LinkPublicationService:
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume only recorded publish and unlink steps. Session and authority journals have
-        separate owners."""
+        separate owners. The last step of an unlink is taken outside the lock."""
         async with self._bindings.mutation():
-            return await self._reconcile()
+            finished = await self._reconcile()
+        return finished if self._proofs is None else (
+            *finished, *await self._proofs.finish_left())
 
     async def _reconcile(self) -> tuple[OperationRecord, ...]:
         finished: list[OperationRecord] = []
@@ -516,7 +578,18 @@ class LinkPublicationService:
                 if (current is not None
                         and current.state is OperationJournalState.COMPLETE):
                     finished.append(current)
+        await self._take_up_approved()
         return tuple(finished)
+
+    async def _take_up_approved(self) -> None:
+        """Carry out what both holders approved when the stores could not be reached then."""
+        now = _utcnow()
+        for link in await self._links.opened_since(now - _TAKEN_UP_WITHIN):
+            if link.expire(now).ready:
+                try:
+                    await self._commit(link.request_id, now)
+                except Exception as error:  # noqa: BLE001 — the next pass takes it up again
+                    log.error("approved link not carried out (%s)", type(error).__name__)
 
     async def _resume_publish(self, record: OperationRecord) -> Outcome:
         snapshot = dict(record.snapshot)
@@ -534,6 +607,12 @@ class LinkPublicationService:
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                           "denied", f"request-{link.state.value}")
             return denied(f"request-{link.state.value}")
+        now = _utcnow()
+        return await self._refused_for_good(link, now, await self._begin_again(record, link, now))
+
+    async def _begin_again(
+        self, record: OperationRecord, link: PendingLink, now: datetime,
+    ) -> Outcome:
         # PENDING with a journal: the commit attempt died before the
         # transition — rebuild the plan; drift in the recorded effect
         # refuses instead of silently publishing a different one.
@@ -547,10 +626,10 @@ class LinkPublicationService:
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                           "denied", "effect-conflict")
             return denied("effect-conflict")
-        return await self._publish(record, link, plan, _utcnow())
+        return await self._publish(record, link, plan, now)
 
     async def _resume_unlink(self, record: OperationRecord) -> Outcome:
-        """A journaled unlink replays: binding -> sessions -> binding-absent read-back."""
+        """Replay binding, sessions and the read-back; proofs are left to `finish_left`."""
         snapshot = dict(record.snapshot)
         ident = _ident_from(snapshot["account"])
         person = await self._bindings.canonical_person(
@@ -566,10 +645,7 @@ class LinkPublicationService:
         if outcome.status is not OutcomeStatus.COMPLETE:
             await _finish(self._bindings, record, OperationJournalState.INCOMPLETE,
                           outcome.status.value, outcome.detail)
-            return outcome
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
-        return complete()
+        return outcome
 
     async def _sessions_dropped(self, person_id: str) -> Outcome:
         """Require the registry's positive session-revocation read-back."""

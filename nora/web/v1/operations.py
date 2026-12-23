@@ -20,7 +20,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
-    FreshProofStep,
+    MissingProof,
     OperationAnswer,
     OperationOutcome,
     OperationRequest,
@@ -37,6 +37,7 @@ from .envelope import (
     serialize_item_read,
     unavailable_envelope,
 )
+from .responses import FRESH_PROOF_PROPERTIES
 from .routes import STABLE_NAME_RE, ItemHandler
 
 log = logging.getLogger("nora.web.v1.operations")
@@ -71,7 +72,7 @@ _REFUSED: dict[str, Any] = {
         "error": {
             "type": "string", "enum": ["forbidden", "different_person", "fresh_proof_required"],
         },
-        "step": {"type": "string", "enum": [step.value for step in FreshProofStep]},
+        **FRESH_PROOF_PROPERTIES,
     },
     "required": ["error"],
 }
@@ -82,8 +83,8 @@ _SHARED_PATH = (
 )
 
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
-FreshProofCheck = Callable[[Caller], Awaitable[FreshProofStep | None]]
-"""`None` when the caller holds fresh proof, else the step to take; raises when unreadable."""
+FreshProofCheck = Callable[[Caller], Awaitable[MissingProof | None]]
+"""`None` when the caller holds fresh proof, else what is missing; raises when unreadable."""
 RecordOperation = Callable[[str, str, str], None]
 RecordReadFn = Callable[[str, str, str], None]
 TraceIdFn = Callable[[], str | None]
@@ -106,7 +107,7 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 class OperationKindSpec:
     """One closed operation kind and its strict Pydantic request model; `callers`, when set,
     replaces its route's for this kind. A `fresh_proof` kind without a recent proof is refused
-    with 403 `fresh_proof_required` and the `step` to take: `second_factor` or `sign_in`."""
+    with 403 `fresh_proof_required` and the `steps` that would do, before its handler is asked."""
 
     kind: str
     request_type: type[BaseModel]
@@ -435,12 +436,11 @@ def _make_submit_view(
         signed_out = False
         try:
             if kind in needs_fresh_proof and owner.fresh_proof is not None:
-                step = await owner.fresh_proof(caller)
-                if step is not None:
+                missing = await owner.fresh_proof(caller)
+                if missing is not None:
                     if record_operation is not None:
                         record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
-                    return web.json_response(
-                        {"error": "fresh_proof_required", "step": step.value}, status=403)
+                    return web.json_response(missing.refusal(), status=403)
             if len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
@@ -620,7 +620,8 @@ def add_operation_paths(
                         "description": (
                             "Request origin refused for a browser session; `different_person` when "
                             "`Nora-Person` names somebody else; or a kind needing fresh proof "
-                            "without it: `step` names the one to take."
+                            "without it: `steps` names each that would do. Such an operation is "
+                            "not recorded: the same id is sent again after the proof."
                         ),
                         "content": {"application/json": {"schema": _REFUSED}},
                     },
