@@ -26,7 +26,7 @@ __main__.py: runtime.event_loop_lag_loop
 __main__.py: runtime.graph_embed_loop if deps.memory_embed is not None
 __main__.py: runtime.prune_loop if deps.drafts is not None and (not self.driven)
 __main__.py: runtime.prune_loop if deps.lapsed_files is not None and (not self.driven)
-__main__.py: runtime.prune_loop if self.cfg.store.prune_enabled or horizons
+__main__.py: runtime.prune_loop if keeps_horizons(self.cfg)
 __main__.py: runtime.start_adapters
 __main__.py: self._adopt_pending
 __main__.py: self._record_revisions
