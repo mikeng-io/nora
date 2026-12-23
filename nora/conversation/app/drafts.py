@@ -32,7 +32,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.managed import CheckResult, Verdict, room_scope_id
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
@@ -75,6 +75,8 @@ class ShownDraft:
     reason: DraftReason | None
     text: str | None
     room: tuple[str, str | None] | None
+    #: The message it was asked for in, where that is a line of the asker's own portal room.
+    line: int | None
 
 
 @dataclass(frozen=True)
@@ -156,7 +158,8 @@ class DraftReads:
             shown.append(ShownDraft(
                 draft, state, reason, None if self._screen(draft.text) else draft.text,
                 (room_handle(room_key(*at)), name or None)
-                if at in reach.rooms else None))
+                if at in reach.rooms else None,
+                draft.message if draft.source.platform == PORTAL else None))
         return tuple(shown)
 
     async def _askers(self, viewer: str) -> frozenset[str]:

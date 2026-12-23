@@ -49,6 +49,8 @@ class DraftItem(BaseModel):
     text: str | None
     said_as: str
     room: RoomRef | None
+    #: The network of `room`, told and withheld with it.
+    platform: str | None
     state: DraftState
     reason: DraftReason | None = None
     made_at: datetime
@@ -90,10 +92,11 @@ def _to_item(shown: ShownDraft) -> DraftItem:
     return DraftItem(
         id=str(draft.id), text=shown.text, said_as=draft.said_as,
         room=None if shown.room is None else RoomRef(id=shown.room[0], name=shown.room[1]),
+        platform=None if shown.room is None else draft.room.platform,
         state=shown.state, reason=shown.reason, made_at=draft.made_at,
         until=draft.open_until, approved_at=draft.approved_at,
         settled_at=draft.settled_at,
-        message=None if draft.message is None else str(draft.message))
+        message=None if shown.line is None else str(shown.line))
 
 
 def _to_approval(approval: Approval) -> ApprovalOperationItem:

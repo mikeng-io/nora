@@ -16,7 +16,8 @@ from ..domain.models import PersonRef
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
 from ..language.presence_render import state_phrase
 from ..policy import Conversation, Policy
-from .egress import internal_span, scan_reply
+from .egress import internal_span, kept_from, scan_reply
+from .markdown import render_markdown
 
 log = logging.getLogger("nora.agent.relay")
 
@@ -152,9 +153,11 @@ class Relay:
         from_platform: str,
         from_conversation_id: str,
         draft: bool = False,
+        asked: str = "",
     ) -> Cleared | Refusal:
         """Check `requester` may say `text` in the named room of the source unit, whatever the
-        state of its platform. `draft`: they approve these words themselves."""
+        state of its platform. `draft`: they approve these words themselves; `asked` is the
+        message in which they asked for them."""
         body = (text or "").strip()
         if (refused := self._refused_before(body, from_platform, draft)) is not None:
             return refused
@@ -199,6 +202,12 @@ class Relay:
                         "nothing was sent.",
             })
         destination = matches[0]
+        if draft and not destination.label.strip():
+            # They approve it by the room's name, so one without a name cannot be shown to them.
+            return self._refuse(
+                "unnamed_room",
+                "That room has no name I could show them, so I can't prepare words for it. Say so.",
+            )
 
         if (destination.platform, destination.primary_id) == (source.platform, source.primary_id):
             return self._refuse(
@@ -213,6 +222,8 @@ class Relay:
         # Build attribution here so model instructions cannot suppress it.
         outbound = f"{requester.name}: {body}"
         if kind := (internal_span(outbound)
+                    or (kept_from(outbound, location=destination.location, asked=asked)
+                        if draft else None)
                     or scan_reply(outbound, content_checks=self._content_checks)):
             log.warning("relay blocked by egress scan (%s)", kind)
             return self._refuse(
@@ -272,6 +283,16 @@ class Relay:
         self._count("ok" if outcome == "sent" else "failed")
         return outcome
 
+    async def _end_draft(self, room: Conversation, requester: PersonRef, text: str) -> None:
+        """These words went out, so a draft of them must not say them again."""
+        try:
+            person = requester.person_id
+            await self.drafts.said(
+                frozenset({person, *await self._access.former_persons(person)}),
+                room.platform, room.primary_id, render_markdown(text).text)
+        except Exception as exc:  # noqa: BLE001 — the relay went; never log the words
+            log.error("draft not ended after its relay: %s", type(exc).__name__)
+
     async def send(
         self, *, room: str, text: str, requester: PersonRef | None, from_platform: str,
         from_conversation_id: str,
@@ -311,6 +332,8 @@ class Relay:
                     from_platform=from_platform,
                 )
             )
+            if outcome == "sent" and self.drafts is not None:
+                await self._end_draft(destination, cleared.requester, text)
         finally:
             # One call in a `finally` (the tag path's and the tick's rule): a
             # turn that dies must not strand whatever queued behind it.

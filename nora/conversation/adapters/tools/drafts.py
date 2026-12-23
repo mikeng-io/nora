@@ -10,7 +10,7 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.conversation.domain.drafts import DRAFT_MAX_CHARS, DraftRoom, NewDraft
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL, room_key
+from nora.domain.lineage import room_key
 from nora.domain.models import EditTarget
 
 log = logging.getLogger("nora.tools")
@@ -43,13 +43,13 @@ def _make_draft_create(deps):
         return result
 
     async def _line() -> int | None:
-        """The portal line this is asked in, None for one asked elsewhere or not found."""
+        """The message this is asked in, None where it was not recorded."""
         message = deps.message
-        if deps.relay_platform != PORTAL or message is None:
+        if message is None:
             return None
         found = await deps.store.find_edited(
             conversation_id=message.conversation_id, sender_id=message.sender_id,
-            target=EditTarget(message_id=message.message_id))
+            target=EditTarget(message_id=message.message_id or "", sent_ts=message.timestamp))
         return found.id if found is not None and not found.is_nora else None
 
     async def _create(room: str, text: str) -> dict:
@@ -65,7 +65,7 @@ def _make_draft_create(deps):
         cleared = await relay.clear_to_send(
             room=room, text=words, requester=deps.relay_requester,
             from_platform=deps.relay_platform, from_conversation_id=deps.conversation_id,
-            draft=True)
+            draft=True, asked=deps.message.body if deps.message is not None else "")
         if isinstance(cleared, Refusal):
             return cleared.answer
         if render_markdown(cleared.outbound).text != cleared.outbound:
@@ -87,8 +87,9 @@ def _make_draft_create(deps):
             "room": room_handle(room_key(to.platform, to.primary_id)),
             "text": words,
             "note": "Nothing was sent. The words wait for the asker in the portal for a day, "
-                    "and go out only if they approve them there. Tell them so. You cannot see "
-                    "whether they did, so never say it was sent.",
+                    "and go out only if they approve them there. What became of them shows "
+                    "there, beside the draft. Tell them so. Never say it was sent unless you "
+                    "looked: transcript_read(room=...) shows what that room heard.",
         }
 
     return draft_create

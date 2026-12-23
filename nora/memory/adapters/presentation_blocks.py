@@ -10,6 +10,7 @@ from nora.domain.identity import room_handle
 from nora.domain.lineage import RoomFacts
 from nora.domain.prompt import stamp
 from nora.memory.adapters.graph_row_render import (
+    from_direct_room,
     origin_marker,
     render_graph_rows,
     render_open_intention,
@@ -63,6 +64,9 @@ class GraphPresentationBlocks:
 
     def origin_marker(self, row: RetrievedRow) -> str:
         return origin_marker(row, self._room, self._dm_rooms)
+
+    def from_direct_room(self, row: RetrievedRow) -> bool:
+        return from_direct_room(row, self._dm_rooms)
 
     def due_intention(
         self, result: RetrievalResult, intention: str, eligible_at: datetime | None,
@@ -191,6 +195,9 @@ class ProfileRead:
 
     def origin_marker(self, row: RetrievedRow) -> str:
         return self.renderer.origin_marker(row)
+
+    def from_direct_room(self, row: RetrievedRow) -> bool:
+        return self.renderer.from_direct_room(row)
 
     def block(self) -> ContextBlock:
         return self.renderer.render_profiles(

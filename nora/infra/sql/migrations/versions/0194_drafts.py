@@ -42,7 +42,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "(state IN ('waiting', 'approved', 'sending', 'sent', 'uncertain') "
             "AND reason IS NULL) "
-            "OR (state = 'lapsed' AND reason IN ('expired', 'replaced')) "
+            "OR (state = 'lapsed' AND reason IN ('expired', 'replaced', 'said')) "
             "OR (state = 'refused' AND reason IN ('not_allowed', 'guard', 'unreachable'))",
             name="ck_drafts_state",
         ),
@@ -57,6 +57,8 @@ def upgrade() -> None:
                     ["asker", sa.text("made_at DESC"), sa.text("id DESC")])
     op.create_index("uq_drafts_approval", "drafts", ["asker", "approval_id"], unique=True,
                     postgresql_where=sa.text("approval_id IS NOT NULL"))
+    op.create_index("uq_drafts_waiting", "drafts", ["asker", "platform", "conversation_id"],
+                    unique=True, postgresql_where=sa.text("state = 'waiting'"))
     op.create_index("idx_drafts_owed", "drafts", ["approved_at"],
                     postgresql_where=sa.text("state IN ('approved', 'sending')"))
     op.create_index("idx_drafts_waiting", "drafts", ["open_until"],

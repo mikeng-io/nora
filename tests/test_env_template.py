@@ -20,7 +20,7 @@ _BARE_API_KEY_RE = re.compile(r"\bapi_key\s*=")
 def test_config_example_exists_and_parses():
     data = tomllib.loads((ROOT / "config.example.toml").read_text())
     assert set(data) == {
-        "agent",
+        "agent", "cards",
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
