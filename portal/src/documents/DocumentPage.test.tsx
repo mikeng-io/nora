@@ -36,8 +36,8 @@ const title = () => box.querySelector(".docsheet h1")?.textContent;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // Nobody comes near anything here.
-  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("scrollTo", () => {});
   Object.assign(HTMLElement.prototype, { scrollTo: () => {}, scrollIntoView: () => {} });
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close(this: HTMLElement) { this.removeAttribute("open"); } });
