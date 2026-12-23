@@ -173,6 +173,12 @@ People talking with Nora come first, so a page never makes her slower to answer.
   the database while it asks another service.
 - **The public door has its own small share** of the database, with a time limit on each
   read, and runs [outside Nora's process](callers.md#two-doors-one-api).
+- **A file leaves a piece at a time.** All of it is checked before the first byte goes, and the
+  next piece is read when the caller took the last, so what a slow caller holds does not depend on
+  the file's size. One that can no longer be sent as it was checked ends broken off, never with
+  other bytes and never looking complete.
+- **Blocking work of one kind has threads of its own**, so it can never take another's; what finds
+  none free in time is *unavailable*.
 
 ## Versions
 

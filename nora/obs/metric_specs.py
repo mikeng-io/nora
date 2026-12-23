@@ -8,6 +8,7 @@ from typing import NamedTuple
 from nora.domain import otp
 from nora.domain.api import CONTRACT_NAMES, OPERATION_OUTCOMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
+from nora.domain.blobs import BROKEN_OFF
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
 from nora.domain.doctrine_check import CHECK_OUTCOMES
@@ -1164,7 +1165,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "API reads by declared contract ("
         + "/".join(CONTRACT_NAMES)
         + "), declared collection and outcome ("
-        + "/".join(READ_OUTCOMES)
+        + "/".join((*READ_OUTCOMES, BROKEN_OFF))
         + ").",
         ("contract", "collection", "outcome"),
     ),

@@ -413,8 +413,7 @@ def music_blob_route(reads: MusicReads) -> BlobRoute:
         else:
             media_type = _SOUND_TYPE
             read = await reads.sound(person, key)
-        return _map(read, lambda b: BlobPayload(media_type=media_type, data=b.data,
-                                                sha256=b.sha256))
+        return _map(read, lambda blob: BlobPayload(media_type=media_type, content=blob))
 
     return BlobRoute(contract=ContractName.MUSIC, stable_name="music_sounds",
                      callers=frozenset({CallerKind.PERSON}),

@@ -174,11 +174,9 @@ class SongSource(Protocol):
 
 
 class SoundBlobs(Protocol):
-    """The blob store's part music uses."""
+    """The blob store's part the fetching uses."""
 
     async def put(self, *, data: bytes) -> str: ...
-
-    async def get(self, *, key: str) -> bytes | None: ...
 
     async def delete(
         self, *, key: str, idle_seconds: float,

@@ -23,8 +23,9 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.blobs import CheckedBlob, CheckedBlobs, HeldBlob
 from nora.music.domain.model import FOUND_MAX, LONGEST_SECONDS, Held, Sound, StoredSong
-from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource, SoundBlobs
+from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource
 from nora.music.domain.rules import GroupMusic
 
 log = logging.getLogger("nora.music.reads")
@@ -59,20 +60,12 @@ class SongView:
     sound: Sound | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class SongBytes:
-    """A song's sound or picture, with its hash."""
-
-    data: bytes
-    sha256: str
-
-
 class MusicReads:
     """Answers a person's reads of their units' music."""
 
     def __init__(
         self, *, store: MusicStore, member_units: MemberUnits, names: PersonNames,
-        source: SongSource | None = None, blobs: SoundBlobs | None = None,
+        source: SongSource | None = None, blobs: CheckedBlobs | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._store = store
@@ -175,11 +168,11 @@ class MusicReads:
 
         return await self._guarded("queries", _work)
 
-    async def picture(self, viewer: str, song_id: str) -> Read[SongBytes]:
+    async def picture(self, viewer: str, song_id: str) -> Read[CheckedBlob]:
         """The source's picture of a song found for the viewer's unit, which Nora asks for so the
         viewer's device does not."""
 
-        async def _work() -> Read[SongBytes]:
+        async def _work() -> Read[CheckedBlob]:
             song = await self._store.song(song_id)
             if song is None or song.unit not in await self._member_units(viewer):
                 return self._read(None)
@@ -189,14 +182,14 @@ class MusicReads:
                 return self._read(None)
             if data is None:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
-            return self._read(SongBytes(data=data, sha256=hashlib.sha256(data).hexdigest()))
+            return self._read(HeldBlob(data, hashlib.sha256(data).hexdigest()))
 
         return await self._guarded("pictures", _work)
 
-    async def sound(self, viewer: str, key: str) -> Read[SongBytes]:
+    async def sound(self, viewer: str, key: str) -> Read[CheckedBlob]:
         """The sound of a song on the viewer's list: unavailable while it is on its way."""
 
-        async def _work() -> Read[SongBytes]:
+        async def _work() -> Read[CheckedBlob]:
             song = await self._store.song(key)
             if song is None or song.unit not in await self._member_units(viewer):
                 return self._read(None)
@@ -208,12 +201,12 @@ class MusicReads:
             sound = await self._store.sound(song.id)
             if sound is None or self._blobs is None:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
-            data = await self._blobs.get(key=sound.key)
-            if data is None or hashlib.sha256(data).hexdigest() != sound.sha256:
+            blob = await self._blobs.open(key=sound.key)
+            if blob is None or blob.sha256 != sound.sha256:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
-            # Asked again before the bytes go: the slow read above may outlast membership.
+            # Asked again before the bytes go: the slow check above may outlast membership.
             if song.unit not in await self._member_units(viewer):
                 return self._read(None)
-            return self._read(SongBytes(data=data, sha256=sound.sha256))
+            return self._read(blob)
 
         return await self._guarded("blobs", _work)

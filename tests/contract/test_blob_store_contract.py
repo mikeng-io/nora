@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from nora.domain.blobs import HEAD_BYTES, PIECE_BYTES, CheckedBlobs
 from nora.domain.ports import BlobStore
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
@@ -181,3 +182,42 @@ async def test_delete_refuses_a_key_that_is_not_a_sha256(store):
     for bad in ("../../etc/passwd", "", "ZZ" * 32, "abc"):
         with pytest.raises(ValueError):
             await store.delete(key=bad, idle_seconds=0)
+
+
+@pytest.fixture(params=["fake", "rustfs"])
+def opening(request, clock) -> CheckedBlobs:
+    """The two stores a file is opened from to be sent; a folder store is never one."""
+    if request.param == "fake":
+        return FakeBlobStore(clock=clock.seconds)
+    store = RustfsBlobStore(
+        s3_client=request.getfixturevalue("rustfs_client"), bucket="contract-test",
+        cipher=BlobCipher(bytes(range(32))), clock=clock.now,
+    )
+    store.ensure_bucket()
+    return store
+
+
+@pytest.mark.parametrize("size", [0, 5, PIECE_BYTES, PIECE_BYTES + 1, 2 * PIECE_BYTES + 9])
+async def test_an_opened_file_gives_the_bytes_that_were_put(opening, size):
+    data = hashlib.shake_256(b"file").digest(size)
+    key = await opening.put(data=data)
+
+    for _ in range(2):  # the second time it was checked before
+        blob = await opening.open(key=key)
+        assert (blob.sha256, blob.size, blob.head) == (key, size, data[:HEAD_BYTES])
+        inside = (min(3, size), min(PIECE_BYTES + 1, size))
+        for start, stop in ((0, size), (size // 2, size), inside):
+            pieces = [piece async for piece in blob.pieces(start, stop)]
+            assert b"".join(pieces) == data[start:stop]
+            assert all(0 < len(piece) <= PIECE_BYTES for piece in pieces)
+
+
+async def test_a_file_that_is_not_held_or_was_deleted_is_not_opened(opening, clock):
+    assert await opening.open(key=hashlib.sha256(b"never stored").hexdigest()) is None
+    with pytest.raises(ValueError):
+        await opening.open(key="../../etc/passwd")
+    key = await opening.put(data=bytes(PIECE_BYTES + 1))
+    assert await opening.open(key=key) is not None
+    clock.advance(_GAP)
+    assert await opening.delete(key=key, idle_seconds=0) == "deleted"
+    assert await opening.open(key=key) is None

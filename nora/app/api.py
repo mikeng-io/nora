@@ -36,11 +36,11 @@ from nora.documents import (
     documents_route,
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
-from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
@@ -596,7 +596,7 @@ def public_blobs(
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
-    blobs: BlobStore | None = None,
+    blobs: CheckedBlobs | None = None,
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
 ) -> tuple[BlobRoute, ...]:

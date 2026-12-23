@@ -25,8 +25,8 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, ComputerExportStore, export_ref
-from nora.domain.ports import BlobStore
 from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
 
 T = TypeVar("T")
@@ -155,7 +155,7 @@ def computer_exports_blob_route(
     *,
     store: ComputerExportStore,
     named_rooms: NamedRooms,
-    blobs: BlobStore | None = None,
+    blobs: CheckedBlobs | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> BlobRoute:
     """Declare how an export's bytes are read. It shares the `documents` blob path, so the
@@ -167,7 +167,7 @@ def computer_exports_blob_route(
         return _map_read(
             result,
             lambda file: BlobPayload(
-                media_type=file.media_type, data=file.data, sha256=file.sha256,
+                media_type=file.media_type, content=file.blob,
                 filename=file.filename, attachment=not file.inline,
             ),
         )

@@ -28,7 +28,7 @@ import pytest
 from PIL import Image
 
 from nora.infra.blobs import FilesystemBlobStore
-from nora.infra.blobs.cipher import BlobCipher, InvalidTag
+from nora.infra.blobs.cipher import NONCE_BYTES, TAG_BYTES, BlobCipher, InvalidTag
 
 # A deterministic 32-byte AES-256 key for the tests. Never a real key.
 TEST_KEY = bytes(range(32))
@@ -159,3 +159,40 @@ def strip_for_test(data: bytes) -> bytes:
     from nora.ingest.exif import strip_exif
 
     return strip_exif(data, "image/jpeg")
+
+
+# --- opening a part ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("size", [1, 15, 16, 17, 1000, 70_001])
+def test_a_part_opened_from_any_offset_is_that_part_of_the_whole(size):
+    """The counter of a block is its place in the text, and a part may begin inside a block."""
+    cipher = BlobCipher(TEST_KEY)
+    text = hashlib.shake_256(b"text").digest(size)
+    sealed = cipher.seal(text)
+    nonce, closed = sealed[:NONCE_BYTES], sealed[NONCE_BYTES:-TAG_BYTES]
+    assert cipher.open(sealed) == text
+    edges = {at + near for at in range(0, size, 16) if at < 64 or at > size - 64 or at % 4096 == 0
+             for near in (-1, 0, 1, 15)}
+    offsets = sorted({at for at in edges if 0 <= at < size} | {size - 1})
+
+    for offset in offsets:
+        for length in (1, 16, 33, size):
+            part = cipher.open_part(nonce, offset, closed[offset:offset + length])
+            assert part == text[offset:offset + length], (offset, length)
+
+
+def test_a_text_checked_in_parts_is_accepted_only_with_its_own_tag():
+    cipher = BlobCipher(TEST_KEY)
+    text = bytes(range(256)) * 20
+    sealed = cipher.seal(text)
+    nonce, closed, tag = sealed[:NONCE_BYTES], sealed[NONCE_BYTES:-TAG_BYTES], sealed[-TAG_BYTES:]
+
+    checking = cipher.checking(nonce)
+    assert b"".join(checking.update(closed[at:at + 7]) for at in range(0, len(closed), 7)) == text
+    checking.finalize_with_tag(tag)
+    for other in (bytes([tag[0] ^ 1]) + tag[1:], bytes(TAG_BYTES)):
+        checking = cipher.checking(nonce)
+        checking.update(closed)
+        with pytest.raises(InvalidTag):
+            checking.finalize_with_tag(other)

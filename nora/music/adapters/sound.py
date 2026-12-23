@@ -22,6 +22,7 @@ from urllib.parse import urljoin
 import aiohttp
 
 from nora.domain.ports import ResolvedTrack
+from nora.infra.blocking import NoThreadFreeError
 from nora.music.domain.model import BANDS, LONGEST_SECONDS, FoundTrack, heard, levels
 from nora.music.domain.ports import Made, NotMade
 
@@ -149,7 +150,9 @@ class SourceSounds:
             songs = {t.locator for t in found if 0 < (t.duration_seconds or 0) <= LONGEST_SECONDS}
             if len(songs) < _ENOUGH:
                 # Broad words find mixes of hours, so what is as long as a song is asked for.
-                more = await self._tracks.search(words=words, limit=limit, short=True)
+                more: Sequence[ResolvedTrack] = ()
+                with contextlib.suppress(NoThreadFreeError):  # the first answer still stands
+                    more = await self._tracks.search(words=words, limit=limit, short=True)
                 found = [*found, *(t for t in more if t.locator not in songs)]
         kept = [f for f in map(_found, found) if f is not None and f.seconds <= LONGEST_SECONDS]
         return kept[:limit]
