@@ -65,6 +65,13 @@ test("a link opened while signed out is opened after signing in, with what it as
   expect([new URLSearchParams(location.search).has("talk"), history.length]).toEqual([true, before]);
 });
 
+test.each(["https://evil.example/x", "//evil.example/x", "/\\evil.example/x", "javascript:alert(1)", "data:text/html,x", "5", "/sign-in", "/sign-in?next=/you"])("a crafted link with next=%s leads to the first page, and nothing of it stays in the address", async (next) => {
+  await open(`/sign-in?next=${encodeURIComponent(next)}`);
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
+  await signIn();
+  await sees(() => expect([at(), box.querySelector("h1")?.textContent]).toEqual(["/", "Threads"]));
+});
+
 test("a session that ends by itself says so and leads back; whoever comes after somebody who left begins at the first page", async () => {
   const { demo, router } = await open("/settings", true);
   await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Settings"));
@@ -81,7 +88,22 @@ test("a session that ends by itself says so and leads back; whoever comes after 
   await sees(() => expect(at()).toBe("/sign-in"));
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   expect(box.textContent).not.toContain("You were signed out");
+  // Back opens the page before, which nobody may see now: it knows nothing of who left either.
+  const gone = new Promise((went) => addEventListener("popstate", went, { once: true }));
+  history.back();
+  await act(async () => void (await gone));
+  await sees(() => expect([at(), box.textContent!.includes("You were signed out")]).toEqual(["/sign-in", false]));
 }, 20_000);
+
+test.each([["ended by itself", "ended 1", "/sign-in?next=%2Fsettings", true], ["was left", "1", "/sign-in", false]])("where the session %s on another page of the device, this one does the same", async (_, turn, to, told) => {
+  const { demo } = await open("/settings", true);
+  await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Settings"));
+  demo.signedIn.set(false);
+  localStorage.setItem("nora/turn", turn);
+  await act(async () => void dispatchEvent(new StorageEvent("storage", { key: "nora/turn" })));
+  await sees(() => expect([at(), button("Nora sends me a code") !== undefined, box.textContent!.includes("You were signed out")]).toEqual([to, true, told]));
+  expect(localStorage.getItem("nora/turn")!.startsWith("ended ")).toBe(told);
+});
 
 test("the privacy text leads back to where it was opened, and to the first page where it was opened by itself", async () => {
   await open("/sign-in?next=%2Fyou");
@@ -98,17 +120,31 @@ test("the privacy text leads back to where it was opened, and to the first page 
   await sees(() => expect(at()).toBe("/"));
 });
 
+test("a right number is taken however it is written, and Nora is sent one form of it", async () => {
+  const { api } = await open("/sign-in"), post = vi.spyOn(api, "POST");
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
+  await press("Nora sends me a code");
+  const written = ["+852 0000 0000", "(+852) 0000-0000", "（＋８５２）0000 0000", "\u202a+852 0000 0000\u202c", "00852 0000 0000", "(00852) 0000.0000"];
+  for (const number of written) {
+    await write("acct", number);
+    await send();
+    await sees(() => expect(field("code")).not.toBeNull());
+    await press("Use another number or try again");
+  }
+  expect(post.mock.calls.map(([, init]) => (init as { body: { account: string } }).body.account)).toEqual(written.map(() => "+85200000000"));
+});
+
 test("a number without its country is refused before anything is sent, and each step takes the focus", async () => {
   const { api } = await open("/sign-in"), post = vi.spyOn(api, "POST");
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  await write("acct", "0000 0000");
+  await write("acct", "1000 0000");
   await send();
   expect([box.querySelector("[role=alert]")?.textContent, post.mock.calls.length, document.activeElement?.id]).toEqual(["Begin with + and the country code.", 0, "acct"]);
   await write("acct", "＋852 0000 0000 ");
   await send();
   await sees(() => expect(document.activeElement?.id).toBe("code"));
-  expect(post.mock.calls[0]![1]).toMatchObject({ body: { account: "+852 0000 0000" } });
+  expect(post.mock.calls[0]![1]).toMatchObject({ body: { account: "+85200000000" } });
   expect(document.getElementById(document.activeElement!.getAttribute("aria-describedby")!)?.textContent).toContain("a code is on its way on Signal");
 
   await write("code", "１１ 11-11");

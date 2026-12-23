@@ -26,7 +26,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
   const { history } = useRouter();
   const ended = useRouterState({ select: (s) => s.location.state.ended });
   // Whoever was here before, the next person starts from nothing.
-  useEffect(() => signedOut(), []);
+  useEffect(() => signedOut(ended), []);
   const enter = () => {
     // Other open pages may still show whoever was here before; they ask again now rather than once this one has loaded.
     signedOut();

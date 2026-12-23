@@ -15,8 +15,10 @@ const KEPT = 10 * 60_000;
 const kept = () => attempt(() => { const sent = JSON.parse(sessionStorage.getItem(ASKED)!) as Sent | null; return sent && Date.now() - sent.at < KEPT ? sent : null; }, null);
 const keep = (sent: Sent | null) => attempt(() => (sent ? sessionStorage.setItem(ASKED, JSON.stringify(sent)) : sessionStorage.removeItem(ASKED)), undefined);
 
-/** What a Chinese keyboard writes wide, as the plain letters it stands for. */
-const plain = (typed: string) => typed.normalize("NFKC");
+/** What a Chinese keyboard writes wide, as the plain digits it stands for, without what people and address books put between them. */
+const digits = (typed: string) => typed.normalize("NFKC").replace(/[^\d+]/g, "");
+/** The one form a number is sent in, or null where it does not say its country. Two noughts are how many phones write the plus. */
+const dialled = (typed: string) => { const number = digits(typed).replace(/^00/, "+"); return /^\+\d/.test(number) ? number : null; };
 
 /** Signs in with a code that Nora writes to an account she knows: which account, then the code. */
 export function CodeSteps({ done, leave, go, other, stays = false }: {
@@ -54,8 +56,8 @@ export function CodeSteps({ done, leave, go, other, stays = false }: {
   };
 
   const askCode = async () => {
-    const number = plain(account).trim();
-    if (!number.startsWith("+")) return fail(t("signin.noCountry"));
+    const number = dialled(account);
+    if (!number) return fail(t("signin.noCountry"));
     setBusy(true);
     setError(null);
     const r = await api.POST("/v1/sign-in/code", { body: { platform, account: number } }).catch(() => null);
@@ -95,7 +97,7 @@ export function CodeSteps({ done, leave, go, other, stays = false }: {
       <p id="code-sent" className="soft" role="status">{t("signin.codeSent", { platform: t(`platform.${sent.platform}`) })}</p>
       <div className="field">
         <label htmlFor="code">{t("signin.codeLabel")}</label>
-        <input ref={field} id="code" className="input mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(plain(e.target.value).replace(/\D/g, ""))} required />
+        <input ref={field} id="code" className="input mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(digits(e.target.value).replace(/\D/g, ""))} required />
       </div>
       {sampled && <p className="small soft">{t("sample.codeHint")}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}

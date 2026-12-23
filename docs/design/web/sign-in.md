@@ -83,7 +83,7 @@ The sign-in page's own address carries that way, so it holds ids and never a nam
 a page of this portal is followed from it. The sign-in page takes the place of the page that could
 not open, and is itself replaced once somebody is in, so Back leads to neither.
 Whoever comes after somebody who left on purpose begins at the first page. A session that ended by
-itself while a page was open says so, and leads back to that page.
+itself while a page was open says so on every open page of the device, and leads each back to where it was.
 
 While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
 account. It goes once it is used.
