@@ -1,19 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Smartphone } from "lucide-react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { api, needsProof, SignedOut, type Schemas } from "../api/client";
 import type { Act } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { AppCode } from "../gate/AppCode";
-import { Came, type End } from "../gate/Passkey";
+import { Came, useGone, type End } from "../gate/Passkey";
 import { canPasskey, makePasskey } from "../gate/webauthn";
 import { parts, t, type MessageKey } from "../i18n";
 import { Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
+import { session } from "../shell/session";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
-import { useActHere } from "./keyboard";
+import { settle, useActHere } from "./keyboard";
 import { Ask, Part, Rows, useEachHere } from "./parts";
 
 type Proof = Schemas["ProofItem"];
@@ -58,15 +60,20 @@ export function Proofs() {
     let opened: Opened | undefined;
     if (await begin.act(() => withProof(async () => { const said = await open(kind); opened = said.opened; return said; })) && opened) setAdding({ kind, opened });
   };
-  const ended = async (done: boolean) => {
-    setAdding(null);
-    setAdded(done);
-    if (done) await again();
+  const ended = async (opened: Opened, done: boolean) => {
+    const were = new Set(list?.map((p) => p.id)), kind = adding?.kind;
+    // Another may be open by the time that the answer to one comes, and stays.
+    flushSync(() => { setAdding((is) => (is?.opened === opened ? null : is)); setAdded(done); });
+    if (!done) return settle(document.getElementById(`add-${kind}`));
+    await again();
+    const it = client.getQueryData(q.proofs.queryKey)?.payload?.items.find((p) => !were.has(p.id));
+    // Only a list that is folded does not show it.
+    setTimeout(() => settle((it && document.getElementById(`k-${it.id}`)?.closest(".row1")?.querySelector("button")) || document.getElementById("proofs")));
   };
 
   const list = proofs.data?.payload?.items, byPasskey = !!ways.data?.passkey;
   return (
-    <Part title={t("you.passkeys")} note={t("you.passkeysNote")}>
+    <Part id="proofs" title={t("you.passkeys")} note={t("you.passkeysNote")}>
       {failure}
       <Held read={proofs} what={t("read.passkeys")} none={t("you.noPasskeys")}>{({ items }) => (
         <Rows of={items}>{(p, leaving) => (
@@ -85,8 +92,8 @@ export function Proofs() {
       {adding?.kind === "second_factor" && <NewApp opened={adding.opened} ended={ended} />}
       {!adding && list && (
         <div className="ways">
-          {byPasskey && canPasskey() && <button className="b" disabled={begin.busy} onClick={() => void add("passkey")}><KeyRound className="i" aria-hidden="true" />{t("you.addPasskey")}</button>}
-          {!list.some((p) => p.kind === "second_factor") && <button className="b" disabled={begin.busy} onClick={() => void add("second_factor")}><Smartphone className="i" aria-hidden="true" />{t("you.addApp")}</button>}
+          {byPasskey && canPasskey() && <button id="add-passkey" className="b" disabled={begin.busy} onClick={() => void add("passkey")}><KeyRound className="i" aria-hidden="true" />{t("you.addPasskey")}</button>}
+          {!list.some((p) => p.kind === "second_factor") && <button id="add-second_factor" className="b" disabled={begin.busy} onClick={() => void add("second_factor")}><Smartphone className="i" aria-hidden="true" />{t("you.addApp")}</button>}
         </div>
       )}
       {!adding && byPasskey && !canPasskey() && <p className="small soft">{t("you.oldBrowser")}</p>}
@@ -94,7 +101,9 @@ export function Proofs() {
   );
 }
 
-type Adding = { opened: Opened; ended: (done: boolean) => Promise<void> };
+type Adding = { opened: Opened; ended: (opened: Opened, done: boolean) => Promise<void> };
+/** Whoever left it wants nothing sent any more, and neither may it go out for the one who is there after them. */
+const LEFT: Act = { outcome: "denied", reason: "left" };
 
 /** Asks the device for a passkey on a press of its own, for some browsers open their window for nothing else. */
 function NewPasskey({ opened, options, ended, anew }: Adding & { options: object; anew: () => void }) {
@@ -105,13 +114,14 @@ function NewPasskey({ opened, options, ended, anew }: Adding & { options: object
   const [waits, setWaits] = useState(false);
   /** Nora did not take it. What was opened may be used up, so only a new beginning leads on. */
   const [over, setOver] = useState(false);
-  const { act, busy, failure } = useActHere(WHY);
+  const { act, busy, failure } = useActHere(WHY), waiting = useGone();
   const make = async () => {
+    const gone = waiting(), { person: who } = session.get();
     setCame(null);
     let credential = made;
     if (!credential) {
       setWaits(true);
-      const answer = await makePasskey(options);
+      const answer = await makePasskey(options, gone);
       setWaits(false);
       if (typeof answer === "string") return setCame(answer);
       setMade((credential = answer));
@@ -119,11 +129,12 @@ function NewPasskey({ opened, options, ended, anew }: Adding & { options: object
     const shown = credential, word = label.trim();
     let refused = false;
     const done = await act((person) => withProof(async () => {
+      if (gone.aborted || person !== who) return LEFT;
       const said = await submit("/v1/management/operations", person, { kind: "add_proof", subject: opened.ceremony, credential: shown, code: null, label: word || null });
       refused = said.outcome === "rejected";
       return said;
     }));
-    if (done) await ended(true);
+    if (done) await ended(opened, true);
     else setOver(refused);
   };
   return (
@@ -137,7 +148,7 @@ function NewPasskey({ opened, options, ended, anew }: Adding & { options: object
       {failure}
       <div className="ways">
         <button className="b pri" disabled={waits || busy}>{t(waits ? "proof.waits" : over ? "you.addAnew" : made ? "lost.again" : "you.passkeyMake")}</button>
-        <button type="button" className="b q" onClick={() => void ended(false)}>{t("you.addLeave")}</button>
+        <button type="button" className="b q" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</button>
       </div>
     </form>
   );
@@ -148,11 +159,12 @@ const inFours = (secret: string) => secret.replace(/(.{4})(?=.)/g, "$1 ");
 
 /** The app's secret, as a picture and as letters. Both are on the page only until the app is added or this is left. */
 function NewApp({ opened, ended }: Adding) {
-  const { act } = useActHere();
+  const { act } = useActHere(), waiting = useGone();
   const check = async (code: string): Promise<End | "left"> => {
     let reason: string | undefined;
+    const gone = waiting(), { person: who } = session.get();
     const done = await act(async (person) => {
-      const said = await withProof(() => submit("/v1/management/operations", person, { kind: "add_proof", subject: opened.ceremony, credential: null, code, label: null }));
+      const said = await withProof(async () => gone.aborted || person !== who ? LEFT : submit("/v1/management/operations", person, { kind: "add_proof", subject: opened.ceremony, credential: null, code, label: null }));
       reason = said.reason;
       return said;
     });
@@ -163,8 +175,8 @@ function NewApp({ opened, ended }: Adding) {
       <p className="small">{t("you.appHow")}</p>
       {opened.qr?.startsWith("data:image/") && <img className="qr" src={opened.qr} alt={t("you.appPicture")} />}
       {opened.secret && <p className="small">{t("you.appSecret")}<br /><span className="mono secret">{inFours(opened.secret)}</span></p>}
-      <AppCode go={t("you.appAdd")} check={check} done={() => ended(true)} />
-      <button type="button" className="b q" onClick={() => void ended(false)}>{t("you.addLeave")}</button>
+      <AppCode go={t("you.appAdd")} check={check} done={() => ended(opened, true)} />
+      <button type="button" className="b q" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</button>
     </div>
   );
 }

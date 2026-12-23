@@ -78,6 +78,18 @@ test("a second question takes the place of the first, which ends without its pro
   expect([first.times, second.times]).toEqual([1, 2]);
 });
 
+test("what one person was asked is gone with their page, and is never put to the next", async () => {
+  const asked = await ask();
+  expect(box.querySelector("[role=dialog]")).not.toBeNull();
+  await act(async () => root.unmount());
+  root = createRoot(box);
+  await act(async () => present({ ...THEM, person: { id: "person-other", name: "Theo" } }));
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><ProofAsked /></QueryClientProvider>));
+  expect(box.querySelector("[role=dialog]")).toBeNull();
+  await sees(() => expect(asked.end).toEqual({ outcome: "denied", reason: "left" }));
+  expect([asked.times, shown]).toEqual([1, []]);
+});
+
 test("each way that Nora names is offered and no other, and where she wants something stronger by then that is", async () => {
   await ask(["code"]);
   await sees(() => expect(box.querySelector("#acct")).not.toBeNull());

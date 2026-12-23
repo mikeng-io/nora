@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { sampled } from "../api/demo";
 import { t, type MessageKey } from "../i18n";
 import { Brand } from "./Brand";
+import { useGone } from "./Passkey";
 import { begin } from "./returned";
 
 /** Those of the platforms she names whose own sign-in this app can come back from. */
@@ -22,10 +23,14 @@ export function Provider({ of, go, next, inside, small = false, about }: { of: R
     addEventListener("pageshow", again);
     return () => removeEventListener("pageshow", again);
   }, []);
+  const waiting = useGone();
   const leave = async () => {
+    const gone = waiting();
     setBusy(true);
     setAway(false);
     const { data } = await api.POST("/v1/sign-in/provider", { body: { provider: of } }).catch(() => ({ data: undefined }));
+    // They went on another way meanwhile, or somebody else is here.
+    if (gone.aborted) return;
     if (data && safe(data.url)) {
       begin({ provider: of, ceremony: data.ceremony, next, ...(inside && { inside }) });
       return leaving.to(data.url);

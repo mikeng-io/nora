@@ -82,6 +82,23 @@ test("closing the browser's window leaves everything as it was, calmly; a passke
   await sees(() => expect(location.pathname).toBe("/"));
 });
 
+test("a passkey that still waits signs nobody in once the person went on with a code", async () => {
+  let answer = (_: unknown) => {}, signal: AbortSignal | undefined;
+  const asked: string[] = [];
+  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o });
+  Object.defineProperty(navigator, "credentials", { configurable: true, value: { get: (o: { signal: AbortSignal }) => { signal = o.signal; return new Promise((go) => { answer = go; }); } } });
+  await open("/sign-in", true);
+  const { api } = await import("../api/client"), post = api.POST.bind(api) as (...a: unknown[]) => Promise<never>;
+  vi.spyOn(api, "POST").mockImplementation(((path: string, init: object) => { asked.push(path); return post(path, init); }) as never);
+  await sees(() => expect(buttons()).toContain("Use a passkey"));
+  await press("Use a passkey");
+  await sees(() => expect(signal).toBeDefined());
+  await press("Nora sends me a code");
+  expect(signal!.aborted).toBe(true);
+  await act(async () => { answer(ANSWER); await new Promise((go) => setTimeout(go, 50)); });
+  expect([asked, location.pathname, !!box.querySelector("#acct")]).toEqual([["/v1/sign-in/passkey"], "/sign-in", true]);
+});
+
 test("where the ways cannot be read, or there is none, it says so and offers no form", async () => {
   await open("/sign-in", true, {}, { ...BY_CODE, code_platforms: [] });
   await sees(() => expect(box.textContent).toContain("There is no way to sign in here yet."));

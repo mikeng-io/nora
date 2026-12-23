@@ -74,6 +74,18 @@ test.each([["http", { body: { ceremony: "c", url: "http://discord.example/go" } 
   expect([to.mock.calls, sessionStorage.getItem(KEPT), button("Continue with Discord")!.disabled]).toEqual([[], null, false]);
 });
 
+test("it does not leave any more once the person went on with a code", async () => {
+  let answer = (_: Reply) => {};
+  replies["/v1/sign-in/provider"] = new Promise((go) => { answer = go; });
+  await load("/sign-in");
+  const { leaving } = await import("./Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
+  await sees(() => expect(button("Continue with Discord")).toBeDefined());
+  await press("Continue with Discord");
+  await press("Nora sends me a code");
+  await act(async () => { answer({ body: { ceremony: "CEREMONY", url: "https://discord.example/go" } }); await new Promise((go) => setTimeout(go, 50)); });
+  expect([to.mock.calls, sessionStorage.getItem(KEPT)]).toEqual([[], null]);
+});
+
 test("the answer is out of the address before anything is fetched or drawn, is sent once, and leads to where they were going", async () => {
   begun();
   document.head.innerHTML = '<meta name="referrer" content="no-referrer">';
