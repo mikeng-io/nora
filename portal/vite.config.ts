@@ -20,5 +20,5 @@ export default defineConfig({
   },
   // MapLibre is one chunk of about 1 MB, loaded only when a map is shown.
   build: { target: "es2023", sourcemap: true, chunkSizeWarningLimit: 1100 },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", setupFiles: ["./src/testClock.ts"] },
 });
