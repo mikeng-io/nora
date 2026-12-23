@@ -984,7 +984,6 @@ export const hans: Catalogue = {
   "signin.passkey": "使用通行密钥",
   "signin.code": "让 Nora 发验证码给我",
   "signin.discord": "用 Discord 继续",
-  "signin.telegram": "用 Telegram 继续",
   "signin.codeLede": "Nora 会把验证码发到她已经认得的账户。",
   "signin.where": "发到哪里",
   "signin.accountSignal": "你的 Signal 号码",

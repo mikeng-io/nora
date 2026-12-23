@@ -984,7 +984,6 @@ export const hant: Catalogue = {
   "signin.passkey": "使用通行密鑰",
   "signin.code": "讓 Nora 傳驗證碼給我",
   "signin.discord": "用 Discord 繼續",
-  "signin.telegram": "用 Telegram 繼續",
   "signin.codeLede": "Nora 會把驗證碼傳到她已經認得的帳戶。",
   "signin.where": "傳到哪裏",
   "signin.accountSignal": "你的 Signal 號碼",

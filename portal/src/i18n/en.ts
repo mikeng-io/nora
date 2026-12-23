@@ -1001,7 +1001,6 @@ export const en = {
   "signin.passkey": "Use a passkey",
   "signin.code": "Nora sends me a code",
   "signin.discord": "Continue with Discord",
-  "signin.telegram": "Continue with Telegram",
   "signin.codeLede": "Nora writes the code to you on an account she already knows.",
   "signin.where": "Where to send it",
   "signin.accountSignal": "Your Signal number",
