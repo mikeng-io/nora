@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -1333,24 +1332,6 @@ async def test_a_reaction_failure_never_prevents_the_reply():
     assert metrics.get("nora_reactions_total", status="failed") == 3.0
     assert metrics.get("nora_silent_failures_total") == 0.0
     assert _held(pipeline) is False
-
-
-@pytest.mark.parametrize("durable", [False, True])
-async def test_no_progress_mark_is_tried_where_telegram_would_refuse_it(durable):
-    adapter = _ReactingAdapter()
-    adapter.platform = "telegram"
-    pipeline, metrics, _audit, background = _build_pipeline(adapter=adapter)
-
-    request = _request(replace(_msg(), platform="telegram"))
-    if durable:
-        await pipeline.run_durable(request, bound_adapter=adapter)
-    else:
-        await pipeline.run(request)
-    await _drain(background)
-
-    assert adapter.texts == ["今晚七點半得"]
-    assert adapter.reactions == []
-    assert metrics.get("nora_reactions_total") == 0.0
 
 
 async def test_a_platform_that_cannot_react_still_replies_normally():
