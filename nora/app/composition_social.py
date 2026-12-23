@@ -207,5 +207,6 @@ def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any, access: Any) -> Expi
     )
     # Deletion must run while the poller is off, so it hangs on custody alone.
     copies = importlib.import_module("nora.media.wire").small_copies(
-        engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics)
+        engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics,
+        making=cfg.media.small_copies)
     return ExpiryWiring(story_expiry=story_expiry, small_copies=copies)

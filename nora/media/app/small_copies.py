@@ -35,13 +35,14 @@ PUT_GRACE_SECONDS = 3600.0
 class SmallCopies:
     def __init__(
         self, *, store: SmallCopyStore, maker: SmallCopyMaker, blobs: BlobStore, metrics: Metrics,
-        make_seconds: float = MAKE_SECONDS,
+        making: bool, make_seconds: float = MAKE_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._store = store
         self._maker = maker
         self._blobs = blobs
         self._metrics = metrics
+        self._making = making
         self._make_seconds = make_seconds
         self._sleep = sleep
 
@@ -58,6 +59,8 @@ class SmallCopies:
         await self._store.let_go()
         for copy in await self._store.leaving(limit=DELETED_A_TICK):
             await self._delete(copy)
+        if not self._making:
+            return
         made: dict[str, str] = {}
         try:
             for original in await self._store.without_copy(limit=MADE_A_TICK):

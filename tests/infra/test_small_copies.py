@@ -293,6 +293,21 @@ async def test_a_copys_bytes_go_with_its_original_by_every_path(
     assert row.small_sha256 not in world.blobs.blobs
 
 
+async def test_while_making_is_off_none_is_made_and_those_there_still_go(
+    world: GalleryWorld,
+) -> None:
+    await world.post("dinner", "bea")
+    await world.copies()
+    await world.post("later", "bea", still(kind="PNG"))
+    await world.copies(making=False)
+    [row] = (await world.small()).values()  # Only the one made before.
+    await _retired(world)
+    await world.hours_later()
+    await world.copies(making=False)
+    assert await world.small() == {}
+    assert row.small_sha256 not in world.blobs.blobs
+
+
 async def test_a_copy_stays_while_another_unit_may_read_the_original(world: GalleryWorld) -> None:
     await world.post("dinner", "ada")  # Held in two units; one forgets it.
     await world.copies()

@@ -91,6 +91,9 @@ class SqlSmallCopies:
                 where=_S.state == "failed"))
 
     async def let_go(self) -> None:
+        async with self._engine.connect() as conn:
+            if not await conn.scalar(sa.select(sa.exists().select_from(SMALL_COPY))):
+                return  # The common case where none are made: ask about no post.
         # A copy goes only when its poster is known to be off, never because nobody could say.
         off, _ = await self._posters()
         m = held_media(off)

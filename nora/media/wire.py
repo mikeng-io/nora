@@ -342,8 +342,9 @@ _COPY_THREADS = 2
 _LONGEST_COPY_WAIT = 30.0
 
 
-def small_copies(engine, *, blobs, social_off, metrics) -> Any:
-    """The loop that makes and deletes small copies in Nora's own process; None without bytes."""
+def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:
+    """The loop that makes (only while `making`) and deletes small copies in Nora's own process;
+    None without bytes."""
     from nora.infra.blocking import BlockingPool
     from nora.media.adapters.small_copy_maker import SmallCopyThreads
     from nora.media.adapters.small_copy_store import SqlSmallCopies
@@ -354,4 +355,4 @@ def small_copies(engine, *, blobs, social_off, metrics) -> Any:
     pool = BlockingPool("small-copies", threads=_COPY_THREADS, longest_wait=_LONGEST_COPY_WAIT)
     return SmallCopies(
         store=SqlSmallCopies(engine, social_off=social_off), maker=SmallCopyThreads(pool.run),
-        blobs=blobs, metrics=metrics)
+        blobs=blobs, metrics=metrics, making=making)

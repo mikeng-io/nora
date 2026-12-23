@@ -165,7 +165,7 @@ class GalleryWorld:
         loop = SmallCopies(**{
             "store": SqlSmallCopies(self.engine, social_off=self.access.social_off_ids),
             "maker": SmallCopyThreads(run_here), "blobs": self.blobs,
-            "metrics": self.world.metrics, **changes})
+            "metrics": self.world.metrics, "making": True, **changes})
         for _ in range(times):
             await loop.tick()
         return loop

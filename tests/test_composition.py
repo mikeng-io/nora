@@ -333,6 +333,8 @@ async def test_a_valid_key_turns_media_custody_on_with_an_encrypting_store(cfg, 
     assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
     # A story frame's bytes are deleted only once an operator turns it on.
     assert deps.story_expiry is None, "[social] story_expiry_enabled is off by default"
+    # Works through every post already held once an operator turns it on; deleting always runs.
+    assert deps.small_copies._making is False, "[media] small_copies is off by default"
 
 
 async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypatch):

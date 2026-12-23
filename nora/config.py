@@ -405,6 +405,9 @@ class MediaConfig(BaseModel):
     # Keep vision_model as an alias for the image model only.
     describe: DescribersConfig = DescribersConfig()
 
+    # Making a small copy of every held picture and video works through all that is already held
+    # when first turned on. Off, those made are still deleted with their originals.
+    small_copies: bool = False
     # Sticker interpretation costs model calls. Disabling it still allows custody and
     # reuse of previously fetched bytes.
     sticker_descriptions: bool = False
