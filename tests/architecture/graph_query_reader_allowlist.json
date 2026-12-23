@@ -4787,7 +4787,7 @@
       "to": "excused",
       "reason": "Scheduling counts published occurrences of the exact unit and intention.",
       "proof_kind": "structural-columns",
-      "owner": "afbea4c0a0b1fe308e4d"
+      "owner": "ebd2bba9d1939d18f1f1"
     },
     "excuse": "operational-metadata"
   },
@@ -4875,7 +4875,7 @@
       "to": "excused",
       "reason": "The scheduler reads publication keys and occurrence identities for the named unit.",
       "proof_kind": "structural-columns",
-      "owner": "d3dd66a7090226c779f7"
+      "owner": "60656ecc3ee99c1d4cf2"
     },
     "excuse": "operational-metadata"
   },

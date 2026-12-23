@@ -34,6 +34,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.work_nudges import nudges_of
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.obs.metrics import Metrics
@@ -104,7 +105,7 @@ def build_wake(
         engine, access, lineage, hold_room=functools.partial(hold_room, policy), metrics=metrics)
     return WakePoller(
         claims, runner, metrics, clock, config=cfg.cognition, review=review_pass,
-        holds=SqlRoomHolds(engine, work=True),
+        holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
     )
 
 

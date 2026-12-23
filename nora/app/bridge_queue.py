@@ -38,11 +38,13 @@ from nora.app.bridge_reader import (
 from nora.app.bridge_reader import (
     stream_name as stream_name,
 )
+from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
 from nora.domain.ports import EngagementRequest
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.bridge_store import WORK_TERMINAL, BridgeWork, SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
@@ -186,7 +188,8 @@ class WorkRunner:
                  observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
                  live_platforms: Callable[[], frozenset[str]] | None = None,
-                 portal: Any = None) -> None:
+                 portal: Any = None, nudges: LoopNudges | None = None) -> None:
+        self._nudges = nudges or LoopNudges()
         self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._redis = redis
@@ -232,11 +235,12 @@ class WorkRunner:
             raise
 
     async def _claim_loop(self, kinds: frozenset[str]) -> None:
+        pause = self._nudges.pause(WorkKind.ROOM)
         while not self._stop.is_set():
             work = await self._claim_next(kinds)
             if work is None:
                 await self._store.expire_leases()
-                await asyncio.sleep(0.5)
+                await pause.sleep(0.5)
                 continue
             try:
                 await self._execute(work)

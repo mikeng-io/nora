@@ -10,6 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
+from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.config_reload import ReloadFiles
@@ -34,6 +35,7 @@ from nora.infra.sql.reasoning_strip import SqlReasoningStripStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
+from nora.infra.sql.work_nudges import nudges_of, send_after_commit
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.persons import PersonsError
@@ -110,6 +112,7 @@ def database(
             clock=semantic_clock,
         ),
     )
+    send_after_commit(engine, LoopNudges(semantic_clock) if semantic_clock else LoopNudges())
     return DatabaseWiring(engine=engine)
 
 
@@ -295,7 +298,7 @@ def build_otp(
             max_attempts=cfg.otp.max_attempts,
             max_per_hour=cfg.otp.max_per_hour,
             max_per_day=cfg.otp.max_per_day,
-            clock=lambda: datetime.now(UTC),
+            clock=lambda: datetime.now(UTC), nudges=nudges_of(engine),
         )
     return OtpWiring(otp=otp, otp_api_token=otp_api_token)
 

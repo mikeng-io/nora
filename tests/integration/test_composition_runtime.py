@@ -445,3 +445,30 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     result = await tools["transcript_search"](words="checked the venue")
     assert result["status"] == "ok"
     assert result["said_by"] == [{"who": "AgentAlpha", "line": "I checked the venue"}]
+
+
+async def test_every_loop_waits_on_the_nudges_its_databases_commits_send(cfg, monkeypatch):
+    from nora.domain.work_nudges import WorkKind
+    from nora.infra.sql.work_nudges import nudges_of
+
+    monkeypatch.setenv(cfg.otp.secret_env, "k" * 32)
+    monkeypatch.setenv(cfg.otp.api_token_env, "t")
+    deps = await build_dependencies(override_config(cfg, {
+        "otp.enabled": True, "compute.enabled": True, "subagent.enabled": True,
+    }))
+    try:
+        nudges = nudges_of(deps.audit._engine)
+        (jobs,) = _spawned(deps, "ComputeJobPoller.run")
+        pauses = {
+            WorkKind.DUE_TIME: deps.graph_observe._pause,
+            WorkKind.REMINDER: deps.proactive_poller._pause,
+            WorkKind.REFLECTION: deps.wake_poller._pause,
+            WorkKind.JOB_RESULT: jobs._pause, WorkKind.SIGN_IN_CODE: deps.otp._pause,
+        }
+        assert {kind: set(nudges._pauses[kind]) for kind in pauses} == {
+            kind: {pause} for kind, pause in pauses.items()}
+        # Room work is waited for by lanes that make their pause as they start.
+        assert {deps.bridge_runtime.runner._nudges, deps.subagent_backend._nudges,
+                deps.wake_poller._nudges, deps.proactive_poller._nudges, jobs._nudges} == {nudges}
+    finally:
+        await deps.background.cancel_all()

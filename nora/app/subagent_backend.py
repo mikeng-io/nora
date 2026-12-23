@@ -18,6 +18,7 @@ from nora.domain.checkpoint import Checkpoint
 from nora.domain.compute import ComputeJobStore
 from nora.domain.lineage import room_key
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
+from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
 from nora.memory import Act, ActAuthority, ActEnvelope, ActInvocation, Outcome, declare_act
 from nora.obs.metrics import Metrics
 
@@ -71,7 +72,9 @@ class SubagentBackend:
         worker_seconds: float = 960.0,
         acts: ActEnvelope | None = None,
         room_unit: Callable[[str, str], str | None] | None = None,
+        nudges: WorkNudges | None = None,
     ) -> None:
+        self._nudges = nudges
         self._store = jobs
         self._runner = runner
         self._metrics = metrics
@@ -133,7 +136,7 @@ class SubagentBackend:
             job.outcome = await self._run_admitted(job)
         except asyncio.CancelledError:
             self._mark_cancelled(job)
-            await self._observe_job(job)
+            await self._ended(job)
             raise
         except Exception:
             log.exception("sub-agent %s raised outside its run", job.id)
@@ -141,10 +144,15 @@ class SubagentBackend:
                 document_ids=job.progress.document_ids, failure_reason="error",
             )
         job.finished_at = self._clock()
-        await self._observe_job(job)
+        await self._ended(job)
         self._metrics.inc(
             "nora_subagent_jobs_total", outcome=job.outcome.failure_reason or "done",
         )
+
+    async def _ended(self, job: _Job) -> None:
+        """Record how the job ended, then say that its result waits to be delivered."""
+        await self._observe_job(job)
+        send_nudge(self._nudges, WorkKind.JOB_RESULT, job.id)
 
     async def _observe_job(self, job: _Job) -> None:
         if self._acts is None or job.act is None:
@@ -296,7 +304,7 @@ class SubagentBackend:
         job.task.cancel()
         await asyncio.gather(job.task, return_exceptions=True)
         self._mark_cancelled(job)
-        await self._observe_job(job)
+        await self._ended(job)
 
     def status(self, job_id: str) -> SubagentStatus | None:
         job = self._jobs.get(job_id)

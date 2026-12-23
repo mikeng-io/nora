@@ -11,6 +11,7 @@ from nora.app.portal_turns import PortalTurns
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.work_nudges import nudges_of
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.bridge.inspection import prime as prime_queue_metrics
 from nora.platform.portal import PortalSurface
@@ -74,7 +75,7 @@ async def runtime(
         # The SAME predicate the live dispatcher holds — one command rule.
         room_command=room_command,
 
-        onboarding=onboarding,
+        onboarding=onboarding, nudges=nudges_of(engine),
     )
     bridge_runtime = BridgeRuntime(
         redis=bridge_redis,

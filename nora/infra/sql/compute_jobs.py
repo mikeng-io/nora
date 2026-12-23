@@ -23,7 +23,9 @@ from nora.domain.compute import (
     ensure_utc_job,
     normalise_compute_job,
 )
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.schema import COMPUTE_JOB_LEASE, COMPUTE_JOBS
+from nora.infra.sql.work_nudges import nudge_after_commit
 
 #: Seconds a lease lasts unrenewed, so a crashed owner's jobs wait at most this long. The keeper
 #: renews every quarter of it, so three missed renewals still leave a live owner its jobs.
@@ -103,6 +105,8 @@ async def insert_owned(conn: AsyncConnection, job: ComputeJob, lease: JobLease) 
     if values["state"] in _OPEN:
         await conn.execute(sa.insert(COMPUTE_JOB_LEASE).values(
             job_id=values["id"], owner=lease.owner, leased_until=_until(lease)))
+        # Its result may be ready before its row is, and only the row is looked for.
+        nudge_after_commit(conn, WorkKind.JOB_RESULT, values["backend_job_id"])
 
 
 async def _hold(conn: AsyncConnection, lease: JobLease, *where: Any) -> set[UUID]:

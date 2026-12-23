@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
     GRAPH_STIMULUS,
@@ -19,6 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.work_nudges import nudge_after_commit
 from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
@@ -391,6 +393,8 @@ class SqlWakeClaims:
             if decision.reason is None:
                 if self._metrics is not None and decision.brake in _ACTIVE_BRAKES:
                     self._metrics.inc("nora_cognition_wake_brakes_total", brake=decision.brake)
+                if ready := next_wake(waiting, history, now, policy, target=None, room=group.room):
+                    nudge_after_commit(conn, WorkKind.REFLECTION, group.unit, ready[0])
                 return None
             claimed = now
             if history.latest_claim is not None:

@@ -5,7 +5,6 @@ even for unknown and rate-limited accounts to prevent enumeration through the re
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import logging
@@ -16,12 +15,14 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from nora.app.loop_nudges import LoopNudges
 from nora.app.otp_identity import OtpIdentities
 from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
+from nora.domain.work_nudges import WorkKind
 from nora.engagement.stages import deliver
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
@@ -55,7 +56,9 @@ class OtpService:
         ttl: timedelta, max_attempts: int, max_per_hour: int, max_per_day: int,
         clock: Callable[[], datetime],
         bindings: BindingStore | None = None, registry: IdentityRegistry | None = None,
+        nudges: LoopNudges | None = None,
     ) -> None:
+        self._pause = (nudges or LoopNudges(clock)).pause(WorkKind.SIGN_IN_CODE)
         self._store = store
         self._persons = persons
         self._identities = OtpIdentities(persons, bindings, registry)
@@ -135,9 +138,10 @@ class OtpService:
 
     async def send_forever(
         self, *, interval_seconds: float,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
-        """Send waiting codes every `interval_seconds` until cancelled."""
+        """Send waiting codes every `interval_seconds`, or once nudged, until cancelled."""
+        sleep = sleep or self._pause.sleep
         if not self._held():
             log.warning("one-time code sender holds no platform; nothing is sent from here")
             return

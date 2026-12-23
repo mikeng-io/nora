@@ -6,6 +6,7 @@ owns:
   - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
   - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
+  - nudge: "the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -36,6 +37,23 @@ settles.
 
 No other launcher starts a pass. Collectors, reconnects and maintenance are
 plumbing, not executors of the loops.
+
+## Nudges
+
+An executor finds recorded work by looking for it, at an interval of its own.
+A **nudge** makes it look sooner: whoever records work, or puts it back for
+later, says that work of this kind waits under this key, due at this time
+(`nora.domain.work_nudges`). It is not a [wake](#waking), which is a pass.
+
+- A nudge leaves only after the transaction that recorded the work commits.
+  One that rolls back sends none.
+- It carries no content and decides nothing. An extra nudge finds nothing; a
+  lost one costs the executor's own interval, which stays the safety net.
+- A nudge that fails changes neither the recorded work nor the answer to
+  whoever recorded it.
+- Failed work is never retried sooner because of a nudge.
+- It reaches the executors of the process that sent it. Work another process
+  recorded waits for the interval.
 
 ## Tool calls
 

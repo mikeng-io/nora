@@ -116,6 +116,7 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.infra.sql.work_nudges import nudges_of
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.ingest.pipeline import IngestPipeline
 from nora.instructions.dreamer import DreamerInstructions
@@ -708,7 +709,7 @@ async def _compose_dependencies(
         access=access,
         acts=_memory_wire.act_envelope(engine),
         room_unit=engine.get_execution_options()["item_registration"].scope.room_unit,
-        audit=audit,
+        audit=audit, nudges=nudges_of(engine),
         cfg=cfg,
         clock=clock,
         compute_backends=compute_backends,
@@ -845,8 +846,7 @@ async def _compose_dependencies(
         media_objects=media_objects,
         metrics=metrics,
         slots=slots,
-        access=access,
-        persons=persons,
+        access=access, persons=persons, nudges=nudges_of(engine),
     )
     _social_summons = summons(
         background=background,

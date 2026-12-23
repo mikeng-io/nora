@@ -6,13 +6,14 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.access import IdentityAccess
 from nora.app.documents_service import room_names_audience
 from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, compute_occasion
+from nora.app.loop_nudges import LoopNudges
 from nora.domain.checkpoint import read_row
 from nora.domain.compute import (
     ComputeJob,
@@ -33,6 +34,7 @@ from nora.domain.ports import (
 )
 from nora.domain.room_hold import HoldLost
 from nora.domain.subagent import job_title
+from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slots import ConversationSlots, Key
 from nora.language.checkpoint_render import render_checkpoint
 from nora.obs.metrics import Metrics
@@ -101,7 +103,12 @@ class ComputeJobPoller:
         access: Any = None,
         persons: Any = None,
         durable_kinds: frozenset[str] = frozenset(),
+        nudges: LoopNudges | None = None,
     ) -> None:
+        self._nudges = nudges or LoopNudges(clock)
+        self._pause = self._nudges.pause(WorkKind.JOB_RESULT)
+        # Results this look could not say, by their backend's id for the job.
+        self._unsaid: list[str] = []
         self._store = store
         # Kinds any process can poll, adopted once their owner's lease is free or expired.
         self._durable_kinds = durable_kinds
@@ -139,6 +146,7 @@ class ComputeJobPoller:
         return self._file_access
 
     async def tick(self) -> None:
+        self._unsaid = []
         pending = await self._store.pending(limit=BATCH_LIMIT, adopt_kinds=self._durable_kinds)
         # One conversation and requester hears about the jobs that finished together once,
         # not once per job: a restart that closes N queued jobs would otherwise start N turns
@@ -157,6 +165,10 @@ class ComputeJobPoller:
                     "of the tick continues", [str(job.id) for job in jobs],
                 )
                 self._metrics.inc("nora_errors_total", stage="compute_poller")
+        if self._unsaid:
+            # Once a look, at this loop's own pace: every look polls each open job's provider.
+            send_nudge(self._nudges, WorkKind.JOB_RESULT, self._unsaid[0],
+                       self._clock() + timedelta(seconds=self._tick_seconds))
 
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
@@ -290,8 +302,9 @@ class ComputeJobPoller:
         hold = await self._slots.try_acquire(slot)
         if hold is None:
             log.info("compute jobs deferred: slot held (%d)", len(finished))
-            for _ in finished:
+            for job, _ in finished:
                 self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+                self._unsaid.append(job.backend_job_id)
             return
         taken: list[ComputeJob] = []
         claimed: list[tuple[ComputeJob, JobResult, Event]] = []
@@ -381,6 +394,7 @@ class ComputeJobPoller:
             self._row_error(job, "requeueing")
             return
         self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+        self._unsaid.append(job.backend_job_id)
 
     async def _claimed(
         self, finished: list[tuple[ComputeJob, JobResult]], taken: list[ComputeJob],
@@ -413,7 +427,7 @@ class ComputeJobPoller:
     async def run(self) -> None:
         log.info("compute job poller started: tick every %.1fs", self._tick_seconds)
         while True:
-            await asyncio.sleep(self._tick_seconds)
+            await self._pause.sleep(self._tick_seconds)
             try:
                 await self.tick()
             except Exception:

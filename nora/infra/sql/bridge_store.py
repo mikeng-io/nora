@@ -18,9 +18,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, room_key
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.work_nudges import nudge_after_commit
 
 from .schema import (
     BRIDGE_ACTION,
@@ -83,6 +85,12 @@ async def _tell_of_turns(conn: AsyncConnection, *changed: Mapping[Any, Any]) -> 
     for holder in {row["conversation_id"] for row in changed
                    if row["kind"] == "turn" and row["platform"] == PORTAL}:
         await publish(conn, line_change(holder))
+
+
+def _nudge_room(conn: AsyncConnection, row: Mapping[Any, Any]) -> None:
+    """Have the room's work looked at once this commits, at the row's own due time if it has one."""
+    nudge_after_commit(conn, WorkKind.ROOM, room_key(row["platform"], row["conversation_id"]),
+                       row.get("due_at"))
 
 
 class SqlBridgeStore:
@@ -190,6 +198,7 @@ class SqlBridgeStore:
             values["due_at"] = due_at
         await conn.execute(pg_insert(BRIDGE_WORK).values(
             **values).on_conflict_do_nothing(constraint="uq_bridge_work_obligation"))
+        _nudge_room(conn, values)
 
     async def retain_obligation(
         self, conn: AsyncConnection, *, event_id: str | None, kind: str,
@@ -279,12 +288,15 @@ class SqlBridgeStore:
                 "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
-                " AND state = 'running' RETURNING kind, platform, conversation_id"),
+                " AND state = 'running' RETURNING kind, platform, conversation_id, due_at"),
                 {"s": seconds, "id": work_id, "g": generation,
                  "waiting": int(seconds is None or waiting_for is not None),
                  "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
-            await _tell_of_turns(conn, *parked.mappings())
+            rows = parked.mappings().all()
+            await _tell_of_turns(conn, *rows)
+            for row in rows:
+                _nudge_room(conn, row)
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,
@@ -313,6 +325,8 @@ class SqlBridgeStore:
         if ended is None:
             return False
         await _tell_of_turns(conn, ended)
+        # A retry is due again, and an ended arrival lets the room's next one be taken.
+        _nudge_room(conn, ended)
         return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
@@ -355,6 +369,8 @@ class SqlBridgeStore:
                 {"observed_at": sql_clock(conn, None)})
             expired = res.mappings().all()
             await _tell_of_turns(conn, *expired)
+            for row in expired:
+                _nudge_room(conn, row)
             return len(expired)
 
     async def renew_lease(self, work_id: int, *, generation: int,

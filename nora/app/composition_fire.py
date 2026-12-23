@@ -166,7 +166,7 @@ def compute_poller(
     allowlist: Any, background: Any, blobs: Any, cfg: Any,
     clock: Any, compute_backends: Any, compute_jobs: Any, document_service: Any,
     fire_path: Any, media_objects: Any, metrics: Any, slots: Any,
-    access: Any = None, persons: Any = None,
+    access: Any = None, persons: Any = None, nudges: Any = None,
 ) -> ComputePollerWiring:
     durable_kinds = _durable_kinds(compute_backends)
     # Any process that can open a job renews its leases, whether or not it polls: the keeper runs
@@ -201,6 +201,7 @@ def compute_poller(
             access=access,
             persons=persons,
             durable_kinds=durable_kinds,
+            nudges=nudges,
         )
         background.spawn(compute_poller.run())
     return ComputePollerWiring()
