@@ -333,6 +333,7 @@ class FakeDocumentStore:
         after: Any = None,
         state: ListedState = "active",
         query: str = "",
+        within: frozenset[RoomKey] | None = None,
     ) -> VisibleSlice:
         listed = "archived" if state == "archived" else "active"
         needle = normalize_query(query).lower()
@@ -347,6 +348,7 @@ class FakeDocumentStore:
             for doc_id in self._rooms
             if doc_id in placed
             and (d := self._stored(doc_id)) is not None
+            and (within is None or (d.summary.platform, d.summary.conversation_id) in within)
             and self._sees(d.summary, person_id, rooms)
             and d.summary.state == listed
             and (

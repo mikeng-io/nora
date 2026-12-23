@@ -61,7 +61,8 @@ of several owners; a collection is never shared by two.
 | | activity | none | people |
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
-| | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| | attachments, the [files people sent](../media/custody.md#files-people-sent) in rooms | none | media |
+| | media, the pictures and videos, with the marks on a picture as its sub-collection, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
@@ -79,6 +80,8 @@ one's exact name and shape.
 
 - A bridge reads the projection for its own account and nothing else in `management`. Without
   one it captures nothing, as [admission](../platform/README.md#inbound) requires.
+- Attachments, exports and documents are read for one room by its id in `management`. A room the
+  caller may not view answers as one that does not exist.
 - A lesson is read by the operator under the [operator
   authority](../cognition/query-engine.md#authority), one unit at a time, with the revision a
   correction must name.

@@ -16,6 +16,7 @@ from nora.documents.app.reads import (
     DocumentReads,
     NamedRooms,
     RevisionView,
+    RoomId,
     RoomLabel,
     Shown,
 )
@@ -63,6 +64,9 @@ ItemT = TypeVar("ItemT")
 _PORTAL_WRITER = "portal:"
 _MAX_REVISION = 2**31 - 1
 
+RoomRef = Annotated[str, Field(min_length=1, max_length=128, description=(
+    "Only this room's, by its id as `GET /v1/management/rooms` gives it."))]
+
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -73,6 +77,7 @@ class DocumentListParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: ListedState = "active"
+    room: RoomRef | None = None
 
 
 class DocumentQueryParams(BaseModel):
@@ -82,6 +87,7 @@ class DocumentQueryParams(BaseModel):
 
     query: Annotated[str, Field(min_length=1, max_length=DOCUMENT_QUERY_MAX)]
     state: ListedState = "active"
+    room: RoomRef | None = None
 
     @field_validator("query")
     @classmethod
@@ -233,6 +239,7 @@ def documents_route(
     bindings: BindingStore,
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
+    room_id: RoomId | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[DocumentItem]:
     """Declare the `files` contract's `documents` collection, its query endpoint and `revisions`."""
@@ -241,6 +248,7 @@ def documents_route(
         bindings=bindings,
         named_rooms=named_rooms,
         room_label=room_label,
+        room_id=room_id,
         clock=clock,
     )
 
@@ -252,6 +260,7 @@ def documents_route(
         result = await reads.list_documents(
             _viewer_id(request),
             state=params.state,
+            room=params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
@@ -264,6 +273,7 @@ def documents_route(
             _viewer_id(request),
             state=request.params.state,
             query=request.params.query,
+            room=request.params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )

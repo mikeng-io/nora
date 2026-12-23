@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar, cast
+from typing import Annotated, Any, Literal, TypeVar, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.computer.app.export_reads import (
     ExportReads,
     ExportView,
     NamedRooms,
+    RoomId,
     RoomLabel,
     encode_export_key,
 )
@@ -35,6 +36,15 @@ ItemT = TypeVar("ItemT")
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+class ExportListParams(BaseModel):
+    """Typed query parameters for `GET /v1/files/exports`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    room: Annotated[str, Field(min_length=1, max_length=128)] | None = Field(None, description=(
+        "Only this room's, by its id as `GET /v1/management/rooms` gives it."))
 
 
 class ExportItem(BaseModel):
@@ -117,16 +127,19 @@ def computer_exports_route(
     store: ComputerExportStore,
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
+    room_id: RoomId | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ExportItem]:
     """Declare the `documents` `exports` collection."""
     reads = ExportReads(
-        store=store, named_rooms=named_rooms, room_label=room_label, clock=clock,
+        store=store, named_rooms=named_rooms, room_label=room_label, room_id=room_id, clock=clock,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ExportItem]]:
+        params = request.params
         result = await reads.list_exports(
             _viewer_id(request.caller),
+            room=params.room if isinstance(params, ExportListParams) else None,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
@@ -147,6 +160,7 @@ def computer_exports_route(
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,
         item_handler=_get,
+        query_type=ExportListParams,
         paged=True,
     )
 

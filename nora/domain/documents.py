@@ -423,9 +423,11 @@ class DocumentStore(Protocol):
         after: DocumentCursor | None = None,
         state: ListedState = "active",
         query: str = "",
+        within: frozenset[RoomKey] | None = None,
     ) -> VisibleSlice:
         """Page visible documents by place in `(updated_at desc, id asc)` as they stood when the
-        walk began, without counting the total set; `next` continues the same walk."""
+        walk began, without counting the total set; `next` continues the same walk. `within`
+        keeps those of some rooms, the person's own included."""
         ...
 
     async def list_room(

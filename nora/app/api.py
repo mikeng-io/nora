@@ -337,6 +337,8 @@ def public_routes(
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
     gallery: Any = None,
+    attachments: Any = None,
+    room_id: Callable[[str, str], str] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -354,7 +356,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, room_id=room_id,
             )
         )
     if exports is not None:
@@ -366,7 +368,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, room_id=room_id,
             )
         )
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
@@ -430,6 +432,7 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     routes.extend((_media().media_route(gallery),) if gallery is not None else ())
+    routes.extend((_media().attachments_route(attachments),) if attachments is not None else ())
     return tuple(routes)
 
 
@@ -622,10 +625,11 @@ def public_blobs(
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
     gallery: Any = None,
+    attachments: Any = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
-    owners = (documents, topology, authority, blobs, exports, gallery)
+    owners = (documents, topology, authority, blobs, exports, gallery, attachments)
     if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
@@ -643,6 +647,9 @@ def public_blobs(
     if gallery is not None:
         media = _media()
         others.append((media.is_media_blob_key, media.media_blob_route(gallery)))
+    if attachments is not None:
+        media = _media()
+        others.append((media.is_attachment_blob_key, media.attachment_blob_route(attachments)))
     return (_files_blobs(route, *others) if others else route, *sounds)
 
 

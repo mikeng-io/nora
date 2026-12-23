@@ -29,6 +29,7 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
+from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
@@ -111,6 +112,13 @@ def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
         if convo.platform == platform and conversation_id in convo.ids:
             return convo.label
     return ""
+
+
+def room_id(policy: Policy, platform: str, conversation_id: str) -> str:
+    """The room's opaque id, the same one whichever of its addresses is asked about."""
+    room = policy.conversation(platform, conversation_id)
+    primary = room.primary_id if room is not None else ""
+    return room_handle(room_key(platform, primary or conversation_id))
 
 
 _T = TypeVar("_T")

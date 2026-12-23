@@ -35,6 +35,7 @@ __all__ = [
     "is_inline",
     "mint_artifact_id",
     "normalise_export",
+    "safe_file_name",
     "sniff_export_head",
     "sniff_export_type",
 ]
@@ -272,14 +273,19 @@ def export_ref(export: ComputerExport) -> str:
 
 
 def download_name(export: ComputerExport) -> str:
-    """A plain ASCII file name for `export`: its title with anything but letters, digits,
-    `.`, `_` and `-` replaced, plus the workspace file's suffix when the title lacks it.
-    Never empty, never a path, never a quote."""
+    """`safe_file_name` for `export`: its title, with the workspace file's suffix."""
+    return safe_file_name(export.title, export.path)
+
+
+def safe_file_name(title: str, path: str) -> str:
+    """A plain ASCII file name: `title` with anything but letters, digits, `.`, `_` and `-`
+    replaced, plus the suffix of the file at `path` when the title lacks it. Never empty, never
+    a path, never a quote."""
     suffix = ""
-    base = export.path.rsplit("/", 1)[-1]
+    base = path.rsplit("/", 1)[-1]
     if "." in base.lstrip("."):
         suffix = "." + base.rsplit(".", 1)[-1]
-    name = _UNSAFE_NAME.sub("_", export.title).strip("._-")[:_NAME_CHARS] or "file"
+    name = _UNSAFE_NAME.sub("_", title).strip("._-")[:_NAME_CHARS] or "file"
     # Capped too: the portal repeats a name of at most 160 characters, and falls
     # back to "file" (losing the suffix) past that.
     safe_suffix = _UNSAFE_NAME.sub("_", suffix)[:_SUFFIX_CHARS]

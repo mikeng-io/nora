@@ -1,4 +1,7 @@
 from nora.media import wire as wire
+from nora.media.adapters.attachments_api import attachment_blob_route as attachment_blob_route
+from nora.media.adapters.attachments_api import attachments_route as attachments_route
+from nora.media.adapters.attachments_api import is_attachment_blob_key as is_attachment_blob_key
 from nora.media.adapters.face_references import (
     FaceReferenceErasure as FaceReferenceErasure,
 )

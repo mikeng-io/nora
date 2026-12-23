@@ -32,6 +32,226 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "AttachmentBlobRef": {
+    "description": "Opaque key and content hash of a file's bytes. They are sent as a download, and as\n`application/octet-stream` unless their own beginning proves a type a browser never runs. A\nfile that turns out to be a picture or a video is not sent.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "hash"
+    ],
+    "title": "AttachmentBlobRef",
+    "type": "object"
+   },
+   "AttachmentDetail": {
+    "description": "One file with the key its bytes are read under.",
+    "properties": {
+     "blob": {
+      "$ref": "#/components/schemas/AttachmentBlobRef"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "media_type": {
+      "description": "What the sender's app called it, which may be wrong; empty when unknown.",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it. Null when it had no name, or one that holds what nobody is shown, such as a phone number.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+     },
+     "sent_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachmentSender"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when Nora does not know them, or they can no longer be named."
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "source": {
+      "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "id",
+     "media_type",
+     "size",
+     "sent_at",
+     "source",
+     "blob"
+    ],
+    "title": "AttachmentDetail",
+    "type": "object"
+   },
+   "AttachmentItem": {
+    "description": "One file somebody sent.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "media_type": {
+      "description": "What the sender's app called it, which may be wrong; empty when unknown.",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it. Null when it had no name, or one that holds what nobody is shown, such as a phone number.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+     },
+     "sent_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachmentSender"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when Nora does not know them, or they can no longer be named."
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "source": {
+      "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "id",
+     "media_type",
+     "size",
+     "sent_at",
+     "source"
+    ],
+    "title": "AttachmentItem",
+    "type": "object"
+   },
+   "AttachmentRoom": {
+    "description": "A room by Nora's own id, as `GET /v1/management/rooms` gives it.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "AttachmentRoom",
+    "type": "object"
+   },
+   "AttachmentSender": {
+    "description": "Who sent a file, by Nora's own id.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "AttachmentSender",
+    "type": "object"
+   },
    "ClaimItem": {
     "description": "One external claim Nora holds about the signed-in viewer in a unit.",
     "properties": {
@@ -327,6 +547,30 @@
      "until"
     ],
     "title": "CoversPayload",
+    "type": "object"
+   },
+   "DirectSource": {
+    "description": "The caller's own direct room a file was sent in, as `GET /v1/graph/messages` names it.",
+    "properties": {
+     "kind": {
+      "const": "direct",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "enum": [
+       "portal",
+       "accounts"
+      ],
+      "title": "Room",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "room"
+    ],
+    "title": "DirectSource",
     "type": "object"
    },
    "DocumentBlobRef": {
@@ -2613,6 +2857,45 @@
     "title": "PagePayload[AccountItem]",
     "type": "object"
    },
+   "PagePayload_AttachmentItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AttachmentItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[AttachmentItem]",
+    "type": "object"
+   },
    "PagePayload_ClaimItem_": {
     "properties": {
      "complete": {
@@ -3889,6 +4172,25 @@
     "title": "RoomSettingsItem",
     "type": "object"
    },
+   "RoomSource": {
+    "description": "The group room a file was sent in.",
+    "properties": {
+     "kind": {
+      "const": "room",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "$ref": "#/components/schemas/AttachmentRoom"
+     }
+    },
+    "required": [
+     "kind",
+     "room"
+    ],
+    "title": "RoomSource",
+    "type": "object"
+   },
    "ScopeKind": {
     "description": "Boundary within which an API read was evaluated.",
     "enum": [
@@ -4821,6 +5123,118 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "attachments.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachmentDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[AttachmentDetail]",
+    "type": "object"
+   },
+   "attachments.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_AttachmentItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[AttachmentItem]]",
+    "type": "object"
+   },
    "changes.files_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `files` changed.",
@@ -5685,6 +6099,21 @@
       "minLength": 1,
       "title": "Query",
       "type": "string"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
      },
      "state": {
       "default": "active",
@@ -8440,6 +8869,249 @@
     "summary": "Nora API contract document"
    }
   },
+  "/v1/files/attachments": {
+   "get": {
+    "description": "The files people sent in the rooms of a unit that the caller may view now, and in the caller's own direct rooms there, newest first by when each was sent. Pictures and videos are not among them. With `room`, only that room's; one the caller may not view answers like one that does not exist.",
+    "operationId": "list_attachments",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "A room's id, as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/attachments/{id}": {
+   "get": {
+    "operationId": "get_attachments",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "item",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/files/blobs/{key}": {
    "get": {
     "operationId": "get_document_blobs",
@@ -8922,6 +9594,26 @@
      },
      {
       "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
       "name": "cursor",
       "required": false,
       "schema": {
@@ -9360,6 +10052,26 @@
    "get": {
     "operationId": "list_computer_exports",
     "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
      {
       "in": "query",
       "name": "cursor",

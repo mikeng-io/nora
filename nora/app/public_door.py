@@ -34,7 +34,7 @@ from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import face_references, recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
-from nora.app.documents_service import room_label
+from nora.app.documents_service import room_id, room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -56,7 +56,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.memory import MemberPosts
+from nora.memory import MemberPosts, ReleaseGuard
 from nora.obs.metrics import Metrics
 from nora.people import (
     AccountSessions,
@@ -141,6 +141,8 @@ class DoorParts:
     music: Any = None
     #: The gallery's reads, given the portal's member access.
     gallery: Callable[[Any], Any] | None = None
+    #: The files people sent, given the same.
+    attachments: Callable[[Any], Any] | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -325,6 +327,14 @@ def _parts(
                 bindings=shared.managed.bindings,
                 standings=references.standings if references is not None else None))
 
+    def _attachments(viewer: Any) -> Any:
+        return wires["media"].attachments(
+            engine, blobs=shared.blobs, screen=screen, rooms=viewer, ids=access.identity_ids,
+            people=ReleaseGuard(source="files.attachments", bindings=shared.managed.bindings,
+                                screen=screen).active_people,
+            room_id=functools.partial(room_id, policy),
+            room_name=functools.partial(room_label, policy))
+
     return DoorParts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
@@ -363,7 +373,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
-        gallery=_gallery,
+        gallery=_gallery, attachments=_attachments,
         owned=tuple(owned),
     )
 
@@ -383,8 +393,9 @@ def public_door(parts: DoorParts) -> web.Application:
     a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
-    gallery = None if parts.gallery is None else parts.gallery(functools.partial(
-        viewer_scopes, topology=topology, authority=authority))
+    scopes = functools.partial(viewer_scopes, topology=topology, authority=authority)
+    gallery = None if parts.gallery is None else parts.gallery(scopes)
+    attachments = None if parts.attachments is None else parts.attachments(scopes)
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
@@ -396,7 +407,8 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        gallery=gallery,
+        gallery=gallery, attachments=attachments,
+        room_id=functools.partial(room_id, parts.policy),
         recorded_health=parts.recorded_health,
     )
     operations = public_operations(
@@ -413,7 +425,7 @@ def public_door(parts: DoorParts) -> web.Application:
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music, gallery=gallery)
+                         music=parts.music, gallery=gallery, attachments=attachments)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,

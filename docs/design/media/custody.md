@@ -5,6 +5,7 @@ owns:
   - custody completes before the record promises bytes: "a handle exists only for bytes Nora holds"
   - media handle: "the short prefix of an item's hash that a transcript cites it by"
   - small copy: "a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be"
+  - sent file: "a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it"
   - media label: "the kind of an item (image, voice note, audio, video, document) drawn from its registered media type"
 area: media
 links:
@@ -37,7 +38,7 @@ as it is for words.
   video from a spreadsheet.
 - A **filename is sender text of unbounded shape**: it may hold a number, an
   identifier or an instruction. It is recorded beside the hash and never
-  rendered.
+  reaches a prompt. [Somebody who may see the file](#files-people-sent) is shown it.
 - Custody produces a type and a key and puts no bytes in a prompt. Learning
   what an item shows is a [reading](comprehension.md).
 
@@ -86,6 +87,22 @@ see the original may see it, and nobody else.
 Custody stays with the source room. A held item resolves only in the room it
 was born in; a room cannot reach another room's media by guessing a handle. One
 narrow exception, Nora's canonical self image, is in [generation](generation.md).
+
+## Files people sent
+
+A file that somebody sent in a room, other than a picture or a video, can be found again and
+downloaded in the portal, with its name, who sent it and when.
+
+- **The room decides who sees it, now.** A group room's files are seen by whoever may view the
+  room, and one sent in a direct room by the person who held that room when it was sent, and by
+  nobody else. A room is always named with its platform: two platforms may use one id.
+- **It goes with its message.** A message that was removed, forgotten or expired, or a file
+  revoked in the unit, has no file.
+- **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out.
+- **It leaves only as a download**, typed by its own beginning and never by what its sender said. A
+  page or a drawing that could run in a browser has no type at all.
+- **Pictures and videos are not among them**, and one sent under another type is not handed out:
+  the original may still say where it was taken.
 
 ## The evaluation harness reads, and nothing more
 
