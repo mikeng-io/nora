@@ -27,8 +27,12 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 #: and the audit-first write apply, and it never invokes an agent.
 ONE_TIME_CODE = "one-time-code"
 
+#: What a holder of a link is told in private (`nora.app.link_notices`): a fixed text, as a
+#: one-time code's is, and nothing in it is secret.
+LINK_NOTICE = "link-notice"
+
 #: Audiences that send a fixed notice rather than speech: through
 #: `deliver.build`, never a model loop.
-NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE,)
+NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE, LINK_NOTICE)
 
 AUDIENCES: tuple[str, ...] = SPEAKING_AUDIENCES + NOTICE_AUDIENCES

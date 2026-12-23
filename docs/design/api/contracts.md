@@ -62,7 +62,7 @@ of several owners; a collection is never shared by two.
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
 | | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | `identities`, `accounts`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
+| `management` | `identities`, `accounts`, `links`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
@@ -131,6 +131,9 @@ document](conventions.md#versions) holds each one's shape.
   it, whether they hold anything or not. *Changes* are the statements given and taken
   back on one resource, or within it, newest first, for whoever reads its statements. [Reading
   access](../identity/access.md#reading-access) says who is among them and what is told.
+  *Links* are the link requests still open between an account of the caller's and
+  another: each holder sees both accounts as they are [shown](../identity/linking.md#in-the-portal),
+  what the link would do, who has approved and until when. Nobody else is told there is one.
 
 ## Telling Nora something
 

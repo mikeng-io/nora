@@ -109,7 +109,7 @@ async def _seed_stmt(statements, authority, *items: Statement) -> None:
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
-async def _person(store, registry, person_id, ident, scope=None):
+async def _person(store, registry, person_id, ident, scope=None, registered_at=None):
     account = ManagedAccount(
         account_id=str(uuid4()), person_id=person_id,
         platform=ident.platform, identifiers=frozenset({ident}),
@@ -121,7 +121,8 @@ async def _person(store, registry, person_id, ident, scope=None):
         if scope is not None else None
     )
     outcome = await store.register(
-        person=ManagedPerson(person_id=person_id, lifecycle=PersonLifecycle.ACTIVE),
+        person=ManagedPerson(person_id=person_id, lifecycle=PersonLifecycle.ACTIVE,
+                             registered_at=registered_at),
         account=account, membership=membership,
     )
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -248,19 +249,18 @@ async def test_commit_publishes_alias_consolidation_and_normalized_authority():
 
 async def test_observe_binds_real_owners_and_revisions():
     _store, statements, _g, _t, _r, _l, authority, svc = await _linked_world()
-    observation = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
+    observation = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert observation.owners[LinkSide.INITIATING] == PERSON_A
     assert observation.owners[LinkSide.RECEIVING] == PERSON_B
     assert set(observation.revisions) == {"identity", "ownership", "authority"}
-    changed = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
-    assert changed.revisions["authority"] == observation.revisions["authority"]
+    unnamed = await svc.observe(initiating=ACCT_I, receiving=ACCT_R)
+    assert unnamed == observation and observation.surviving_person == PERSON_A
+    refused = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
+    assert refused.detail == "link-refused"
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
-    moved = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
+    moved = await svc.observe(initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert moved.revisions["authority"] != observation.revisions["authority"]
 
 
@@ -322,6 +322,17 @@ async def test_changed_authority_between_approval_and_commit_denies():
     record = await store.operation(_journal_id("synthetic-request"))
     assert record is not None and record.state is OperationJournalState.COMPLETE
     assert record.outcome == "denied"
+
+
+async def test_a_link_whose_survivor_is_no_longer_the_one_who_stays_is_refused_for_good():
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
+    await _approved(svc, links)
+    store.people[PERSON_B] = replace(
+        store.people[PERSON_B], registered_at=NOW - timedelta(days=3650))
+    outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
+    assert (outcome.status, outcome.detail) == (OutcomeStatus.DENIED, "survivor-changed")
+    assert not store.aliases
+    assert (await links.get("synthetic-request")).state is LinkState.CANCELLED
 
 
 async def test_suspended_holder_denies_and_suspension_mid_commit_stays_held():
@@ -675,7 +686,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
     )
     await _approved(svc, links)
     link = await _requested(
-        svc, links, surviving_person=PERSON_B, request_id="replayed-target",
+        svc, links, request_id="replayed-target",
         nonces={LinkSide.INITIATING: "gen-init-b",
                 LinkSide.RECEIVING: "gen-recv-b"})
     replayed = Operation(
@@ -683,7 +694,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
         _actor(LinkSide.INITIATING, PERSON_A),
         Target(TargetKind.ACCOUNT, account=ACCT_R),
         LinkApproval(request_id="replayed-target", side=LinkSide.INITIATING,
-                     pair=link.pair, surviving_person=PERSON_B),
+                     pair=link.pair, surviving_person=PERSON_A),
         dict(link.revisions),
     )
     proof = ConsentProof(
@@ -709,7 +720,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
 
 async def test_a_competing_link_request_is_refused_by_commit_revalidation():
     store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
-    await _person(store, registry, PERSON_C, ACCT_C)
+    await _person(store, registry, PERSON_C, ACCT_C, registered_at=NOW - timedelta(days=3650))
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
@@ -725,12 +736,12 @@ async def test_a_competing_link_request_is_refused_by_commit_revalidation():
     assert set(await statements.all_statements()) == {
         Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored())
     }
-    assert (await links.get("competing-request")).state is LinkState.PENDING
+    assert (await links.get("competing-request")).state is LinkState.CANCELLED  # for good
 
 
 async def test_concurrent_competing_link_commits_resolve_to_one_winner():
     store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
-    await _person(store, registry, PERSON_C, ACCT_C)
+    await _person(store, registry, PERSON_C, ACCT_C, registered_at=NOW - timedelta(days=3650))
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))

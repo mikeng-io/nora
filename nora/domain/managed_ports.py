@@ -4,7 +4,7 @@ operator-maintained configuration cannot accept writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +65,9 @@ class PersonDirectory(Protocol):
         self, person_ids: Sequence[str],
     ) -> dict[str, frozenset[tuple[str, str]]]:
         """In one read, the `(platform, value)` of every active binding of each canonical person."""
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        """Every account bound to one of these people now, by one read; an alias finds none."""
         ...
 
     async def canonical_person(self, person_id: str) -> str | None:
@@ -307,6 +310,11 @@ class TopologySource(Protocol):
         """
         ...
 
+    async def rooms_known(self) -> bool:
+        """Whether what this process lists is every room there is. While it is not, a room it
+        does not list may exist, so nothing may be taken away because it is missing."""
+        ...
+
 
 @runtime_checkable
 class IdentityRegistry(Protocol):
@@ -429,14 +437,31 @@ class LinkRequestStore(Protocol):
         does not authenticate it, and idempotent on a true retry."""
         ...
 
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        """The requests naming `person_id` as a holder that are undecided at `now` or being
+        carried out, oldest first."""
+        ...
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        """Every request opened at or after `moment`, whatever became of it, oldest first."""
+        ...
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        """The completed links whose `brought` holds one of `account_ids`, oldest first."""
+        ...
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         """Atomically move a fully-approved request to `COMMITTING`,
         revalidating the recorded owners/lifecycle/revisions against these
         live reads. `LinkStateError` on any drift."""
+        ...
+
+    async def close(self, request_id: str) -> None:
+        """End a request nobody carried out and nobody ever can; one that moved on stays."""
         ...
 
     async def mark_committed(self, request_id: str) -> PendingLink:

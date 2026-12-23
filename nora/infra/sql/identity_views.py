@@ -1,16 +1,24 @@
 """Selected identity families and canonical transcript views; Record rows stay original."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.identity import BoundAccount, Identifier
-from nora.domain.managed import AccountState, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    OperationRecord,
+    PersonLifecycle,
+)
+from nora.domain.management import Scope
+from nora.infra.sql.managed_rows import _accounts_from, _operation_from
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
     MANAGED_IDENTIFIER,
+    MANAGED_OPERATION,
     MANAGED_PERSON,
 )
 
@@ -55,3 +63,70 @@ async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundA
         BoundAccount(owners[account_id].person_id, platform, frozenset(identifiers),
                      label=owners[account_id].label)
         for account_id, identifiers in named.items())
+
+
+async def stored_identifiers_of(
+    engine: AsyncEngine, person_ids: Sequence[str],
+) -> dict[str, frozenset[tuple[str, str]]]:
+    """In one read, the `(platform, value)` of every active binding of each canonical person."""
+    account, identifier = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+    async with engine.connect() as conn:
+        rows = await conn.execute(sa.select(
+            account.person_id, account.platform, identifier.value,
+        ).join(MANAGED_IDENTIFIER, identifier.account_id == account.account_id).where(
+            account.person_id.in_(list(person_ids)),
+            account.state == AccountState.BOUND.value))
+    found: dict[str, set[tuple[str, str]]] = {}
+    for person_id, platform, value in rows:
+        found.setdefault(person_id, set()).add((platform, value))
+    return {person_id: frozenset(values) for person_id, values in found.items()}
+
+
+async def stored_bound_accounts(
+    engine: AsyncEngine, person_ids: Collection[str],
+) -> tuple[ManagedAccount, ...]:
+    """Every account bound to one of these people now, by one read; an alias finds none."""
+    account, ident = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+    query = (
+        sa.select(MANAGED_ACCOUNT, ident.platform.label("on"), ident.kind, ident.value)
+        .outerjoin_from(MANAGED_ACCOUNT, MANAGED_IDENTIFIER,
+                        ident.account_id == account.account_id)
+        .where(account.person_id.in_(sorted(person_ids)),
+               account.state == AccountState.BOUND.value))
+    async with engine.connect() as conn:
+        return _accounts_from((await conn.execute(query)).all())
+
+
+async def stored_latest_profile_operation(
+    engine: AsyncEngine, person_id: str, *, scope: Scope | None = None,
+) -> OperationRecord | None:
+    """The newest change of a person's name: the global one, or the one for `scope`."""
+    where = [
+        MANAGED_OPERATION.c.kind == "update_profile",
+        MANAGED_OPERATION.c.snapshot["target_person"].astext == person_id,
+    ]
+    if scope is None:
+        # The holder's global edit carries no profile_scope — a scoped
+        # nickname never orders against it.
+        where.append(
+            ~MANAGED_OPERATION.c.snapshot.has_key("profile_scope"))
+    else:
+        where += [
+            MANAGED_OPERATION.c.snapshot["profile_scope"]["kind"].astext
+            == scope.kind.value,
+            MANAGED_OPERATION.c.snapshot["profile_scope"]["id"].astext
+            == scope.id,
+        ]
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                sa.select(MANAGED_OPERATION)
+                .where(*where)
+                .order_by(
+                    MANAGED_OPERATION.c.created_at.desc(),
+                    MANAGED_OPERATION.c.operation_id.desc(),
+                )
+                .limit(1)
+            )
+        ).fetchone()
+        return None if row is None else _operation_from(row)

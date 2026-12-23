@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Literal
@@ -186,6 +187,8 @@ class ManagedPerson:
     kratos_identity_id: str | None = None
     display_name: str = ""
     revision: int = 0
+    #: When the identity was registered; None where the store does not say.
+    registered_at: datetime | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _nonblank("person_id", self.person_id)

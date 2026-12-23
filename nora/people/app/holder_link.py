@@ -1,13 +1,13 @@
-"""Revalidate the exact session account for each HTTP request. Bodies never supply actor, account or
-proof. Sessions allow requests, views and unlinking but consent needs fresh Discord or Telegram
-authentication or a trusted Signal envelope. Commit both private challenges with the request to
-survive restarts. Reveal only the caller's nonce."""
+"""The one link service, for the portal and for a private chat. Whoever calls proves the holder's
+exact account first and says how; bodies never supply actor, account or proof. A holder who
+manages access anywhere approves with a passkey or second factor only, so never from a chat.
+Both private challenges are committed with the request, and each side sees only its own."""
 
 from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -51,8 +51,10 @@ from nora.domain.management import (
 )
 from nora.memory import ActAuthority, act_event
 from nora.people.app.authentication import AccountSessions
+from nora.people.app.link_codes import LinkCodes
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
+from nora.people.domain.links import exact_identifier
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +79,18 @@ _CONSENTABLE: frozenset[str] = frozenset({"signal", "discord", "telegram"})
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class HolderProof:
+    """That a holder controls `account`: who checked it, on which surface and when it was
+    proved. Made by the code that checked, never from what a request says."""
+
+    account: Identifier
+    person_id: str
+    issuer: str
+    surface: ConsentSurface
+    authenticated_at: datetime
 
 
 @dataclass(frozen=True)
@@ -120,6 +134,7 @@ class HolderLinkService:
         signal_delivery: LinkChallengeDelivery | None = None,
         lifetime: timedelta = LIFETIME,
         clock: Callable[[], datetime] = _utcnow,
+        code_key: bytes = b"",
     ) -> None:
         self._bindings = bindings
         self._sessions = AccountSessions(bindings, registry)
@@ -129,6 +144,9 @@ class HolderLinkService:
         self._signal_delivery = signal_delivery
         self._lifetime = lifetime
         self._clock = clock
+        # Two processes must read one code alike, so without a shared key there are none.
+        self._codes = LinkCodes(
+            bindings, key=code_key, lifetime=lifetime, clock=clock) if code_key else None
 
     async def request_link(
         self,
@@ -151,6 +169,89 @@ class HolderLinkService:
             return denied("same-account")
         if not {initiating.platform, receiving.platform} <= _CONSENTABLE:
             return denied("platform-not-consentable")
+        link = await self._open(
+            initiating, person_id=checked.binding.person_id, issuer=authentication.proof_issuer,
+            receiving=receiving, surviving_person=surviving_person, request_id=request_id)
+        if isinstance(link, Outcome):
+            return link
+        await self._deliver_signal_challenges(link)
+        view = await self.view_link(authentication, request_id=link.request_id)
+        return view
+
+    @property
+    def codes(self) -> LinkCodes | None:
+        """The link codes, or None where the installation has no key to make them with."""
+        return self._codes
+
+    async def link_with_code(
+        self, holder: HolderProof, *, code: str, request_id: str,
+    ) -> PendingLink | Outcome:
+        """Open a request between the holder's account and the one `code` was made for. The
+        code is used up; nothing is approved. Only the code's own identity hears that it is."""
+        if self._codes is None:
+            return denied("codes-not-set-up")
+        try:
+            live = await self._codes.find(code)
+            if live is None:
+                return denied("no-such-code")
+            if live.account.person_id == holder.person_id:
+                return denied("own-code")
+            receiving = exact_identifier(live.account)
+            observation = await self._publication.observe(
+                initiating=holder.account, receiving=receiving)
+            if isinstance(observation, CheckResult):
+                if observation.verdict is not Verdict.DENIED:
+                    return unavailable("link-unavailable")
+                # Whatever is wrong with the other side is not this holder's to know.
+                own = observation.detail == "account-brought-in"
+                return denied(observation.detail if own else "no-such-code")
+            if await self._codes.spend(code) is None:
+                return denied("no-such-code")
+        except Exception as error:  # noqa: BLE001 — an unreadable store is unavailable
+            log.error("link code not taken: %s", type(error).__name__)
+            return unavailable("link-unavailable")
+        return await self._open(
+            holder.account, person_id=holder.person_id, issuer=holder.issuer,
+            receiving=receiving, request_id=request_id, by_code=True)
+
+    async def decide_shown(
+        self, holder: HolderProof, *, operation_id: str, request_id: str, effect_id: str,
+        approve: bool,
+    ) -> LinkActionResult:
+        """One holder's approval or refusal of exactly the effect they were shown. Approving a
+        side that is already approved carries a waiting link on and records nothing new."""
+        link = await self._read(request_id)
+        if isinstance(link, Outcome):
+            return LinkActionResult(link)
+        side = self._side_of(link, holder.account)
+        if side is None:
+            return LinkActionResult(denied("not-a-party"))
+        if link.effect_id != effect_id:
+            return LinkActionResult(denied("stale-effect"), state=link.state)
+        if approve and side in link.approved:
+            return await self._settled(link)
+        kind = ("approve_link" if approve
+                else "cancel_link" if side is LinkSide.INITIATING else "refuse_link")
+        try:
+            nonce = await self._links.challenge(request_id, side=side)
+            if nonce is None:
+                return LinkActionResult(unavailable("challenge-unavailable"), state=link.state)
+            proof = ConsentProof(
+                account=holder.account, issuer=holder.issuer, surface=holder.surface,
+                authenticated_at=holder.authenticated_at, request_id=request_id, nonce=nonce)
+        except LinkStateError as error:
+            return LinkActionResult(denied(str(error)), state=link.state)
+        except Exception as error:  # noqa: BLE001 — an unreadable store is unavailable
+            log.error("link challenge unavailable: %s", type(error).__name__)
+            return LinkActionResult(unavailable("challenge-unavailable"), state=link.state)
+        return await self._decide(
+            link, side, kind, operation_id=operation_id, actor_account=holder.account,
+            issuer=holder.issuer, person_id=holder.person_id, proof=proof)
+
+    async def _open(
+        self, initiating: Identifier, *, person_id: str, issuer: str, receiving: Identifier,
+        request_id: str, surviving_person: str | None = None, by_code: bool = False,
+    ) -> PendingLink | Outcome:
         observation = await self._publication.observe(
             initiating=initiating, receiving=receiving,
             surviving_person=surviving_person)
@@ -160,11 +261,11 @@ class HolderLinkService:
             operation = Operation(
                 operation_id=request_id, kind="request_link",
                 actor=Actor(
-                    ActorKind.HOLDER, person_id=checked.binding.person_id,
+                    ActorKind.HOLDER, person_id=person_id,
                     account=initiating,
-                    proof_issuer=authentication.proof_issuer),
+                    proof_issuer=issuer),
                 target=Target(TargetKind.ACCOUNT, account=receiving),
-                payload=LinkRequest(surviving_person),
+                payload=LinkRequest(observation.surviving_person),
                 observed_revisions=dict(observation.revisions),
             )
             nonces = {LinkSide.INITIATING: secrets.token_urlsafe(24),
@@ -174,16 +275,13 @@ class HolderLinkService:
                 initiating_nonce=nonces[LinkSide.INITIATING],
                 receiving_nonce=nonces[LinkSide.RECEIVING],
                 created_at=(now := self._clock()),
-                expires_at=now + self._lifetime)
-            link = await self._links.create(link, nonces=nonces)
+                expires_at=now + self._lifetime, by_code=by_code)
+            return await self._links.create(link, nonces=nonces)
         except (OperationError, LinkStateError) as error:
             return denied(str(error) or "link-request-refused")
         except Exception:  # noqa: BLE001 — an unreadable store is unavailable
             log.error("link request store unavailable")
             return unavailable("request-unavailable")
-        await self._deliver_signal_challenges(link)
-        view = await self.view_link(authentication, request_id=link.request_id)
-        return view
 
     async def view_link(
         self,
@@ -306,8 +404,43 @@ class HolderLinkService:
         if isinstance(checked, Outcome):
             return checked
         binding = checked.binding
+        return await self._unlink(
+            Unlink(expected_person), operation_id=operation_id, person_id=binding.person_id,
+            person_revision=binding.person_revision, proved=authentication.account,
+            issuer=authentication.proof_issuer, account=authentication.account,
+            account_revision=binding.account_revision)
+
+    async def unlinks(self, proved_account_id: str, others: Collection[str]) -> dict[str, str]:
+        """Which other accounts of the identity the holder of `proved_account_id` may unlink:
+        each by the link that brought it to theirs."""
+        return {
+            account_id: link.request_id for link in await self._links.that_brought(others)
+            if proved_account_id in link.kept for account_id in link.brought & set(others)}
+
+    async def unlink_account(
+        self, holder: HolderProof, *, operation_id: str, account: ManagedAccount,
+        brought_by: str | None,
+    ) -> Outcome:
+        """Detach `account`: the holder's own proved one, or one that `brought_by` brought in."""
         try:
-            authority = await self._publication.authority_revision(binding.person_id)
+            person = await self._bindings.person(holder.person_id)
+        except Exception:  # noqa: BLE001 — an unreadable store is unavailable
+            person = None
+        if person is None:
+            return unavailable("identity-unavailable")
+        return await self._unlink(
+            Unlink(holder.person_id, brought_by), operation_id=operation_id,
+            person_id=holder.person_id, person_revision=str(person.revision),
+            proved=holder.account, issuer=holder.issuer,
+            account=holder.account if brought_by is None else exact_identifier(account),
+            account_revision=str(account.revision))
+
+    async def _unlink(
+        self, payload: Unlink, *, operation_id: str, person_id: str, person_revision: str,
+        proved: Identifier, issuer: str, account: Identifier, account_revision: str,
+    ) -> Outcome:
+        try:
+            authority = await self._publication.authority_revision(person_id)
         except Exception:  # noqa: BLE001 — an unreadable authority is unavailable
             authority = None
         if authority is None:
@@ -315,17 +448,11 @@ class HolderLinkService:
         try:
             operation = Operation(
                 operation_id=operation_id, kind="unlink_account",
-                actor=Actor(
-                    ActorKind.HOLDER, person_id=binding.person_id,
-                    account=authentication.account,
-                    proof_issuer=authentication.proof_issuer),
-                target=Target(TargetKind.ACCOUNT, account=authentication.account),
-                payload=Unlink(expected_person),
-                observed_revisions={
-                    "identity": binding.person_revision,
-                    "ownership": binding.account_revision,
-                    "authority": authority,
-                })
+                actor=Actor(ActorKind.HOLDER, person_id=person_id, account=proved,
+                            proof_issuer=issuer),
+                target=Target(TargetKind.ACCOUNT, account=account), payload=payload,
+                observed_revisions={"identity": person_revision, "ownership": account_revision,
+                                    "authority": authority})
         except OperationError as error:
             return denied(str(error))
         return await self._registration.apply(operation)
@@ -383,6 +510,13 @@ class HolderLinkService:
         proof: ConsentProof,
     ) -> LinkActionResult:
         """Persist one side's decision and centrally publish a fully approved request."""
+        if kind == "approve_link" and proof.surface is not ConsentSurface.PORTAL_SECOND_FACTOR:
+            try:
+                managers = await self._publication.managers(frozenset({link.owners[side]}))
+            except Exception:  # noqa: BLE001 — an unreadable record is unavailable
+                return LinkActionResult(unavailable("authority-unavailable"), state=link.state)
+            if managers:
+                return LinkActionResult(denied("second-factor-needed"), state=link.state)
         payload: object = (
             LinkApproval(request_id=link.request_id, side=side, pair=link.pair,
                          surviving_person=link.surviving_person)
@@ -403,15 +537,19 @@ class HolderLinkService:
             log.error("link decision store unavailable")
             return LinkActionResult(unavailable("decision-unavailable"),
                                     state=link.state)
-        if not changed.ready:
-            return LinkActionResult(complete("recorded"), state=changed.state)
+        return await self._settled(changed)
+
+    async def _settled(self, link: PendingLink) -> LinkActionResult:
+        """What a recorded decision comes to: carried out once both holders have approved."""
+        if not link.ready:
+            return LinkActionResult(complete("recorded"), state=link.state)
         outcome = await self._publication.commit(link.request_id, now=self._clock())
         try:
             final = await self._links.get(link.request_id)
         except Exception:  # noqa: BLE001 — a state read failure still reports the commit outcome
             final = None
         return LinkActionResult(
-            outcome, state=final.state if final is not None else changed.state)
+            outcome, state=final.state if final is not None else link.state)
 
     async def _sender_account(
         self, sender: frozenset[Identifier]

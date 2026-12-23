@@ -10,6 +10,8 @@ from nora.people.adapters.kratos_sessions import (
 from nora.people.adapters.kratos_sessions import (
     KratosSessionOpener as KratosSessionOpener,
 )
+from nora.people.adapters.links_api import LinkItem as LinkItem
+from nora.people.adapters.links_api import links_route as links_route
 from nora.people.adapters.management_api import AccountItem as AccountItem
 from nora.people.adapters.management_api import IdentityItem as IdentityItem
 from nora.people.adapters.management_api import RecognitionItem as RecognitionItem
@@ -60,6 +62,7 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.change_audiences import OwnChangeAudience as OwnChangeAudience
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
@@ -76,6 +79,7 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
+from nora.people.app.link_notices import LinkNotices as LinkNotices
 from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
@@ -87,6 +91,7 @@ from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
 from nora.people.app.portal_access import viewer_scopes as viewer_scopes
+from nora.people.app.portal_links import PortalLinks as PortalLinks
 from nora.people.app.presence_identity import ManagedPresenceAccounts as ManagedPresenceAccounts
 from nora.people.app.provider_sign_in import ProviderSignIn as ProviderSignIn
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
@@ -114,5 +119,6 @@ from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
+from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services

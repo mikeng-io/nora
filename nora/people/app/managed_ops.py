@@ -21,6 +21,7 @@ from nora.domain.access_contract import (
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     CheckResult,
+    ManagedAccount,
     OperationJournalState,
     OperationRecord,
     Outcome,
@@ -53,6 +54,34 @@ from nora.people.domain.statement_record import StatementRecord
 #: un-awaited.
 StepEffect = Callable[[], Awaitable[Outcome]]
 StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
+
+
+#: The source of a place on a room's member list that an authored grant gave: by hand, or by
+#: the import of an installation's files.
+MEMBER_BY_HAND = "authored"
+
+#: The management action a scoped operation requires of an OPERATOR actor,
+#: revalidated live at commitment against the target scope.
+_REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
+    {
+        "grant_access": Action.MANAGE_GRANTS,
+        "revoke_access": Action.MANAGE_GRANTS,
+        "delegate": Action.DELEGATE,
+        "revoke_delegation": Action.DELEGATE,
+        "register_account": Action.MANAGE_MEMBERS,
+        "update_profile": Action.MANAGE_MEMBERS,
+    }
+)
+
+#: The kinds `AuthorityService` owns — reconcile routes on this.
+_AUTHORITY_KINDS = frozenset(
+    {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
+)
+
+
+async def bound_records(store: BindingStore, person_id: str) -> dict[str, ManagedAccount]:
+    """The accounts bound to `person_id` now, by account id."""
+    return {held.account_id: held for held in await store.bound_accounts((person_id,))}
 
 
 async def _publication_refusal(
@@ -143,6 +172,8 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         snap["actions"] = sorted(a.value for a in payload.actions)
     elif isinstance(payload, Unlink):
         snap["expected_person"] = payload.expected_person
+        if payload.brought_by is not None:
+            snap["brought_by"] = payload.brought_by
     elif isinstance(payload, ProfileEdit):
         if payload.display_name is not None:
             snap["display_name"] = payload.display_name
@@ -210,6 +241,11 @@ async def _finish(
 
 def _pending(record: OperationRecord, step: str) -> bool:
     return record.steps.get(step) != "done"
+
+
+def _unrecorded(record: OperationRecord) -> bool:
+    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
+    return any(_pending(record, step) for step in record.steps if step != "publish")
 
 
 async def _fail(

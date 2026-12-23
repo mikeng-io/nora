@@ -13,8 +13,10 @@ if TYPE_CHECKING:
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
     from nora.people.app.holder_link import HolderLinkService
+    from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
     from nora.people.app.managed_authority import AuthorityService
+    from nora.people.app.portal_links import PortalLinks
     from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.domain.recognition import LearnedErasure
     from nora.people.domain.sessions import SessionAuthority, SessionOpener
@@ -140,11 +142,12 @@ def managed_services(
     circle_observations: CircleObservations | None = None,
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
-    lock_engine: AsyncEngine | None = None,
+    lock_engine: AsyncEngine | None = None, keeps_rooms: bool = False,
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
     environment overrides included. Leaving a unit, or a link to an id that is off, erases what
     `recognition_erasers` learned. A small `engine` needs a one-connection `lock_engine` beside."""
+    # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
@@ -178,7 +181,7 @@ def managed_services(
         timeout_seconds=managed.timeout_seconds,
         api_key=key(managed.kratos_admin_key_env),
     )
-    topology = FileTopologySource(policy)
+    topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
     return ManagedServices(
         bindings=SqlBindingStore(
             engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
@@ -195,10 +198,31 @@ def managed_services(
     )
 
 
+def portal_links(
+    services: ManagedServices, sessions: SessionAuthority, *, code_key: bytes = b"",
+) -> PortalLinks:
+    """A signed-in person's links, over the same link service that the private chat uses. A
+    link code is made from `code_key`."""
+    from nora.people.app.portal_links import PortalLinks
+
+    return PortalLinks(
+        bindings=services.bindings, sessions=sessions, links=services.links,
+        publication=services.publication, service=holder_links(services, code_key=code_key))
+
+
+def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> LinkNotices:
+    """What Nora owes the holders of a link in private, for the process that holds their
+    accounts' platforms."""
+    from nora.people.app.link_notices import LinkNotices
+
+    return LinkNotices(services.bindings, services.links, delivery)
+
+
 def holder_links(
     services: ManagedServices,
     *,
     signal_delivery: LinkChallengeDelivery | None = None,
+    code_key: bytes = b"",
 ) -> HolderLinkService:
     """Share one managed graph for requests, private views, decisions and exact unlink. Without
     Signal delivery, challenges remain visible only through the holder's own authenticated view."""
@@ -211,6 +235,7 @@ def holder_links(
         services.publication,
         services.registration,
         signal_delivery=signal_delivery,
+        code_key=code_key,
     )
 
 

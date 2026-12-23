@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from nora.domain.access_contract import (
@@ -134,6 +135,11 @@ class FakeBindingStore(BindingStore):
             (account.platform, identifier.value) for account in await self.accounts_for(one)
             for identifier in account.identifiers) for one in person_ids}
 
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        self._up()
+        return tuple(a for a in self.accounts.values()
+                     if a.person_id in person_ids and a.state is AccountState.BOUND)
+
     async def canonical_person(self, person_id: str) -> str | None:
         self._up()
         pid = self._canonical(person_id)
@@ -229,7 +235,9 @@ class FakeBindingStore(BindingStore):
                 raise IdentifierConflictError(
                     f"{ident} is owned by a different bound account"
                 )
-        self.people.setdefault(person.person_id, person)
+        # As a database stamps each row when it is written.
+        self.people.setdefault(person.person_id, replace(
+            person, registered_at=person.registered_at or datetime.now(UTC)))
         for ident in account.identifiers:
             owner = self.owners.get(ident)
             held = self.accounts.get(owner or "")
@@ -311,7 +319,7 @@ class FakeBindingStore(BindingStore):
                 person_id=person.person_id, lifecycle=person.lifecycle,
                 kratos_identity_id=kratos_identity_id,
                 display_name=person.display_name,
-                revision=person.revision + 1,
+                revision=person.revision + 1, registered_at=person.registered_at,
             )
             return complete()
         if person.kratos_identity_id == kratos_identity_id:
@@ -329,7 +337,7 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=person.display_name,
-            revision=person.revision + 1,
+            revision=person.revision + 1, registered_at=person.registered_at,
         )
         return complete()
 
@@ -344,7 +352,7 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=person.lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=display_name,
-            revision=person.revision,
+            revision=person.revision, registered_at=person.registered_at,
         )
         return complete()
 
@@ -655,6 +663,10 @@ class FakeTopologySource(TopologySource):
         self.room_aliases: dict[str, str] = dict(room_aliases or {})
         self.primary_unit: str | None = primary_unit
         self.down = False
+        self.partial = False  # as in a process that cannot list a space's rooms
+
+    async def rooms_known(self) -> bool:
+        return not self.partial
 
     def _room_unit(self, room_id: str) -> str | None:
         canonical = self.room_aliases.get(room_id, room_id)
