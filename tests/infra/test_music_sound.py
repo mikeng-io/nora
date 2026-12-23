@@ -53,12 +53,26 @@ def _source(stream: str, allowed: str, seconds: int = 7) -> tuple[_Local, _Extra
 
 
 def _tones(path: Path, *parts: str) -> None:
-    """Writes Opus in WebM, as the source often serves: `parts` are lavfi sources, in turn."""
+    """Writes `parts`, lavfi sources in turn: Opus in WebM or AAC in M4A, by the path."""
+    codec = ["aac", "-b:a", "128k"] if path.suffix == ".m4a" else ["libopus"]
     inputs = [arg for part in parts for arg in ("-f", "lavfi", "-i", part)]
     joined = "".join(f"[{i}]" for i in range(len(parts)))
     subprocess.run(  # noqa: S603 — a fixed command over generated inputs
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex",
-         f"{joined}concat=n={len(parts)}:v=0:a=1", "-c:a", "libopus", str(path)], check=True)
+         f"{joined}concat=n={len(parts)}:v=0:a=1", "-c:a", *codec, str(path)], check=True)
+
+
+def _packets(path: Path) -> str:
+    """The sound's own packets, whatever they are wrapped in."""
+    return subprocess.run(  # noqa: S603 — a fixed command over a generated file
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a", "-c", "copy", "-f", "md5", "-"],
+        check=True, capture_output=True, text=True).stdout
+
+
+def _codec(path: Path) -> str:
+    return subprocess.run(  # noqa: S603 — a fixed command over a generated file
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,profile", "-of",
+         "csv=p=0", str(path)], check=True, capture_output=True, text=True).stdout.strip()
 
 
 async def _serve(aiohttp_server: Any, body: bytes = b"", *, refuse: bool = False,
@@ -82,10 +96,11 @@ async def _serve(aiohttp_server: Any, body: bytes = b"", *, refuse: bool = False
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("kind", ["webm", "m4a"])
 async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
-    aiohttp_server: Any, tmp_path: Path,
+    aiohttp_server: Any, tmp_path: Path, kind: str,
 ) -> None:
-    source = tmp_path / "source.webm"
+    source, sent = tmp_path / f"source.{kind}", tmp_path / "sent.m4a"
     _tones(source, "anullsrc=r=48000:cl=mono:d=1", "sine=frequency=60:duration=2",
            "anullsrc=r=48000:cl=mono:d=0.5", "sine=frequency=7000:duration=2",
            "anullsrc=r=48000:cl=mono:d=1.5")
@@ -102,6 +117,27 @@ async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
     low = [made.levels[f * n] for f in range(25 * 1 + 5, 25 * 3 - 5)]
     high = [made.levels[f * n + 7] for f in range(25 * 1 + 5, 25 * 3 - 5)]
     assert min(low) > 200 and max(high) < 30
+    sent.write_bytes(made.data)
+    assert _codec(sent) == "aac,LC"
+    # What every phone plays already is sent as it came, and nothing else is.
+    assert (_packets(sent) == _packets(source)) is (kind == "m4a")
+    assert made.data.index(b"moov") < made.data.index(b"mdat")
+
+
+@needs_ffmpeg
+async def test_a_sound_whose_kind_cannot_be_told_is_converted(
+    aiohttp_server: Any, tmp_path: Path,
+) -> None:
+    source, sent = tmp_path / "source.m4a", tmp_path / "sent.m4a"
+    _tones(source, "sine=frequency=440:duration=2")
+    server, _ = await _serve(aiohttp_server, source.read_bytes())
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}song", base)[0], session,
+                                  ffprobe=str(tmp_path / "missing")).make(LOCATOR)
+    assert isinstance(made, Made)
+    sent.write_bytes(made.data)
+    assert _codec(sent) == "aac,LC" and _packets(sent) != _packets(source)
 
 
 @needs_ffmpeg

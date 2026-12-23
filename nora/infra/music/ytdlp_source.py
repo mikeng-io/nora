@@ -64,6 +64,9 @@ _YDL_OPTS: dict[str, Any] = {
     "socket_timeout": 20,
 }
 
+# The best audio that is AAC-LC, which every phone plays as it is; else the best of any kind.
+_AAC_FIRST = "bestaudio[acodec=mp4a.40.2]/bestaudio/best"
+
 # List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {
     "extract_flat": True,
@@ -131,10 +134,11 @@ class _RotatingExtractor:
         return self._current().extract_info(url, download=download)
 
 
-def _default_extractor() -> _Extractor:
+def _default_extractor(*, aac_first: bool) -> _Extractor:
     # The option dictionary follows yt-dlp's public API because the stub requires an exact
     # private parameter shape.
-    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(_YDL_OPTS))  # type: ignore[arg-type]
+    opts = {**_YDL_OPTS, "format": _AAC_FIRST} if aac_first else _YDL_OPTS
+    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(opts))  # type: ignore[arg-type]
 
 
 def _default_flat_extractor() -> _Extractor:
@@ -147,10 +151,12 @@ class YtDlpSource:
 
     def __init__(
         self, *, extractor: _Extractor | None = None, flat_extractor: _Extractor | None = None,
-        run: RunBlocking = asyncio.to_thread,
+        run: RunBlocking = asyncio.to_thread, aac_first: bool = False,
     ) -> None:
         self._run = run
-        self._extractor = extractor if extractor is not None else _default_extractor()
+        self._extractor = (
+            extractor if extractor is not None else _default_extractor(aac_first=aac_first)
+        )
         self._flat_extractor = (
             flat_extractor if flat_extractor is not None else _default_flat_extractor()
         )

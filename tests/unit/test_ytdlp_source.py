@@ -387,7 +387,7 @@ def test_the_default_extractors_rotate() -> None:
     """Pins the WIRING, not just the class: rotation that `_default_extractor`
     does not actually use repairs nothing, and the tests above would stay
     green even if the default did not rotate."""
-    assert isinstance(_default_extractor(), _RotatingExtractor)
+    assert isinstance(_default_extractor(aac_first=False), _RotatingExtractor)
     assert isinstance(_default_flat_extractor(), _RotatingExtractor)
 
 
@@ -497,3 +497,19 @@ def test_yt_dlp_itself_writes_nothing_and_knows_no_other_site(
         assert {"youtube", "youtube:search", "youtube:search_url", "youtube:tab"} <= sites
     out, err = capfd.readouterr()
     assert "synthetic" not in out + err
+
+
+@pytest.mark.parametrize(("aac_first", "offered", "chosen"), [
+    (True, ("he", "aac", "opus"), "aac"),
+    (True, ("he", "opus"), "opus"),
+    (False, ("he", "aac", "opus"), "opus"),
+])
+def test_only_who_asks_for_it_gets_the_aac_every_phone_plays_before_a_better_format(
+    aac_first: bool, offered: tuple[str, ...], chosen: str,
+) -> None:
+    kinds = {"he": ("mp4a.40.5", 48), "aac": ("mp4a.40.2", 129), "opus": ("opus", 135)}
+    formats = [{"format_id": name, "acodec": kinds[name][0], "vcodec": "none", "ext": "x",
+                "abr": kinds[name][1], "url": "https://x.googlevideo.com/a"} for name in offered]
+    ydl = _default_extractor(aac_first=aac_first)._build()
+    select = ydl.build_format_selector(ydl.params["format"])
+    assert [f["format_id"] for f in select({"formats": formats})] == [chosen]
