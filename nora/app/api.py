@@ -43,7 +43,8 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.presence import PresencePositionsStore
-from nora.infra.sql.changes import ChangeListener, listen_dsn
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import listen_dsn
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,

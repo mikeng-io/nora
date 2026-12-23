@@ -8,7 +8,7 @@ from datetime import datetime
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql import create_readonly_sql_engine, snapshot_at
 from nora.infra.sql.engine import create_sql_engine
@@ -201,7 +201,7 @@ async def sandbox_as_of(
                         else contextlib.nullcontext(migrated_source))
         async with copy_context as copy:
             source = create_readonly_sql_engine(copy)
-            target = create_async_engine(url) if migrated_source is None else harness_engine(url)
+            target = create_sql_engine(url) if migrated_source is None else harness_engine(url)
             try:
                 report = await snapshot_at.seed(source, target, at, revocations=overlay)
             finally:

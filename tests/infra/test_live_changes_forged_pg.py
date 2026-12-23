@@ -17,7 +17,8 @@ from sqlalchemy.engine import make_url
 from nora.domain.api import ContractName
 from nora.domain.changes import CHANGES_CHANNEL, ChangeKind
 from nora.domain.documents import WRITTEN_COLLECTIONS
-from nora.infra.sql.changes import ChangeListener, listen_dsn
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import listen_dsn
 from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import notice_frame
 from tests.infra.test_live_changes_pg import ROOM_A, TIMINGS, Live, _Heard, _stream, live

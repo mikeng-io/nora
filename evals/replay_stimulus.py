@@ -8,10 +8,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from evals.case import Anchor, Replay
 from nora.domain.models import NormalizedMessage, Quote, parse_tags_everyone
+from nora.subject.circle import create_sql_engine
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import Envelope, JourneyDriver, message_from_dict, message_to_dict
 from nora.subject.sandbox_restore import RestoreRevocations, acquire_replay_revocations
@@ -100,7 +101,7 @@ async def read_replay(
 ) -> RecordedInput:
     """Read one visible post-cut inbound message, keeping source content private."""
     overlay = await acquire_replay_revocations(revocation_authority_url)
-    engine = create_async_engine(source_url)
+    engine = create_sql_engine(source_url)
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))

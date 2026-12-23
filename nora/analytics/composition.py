@@ -21,7 +21,7 @@ from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequi
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
-from nora.infra.sql import create_sql_engine, run_migrations
+from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 from nora.infra.sql.item_registration import (
@@ -180,12 +180,11 @@ def build_rollup(
         )
     if engine is None:
         try:
-            # Idempotent, like the collector's own call — this process may start
-            # before or after Nora/presence.
-            run_migrations(database_url)
+            engine = start_database(
+                database_url, migrate_at_start=cfg.store.migrate_at_start,
+                keep_connections=cfg.store.keep_connections)
         except Exception as exc:
             raise AnalyticsStartupError(f"migration error: {exc}") from exc
-        engine = create_sql_engine(database_url)
     if policy is None:
         raise AnalyticsStartupError("analytics policy is unavailable")
     registration = SqlItemRegistration(
@@ -281,7 +280,11 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
         raise AnalyticsStartupError("analytics database credential is unavailable")
     try:
         policy = LivePolicy(load_policy(cfg.policy_file))
-        run_migrations(database_url)
+        engine = start_database(
+            database_url, migrate_at_start=cfg.store.migrate_at_start,
+            keep_connections=cfg.store.keep_connections)
+    except DatabaseRefusedError as exc:
+        raise AnalyticsStartupError(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 — CLI startup must not echo credentials or SQL parameters
         raise AnalyticsStartupError(
             f"managed analytics setup failed ({type(exc).__name__})") from None
@@ -293,7 +296,6 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
             raise RestartRequiredError("analytics policy unit workspace")
 
     reload = FileReload(cfg.policy_file, policy, load_policy, validate, Metrics())
-    engine = create_sql_engine(database_url)
     try:
         async with ClientSession() as session:
             try:

@@ -42,10 +42,11 @@ from contextlib import contextmanager
 from typing import Any
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool, text
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 
 from nora.infra.sql import schema  # module, not the METADATA object
+from nora.infra.sql.engine import create_sync_engine
 
 config = context.config
 
@@ -134,9 +135,7 @@ def _index_maintenance(connection: Connection) -> Iterator[None]:
 
 
 def run_migrations_online() -> None:
-    section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _url()
-    connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
+    connectable = create_sync_engine(_url(), poolclass=pool.NullPool)
     with connectable.connect() as connection, _index_maintenance(connection):
         _configure(connection=connection)
         with context.begin_transaction():
