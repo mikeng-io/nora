@@ -127,7 +127,8 @@ async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("says", [None, "echo aac,HE-AAC", "echo aac,LC; exit 1", "sleep 4; echo aac,LC"])
+@pytest.mark.parametrize("says", [
+    None, "echo aac,HE-AAC", "echo aac,LC; exit 1", "sleep 4; echo aac,LC"])
 async def test_a_sound_not_known_to_be_what_every_phone_plays_is_converted(
     aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str | None,
 ) -> None:
