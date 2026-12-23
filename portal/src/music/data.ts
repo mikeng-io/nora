@@ -5,6 +5,7 @@ import type { paths } from "../api/contract.gen";
 import { sampled } from "../api/demo";
 import type { Act, Read } from "../api/proposed";
 import { sampleSound } from "../api/sample/music";
+import { samplePicture } from "../api/sample/pictures";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
@@ -49,3 +50,6 @@ export async function change(unit: string, d: Do): Promise<Act & { list: Music |
 
 /** Where a song's sound is. It is known at once, because the next song must start in the moment the last one ends. */
 export const soundOf = (song: string) => (sampled ? sampleSound(song) : `/v1/music/blobs/${song}`);
+
+/** Where a song's picture is, by the key its read gave: always Nora, so nobody else learns what was looked for. */
+export const pictureOf = (key: string) => (sampled ? samplePicture(key) : `/v1/music/blobs/${key}`);

@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
 import { cloth, THREADS } from "./cloth";
-import type { Entry, Song } from "./data";
+import { pictureOf, type Entry, type Song } from "./data";
 
 export type Any = Entry | Song;
 
@@ -25,6 +25,12 @@ export function Cover({ song, free = false, children }: { song: Any; free?: bool
       {children}
     </span>
   );
+}
+
+/** The picture people know a song by, laid over its cloth once it is there; without one the cloth stays. */
+export function Picture({ of }: { of: Song }) {
+  const [there, setThere] = useState(false), src = pictureOf(of.picture);
+  return src && <img className={there ? "pic there" : "pic"} src={src} alt="" decoding="async" onLoad={() => setThere(true)} />;
 }
 
 /** Who added a song. */
