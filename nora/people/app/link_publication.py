@@ -117,8 +117,7 @@ class LinkPublicationService:
             and s.effect is Effect.ALLOW and s.action in MANAGEMENT_ACTIONS)
 
     async def first_survivor(self, persons: frozenset[str]) -> str:
-        """Who survives unless the holders choose, and whose accounts may unlink the other's
-        whoever survives: the one who manages access where only one does, else who was
+        """Whose identity stays: who manages access where only one does, else who was
         registered first."""
         managers = await self.managers(persons)
         since: dict[str, datetime] = {}
@@ -131,10 +130,10 @@ class LinkPublicationService:
 
     async def observe(
         self, *, initiating: Identifier, receiving: Identifier,
-        surviving_person: str,
+        surviving_person: str | None = None,
     ) -> LinkObservation | CheckResult:
-        """Capture both current owners and live identity, ownership and authority revisions so
-        approval binds exactly the observed state."""
+        """Capture both current owners, whose identity stays, and the live revisions that
+        approval binds. Refuse a proposed `surviving_person` that is not the one who stays."""
         try:
             return await self._observe(initiating, receiving, surviving_person)
         except Exception:
@@ -143,7 +142,7 @@ class LinkPublicationService:
 
     async def _observe(
         self, initiating: Identifier, receiving: Identifier,
-        surviving_person: str,
+        proposed: str | None,
     ) -> LinkObservation | CheckResult:
         bound = await self._bound({
             LinkSide.INITIATING: initiating, LinkSide.RECEIVING: receiving,
@@ -153,23 +152,24 @@ class LinkPublicationService:
         owners = {side: record.person_id for side, record in bound.items()}
         if owners[LinkSide.INITIATING] == owners[LinkSide.RECEIVING]:
             return check_denied("already-linked")
-        if surviving_person not in owners.values():
+        if proposed is not None and proposed not in owners.values():
             return check_denied("survivor-not-owner")
-        managers = await self.managers(frozenset(owners.values()))
-        if managers and surviving_person not in managers:
-            return check_denied("administrator-survives")
         people = await self._people(
             frozenset(owners.values()),
             require_identity=frozenset(owners.values()),
         )
         if isinstance(people, CheckResult):
             return people
+        survivor = await self.first_survivor(frozenset(owners.values()))
+        if proposed not in (None, survivor):
+            return check_denied("another-identity-survives")
         revisions = await self._link_revisions(bound, people)
         if isinstance(revisions, CheckResult):
             return revisions
         return LinkObservation(
             owners=owners,
             receiving_person=owners[LinkSide.RECEIVING],
+            surviving_person=survivor,
             revisions=revisions,
         )
 
@@ -391,9 +391,6 @@ class LinkPublicationService:
             for m in await self._bindings.memberships_for(loser)
             if m.sources
         }
-        elder = await self.first_survivor(person_ids)
-        held = {person: frozenset(await bound_records(self._bindings, person))
-                for person in person_ids}
         return _CommitPlan(
             owners=MappingProxyType(owners),
             active_people=person_ids,
@@ -402,8 +399,8 @@ class LinkPublicationService:
             loser=loser,
             loser_kratos=people[loser].kratos_identity_id,
             loser_supports=MappingProxyType(supports),
-            kept=held[elder],
-            brought=frozenset().union(*(held[p] for p in person_ids if p != elder)),
+            kept=frozenset(await bound_records(self._bindings, link.surviving_person)),
+            brought=frozenset(await bound_records(self._bindings, loser)),
         )
 
     def _snapshot(self, link: PendingLink, plan: _CommitPlan) -> dict[str, Any]:

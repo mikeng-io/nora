@@ -428,13 +428,6 @@ class LinkRequestStore(Protocol):
         does not authenticate it, and idempotent on a true retry."""
         ...
 
-    async def choose_survivor(
-        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
-    ) -> PendingLink:
-        """Name another survivor on the request still showing `effect_id`; both approvals and
-        both earlier challenges are void with it. `LinkStateError` when it moved on."""
-        ...
-
     async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
         """The requests naming `person_id` as a holder that are undecided at `now` or being
         carried out, oldest first."""

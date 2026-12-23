@@ -81,12 +81,6 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def may_survive(link: PendingLink, managers: frozenset[str]) -> tuple[LinkSide, ...]:
-    """The sides whose identity may stay: whoever manages access where only one does."""
-    return tuple(side for side in LinkSide
-                 if link.owners[side] in managers or not managers & set(link.owners.values()))
-
-
 @dataclass(frozen=True)
 class HolderProof:
     """That a holder controls `account`: who checked it, on which surface and when it was
@@ -202,11 +196,9 @@ class HolderLinkService:
                 return denied("no-such-code")
             if live.account.person_id == holder.person_id:
                 return denied("own-code")
-            survivor = await self._publication.first_survivor(
-                frozenset({live.account.person_id, holder.person_id}))
             receiving = exact_identifier(live.account)
             observation = await self._publication.observe(
-                initiating=holder.account, receiving=receiving, surviving_person=survivor)
+                initiating=holder.account, receiving=receiving)
             if isinstance(observation, CheckResult):
                 # Whatever is wrong with the other side is not this holder's to know.
                 return (denied("no-such-code") if observation.verdict is Verdict.DENIED
@@ -218,35 +210,7 @@ class HolderLinkService:
             return unavailable("link-unavailable")
         return await self._open(
             holder.account, person_id=holder.person_id, issuer=holder.issuer,
-            receiving=receiving, surviving_person=survivor, request_id=request_id, by_code=True)
-
-    async def choose_survivor(
-        self, holder: HolderProof, *, request_id: str, effect_id: str, side: LinkSide,
-    ) -> Outcome:
-        """Name the identity of `side` as the one that stays, on the effect the holder was
-        shown. Both approvals are void with a new choice."""
-        link = await self._read(request_id)
-        if isinstance(link, Outcome):
-            return link
-        if self._side_of(link, holder.account) is None:
-            return denied("not-a-party")
-        if link.effect_id != effect_id:
-            return denied("stale-effect")
-        survivor = link.owners[side]
-        if survivor == link.surviving_person:
-            return complete()
-        try:
-            managers = await self._publication.managers(frozenset(link.owners.values()))
-            if side not in may_survive(link, managers):
-                return denied("administrator-survives")
-            await self._links.choose_survivor(
-                request_id, effect_id=effect_id, person_id=survivor, now=self._clock())
-        except LinkStateError:
-            return denied("stale-effect")
-        except Exception as error:  # noqa: BLE001 — an unreadable store is unavailable
-            log.error("link survivor not chosen: %s", type(error).__name__)
-            return unavailable("decision-unavailable")
-        return complete()
+            receiving=receiving, request_id=request_id, by_code=True)
 
     async def decide_shown(
         self, holder: HolderProof, *, operation_id: str, request_id: str, effect_id: str,
@@ -284,7 +248,7 @@ class HolderLinkService:
 
     async def _open(
         self, initiating: Identifier, *, person_id: str, issuer: str, receiving: Identifier,
-        surviving_person: str, request_id: str, by_code: bool = False,
+        request_id: str, surviving_person: str | None = None, by_code: bool = False,
     ) -> PendingLink | Outcome:
         observation = await self._publication.observe(
             initiating=initiating, receiving=receiving,
@@ -299,7 +263,7 @@ class HolderLinkService:
                     account=initiating,
                     proof_issuer=issuer),
                 target=Target(TargetKind.ACCOUNT, account=receiving),
-                payload=LinkRequest(surviving_person),
+                payload=LinkRequest(observation.surviving_person),
                 observed_revisions=dict(observation.revisions),
             )
             nonces = {LinkSide.INITIATING: secrets.token_urlsafe(24),
@@ -446,7 +410,7 @@ class HolderLinkService:
 
     async def unlinks(self, proved_account_id: str, others: Collection[str]) -> dict[str, str]:
         """Which other accounts of the identity the holder of `proved_account_id` may unlink:
-        each by the link that joined them with theirs keeping that power."""
+        each by the link that brought it to theirs."""
         return {
             account_id: link.request_id for link in await self._links.that_brought(others)
             if proved_account_id in link.kept for account_id in link.brought & set(others)}

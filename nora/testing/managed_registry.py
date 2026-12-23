@@ -18,7 +18,6 @@ from nora.domain.account_linking import (
     LinkState,
     LinkStateError,
     PendingLink,
-    challenge_now,
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -169,8 +168,7 @@ class FakeLinkRequests(LinkRequestStore):
         return self.requests.get(request_id)
 
     async def challenge(self, request_id: str, *, side: LinkSide) -> str | None:
-        link, sent = self.requests.get(request_id), self.challenges.get((request_id, side))
-        return None if link is None or sent is None else challenge_now(sent, link.choices)
+        return self.challenges.get((request_id, side))
 
     async def decide(
         self, operation: Operation, proof: ConsentProof, *, now: datetime
@@ -192,18 +190,6 @@ class FakeLinkRequests(LinkRequestStore):
         changed = link.decide(operation, proof, now=now)
         self.decisions[operation.operation_id] = (payload.request_id, effect)
         self.requests[payload.request_id] = changed
-        return changed
-
-    async def choose_survivor(
-        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
-    ) -> PendingLink:
-        link = self.requests.get(request_id)
-        if link is None or link.effect_id != effect_id:
-            raise LinkStateError("the request moved on")
-        changed = link.choose_survivor(
-            person_id, sent={side: self.challenges[(request_id, side)] for side in LinkSide},
-            now=now)
-        self.requests[request_id] = changed
         return changed
 
     def _oldest_first(self) -> list[PendingLink]:

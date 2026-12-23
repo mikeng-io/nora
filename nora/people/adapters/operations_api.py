@@ -27,7 +27,6 @@ from nora.domain.managed_ports import BindingStore
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.portal_links import (
     APPROVE_LINK,
-    CHOOSE_SURVIVOR,
     LINK_CODE,
     LINK_KINDS,
     REFUSE_LINK,
@@ -50,7 +49,6 @@ from nora.people.app.session_operations import (
     SessionOperations,
 )
 from nora.people.app.session_operations import answer as unwired
-from nora.people.domain.links import LinkRole
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
@@ -142,17 +140,9 @@ class RefuseLinkOperation(_SeenLink):
     kind: Literal["refuse_link"]
 
 
-class ChooseSurvivorOperation(_SeenLink):
-    """Typed request body for `choose_survivor`: the side whose identity stays. A change
-    voids both approvals."""
-
-    kind: Literal["choose_survivor"]
-    survivor: LinkRole
-
-
 ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "link_code", "link",
-    "approve_link", "refuse_link", "choose_survivor", "unlink",
+    "approve_link", "refuse_link", "unlink",
 ]
 
 
@@ -211,7 +201,6 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (LINK, LinkOperation),
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
-    (CHOOSE_SURVIVOR, ChooseSurvivorOperation),
     (UNLINK, UnlinkOperation),
 )
 _ALL_KINDS = frozenset({END_SESSION}) | RECOGNITION_KINDS | LINK_KINDS

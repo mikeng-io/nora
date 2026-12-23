@@ -14,7 +14,6 @@ from sqlalchemy import event
 from nora.domain.account_linking import LinkState
 from nora.domain.changes import Change
 from nora.domain.identity import Identifier
-from nora.domain.management import LinkSide
 from nora.infra.sql.account_links import SqlLinkRequests
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import create_sql_engine, listen_dsn
@@ -63,13 +62,6 @@ async def test_the_whole_way_from_a_code_to_an_unlink_over_the_stored_request(wo
     link = await world.open_link(world.ada)
     assert link["id"] == opened["link"]
     assert link["effect"]["survivor"] == "brought"  # registered first, by the database's time
-    sent = await world.links.challenge(link["id"], side=LinkSide.RECEIVING)
-    for survivor in ("asked", "brought"):
-        shown = await world.open_link(world.ben)
-        await world.do(world.ben, "choose_survivor", shown["id"], revision=shown["revision"],
-                       survivor=survivor)
-    assert (await world.open_link(world.ada))["effect"]["survivor"] == "brought"
-    assert await world.links.challenge(link["id"], side=LinkSide.RECEIVING) != sent
 
     assert (await world.approve(world.ada))["state"] == "waiting"
     assert (await world.approve(world.ben))["state"] == "linked"
@@ -160,16 +152,12 @@ async def test_each_step_of_a_link_tells_both_holders_and_nobody_else(world, cle
     try:
         await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
         assert await _told(2) == both
-        link = await world.open_link(world.ben)
-        await world.do(world.ben, "choose_survivor", link["id"], revision=link["revision"],
-                       survivor="asked")
-        assert await _told(2) == both
         await world.approve(world.ada)
         assert await _told(2) == both
         await world.approve(world.ben)
-        done = ("ben", ("accounts", "links"))  # Ben stays, and may read again only now
+        done = ("ada", ("accounts", "links"))  # Ada stays, and may read again only now
         assert await _told(5) == [*both, *both, done]
-        await world.do(world.ben, "unlink", world.ben_account)
+        await world.do(world.ada, "unlink", world.ben_account)
         assert await _told(1) == [done]
         assert heard.empty()
     finally:

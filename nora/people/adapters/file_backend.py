@@ -439,11 +439,6 @@ class FileLinkRequests(LinkRequestStore):
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 
-    async def choose_survivor(
-        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
-    ) -> PendingLink:
-        raise LinkStateError(_OPERATOR_MAINTAINED)
-
     async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
         return ()
 

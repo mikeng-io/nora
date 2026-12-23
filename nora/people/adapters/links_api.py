@@ -41,8 +41,8 @@ class LinkEffectItem(BaseModel):
     """What the link does once both sides have approved, as each side is told it."""
 
     survivor: Annotated[LinkRole, Field(description=(
-        "The side whose identity stays. The other's accounts move to it, and history keeps "
-        "its authors."))]
+        "The side whose identity stays, which nobody chooses. The other's accounts move to "
+        "it, and history keeps its authors."))]
     joins_access: Annotated[bool, Field(
         description="One identity holds whatever either may do; a denial of either stays.")] = True
     joins_private_conversation: Annotated[bool, Field(description=(
@@ -64,9 +64,6 @@ class LinkItem(BaseModel):
     asked: LinkSideItem
     brought: LinkSideItem
     effect: LinkEffectItem
-    survivors: Annotated[tuple[LinkRole, ...], Field(description=(
-        "The sides this session may name in `choose_survivor`: one where only that one may "
-        "stay, none where it may not choose."))]
     opened_at: datetime
     until: Annotated[datetime, Field(
         description="An open request lapses then, and its approvals with it.")]
@@ -82,8 +79,7 @@ def _item(link: OwnLink) -> LinkItem:
     return LinkItem(
         id=link.id, revision=link.revision, state="finishing" if link.finishing else "open",
         asked=_side(link.asked), brought=_side(link.brought),
-        effect=LinkEffectItem(survivor=link.survivor), survivors=link.survivors,
-        opened_at=link.opened_at, until=link.until)
+        effect=LinkEffectItem(survivor=link.survivor), opened_at=link.opened_at, until=link.until)
 
 
 def _now_utc() -> datetime:

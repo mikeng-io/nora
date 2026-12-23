@@ -104,8 +104,6 @@ class OwnLink:
     asked: OwnLinkSide
     brought: OwnLinkSide
     survivor: LinkRole
-    #: The sides this viewer's session may name as the survivor.
-    survivors: tuple[LinkRole, ...]
     #: Both approved, and the link is being carried out.
     finishing: bool
     opened_at: datetime

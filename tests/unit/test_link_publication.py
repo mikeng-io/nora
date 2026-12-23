@@ -109,7 +109,7 @@ async def _seed_stmt(statements, authority, *items: Statement) -> None:
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
-async def _person(store, registry, person_id, ident, scope=None):
+async def _person(store, registry, person_id, ident, scope=None, registered_at=None):
     account = ManagedAccount(
         account_id=str(uuid4()), person_id=person_id,
         platform=ident.platform, identifiers=frozenset({ident}),
@@ -121,7 +121,8 @@ async def _person(store, registry, person_id, ident, scope=None):
         if scope is not None else None
     )
     outcome = await store.register(
-        person=ManagedPerson(person_id=person_id, lifecycle=PersonLifecycle.ACTIVE),
+        person=ManagedPerson(person_id=person_id, lifecycle=PersonLifecycle.ACTIVE,
+                             registered_at=registered_at),
         account=account, membership=membership,
     )
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -253,14 +254,16 @@ async def test_observe_binds_real_owners_and_revisions():
     assert observation.owners[LinkSide.INITIATING] == PERSON_A
     assert observation.owners[LinkSide.RECEIVING] == PERSON_B
     assert set(observation.revisions) == {"identity", "ownership", "authority"}
-    changed = await svc.observe(
+    unnamed = await svc.observe(initiating=ACCT_I, receiving=ACCT_R)
+    assert unnamed == observation and observation.surviving_person == PERSON_A
+    refused = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
-    assert changed.revisions["authority"] == observation.revisions["authority"]
+    assert refused.detail == "another-identity-survives"
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     moved = await svc.observe(
-        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
+        initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert moved.revisions["authority"] != observation.revisions["authority"]
 
 
@@ -675,7 +678,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
     )
     await _approved(svc, links)
     link = await _requested(
-        svc, links, surviving_person=PERSON_B, request_id="replayed-target",
+        svc, links, request_id="replayed-target",
         nonces={LinkSide.INITIATING: "gen-init-b",
                 LinkSide.RECEIVING: "gen-recv-b"})
     replayed = Operation(
@@ -683,7 +686,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
         _actor(LinkSide.INITIATING, PERSON_A),
         Target(TargetKind.ACCOUNT, account=ACCT_R),
         LinkApproval(request_id="replayed-target", side=LinkSide.INITIATING,
-                     pair=link.pair, surviving_person=PERSON_B),
+                     pair=link.pair, surviving_person=PERSON_A),
         dict(link.revisions),
     )
     proof = ConsentProof(
@@ -709,7 +712,7 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
 
 async def test_a_competing_link_request_is_refused_by_commit_revalidation():
     store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
-    await _person(store, registry, PERSON_C, ACCT_C)
+    await _person(store, registry, PERSON_C, ACCT_C, registered_at=NOW - timedelta(days=3650))
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
@@ -730,7 +733,7 @@ async def test_a_competing_link_request_is_refused_by_commit_revalidation():
 
 async def test_concurrent_competing_link_commits_resolve_to_one_winner():
     store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
-    await _person(store, registry, PERSON_C, ACCT_C)
+    await _person(store, registry, PERSON_C, ACCT_C, registered_at=NOW - timedelta(days=3650))
     await _seed_stmt(
         statements, authority,
         Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))

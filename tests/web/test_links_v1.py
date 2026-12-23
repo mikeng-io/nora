@@ -13,7 +13,6 @@ import pytest
 from nora.domain.account_linking import ConsentSurface
 from nora.domain.identity import Identifier
 from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
-from nora.domain.management import LinkSide
 from nora.people.app.holder_link import HolderProof
 from tests.web.link_door_helpers import ACCOUNTS, LINKS, OPERATIONS, LinkWorld
 
@@ -160,18 +159,6 @@ async def test_an_account_says_why_it_cannot_be_linked(world):
     assert (await _acts(world, passkey))[world.ada_account] == (["link"], None)
 
 
-async def test_a_request_offers_the_survivors_its_viewer_may_name(world):
-    await _requested(world)
-    link = await world.open_link(world.ada)
-    assert link["survivors"] == ["asked", "brought"]
-    await world.account("ada", ADA_2)
-    elsewhere = await world.sign_in("ada", ADA_2)
-    assert (await world.open_link(elsewhere))["survivors"] == []
-    await world.manage("ben")
-    assert (await world.open_link(world.ada))["survivors"] == ["asked"]
-    assert (await world.open_link(world.ben))["survivors"] == []  # by code, no second factor
-
-
 async def test_a_side_is_given_only_with_the_account_the_session_was_opened_with(world):
     other = await world.account("ada", ADA_2)
     for kind, said in (("link_code", {}), ("link", {"code": "0000-0000-0000"})):
@@ -186,6 +173,8 @@ async def test_a_side_is_given_only_with_the_account_the_session_was_opened_with
         elsewhere = await world.do(
             await world.sign_in("ada", ADA_2), kind, link["id"], revision=link["revision"])
         assert elsewhere["reason"] == "account_not_proved"
+        stale = await world.do(world.ada, kind, link["id"], revision="another")
+        assert (stale["outcome"], stale["reason"]) == ("rejected", "stale_revision")
     foreign = await world.do(world.ada, "link_code", world.ben_account)
     invented = await world.do(world.ada, "link_code", str(uuid4()))
     assert foreign["reason"] == invented["reason"] == "no_such_account"
@@ -201,13 +190,9 @@ async def test_two_administrators_link_with_a_passkey_and_never_without(world):
     ada = await world.sign_in("ada", None, passkey=True)
     ben = await world.sign_in("ben", None, passkey=True)
     assert (await world.bring(ben, world.ben_account, ada, world.ada_account))["link"]
-    link = await world.open_link(ada)
-    chosen = await world.do(
-        ada, "choose_survivor", link["id"], revision=link["revision"], survivor="asked")
-    assert chosen["outcome"] == "complete"
     assert (await world.approve(ada))["state"] == "waiting"
     assert (await world.approve(ben))["state"] == "linked"
-    assert await world.holder_of(ADA) == "ben"
+    assert await world.holder_of(BEN) == "ada"  # registered first
 
 
 async def test_the_only_administrator_survives_and_approves_from_no_chat(world):
@@ -216,9 +201,6 @@ async def test_the_only_administrator_survives_and_approves_from_no_chat(world):
     assert (await world.bring(ben, world.ben_account, world.ada, world.ada_account))["link"]
     link = await world.open_link(world.ada)
     assert link["effect"]["survivor"] == "asked"
-    refused = await world.do(
-        world.ada, "choose_survivor", link["id"], revision=link["revision"], survivor="brought")
-    assert (refused["outcome"], refused["reason"]) == ("rejected", "survivor_not_allowed")
 
     chat = HolderProof(BEN, "ben", "synthetic-daemon", ConsentSurface.SIGNAL_PRIVATE, world.now())
     said = {"request_id": link["id"], "effect_id": link["revision"], "approve": True}
@@ -227,30 +209,6 @@ async def test_the_only_administrator_survives_and_approves_from_no_chat(world):
     ada_chat = HolderProof(ADA, "ada", "synthetic", ConsentSurface.DISCORD_REAUTH, world.now())
     allowed = await world.holder.decide_shown(ada_chat, operation_id="op-ada", **said)
     assert allowed.outcome.status is OutcomeStatus.COMPLETE
-
-
-async def test_another_survivor_voids_the_approvals_and_every_challenge_sent_before(world):
-    await _requested(world)
-    before = await world.open_link(world.ada)
-    sent = await world.links.challenge(before["id"], side=LinkSide.RECEIVING)
-    assert (await world.approve(world.ada))["state"] == "waiting"
-    chosen = await world.do(
-        world.ben, "choose_survivor", before["id"], revision=before["revision"], survivor="asked")
-    assert chosen["outcome"] == "complete"
-
-    after = await world.open_link(world.ada)
-    assert after["effect"]["survivor"] == "asked" and after["revision"] != before["revision"]
-    assert not after["asked"]["approved"] and not after["brought"]["approved"]
-    stale = await world.do(world.ben, "approve_link", before["id"], revision=before["revision"])
-    assert (stale["outcome"], stale["reason"]) == ("rejected", "stale_revision")
-    replayed = await world.holder.decide_from_transport(
-        sender=frozenset({BEN}), issuer="synthetic-daemon",
-        timestamp_ms=int(world.now().timestamp() * 1000), request_id=before["id"], nonce=sent,
-        approve=True)
-    assert replayed.status is OutcomeStatus.DENIED
-    assert (await world.approve(world.ada))["state"] == "waiting"
-    assert (await world.approve(world.ben))["state"] == "linked"
-    assert await world.holder_of(ADA) == "ben"
 
 
 async def test_an_account_there_before_the_link_unlinks_one_brought_in_and_never_the_reverse(
@@ -309,7 +267,6 @@ async def test_every_link_operation_needs_a_recent_proof(world):
     for kind, said in (
         ("link_code", {}), ("link", {"code": "x"}), ("unlink", {}),
         ("approve_link", {"revision": "r"}), ("refuse_link", {"revision": "r"}),
-        ("choose_survivor", {"revision": "r", "survivor": "asked"}),
     ):
         answer = await world.do(old, kind, world.ada_account, **said)
         assert answer == {"error": "fresh_proof_required", "step": "sign_in"}

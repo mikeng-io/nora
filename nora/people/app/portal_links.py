@@ -41,7 +41,7 @@ from nora.people.app.authentication import (
     list_own_sessions,
     session_account,
 )
-from nora.people.app.holder_link import HolderLinkService, HolderProof, may_survive
+from nora.people.app.holder_link import HolderLinkService, HolderProof
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.session_operations import (
     LINK,
@@ -70,10 +70,8 @@ log = logging.getLogger("nora.people.portal_links")
 LINK_CODE = "link_code"
 APPROVE_LINK = "approve_link"
 REFUSE_LINK = "refuse_link"
-CHOOSE_SURVIVOR = "choose_survivor"
 UNLINK = "unlink"
-LINK_KINDS = frozenset(
-    {LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, CHOOSE_SURVIVOR, UNLINK})
+LINK_KINDS = frozenset({LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, UNLINK})
 
 _STEP = "link"
 _OPEN = frozenset({LinkState.PENDING, LinkState.COMMITTING, LinkState.COMMITTED})
@@ -101,13 +99,12 @@ class LinkCommand:
     subject: str
     code: str = field(default="", repr=False)
     revision: str = ""
-    survivor: LinkRole | None = None
 
 
 def _snapshot(actor: str, operation_id: UUID, command: LinkCommand) -> dict[str, str]:
     """What the operation is, as recorded: the code is told apart by its hash alone."""
     said = {"code": code_digest(command.code) if command.code else "",
-            "revision": command.revision, "survivor": command.survivor or ""}
+            "revision": command.revision}
     return {"actor": actor, "id": str(operation_id), "subject": command.subject,
             **{name: value for name, value in said.items() if value}}
 
@@ -118,8 +115,8 @@ class _Standing:
     made. Whether they are recent enough is the door's fresh proof to say."""
 
     person_id: str
-    #: Who manages access anywhere, among this person and whoever else was asked about.
-    managers: frozenset[str]
+    #: Whether they manage access anywhere.
+    manages: bool
     #: The person's bound accounts, by id.
     own: Mapping[str, ManagedAccount]
     account: ManagedAccount | None
@@ -151,7 +148,7 @@ def _rejected(reason: ManagementRejection) -> _Ended:
 _REFUSALS: dict[str, ManagementRejection] = {
     "no-such-code": "no_such_code", "own-code": "own_code", "not-a-party": "no_such_link",
     "unknown-request": "no_such_link", "second-factor-needed": "second_factor_needed",
-    "administrator-survives": "survivor_not_allowed", "codes-not-set-up": "linking_not_set_up",
+    "codes-not-set-up": "linking_not_set_up",
 }
 
 
@@ -194,7 +191,7 @@ class PortalLinks:
             requests = await self._links.open_for(caller.person_id, now=self._clock())
             people = {owner for link in requests for owner in link.owners.values()}
             held = await self._bindings.bound_accounts(people) if requests else ()
-            standing = await self._standing(caller, caller.person_id, held, people)
+            standing = await self._standing(caller, caller.person_id, held)
             if standing is None:
                 return None
             found = [self._own_link(link, standing, held) for link in requests]
@@ -210,7 +207,6 @@ class PortalLinks:
         self, link: PendingLink, standing: _Standing, held: Collection[ManagedAccount],
     ) -> OwnLink | None:
         finishing = link.state is LinkState.COMMITTING
-        survivors: tuple[LinkSide, ...] = ()
         sides: dict[LinkRole, OwnLinkSide] = {}
         for role, side in SIDE_OF.items():
             account = _holding(held, link.pair.account(side))
@@ -220,16 +216,11 @@ class PortalLinks:
             sides[role] = OwnLinkSide(
                 shown_account(account.platform, account.label, account.identifiers),
                 yours=owner == standing.person_id, approved=side in link.approved)
-            if (owner == standing.person_id and not finishing
-                    and isinstance(self._side_proof(standing, account), HolderProof)):
-                survivors = may_survive(link, standing.managers)
         survivor = next(side for side in LinkSide if link.owners[side] == link.surviving_person)
         return OwnLink(
             id=link.request_id, revision=link.effect_id, asked=sides["asked"],
             brought=sides["brought"], survivor=ROLE_OF[survivor],
-            survivors=tuple(role for role, side in SIDE_OF.items() if side in survivors),
-            finishing=finishing,
-            opened_at=link.created_at, until=link.expires_at)
+            finishing=finishing, opened_at=link.created_at, until=link.expires_at)
 
     async def account_acts(
         self, caller: Caller, accounts: Collection[ManagedAccount],
@@ -260,14 +251,13 @@ class PortalLinks:
 
     async def _standing(
         self, caller: Caller, person_id: str, held: Collection[ManagedAccount],
-        people: Collection[str] = (),
     ) -> _Standing | None:
         """What the session proves, a client sign-in nothing; None when it cannot be read."""
         session_id = caller.session_id
         own = {a.account_id: a for a in held if a.person_id == person_id}
-        managers = await self._publication.managers(frozenset({person_id, *people}))
+        manages = bool(await self._publication.managers(frozenset({person_id})))
         if session_id is None:
-            return _Standing(person_id, managers, own, account=None, proved_at=self._clock(),
+            return _Standing(person_id, manages, own, account=None, proved_at=self._clock(),
                              second_factor_at=None)
         listed, live = await list_own_sessions(
             caller, bindings=self._bindings, sessions=self._sessions)
@@ -276,7 +266,7 @@ class PortalLinks:
         session = next(item for item in live if item.session_id == session_id)
         proofs = session.proofs
         return _Standing(
-            person_id, managers, own,
+            person_id, manages, own,
             account=await session_account(self._bindings, session_id=session_id, own=own),
             proved_at=max((p.completed_at for p in proofs), default=session.authenticated_at),
             second_factor_at=max((p.completed_at for p in proofs if p.second_factor),
@@ -297,7 +287,7 @@ class PortalLinks:
         """The proof that the asking session gives a link's side for `account`, or why not."""
         if account.platform not in LINKABLE_PLATFORMS:
             return "account_not_linkable"
-        if standing.person_id in standing.managers:
+        if standing.manages:
             if standing.second_factor_at is None:
                 return "second_factor_needed"
             surface, proved_at = ConsentSurface.PORTAL_SECOND_FACTOR, standing.second_factor_at
@@ -463,7 +453,7 @@ class PortalLinks:
     async def _on_request(
         self, standing: _Standing, record_id: str, command: LinkCommand,
     ) -> _Ended:
-        """Approve, refuse or choose the survivor, on one of the caller's own open requests."""
+        """Approve or refuse one of the caller's own open requests."""
         link = await self._links.get(command.subject)
         side = None if link is None else next(
             (s for s in LinkSide if link.owners[s] == standing.person_id), None)
@@ -476,12 +466,6 @@ class PortalLinks:
         if isinstance(proof, str):
             return _rejected(proof)
         proof = replace(proof, account=link.pair.account(side))
-        if command.kind == CHOOSE_SURVIVOR:
-            if command.survivor is None:
-                raise ValueError("choosing a survivor names one")
-            return _ended(await self._service.choose_survivor(
-                proof, request_id=link.request_id, effect_id=command.revision,
-                side=SIDE_OF[command.survivor]))
         result = await self._service.decide_shown(
             proof, operation_id=record_id, request_id=link.request_id,
             effect_id=command.revision, approve=command.kind == APPROVE_LINK)

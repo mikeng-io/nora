@@ -76,12 +76,6 @@ def _digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode()).hexdigest()
 
 
-def challenge_now(sent: str, choices: int) -> str:
-    """The challenge that holds after `choices` new choices of the survivor, from the one first
-    stored: a message sent for an earlier choice approves nothing."""
-    return sent if choices == 0 else hashlib.sha256(f"{sent}:{choices}".encode()).hexdigest()
-
-
 @dataclass(frozen=True)
 class ConsentProof:
     """Only code that checked the account's control attests to consent: a provider adapter, the
@@ -123,6 +117,8 @@ class LinkObservation:
 
     owners: Mapping[LinkSide, str]
     receiving_person: str
+    #: Whose identity stays.
+    surviving_person: str
     revisions: Mapping[str, str]
 
     def __post_init__(self) -> None:
@@ -160,13 +156,10 @@ class PendingLink:
     expires_at: datetime
     approvals: Mapping[LinkSide, ConsentReceipt] = field(default_factory=dict)
     state: LinkState = LinkState.PENDING
-    #: Set when the link is carried out: the account ids of the side that may later unlink the
-    #: other's, and the other's. It follows who managed access or was registered first, never
-    #: who survives.
+    #: Set when the link is carried out: the account ids the surviving identity held before it,
+    #: and those the link brought in.
     kept: frozenset[str] = frozenset()
     brought: frozenset[str] = frozenset()
-    #: How often the survivor was chosen anew; each choice has challenges of its own.
-    choices: int = 0
     #: Whether a link code opened it, so its holders are told of it in private.
     by_code: bool = False
 
@@ -293,18 +286,6 @@ class PendingLink:
             return replace(self, approvals={**self.approvals, payload.side: receipt})
         state = LinkState.REFUSED if operation.kind == "refuse_link" else LinkState.CANCELLED
         return replace(self, state=state)
-
-    def choose_survivor(
-        self, person_id: str, *, sent: Mapping[LinkSide, str], now: datetime,
-    ) -> PendingLink:
-        """The request with another surviving identity: both approvals are void, and so is
-        every challenge of the earlier choice. `sent` holds the challenges first stored."""
-        if self.expire(now).state is not LinkState.PENDING:
-            raise LinkStateError("this request cannot accept a decision")
-        choices = self.choices + 1
-        return replace(
-            self, surviving_person=person_id, approvals={}, choices=choices,
-            nonce_hashes={side: _digest(challenge_now(sent[side], choices)) for side in LinkSide})
 
     def close(self) -> PendingLink:
         """The request ended because it can never be carried out; one already decided stays."""

@@ -47,7 +47,7 @@ _STEP = "kratos"
 ManagementRejection = Literal[
     "no_such_session", "operation_conflict", "no_such_account", "account_not_linkable",
     "account_not_proved", "second_factor_needed", "no_such_code", "own_code", "no_such_link",
-    "stale_revision", "survivor_not_allowed", "linking_not_set_up", "link_lapsed",
+    "stale_revision", "linking_not_set_up", "link_lapsed",
 ]
 _REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
     ManagementRejection)}

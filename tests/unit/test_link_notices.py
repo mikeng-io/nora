@@ -70,30 +70,21 @@ async def _open(world):
     return await world.open_link(world.ben)
 
 
-async def test_each_holder_is_told_whose_identity_remains_and_again_when_that_changes(world):
+async def test_each_holder_is_told_whose_identity_remains_and_what_ends(world):
     whatsapp = FakeAdapter()
     sender = world.sender(signal=world.signal, whatsapp=whatsapp)
-    link = await _open(world)  # Ben was registered first
+    await _open(world)  # Ben was registered first
     await sender.send_owed()
     [(_, stays)], [(_, ends)] = world.signal.sent, whatsapp.sent
     assert "one identity: that of this account." in stays and "second factors" not in stays
     assert "one identity: that of the Signal account «Ben's phone»." in ends
     assert "second factors of this account's own identity then end" in ends
 
-    await world.do(world.ben, "choose_survivor", link["id"], revision=link["revision"],
-                   survivor="brought")
-    await sender.send_owed()
-    await sender.send_owed()
-    assert len(world.signal.sent) == len(whatsapp.sent) == 2
-    assert "Another identity was chosen" in world.signal.sent[1][1]
-    assert "second factors of this account's own identity then end" in world.signal.sent[1][1]
-    assert "that of this account." in whatsapp.sent[1][1]
-
     await world.approve(world.ben)
     await world.approve(world.dan)
     await sender.send_owed()
-    assert "own identity had have ended" in world.signal.sent[2][1]
-    assert "ended" not in whatsapp.sent[2][1]
+    assert "own identity had have ended" in whatsapp.sent[1][1]
+    assert "ended" not in world.signal.sent[1][1]
 
 
 async def test_only_a_request_that_a_code_opened_is_told_and_so_is_its_end(world):

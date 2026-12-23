@@ -70,11 +70,9 @@ def notice_text(link: PendingLink, side: LinkSide, other: ShownAccount) -> str |
                 f"conversation with her.{lost}")
     if link.state is not LinkState.PENDING:
         return None
-    changed = ("Another identity was chosen to remain, so earlier approvals no longer count. "
-               if link.choices else "")
     lost = "" if stays else ("The sessions, passkeys and second factors of this account's own "
                              "identity then end. ")
-    return (f"A link code brought this account together with the {_named(other)}. {changed}If both "
+    return (f"A link code brought this account together with the {_named(other)}. If both "
             f"holders approve, they become one identity: that of {whose}. It holds whatever "
             "either may do, with one private conversation with Nora that both can ask about. "
             f"{lost}Approve or refuse it in the portal. "
@@ -120,8 +118,7 @@ class LinkNotices:
             if not link.by_code or link.state not in (LinkState.PENDING, LinkState.COMMITTED):
                 continue
             for side in LinkSide:
-                key = f"link-notice:{link.request_id}:{side.value}:{link.state.value}:" + str(
-                    link.choices)
+                key = f"link-notice:{link.request_id}:{side.value}:{link.state.value}"
                 held = await self._bindings.operation(key)
                 if ((held is None or held.outcome == _UNSENT)
                         and self._waiting.get(key, (now, _FIRST_WAIT))[0] <= now):

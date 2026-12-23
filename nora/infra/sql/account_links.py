@@ -25,7 +25,6 @@ from nora.domain.account_linking import (
     LinkState,
     LinkStateError,
     PendingLink,
-    challenge_now,
 )
 from nora.domain.changes import own_accounts_change
 from nora.domain.identity import Identifier
@@ -144,13 +143,9 @@ class SqlLinkRequests:
 
     async def challenge(self, request_id: str, *, side: LinkSide) -> str | None:
         async with self._engine.connect() as connection:
-            row = (await connection.execute(
-                sa.select(MANAGED_LINK_DELIVERY.c.nonce, MANAGED_LINK_REQUEST.c.snapshot)
-                .join_from(MANAGED_LINK_DELIVERY, MANAGED_LINK_REQUEST)
+            return await connection.scalar(sa.select(MANAGED_LINK_DELIVERY.c.nonce)
                 .where(MANAGED_LINK_DELIVERY.c.request_id == request_id)
-                .where(MANAGED_LINK_DELIVERY.c.side == side.value))).one_or_none()
-            return None if row is None else challenge_now(
-                row.nonce, _decode(row.snapshot).choices)
+                .where(MANAGED_LINK_DELIVERY.c.side == side.value))
 
     async def decide(
         self, operation: Operation, proof: ConsentProof, *, now: datetime,
@@ -188,24 +183,6 @@ class SqlLinkRequests:
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(MANAGED_LINK_REQUEST.c.request_id == payload.request_id)
                 .values(snapshot=_snapshot(changed)))
-            await _tell_both(connection, changed)
-            return changed
-
-    async def choose_survivor(
-        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
-    ) -> PendingLink:
-        r, d = MANAGED_LINK_REQUEST.c, MANAGED_LINK_DELIVERY.c
-        async with self._engine.begin() as connection:
-            value = await connection.scalar(
-                sa.select(r.snapshot).where(r.request_id == request_id).with_for_update())
-            link = None if value is None else _decode(value)
-            if link is None or link.effect_id != effect_id:
-                raise LinkStateError("the request moved on")
-            sent = {LinkSide(row.side): row.nonce for row in await connection.execute(
-                sa.select(d.side, d.nonce).where(d.request_id == request_id))}
-            changed = link.choose_survivor(person_id, sent=sent, now=now)
-            await connection.execute(sa.update(MANAGED_LINK_REQUEST)
-                .where(r.request_id == request_id).values(snapshot=_snapshot(changed)))
             await _tell_both(connection, changed)
             return changed
 

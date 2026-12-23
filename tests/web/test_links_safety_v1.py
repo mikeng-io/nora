@@ -29,35 +29,22 @@ async def world(aiohttp_client: Any) -> LinkWorld:
     return w
 
 
-async def _link(w: LinkWorld, survivor: str) -> None:
-    """Ben asks for the code, Ada brings it, and `survivor` is named to stay."""
-    opened = await w.bring(w.ben, w.ben_account, w.ada, w.ada_account)
-    shown = await w.open_link(w.ada)
-    role = "asked" if survivor == "ben" else "brought"
-    await w.do(w.ada, "choose_survivor", opened["link"], revision=shown["revision"],
-               survivor=role)
-    await w.approve(w.ada)
-    assert (await w.approve(w.ben))["state"] == "linked"
-    assert await w.holder_of(ADA) == await w.holder_of(BEN) == survivor
+@pytest.mark.parametrize("asks", ["stranger", "borrowed phone"])
+async def test_a_borrowed_phone_joins_no_stranger_for_good(world, asks):
+    """Ada's phone is borrowed by Ben, who signs in with it and approves both sides himself."""
+    sides = [(world.ben, world.ben_account), (world.ada, world.ada_account)]
+    (asking, asked), (bringing, brought) = sides if asks == "stranger" else reversed(sides)
+    await world.bring(asking, asked, bringing, brought)
+    await world.approve(bringing)
+    assert (await world.approve(asking))["state"] == "linked"
+    assert await world.holder_of(ADA) == await world.holder_of(BEN) == "ada"
 
-
-@pytest.mark.parametrize("survivor", ["ada", "ben"])
-async def test_who_was_registered_first_can_take_the_other_out_whoever_survives(world, survivor):
-    await _link(world, survivor)
-    newer = await world.sign_in(survivor, BEN)
-    kept_out = await world.do(newer, "unlink", world.ada_account)
+    stranger = await world.sign_in("ada", BEN)
+    kept_out = await world.do(stranger, "unlink", world.ada_account)
     assert (kept_out["outcome"], kept_out["reason"]) == ("rejected", "account_not_proved")
-    older = await world.sign_in(survivor, ADA)
-    assert (await world.do(older, "unlink", world.ben_account))["outcome"] == "complete"
-    assert await world.holder_of(BEN) is None and await world.holder_of(ADA) == survivor
-
-
-@pytest.mark.parametrize("survivor", ["ada", "ben"])
-async def test_who_came_later_always_takes_their_own_account_out(world, survivor):
-    await _link(world, survivor)
-    newer = await world.sign_in(survivor, BEN)
-    assert (await world.do(newer, "unlink", world.ben_account))["outcome"] == "complete"
-    assert await world.holder_of(BEN) is None and await world.holder_of(ADA) == survivor
+    owner = await world.sign_in("ada", ADA)
+    assert (await world.do(owner, "unlink", world.ben_account))["outcome"] == "complete"
+    assert await world.holder_of(BEN) is None and await world.holder_of(ADA) == "ada"
 
 
 async def test_who_manages_access_can_take_the_other_out_though_registered_later(world):

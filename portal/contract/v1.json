@@ -1533,7 +1533,7 @@
       "type": "boolean"
      },
      "survivor": {
-      "description": "The side whose identity stays. The other's accounts move to it, and history keeps its authors.",
+      "description": "The side whose identity stays, which nobody chooses. The other's accounts move to it, and history keeps its authors.",
       "enum": [
        "asked",
        "brought"
@@ -1582,18 +1582,6 @@
       "title": "State",
       "type": "string"
      },
-     "survivors": {
-      "description": "The sides this session may name in `choose_survivor`: one where only that one may stay, none where it may not choose.",
-      "items": {
-       "enum": [
-        "asked",
-        "brought"
-       ],
-       "type": "string"
-      },
-      "title": "Survivors",
-      "type": "array"
-     },
      "until": {
       "description": "An open request lapses then, and its approvals with it.",
       "format": "date-time",
@@ -1608,7 +1596,6 @@
      "asked",
      "brought",
      "effect",
-     "survivors",
      "opened_at",
      "until"
     ],
@@ -1681,7 +1668,6 @@
        "link",
        "approve_link",
        "refuse_link",
-       "choose_survivor",
        "unlink"
       ],
       "title": "Kind",
@@ -1725,7 +1711,6 @@
          "own_code",
          "no_such_link",
          "stale_revision",
-         "survivor_not_allowed",
          "linking_not_set_up",
          "link_lapsed"
         ],
@@ -6255,51 +6240,6 @@
      "kind"
     ],
     "title": "ApproveLinkOperation",
-    "type": "object"
-   },
-   "management_operations.choose_survivor": {
-    "additionalProperties": false,
-    "description": "Typed request body for `choose_survivor`: the side whose identity stays. A change\nvoids both approvals.",
-    "properties": {
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "kind": {
-      "const": "choose_survivor",
-      "title": "Kind",
-      "type": "string"
-     },
-     "revision": {
-      "maxLength": 128,
-      "minLength": 1,
-      "title": "Revision",
-      "type": "string"
-     },
-     "subject": {
-      "maxLength": 128,
-      "minLength": 1,
-      "title": "Subject",
-      "type": "string"
-     },
-     "survivor": {
-      "enum": [
-       "asked",
-       "brought"
-      ],
-      "title": "Survivor",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "subject",
-     "revision",
-     "kind",
-     "survivor"
-    ],
-    "title": "ChooseSurvivorOperation",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -11558,7 +11498,6 @@
         "discriminator": {
          "mapping": {
           "approve_link": "#/components/schemas/management_operations.approve_link",
-          "choose_survivor": "#/components/schemas/management_operations.choose_survivor",
           "end_session": "#/components/schemas/management_operations.end_session",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
@@ -11590,9 +11529,6 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.refuse_link"
-         },
-         {
-          "$ref": "#/components/schemas/management_operations.choose_survivor"
          },
          {
           "$ref": "#/components/schemas/management_operations.unlink"
@@ -11734,7 +11670,6 @@
      "link",
      "approve_link",
      "refuse_link",
-     "choose_survivor",
      "unlink"
     ],
     "x-nora-kind": "operation",
@@ -11747,7 +11682,6 @@
      "link",
      "approve_link",
      "refuse_link",
-     "choose_survivor",
      "unlink"
     ],
     "x-nora-outcomes": [
