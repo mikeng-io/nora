@@ -11,9 +11,9 @@ import { Avatar, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hours, Length, type Minutes } from "../thread/Length";
 import { Held } from "../threads/ReadNotice";
-import { weekdayOf, writtenDay } from "../time";
+import { minuteOf, weekdayOf, writtenDay } from "../time";
 import { beginsAt, type Week } from "./data";
-import { change, dateOf, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
+import { atTime, change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
 import { metres } from "./movement";
 import { NAME, NOTE } from "./parts";
 
@@ -57,7 +57,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         return saved;
       });
     } else {
-      const [from, to] = time.map((m) => new Date(startOf(day) + m * 60_000).toISOString()) as [string, string];
+      const [from, to] = time.map((m) => new Date(atTime(day, m)).toISOString()) as [string, string];
       const asked = people.filter((p) => !left.includes(p.id));
       // She is told in words alone, and cannot see the pin: a place with no name is what the person calls it and how far it is from one that has.
       const words = spoken.trim();
@@ -149,10 +149,11 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   );
 }
 
-const minuteOf = (ms: number, day: number) => Math.round((ms - startOf(day)) / 60_000);
+/** Where a time stands on a day: past midnight it is on that day still. */
+const minuteOn = (ms: number, day: number) => Math.round(minuteOf(ms)) + (dayOf(ms) - day) * 24 * 60;
 /** What the map already has on a day. One known only as in the morning has no time to stand at. */
 const busyOn = (week: Week, day: number) => week.events.filter((c) => c.day === day && c.event.from).map((c) => ({
-  from: minuteOf(beginsAt(c), day), to: c.event.to ? minuteOf(Date.parse(c.event.to), day) : null, name: c.event.title,
+  from: minuteOn(beginsAt(c), day), to: c.event.to ? minuteOn(Date.parse(c.event.to), day) : null, name: c.event.title,
 }));
 /** What else falls in the time chosen. */
 const met = (week: Week, day: number, [from, to]: Minutes) => busyOn(week, day).find((b) => b.from < to && (b.to ?? b.from + 1) > from)?.name ?? null;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { setTheme } from "./theme";
+import { setTheme, theme } from "./theme";
 
 afterEach(() => { setTheme("auto"); document.head.replaceChildren(); });
 
@@ -17,4 +17,18 @@ test("the browser's own bar goes with the theme that was chosen, and with the de
   expect(when()).toEqual(["light: all", "dark: not all"]);
   setTheme("auto");
   expect(when()).toEqual(device);
+});
+
+test("a choice made on another open page is taken up, and before anything is drawn it stands already", () => {
+  const shows = () => [theme.get(), document.documentElement.dataset.theme];
+  localStorage.setItem("nora.theme", "dark");
+  dispatchEvent(new StorageEvent("storage", { key: "nora.other" }));
+  expect(shows()).toEqual(["auto", undefined]);
+  dispatchEvent(new StorageEvent("storage", { key: "nora.theme" }));
+  expect(shows()).toEqual(["dark", "dark"]);
+  // The script in the head of the built page reads what is kept here.
+  setTheme("light");
+  delete document.documentElement.dataset.theme;
+  new Function(readFileSync(join(import.meta.dirname, "../../theme.js"), "utf8"))();
+  expect(shows()).toEqual(["light", "light"]);
 });

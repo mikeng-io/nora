@@ -9,12 +9,12 @@ import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
-import type { Track } from "../circle/movement";
+import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
-import { goesOn, knownUntil, signal, whereNow } from "../circle/signal";
-import { legHow, legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
+import { knownUntil, signal, whereNow } from "../circle/signal";
+import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
-import { parts, t } from "../i18n";
+import { t } from "../i18n";
 import { Avatar, hue, nameOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
@@ -30,7 +30,7 @@ export function PersonPage({ id }: { id: string }) {
   const me = useMe()?.person;
   const mine = id === me?.id;
   const coming = useQuery(q.mapEvents), kept = useQuery(q.mapPlaces);
-  const week = useWeek();
+  const week = useWeek([0]);
   const track = week?.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
   // Where no route gives a person, their name may still be known: one's own, or from a thread they are in.
@@ -75,7 +75,7 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{nameOf(person)}</h1>
               {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
             </div>
-            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
+            {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}
@@ -149,7 +149,7 @@ function Today({ week, track }: { week: Week; track: Track }) {
   const id = track.person.id;
   const until = knownUntil(id);
   const here = whereNow(track, now);
-  const legs = known(track).reverse().slice(0, 5);
+  const legs = known(track).reverse().slice(0, 5), on = legAt(track, until);
   return (
     <>
       {here && (
@@ -162,10 +162,10 @@ function Today({ week, track }: { week: Week; track: Track }) {
         <h2>{t("circle.today")}</h2>
         <ol className="line dayl" style={{ "--h": hue(id), "--k": "18px" } as CSSProperties}>
           {legs.map((l) => (
-            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to && goesOn(id, l)) || undefined}>
+            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={l === on || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
-                <div className="small soft">{parts([spanOf(l, until, goesOn(id, l)), legHow(l)])}</div>
+                <div className="small soft">{spanOf(l, until, [id])}</div>
               </Link>
             </li>
           ))}

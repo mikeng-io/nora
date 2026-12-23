@@ -25,9 +25,14 @@ export function spoken(asked: readonly string[]): Language {
   return "en";
 }
 
-const chosen = attempt(() => localStorage.getItem(KEY), null);
+const chosen = () => {
+  const kept = attempt(() => localStorage.getItem(KEY), null);
+  return (Object.keys(LANGUAGES) as Language[]).find((l) => l === kept) ?? spoken(navigator.languages);
+};
 /** The language chosen on this device, or until then the device's own. */
-export const language = store((Object.keys(LANGUAGES) as Language[]).find((l) => l === chosen) ?? spoken(navigator.languages));
+export const language = store(chosen());
+// Every open page of the device follows the choice made on one.
+addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) language.set(chosen()); });
 
 const tell = () => { document.documentElement.lang = language.get(); };
 language.subscribe(tell);

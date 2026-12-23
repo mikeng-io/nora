@@ -75,6 +75,14 @@ appears in it, and nothing said in it is sent there.
 A web address in what either of them said is a link, readable as it was written. The portal
 fetches nothing from it, and does not tell it where the reader came from.
 
+## Before anything was said
+
+An empty conversation says that its messages are not copied to the person's other chats, and
+that Nora still remembers what she is told: what she comes to believe goes where
+[boundaries](../cognition/boundaries.md#scope) lets it. It shows a few things to begin with.
+They name nobody. One that is chosen goes into the message box and no further, and never
+takes the place of what somebody has typed.
+
 ## Asking about what is on screen
 
 The conversation can be opened from a thread, a person, a place, a document or a
@@ -140,6 +148,13 @@ one of four plain words, or in none.
 - A change of step is announced as a change of the answer is. A step that cannot be
   recorded is left out and the last word stands until the next change: it never holds
   up her turn or ends it.
+- The page shows a step long enough to be read; of those that come and go sooner only the
+  last is shown. Of several messages that wait, the step is that of the one she is on.
+  While her lines cannot be read, no step is shown.
+- Where the person has gone back, a notice has only the newest lines read again while an
+  answer is owed, so a step does not wait for old lines. No notice tells of an older line
+  that was withdrawn, so all that is shown is read again once the answer has come, after
+  any loss of access and when the connection returns.
 
 A message appears whole.
 

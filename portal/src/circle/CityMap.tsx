@@ -1,4 +1,4 @@
-import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
+import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sampled } from "../api/demo";
@@ -23,7 +23,7 @@ const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 /** The city with the group on it at one moment: its people, what is planned and the places it keeps. */
 export function CityMap() {
   const v = view.use();
-  const week = useWeek(v.day);
+  const week = useWeek([0, v.day]);
   const down = signal.use().down !== null;
   const { isPending } = usePeople();
   const root = useRef<HTMLDivElement>(null);
@@ -138,7 +138,6 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
         <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={person.name} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
           <span className="live" />
           <i className="hd" />
-          <i className="tb"><TrainFront aria-hidden="true" /></i>
           <Avatar person={person} />
           <b>{names([person])}</b>
         </button>

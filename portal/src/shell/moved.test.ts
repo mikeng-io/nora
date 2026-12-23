@@ -1,0 +1,17 @@
+import { expect, test } from "vitest";
+import { moved } from "./moved";
+
+test("an address of the portal before this one leads to where the thing is now, with or without a language in front", () => {
+  const now = {
+    "/today": "/", "/map?person=a": "/circle", "/people": "/circle", "/memory": "/you", "/nora/memory": "/you", "/account": "/you", "/account/link-requests/a": "/you",
+    "/artifacts": "/documents?tab=files", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
+    "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
+  };
+  for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
+});
+
+test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
+  expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/artifacts/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/artifacts/a1", "/nowhere"]);
+  expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);
+  expect(["/nowhere", "/settings/more", "/today/more", "/english"].map(moved)).toEqual([null, null, null, null]);
+});

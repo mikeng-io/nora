@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Film, MessageCircle, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { refers } from "../api/messages";
+import { askable } from "../api/messages";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
@@ -55,7 +55,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
           <div className="gacts">
             {knot.thread && <Link className="b pri sm" to="/threads/$id" params={{ id: knot.thread }} viewTransition>{t("graph.openThread")}<ArrowRight className="i" aria-hidden="true" /></Link>}
             {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
-            {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
+            {askable.row(r) && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
         <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && { none: "graph.notYet" as const })} rows={after} open={open} />

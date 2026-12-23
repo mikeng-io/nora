@@ -4,6 +4,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { namesOf, useNames } from "../shell/people";
 import { session } from "../shell/session";
 import { clock } from "../time";
+import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
 
 type Keys = Record<string, MessageKey | undefined>;
@@ -55,6 +56,7 @@ export const Words = ({ k }: { k: Knot }) => <span key={String(k.read || !mayHav
 
 export function useRowWords() {
   const names = useNames();
+  zone.use();
   /** Whoever said or did it, at the head of a sentence or inside one. */
   const who = (r: Holding, inside = false) => (r.by === NORA ? "Nora" : names(r.people.filter((p) => p.id === r.by), inside) || t(inside ? "graph.somebodyInside" : "graph.somebody"));
   return {
