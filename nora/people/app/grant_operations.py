@@ -172,7 +172,7 @@ class _Change:
             return self.ids is not None and statement.subject.id in self.ids
         return self.ids is None
 
-    def revision(self, statements: frozenset[Statement]) -> str:
+    def revision_in(self, statements: frozenset[Statement]) -> str:
         """Names what `statements` say of the subject there, as far as the caller may read."""
         return revision_of(
             item for item in statements if item.resource == self.place
@@ -382,7 +382,7 @@ class GrantOperations:
             return done
         # Whoever changed what they manage may read another set of statements from now on.
         own = asked.management and asked.subject_id == person
-        now = None if own else change.revision(change.after)
+        now = None if own else change.revision_in(change.after)
         return replace(done, still=change.still(asked), revision=now)
 
     async def _change(
@@ -411,7 +411,7 @@ class GrantOperations:
         if isinstance(asked.subject, Identity) and asked.subject.id != person and (
                 not await self._known(asked.subject, change, reach)):
             return _rejected("no_such_subject")
-        now = change.revision(change.before)
+        now = change.revision_in(change.before)
         if now != asked.revision:
             return _rejected("stale_revision", now)
         if proof.subject is not True:
