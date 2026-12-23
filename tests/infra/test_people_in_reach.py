@@ -315,7 +315,8 @@ async def test_pages_follow_each_other_and_a_cursor_tells_nothing_of_who_is_not_
         assert (await world.get(f"{_members(FLAT)}?cursor={last}"))[0] == 400  # another list's
 
     async def after(**place: Any) -> tuple[int, Any]:
-        status, body = await world.get(f"{PEOPLE}?cursor={encode_cursor(place)}")
+        cursor = encode_cursor({"list": "identities", **place})
+        status, body = await world.get(f"{PEOPLE}?cursor={cursor}")
         return status, body.get("payload")
 
     hidden, invented = [await after(after=who, place=1)
@@ -325,7 +326,9 @@ async def test_pages_follow_each_other_and_a_cursor_tells_nothing_of_who_is_not_
         assert (await after(after=VIEWER, **place))[0] == 400
 
 
-async def test_whoever_leaves_or_is_renamed_between_two_pages_hides_nobody(world: World) -> None:
+async def test_whoever_was_shown_and_leaves_or_is_renamed_hides_nobody_who_follows(
+    world: World,
+) -> None:
     for person, name in (("person-cat", "Cat"), ("person-dan", "Dan")):
         await world.person(person, name, HIKERS)
 
@@ -373,6 +376,7 @@ async def test_the_people_of_one_room_come_with_their_looks_in_one_read(world: W
     assert await world.names(f"{_in_room(HIKERS)}&cursor={cursor}") == ["Ben"]
     assert (await world.get(f"{_in_room(FLAT)}&cursor={cursor}"))[0] == 400
     assert (await world.get(f"{PEOPLE}?cursor={cursor}"))[0] == 400
+    assert (await world.get(f"{_members(HIKERS)}?cursor={cursor}"))[0] == 400  # the other list
 
     await world.bindings.set_membership(
         person_id=VIEWER, scope=_room(HIKERS), member=False, source="generated-list")

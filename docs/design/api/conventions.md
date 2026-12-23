@@ -195,8 +195,9 @@ revoked caller learns nothing from a connection it already held.
   asking again, and a read after its notice shows only the new state.
 - A change to something the caller may not see sends no notice, so its timing reveals
   nothing. **One exception, by choice:** while a room is being opened or closed to
-  everyone, or the tree of rooms is changing, nobody's access can be answered, so a
-  connection may be refused or closed and the caller connects again. It can learn that
+  everyone, or the tree of rooms is changing, nobody's access can be answered, so every
+  part that asks about access is told of as lost and then as back, and a
+  connection without any other part may be refused or closed. The caller can learn that
   such a change happened, never which. These changes are the operator's and rare; answering
   through them would mean reading access from somewhere other than its live evaluator.
 - **Losing access is itself a change.** When something a caller could see stops being
@@ -206,10 +207,11 @@ revoked caller learns nothing from a connection it already held.
   the beliefs about a person are read again first and go after two seconds without an answer, or at
   once when the device is offline, because that person's own forgetting sends the same notice. What
   happens there afterwards is silent.
-- **Each part answers for itself.** All that one check asks about access is one question, and its
-  parts are asked at once. A part that cannot be answered costs its own collections: they are
+- **Each part answers for itself.** The parts of a check are asked at once. What they ask about
+  access is one question, except for the caller's own lines, whose one small question waits for no other. A part that cannot be answered costs its own collections: they are
   told of as *access changed*, once when it is lost and once when it is back, and the others go
-  on. A connection of which no part answers is refused or closed.
+  on. A connection of which no part answers is refused or closed; one that carries what the
+  caller alone reads, which asks nothing about access, stays open while access is away.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 
 ## What a request may cost

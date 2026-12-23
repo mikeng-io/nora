@@ -18,6 +18,8 @@ from nora.domain.changes import (
     management_notice,
 )
 from nora.domain.documents import document_change
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.people import OwnChangeAudience, named_viewable_rooms, one_question, viewer_scopes
 from nora.people.app.change_audiences import ReachView
 from nora.web.v1.changes import KEEPALIVE, notice_frame
@@ -90,6 +92,36 @@ async def test_slow_parts_are_asked_at_once_and_one_too_slow_holds_up_no_other(
     await world.clock.advance_to(CHECK + TIMINGS.check_timeout + 1)
     assert not task.done()
     assert b"".join(frame for _, frame in world.frames if frame != KEEPALIVE) == said
+    await world.hub.shutdown()
+
+
+async def test_a_persons_own_lines_never_wait_for_the_question_the_others_share() -> None:
+    world = await _world()
+    world.hub.one_question = one_question
+    lines = Scope(ScopeKind.UNIT, "family")
+
+    class _Lines:
+        """Asks access its one thing, as the audience of a person's own lines does."""
+
+        async def reach(self, person_id: str) -> ReachView | None:
+            found = await world.authority.check(scope=lines, person_id=person_id, permit="view")
+            return ReachView(told=frozenset({(person_id,)})) if found.allowed or (
+                found.verdict is Verdict.DENIED) else None
+
+    world.hub.audiences |= {ChangeFeed.LINES: _Lines(), ChangeFeed.PEOPLE: _Part(world)}
+    ask = world.grants.ask
+
+    async def slow_for_many(questions: Any, registry: Any) -> Any:
+        if len(questions) > 1:
+            await world.clock.sleep_until(world.clock.time() + TIMINGS.check_timeout + 1)
+        return await ask(questions, registry)
+
+    task = await _open(world)
+    world.grants.ask = slow_for_many  # type: ignore[method-assign]
+    await world.clock.advance_to(CHECK + TIMINGS.check_timeout + 1)
+    assert not task.done()
+    told = b"".join(frame for _, frame in world.frames if frame != KEEPALIVE)
+    assert b'"documents"' in told and b'"messages"' not in told
     await world.hub.shutdown()
 
 

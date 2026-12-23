@@ -331,15 +331,21 @@ class ChangeStream:
 
     async def _views(self, feeds: Iterable[ChangeFeed], by: float) -> Views | None:
         """Each feed's view that is answered until `by`; None if there are rules and none is."""
-        # All are asked at once, and more than one share one question about access.
-        asked = {feed: self.hub.audiences[feed] for feed in feeds if feed in self.hub.audiences}
-        shared = self.hub.one_question if len(asked) > 1 else nullcontext
-        with shared():  # each task takes the block with it when it is made
-            asking = [asyncio.ensure_future(self._within(by, audience.reach(self.person_id)))
-                      for audience in asked.values()]
-        answers = await asyncio.gather(*(self._keep(each) for each in asking))
-        views = {feed: view for feed, view in zip(asked, answers, strict=True) if view is not None}
+        # All are asked at once. A person's own lines ask one thing about access, on their own, so
+        # chat never waits for the answer about everything else, which the others share.
+        asked = set(feeds) & self.hub.audiences.keys()
+        lines = asked & {ChangeFeed.LINES}
+        asking = {feed: self._ask(feed, by) for feed in lines}
+        with self.hub.one_question() if len(asked - lines) > 1 else nullcontext():
+            asking |= {feed: self._ask(feed, by) for feed in asked - lines}
+        await asyncio.gather(*asking.values())
+        views = {feed: view for feed, ask in asking.items() if (view := ask.result()) is not None}
         return views if views or not asked else None
+
+    def _ask(self, feed: ChangeFeed, by: float) -> asyncio.Future[ChangeView | None]:
+        """One part's view until `by`; its task takes the block it is made in with it."""
+        reach = self.hub.audiences[feed].reach(self.person_id)
+        return self._keep(asyncio.ensure_future(self._within(by, reach)))
 
 
 def _count(changes: list[Change]) -> int:

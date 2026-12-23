@@ -59,6 +59,8 @@ _ACCOUNTS_SOURCE = "people.accounts"
 _ROOMS_SOURCE = "people.rooms"
 _REACH_SOURCE = "people.in_reach"
 _MEMBERS_SOURCE = "people.members"
+#: What a cursor of `identities` is bound to, beside its `room`.
+_ALL = {"list": "identities"}
 
 
 class RecognitionItem(BaseModel):
@@ -212,8 +214,9 @@ def _start(
     if data != bound or not isinstance(after, str) or type(place) is not int or place < 0:
         raise InvalidCursorError("invalid people cursor")
     now = next((index for index, person in enumerate(people) if person.id == after), None)
-    # Once they left or moved down, whoever followed came up into their place: one change between
-    # two pages may show somebody twice and hides nobody. An id never shown answers the same.
+    # Once they left or moved down, whoever followed came up into their place. The order is by
+    # name, so somebody not shown yet whose new name comes earlier is missed until the list is
+    # read again. An id never shown answers the same.
     return place if now is None or now > place else now + 1
 
 
@@ -324,9 +327,9 @@ class _Identities:
             return _unavailable_read(_REACH_SOURCE, observed_at)
         others = () if read.seen is None else read.seen.others()
         page, failed = await self._page(
-            read, others, request, {}, listed=True, whole=read.seen is not None)
+            read, others, request, _ALL, listed=True, whole=read.seen is not None)
         if first and read.seen is not None:  # whether anybody follows is for the next page to say
-            page = replace(page, next_cursor=_cursor(read.person.person_id, 0, {}))
+            page = replace(page, next_cursor=_cursor(read.person.person_id, 0, _ALL))
         return _identities_read(page, failed, observed_at)
 
     async def _list_in_room(self, request: ReadRequest, room: str) -> Read[Page[IdentityItem]]:
@@ -343,7 +346,7 @@ class _Identities:
         others = [known for known in found.people if known.id != caller]
         read = _Read(person, None if me is None else me.look, None, ())
         page, failed = await self._page(
-            read, others, request, {"room": room}, listed=me is not None,
+            read, others, request, {**_ALL, "room": room}, listed=me is not None,
             whole=found.observed_at is not None)
         return _identities_read(page, failed, found.observed_at or read_at)
 
@@ -403,7 +406,9 @@ def identities_route(
                     "caller who is on its list. Not `complete` while who is seen cannot be "
                     "told: the caller is then given alone. The first page of one is the caller and "
                     "asks nothing else; the page after it may be empty. With `room`, the people "
-                    "of that one room as its `members` are, the caller first if on its list.",
+                    "of that one room as its `members` are, the caller first if on its list. "
+                    "Somebody renamed between two pages may be shown twice or missed: begin again "
+                    "for a list that holds everybody.",
     )
 
 
@@ -422,7 +427,7 @@ def _members_route(
         if found is None:
             return _nothing_found_read(_MEMBERS_SOURCE, read_at)
         shown = [person for person in found.people if not person.held]
-        page, cursor = _people_page(shown, request, {"room": room})
+        page, cursor = _people_page(shown, request, {"list": "members", "room": room})
         whole = found.observed_at is not None and len(shown) == len(found.people)
         return Read(
             outcome=ReadOutcome.OK,
