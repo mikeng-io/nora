@@ -154,7 +154,7 @@ cue_quiet_seconds = 120               # strong cue (date/time, place link, keep 
 batch_max = 80                        # wake when this many stimuli are pending
 batch_min = 10                        # fewer pending than this wait for more, a strong cue or the sweep
 max_age_seconds = 3600                # wake when the oldest pending stimulus is this old
-sweep_seconds = 86400                 # a batch under batch_min wakes once its oldest stimulus is this old
+sweep_seconds = 86400                 # a batch under batch_min, or a due look, waits at most this long
 cooldown_seconds = 300                # pause after each session, including for strong cues
 max_concurrent_sessions = 2           # sessions running at once across all units
 reply_quiet_seconds = 600             # a reply to Nora's message inside this window is recorded but never wakes a session alone
@@ -802,6 +802,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
+
+# region = ""   # e.g. "ap-southeast-1" when the four addresses are an AWS API Gateway of that region:
+# each call is signed as this machine's role, and neither key above may be set beside it.
+
 # timeout_seconds = 5.0
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act

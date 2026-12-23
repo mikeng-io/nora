@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { hex } from "../map/gl";
 import { isDark, useDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch, type Ease } from "./pace";
-import { poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
+import { poseAfter, poseBehind, poseBeside, poseCorner, poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
 import { far, onward, weaver, type Inks, type Pose } from "./strands";
 
 const INKS: Record<"day" | "night", Inks> = {
@@ -15,7 +15,7 @@ const INKS: Record<"day" | "night", Inks> = {
 function wanted(path: string): Pose {
   const knot = path === "/sign-in" && document.querySelector(".story li:last-child")?.getBoundingClientRect();
   if (knot && knot.height) return poseFromCord([knot.left + 8, knot.top + 12], innerWidth, innerHeight);
-  const said = document.querySelector(".gate.split > .box, .prose")?.lastElementChild?.getBoundingClientRect();
+  const said = document.querySelector(".gate > .box, .prose")?.lastElementChild?.getBoundingClientRect();
   if (said) return poseUnder(said.bottom + scrollY, innerWidth, innerHeight);
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
@@ -24,6 +24,17 @@ function wanted(path: string): Pose {
   if (flower && clasp?.width) return { ...poseFromClasp([clasp.left + clasp.width * 0.72, clasp.top + scrollY + clasp.height * 0.43], box), on: flower };
   const stitch = document.querySelector(".begins .tie"), tie = stitch?.getBoundingClientRect(), words = document.querySelector(".begins .firstwords")?.getBoundingClientRect();
   if (stitch && tie?.width) return { ...poseFromTie([tie.left + tie.width / 2, tie.top + scrollY + tie.height / 2], words!.bottom + scrollY, box), on: stitch };
+  const ends = (what: string) => { const at = document.querySelector(`.main > .in ${what}`); return at && at.getBoundingClientRect().bottom + scrollY; };
+  const title = ends("h1") ?? 0, end = ends("> :last-child") ?? innerHeight;
+  if (path === "/") return poseBeside(ends(".next-up") ?? ends(".top") ?? 0, title + 26, box);
+  const card = path === "/you" && document.querySelector(".face-on")?.getBoundingClientRect();
+  if (card) return poseBehind({ top: card.top + scrollY, height: card.height }, box);
+  if (/^\/(documents|manage|settings)$/.test(path)) return innerHeight - end < 140 ? poseCorner(title, box) : poseAfter(end, box);
+  if (/^\/(threads|people|rooms)\//.test(path)) {
+    const [body, side] = [...document.querySelectorAll(".cols:last-child > *")].map((c) => c.getBoundingClientRect());
+    // On a phone the first of the two has no box of its own.
+    return innerHeight - end < 220 && side && body!.width && side.left > body!.right && side.bottom > body!.bottom + 160 ? poseAfter(body!.bottom + scrollY, box, side.left) : poseAfter(end, box);
+  }
   return poseFor(path, box);
 }
 
@@ -94,6 +105,14 @@ export function Weave() {
     const regain = () => { gone = false; weave = weaver(el) ?? weave; resize(); ink(); };
     el.addEventListener("webglcontextlost", lose);
     el.addEventListener("webglcontextrestored", regain);
+    // One that lies still looks no more by itself, so it looks again once what was still coming has settled.
+    const settles = new MutationObserver(() => {
+      if (!still() && ease !== 2) return;
+      clearTimeout(settled);
+      settled = window.setTimeout(ask, 200);
+    });
+    settles.observe(document.body, { childList: true, subtree: true });
+    let settled = 0;
     wake.current = ink;
     resize();
     ink();
@@ -114,6 +133,8 @@ export function Weave() {
       removeEventListener("scroll", scrolled);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("visibilitychange", ask);
+      settles.disconnect();
+      clearTimeout(settled);
       off();
       offTie();
       wake.current = () => {};

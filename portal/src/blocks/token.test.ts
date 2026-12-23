@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { build, type Rolldown } from "vite";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { onPaper } from "../shell/dark";
-import { setTheme } from "../shell/theme";
+import { setNight, setTheme } from "../shell/theme";
 import { token } from "./Diagram";
 
 const device = vi.hoisted(() => { const d = { matches: false, addEventListener() {}, removeEventListener() {} }; vi.stubGlobal("matchMedia", () => d); return d; });
@@ -15,12 +15,14 @@ beforeAll(async () => {
   expect(built.length).toBe(1);
   css = built[0]!;
 });
-afterEach(() => { onPaper.set(false); setTheme("auto"); document.head.replaceChildren(); });
+afterEach(() => { onPaper.set(false); setTheme("auto"); setNight("black"); document.head.replaceChildren(); });
 
-const LIGHT = ["#fefdfa", "#ede9e1", "#1a2134", "#bfb6a5", "#6b6253"], DARK = ["#1b1e23", "#22252c", "#e8edf8", "#525b6c", "#bbc4d8"];
+const LIGHT = ["#fefdfa", "#ede9e1", "#1a2134", "#bfb6a5", "#6b6253"], DARK = ["#1b1e23", "#22252c", "#e8edf8", "#525b6c", "#bbc4d8"], NAVY = ["#1c2234", "#232a3e", "#e8edf8", "#525b6c", "#bbc4d8"];
 const colours = () => ["--raised", "--p4", "--ink", "--p8", "--p11"].map(token);
 
-test.each([["light", LIGHT], ["dark", DARK]])("on a %s device a drawing has the colours of the theme, and on paper the light ones in any", (is, own) => {
+test.each([["light", "black", DARK], ["dark", "black", DARK], ["light", "navy", NAVY], ["dark", "navy", NAVY]] as const)("on a %s device, dark being %s, a drawing has the colours of the theme, and on paper the light ones in any", (is, which, DARK) => {
+  const own = is === "dark" ? DARK : LIGHT;
+  setNight(which);
   device.matches = is === "dark";
   // What holds on such a device is made to hold here, where there is none.
   const told = "(prefers-color-scheme:dark)";

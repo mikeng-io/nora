@@ -121,19 +121,19 @@ async def door_world(cfg: Any, database_url: str) -> AsyncIterator[World]:
     """Start the door on `cfg`, then give it one person with a session, rooms and rows to read."""
     async with started(cfg) as process, aiohttp.ClientSession() as http:
         person, direct = f"door-{uuid.uuid4().hex[:8]}", str(uuid.uuid4())
-        token = await _person(process, http, cfg, person, direct)
+        token = await _person(process, cfg, person, direct)
         document = await _rows(process, database_url, person, direct)
         assert await process.readiness.check()
         yield World(process, http, f"http://127.0.0.1:{process.port}", person, token, document)
 
 
 async def _person(
-    process: PublicDoorProcess, http: aiohttp.ClientSession, cfg: Any, person: str,
-    direct: str,
+    process: PublicDoorProcess, cfg: Any, person: str, direct: str,
 ) -> str:
     managed = process.parts.shared.managed
     ory = cfg.identity.managed
-    admin = KratosClient(http, ory.kratos_admin_url)
+    calls = process.parts.shared.ory
+    admin = KratosClient(calls, ory.kratos_admin_url)
     created, identity = await admin.create_identity(
         external_id=person, traits={"display_name": "Door Person"})
     assert identity is not None, created
@@ -156,7 +156,7 @@ async def _person(
     ), operation_id=f"seed-{uuid.uuid4().hex[:8]}")
     assert changed.status.value == "complete", changed
     assert (await managed.authority.publish()).status.value == "complete"
-    opener = KratosSessionOpener(public=KratosPublicClient(http, ory.kratos_public_url),
+    opener = KratosSessionOpener(public=KratosPublicClient(calls, ory.kratos_public_url),
                                  admin=admin)
     opened_outcome, opened = await opener.open_session(external_id=person)
     assert opened is not None, opened_outcome

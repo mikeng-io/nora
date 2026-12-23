@@ -489,3 +489,26 @@ test.each([["more is still to come", "never", "Still loading"], ["some could not
   await comes(() => expect([...c.el.querySelectorAll(".points .jn")].map((n) => n.textContent)).toEqual(["Dinner on Friday"]));
   await comes(() => expect(list(c)!.lastElementChild!.textContent).toContain(says));
 });
+
+test("what asks again for the names is reached by the arrow keys past the last of them, and the box goes on as it was", async () => {
+  more = { "management/rooms": HIKERS, "graph/threads": [...DINNER, { id: "t2", text: "Dinner on Monday", people: [] }], "files/documents": "ill" };
+  const c = await page([]), box = c.el.querySelector("textarea")!, again = () => list(c)!.querySelector<HTMLElement>(".note button")!, on = () => list(c)!.querySelector("[data-highlighted] .jn")?.textContent;
+  await act(async () => box.focus());
+  await type(c.el, "why @din");
+  await comes(() => expect([list(c)?.querySelectorAll(".jn").length, !!again()]).toEqual([2, true]));
+  await key(c.el, "ArrowDown");
+  expect([on(), document.activeElement]).toEqual(["Dinner on Monday", box]);
+  await key(c.el, "ArrowDown");
+  expect(document.activeElement).toBe(again());
+  await act(async () => void again().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect([document.activeElement, !!list(c)]).toEqual([box, true]);
+  // With no name found it is the only one there is to go to.
+  await type(c.el, "why @boil");
+  await comes(() => expect(list(c)?.querySelectorAll(".jn")).toHaveLength(0));
+  await key(c.el, "ArrowUp");
+  expect(document.activeElement).toBe(again());
+  more["files/documents"] = [{ id: "d", title: "Boiler repair", platform: "portal" }];
+  await act(async () => again().click());
+  expect(document.activeElement).toBe(box);
+  await comes(() => expect([on(), box.value]).toEqual(["Boiler repair", "why @boil"]));
+});
