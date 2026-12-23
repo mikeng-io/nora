@@ -273,8 +273,7 @@ def _replying_to_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
 
 
 def _asked_about_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
-    """What the person had open when they wrote, as code resolved it under what they may see; one
-    that did not resolve says so and nothing else."""
+    """What the person had open, as code resolved it; one that did not resolve says only so."""
     about, found = ctx.message.about, ctx.asked_about
     if about is None:
         return None

@@ -366,9 +366,9 @@ class TranscriptInjection:
     async def _asked_about(
         self, msg: NormalizedMessage, ref: PersonRef | None,
     ) -> AskedAbout | None:
-        """What a portal message was asked about, as its person may see it now; None when it did
-        not resolve. A replay has none: what they could see then cannot be asked any more."""
+        """What a portal message was asked about, as its person may see it now, or None."""
         about = msg.about
+        # A replay has none: what they could see then cannot be asked any more.
         if msg.platform != PORTAL or about is None or ref is None or self._as_of is not None:
             return None
 

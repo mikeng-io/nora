@@ -21,7 +21,7 @@ from nora.memory.domain.threads import parse_address
 T = TypeVar("T")
 
 _ROOM_BUDGET = GraphReadBudget(anchors=1, candidates=1, revision_hops=1, edges=1, rows=1, seconds=5)
-#: What was said or shown: without words it was removed or withheld, so it cannot be asked about.
+#: What was said or shown: without its words there is nothing of it to ask about.
 _WORDED_FORMS = frozenset({FORMS["messages"], FORMS["media_item"]})
 
 

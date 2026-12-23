@@ -437,10 +437,10 @@ async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
 
 
 async def _threads_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozenset[str]:
-    """Which of `rows` anchor a thread, or anchored one when they ended; a bound that stops the
-    walk to what they serve leaves it unknown, never absent."""
+    """Which of `rows` anchor a thread, or anchored one when they ended."""
     shape = _Walk()
     parents, resting = await _shape(read, shape, rows, content=True)
+    # A bound that stops the walk to what they serve leaves it unknown, never absent.
     if not shape.complete:
         raise Unsettled
     return frozenset(
