@@ -2363,6 +2363,36 @@
     "title": "OperationOutcome",
     "type": "string"
    },
+   "PageFaultFrame": {
+    "additionalProperties": false,
+    "description": "One place in the web app's own built files.",
+    "properties": {
+     "column": {
+      "maximum": 9999999,
+      "minimum": 0,
+      "title": "Column",
+      "type": "integer"
+     },
+     "file": {
+      "pattern": "^/assets/[A-Za-z0-9._-]{1,80}\\.js$",
+      "title": "File",
+      "type": "string"
+     },
+     "line": {
+      "maximum": 999999,
+      "minimum": 0,
+      "title": "Line",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "file",
+     "line",
+     "column"
+    ],
+    "title": "PageFaultFrame",
+    "type": "object"
+   },
    "PagePayload_AccountItem_": {
     "properties": {
      "complete": {
@@ -7981,6 +8011,123 @@
      "from"
     ],
     "title": "ReadEnvelope[NoneType]",
+    "type": "object"
+   },
+   "page_faults.report": {
+    "additionalProperties": false,
+    "description": "That a page broke, and where in the program. It has no room for an error's own words, an\naddress, a record's id or a person.",
+    "properties": {
+     "browser": {
+      "enum": [
+       "chrome",
+       "safari",
+       "firefox",
+       "edge",
+       "opera",
+       "samsung_internet",
+       "another"
+      ],
+      "title": "Browser",
+      "type": "string"
+     },
+     "browser_version": {
+      "anyOf": [
+       {
+        "maximum": 999,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The major number; null for `another`, and only for it.",
+      "title": "Browser Version"
+     },
+     "caught_by": {
+      "enum": [
+       "error",
+       "promise",
+       "drawing",
+       "code"
+      ],
+      "title": "Caught By",
+      "type": "string"
+     },
+     "frames": {
+      "description": "Outermost first.",
+      "items": {
+       "$ref": "#/components/schemas/PageFaultFrame"
+      },
+      "maxItems": 30,
+      "title": "Frames",
+      "type": "array"
+     },
+     "kind": {
+      "description": "JavaScript's own name of it, `Error` for any other.",
+      "enum": [
+       "Error",
+       "TypeError",
+       "RangeError",
+       "ReferenceError",
+       "SyntaxError",
+       "URIError",
+       "AggregateError",
+       "AbortError",
+       "DataCloneError",
+       "HierarchyRequestError",
+       "InvalidStateError",
+       "NetworkError",
+       "NotAllowedError",
+       "NotFoundError",
+       "NotSupportedError",
+       "OperationError",
+       "QuotaExceededError",
+       "SecurityError",
+       "TimeoutError"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "language": {
+      "description": "The language the web app is shown in, never the browser's.",
+      "enum": [
+       "en",
+       "zh-Hant-HK",
+       "zh-Hans"
+      ],
+      "title": "Language",
+      "type": "string"
+     },
+     "online": {
+      "title": "Online",
+      "type": "boolean"
+     },
+     "page": {
+      "description": "The page's pattern, such as `/people/$id`; empty where none fits.",
+      "maxLength": 60,
+      "pattern": "^(/|(/\\$?[a-z-]+)+)?$",
+      "title": "Page",
+      "type": "string"
+     },
+     "release": {
+      "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}$",
+      "title": "Release",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "caught_by",
+     "page",
+     "release",
+     "browser",
+     "browser_version",
+     "language",
+     "online",
+     "frames"
+    ],
+    "title": "PageFault",
     "type": "object"
    },
    "people.list": {
@@ -16612,6 +16759,124 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/system/page-faults": {
+   "post": {
+    "description": "A page of the web app broke. Whoever runs Nora may have these passed on to Sentry, without who sent it; otherwise it is let go. The answer is the same.",
+    "operationId": "report_page_faults",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/page_faults.report"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Well formed. It says nothing of what became of it."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not of this shape."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "A browser session whose request does not prove it comes from the portal's own origin."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "page-faults",
+    "x-nora-contract": "system",
+    "x-nora-kind": "report",
+    "x-nora-name": "page_faults"
    }
   },
   "/v1/system/skills": {

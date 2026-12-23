@@ -37,6 +37,7 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
+from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -59,6 +60,7 @@ from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
+from nora.obs.page_faults import PageFaultSender
 from nora.people import (
     AccountSessions,
     CodeSignIn,
@@ -144,6 +146,8 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    #: Passes the web app's crash reports on to Sentry; None lets each one go.
+    page_faults: PageFaultSender | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -295,6 +299,9 @@ def _parts(
              for name in ("documents", "location", "memory", "music", "people")}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
+    page_faults = page_fault_sender(cfg)
+    if page_faults is not None:
+        owned.append(page_faults.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
@@ -358,6 +365,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        page_faults=page_faults,
         owned=tuple(owned),
     )
 
@@ -417,4 +425,5 @@ def public_door(parts: DoorParts) -> web.Application:
         sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
+        reports=(page_faults_route(parts.page_faults),),
     )

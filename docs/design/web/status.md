@@ -24,7 +24,8 @@ it](#who-sees-what).
 
 ## What it says first
 
-One sentence: that every part on the page works, or what does not, the worst first. While nobody
+One sentence: that every part on the page works, or what does not, the worst first. Where the worst is
+one part alone, what that means for people stands right below. While nobody
 checks whether her model answers, it says that too, for it decides whether she can. Then every part, in the
 groups people think in and not in the ones she is deployed in:
 
@@ -75,6 +76,9 @@ So a part shows them only what is about Nora and about no person.
 | **slow** | it answers, and late or only in part | its thread hangs slack |
 | **down** | it was checked and did not do its work | its thread is cut |
 | **not to be checked** | nobody can say, for its last sign of life is too old | a dotted thread |
+
+Where the page is too narrow for the threads to run to her, each part keeps the end of its own, drawn
+the same way.
 
 - **It shows what Nora recorded**: every change of state, and in between a sign of life whatever the
   state is, so silence means that nobody recorded. The page asks nothing of a bridge itself, so
@@ -149,7 +153,8 @@ worked, a loose one for a day on which it was slow or away for more than a few m
 it was cut that long, and a pinprick for a day that nobody measured. A fault that was recorded is shown
 however little of that day was measured; that a part worked is claimed only of a day most of which was.
 What lies before its first record is not measured, and neither is what came after her last answer.
-The page says from when on there is a record. Opened, a part lists its interruptions: from
+The page says from when on there is a record. A key above the parts says what each stitch means.
+Opened, a part dates both ends of its strip and lists its interruptions: from
 when to when, how long, and why if that is known.
 
 There is no percentage. One would have to count the days that were not measured either as working

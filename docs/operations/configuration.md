@@ -248,6 +248,19 @@ settings. It records and she acts:
   an answer, it reads `working` until her lease on it ends (`[bridges]
   lease_seconds`), and then it is answered.
 
+**Crash reports of the web app** go to Sentry only when `[obs.errors]` has both
+`enabled = true` and `page_faults = true`, and the variable its `dsn_env` names
+resolves for the door. All of it is off by default. The web app sends a report to the
+door either way and gets the same answer; while this is off, the door lets it go. What
+goes to Sentry is the kind of error, how it was noticed, the file, line and column in
+the web app's own code, the page's pattern without the record it showed, the version,
+the browser and its major version, the language, whether the device was online, and
+`environment`. Who sent it, their address and their browser's own line do not, nor the
+host's name. Sentry sees the connection come from Nora, and each report tells it not to
+put that address in the event. At most 30 wait to be sent: more are dropped, and so is
+what is left one second into a stop. This switches on no error reporting for the door
+itself.
+
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.
 

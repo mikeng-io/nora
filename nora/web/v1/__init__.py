@@ -31,6 +31,7 @@ from .operations import OperationHandler as OperationHandler
 from .operations import OperationKindSpec as OperationKindSpec
 from .operations import OperationRoute as OperationRoute
 from .operations import RecordOperation as RecordOperation
+from .reports import ReportRoute as ReportRoute
 from .routes import CONTRACT_PATH as CONTRACT_PATH
 from .routes import CollectionRoute as CollectionRoute
 from .routes import ItemHandler as ItemHandler

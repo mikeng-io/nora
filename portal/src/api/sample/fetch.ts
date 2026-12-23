@@ -3,6 +3,7 @@ import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
+import { skillList, toolList } from "./herself";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -51,6 +52,8 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
+  ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],
+  ["GET", /^\/v1\/system\/skills$/, (_m, _r, url) => json(skillList(url.searchParams.get("unit")))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
     const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");

@@ -36,13 +36,13 @@ const listed = (payload: unknown) => (Array.isArray(payload) ? payload : (payloa
 /** What a read holds, or why it cannot be shown, and until then its shape. That there is nothing is said only once Nora has answered so. */
 export function Held<T>({ read, what, none, like, many, children }: { read: Reading<T>; what: string; none?: string; children: (payload: T) => ReactNode } & Pick<ComponentProps<typeof Waiting>, "like" | "many">) {
   const payload = read.data?.payload;
-  const empty = payload === null || listed(payload)?.length === 0;
+  const empty = payload === null || listed(payload)?.length === 0, lacks = (payload as { complete?: boolean } | null | undefined)?.complete === false;
   return (
     <>
       <ReadNotice error={read.error} what={what} shownAt={read.data ? read.dataUpdatedAt : undefined} />
       {!read.data && !read.error && <Waiting what={what} like={like} many={many} />}
-      {empty ? <Nothing>{none ?? t("read.nothing")}</Nothing> : payload && children(payload)}
-      {(payload as { complete?: boolean } | null | undefined)?.complete === false && <p className="small soft">{t("read.partly")}</p>}
+      {empty ? !lacks && <Nothing>{none ?? t("read.nothing")}</Nothing> : payload && children(payload)}
+      {lacks && <p className="small soft">{t("read.partly")}</p>}
     </>
   );
 }

@@ -31,6 +31,8 @@ EXCEPTIONS: dict[str, str] = {
     "subject management/turn_on_recognition": "it is always about the caller",
     "subject music/pause": "it is about the unit's one list, which `unit` names",
     "subject music/resume": "it is about the unit's one list, which `unit` names",
+    "field page_faults.report.kind": "JavaScript's own names of its errors",
+    "field page_faults.report.language": "the web app's languages, by their standard tags",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
     "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
@@ -236,7 +238,8 @@ class _Reading:
             if rest not in fits[collection]:
                 self._fault(path, f"`{collection}` has no path like this below it")
             return
-        if set(methods) != {"get"}:
+        reported = not rest and [op.get("x-nora-kind") for op in methods.values()] == ["report"]
+        if set(methods) != ({"post"} if reported else {"get"}):
             self._fault(path, "a collection is only read: a change is an operation")
         named = [collection, *rest[1:2]]
         if len(rest) > 3 or any(not part.startswith("{") for part in rest[::2]) or any(
