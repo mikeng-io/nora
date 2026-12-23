@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import { api, every, read, type Schemas, type ThreadDetail, type ThreadItem } from "../api/client";
+import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -72,9 +72,6 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap(([, data]) => (!data ? [] : "pages" in data ? data.pages : [data]))
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
-
-/** The row a thread stands on, by which the graph knows it. The contract does not name it yet, so until then only the sample does. */
-export const anchorOf = (thread: ThreadDetail): string | undefined => (thread as { anchor?: string }).anchor;
 
 /** Rows in the order of time, and last those that have none. */
 export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {

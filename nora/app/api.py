@@ -65,6 +65,7 @@ from nora.memory import (
     LearnedSkillReads,
     MemoryOperations,
     SubjectClaimsRead,
+    ThreadStopping,
     claims_route,
     holdings_route,
     intake_operations_route,
@@ -570,6 +571,8 @@ def public_operations(
     authority: AuthorityService | None = None,
     memory_operations: MemoryOperations | None = None,
     claims: ClaimActing | None = None,
+    thread_stops: ThreadStopping | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
     statements: StatementRecord | None = None,
@@ -610,7 +613,7 @@ def public_operations(
                 window=timedelta(seconds=fresh_proof_seconds)).missing_step))
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
-    intake = (memory_operations, claims)
+    intake = (memory_operations, claims, thread_stops, thread_graph)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
         owner = documents is not None or any(dep is not None for dep in intake)
         if not owner or topology is None or authority is None:
@@ -618,8 +621,10 @@ def public_operations(
                 "documents or intake, with topology and authority, must be provided together"
             )
         if any(dep is not None for dep in intake):
-            if memory_operations is None or claims is None:
-                raise ValueError("memory_operations and claims must be provided together")
+            if (memory_operations is None or claims is None or thread_stops is None
+                    or thread_graph is None):
+                raise ValueError(
+                    "memory_operations, claims, thread_stops and thread_graph go together")
             if (bindings is None or sessions is None or statements is None
                     or fresh_proof_seconds is None):
                 raise ValueError(
@@ -629,14 +634,14 @@ def public_operations(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=codes,
             )
+            access = functools.partial(viewer_scopes, topology=topology, authority=authority)
             routes.append(
                 intake_operations_route(
                     store=memory_operations,
                     claims=claims,
-                    viewer_access=functools.partial(
-                        viewer_scopes, topology=topology, authority=authority,
-                    ),
+                    viewer_access=access,
                     fresh_proof=fresh_proof.missing_step,
+                    stopping=thread_stops, graph=thread_graph(access), bindings=bindings,
                 )
             )
     if any(dep is not None for dep in (portal_lines, direct_access, primary_unit)):

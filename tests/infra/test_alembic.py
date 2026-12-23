@@ -280,6 +280,37 @@ def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
 
 
 @pytest.mark.fresh_database
+def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
+    cfg = alembic_config(clean_pg_url)
+    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    record = (
+        "INSERT INTO memory_operation (actor, id, kind, unit, subject, digest, outcome) VALUES "
+        "('generated-person', gen_random_uuid(), 'stop', 'u', 'generated-thread', "
+        "repeat('0', 64), 'complete')")
+    try:
+        command.downgrade(cfg, "0198_saved_places")
+        with (pytest.raises(sa.exc.IntegrityError, match="ck_memory_operation_kind"),
+              engine.begin() as conn):
+            conn.exec_driver_sql(record)
+        command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            conn.exec_driver_sql(record)
+        with pytest.raises(RuntimeError, match="recorded stops"):
+            command.downgrade(cfg, "0198_saved_places")
+        # A message withheld for a stop is recorded too, and has no status to go back to.
+        with engine.begin() as conn:
+            conn.exec_driver_sql("DELETE FROM memory_operation")
+            conn.exec_driver_sql(
+                "INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, "
+                "ts, is_nora, delivery_status) VALUES "
+                "('signal', 'generated-room', 'group', 'nora', 1, 1, 'withheld')")
+        with pytest.raises(RuntimeError, match="recorded stops"):
+            command.downgrade(cfg, "0198_saved_places")
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.fresh_database
 def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")

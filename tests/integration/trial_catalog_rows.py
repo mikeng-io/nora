@@ -59,6 +59,7 @@ OMITTED = {
     "edge": "requires an edge registry entry and both endpoints",
     "entity": "requires an entity registry entry and typed identity",
     "intention": "requires an intention registry entry and typed evidence basis",
+    "intention_stop": "requires an intention parent",
     "intention_verdict": "requires intention and aggregate entries",
     "lesson_tally": "requires claim and aggregate entries",
     "watch_result": "requires a registered watch edge",

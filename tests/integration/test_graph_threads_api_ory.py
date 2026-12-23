@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.lineage import LineagePolicy
-from nora.app.api import build_public_door, public_routes
+from nora.app.api import build_public_door, public_operations, public_routes
 from nora.doctrine.loader import Doctrine
 from nora.domain.access_contract import (
     ANYONE,
@@ -31,8 +31,8 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.authentication import PersonSession
-from nora.domain.identity import Identifier
-from nora.domain.lineage import RoomFacts
+from nora.domain.identity import Identifier, room_handle
+from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -57,6 +57,7 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
 from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.infra.test_item_registration import _registration
 from tests.integration.managed_ory import _docker, ory_stack
 
 pytestmark = pytest.mark.integration
@@ -153,11 +154,11 @@ async def _register(bindings: SqlBindingStore, person: str, signal: str) -> None
 
 
 async def _intention(graph: SqlCognitiveGraph, key: str, room: str, text: str, *,
-                     unit: str = UNIT.id) -> None:
+                     unit: str = UNIT.id, owed_to: str = "nora") -> None:
     await graph.create(INTENTION, {
         "id": key, "unit": unit, "kind": "intention", "basis": "committed", "state": "open",
         "exposure": "external", "writer": "fixture", "asserted_at": NOW, "form": "achieve",
-        "owner": "nora", "owed_to": "nora", "content": text, "origin_room": f"signal:{room}",
+        "owner": "nora", "owed_to": owed_to, "content": text, "origin_room": f"signal:{room}",
         "delivery_mode": "when_it_comes_up", "done_when_form": "predicate",
         "done_when": {"kind": "x"},
     })
@@ -231,14 +232,26 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                     bindings=bindings, authority=authority, topology=topology,
                     registry=FakeIdentityRegistry(),
                 )
+                registration = _registration(also=("alice", "bob"))
+
+                def graph_of(member: Any) -> Any:
+                    return memory_wire.graph_query_engine(
+                        engine, access, _ROOMS, viewer_access=member)
+
+                claims = memory_wire.subject_claims(engine, access=access)
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings, sessions=sessions, topology=topology,
                         authority=authority, screen=_screen(),
-                        subject_claims=memory_wire.subject_claims(engine, access=access).read,
-                        thread_graph=lambda member: memory_wire.graph_query_engine(
-                            engine, access, _ROOMS, viewer_access=member,
-                        ),
+                        subject_claims=claims.read, thread_graph=graph_of,
+                    ),
+                    operations=public_operations(
+                        bindings=bindings, sessions=sessions, topology=topology,
+                        authority=authority, fresh_proof_seconds=300, claims=claims,
+                        statements=statements,
+                        memory_operations=memory_wire.memory_intake(engine, registration),
+                        thread_stops=memory_wire.thread_stops(engine, registration),
+                        thread_graph=graph_of,
                     ),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                 )
@@ -246,6 +259,7 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                 try:
                     base = f"http://127.0.0.1:{runner.addresses[0][1]}"
                     await _assert_reads(http, base, engine, bindings, grants)
+                    await _assert_stop_and_room(http, base, engine)
                     await _assert_failures(http, base, statements, authority, grants, access,
                                            stack.containers[0])
                 finally:
@@ -313,6 +327,53 @@ async def _assert_reads(
             answers.append(json.dumps({k: v for k, v in _volatile(body).items()
                                        if k != "payload"}, sort_keys=True))
     assert len(set(answers)) == 1
+
+
+async def _assert_stop_and_room(
+    http: aiohttp.ClientSession, base: str, engine: AsyncEngine,
+) -> None:
+    graph = SqlCognitiveGraph(engine)
+    await _intention(graph, "intention:alices", ROOM_GROUP[1], "Remind Alice", owed_to="alice")
+    await _intention(graph, "intention:bobs", ROOM_GROUP[1], "Remind Bob", owed_to="bob")
+
+    async def listed(room: tuple[str, str]) -> tuple[str, dict[str, bool]]:
+        handle = room_handle(room_key(*room))
+        async with http.get(f"{base}/v1/graph/threads?unit=family&room={handle}",
+                            headers=HEADERS_A) as resp:
+            body = await resp.json()
+        items = body["payload"]["items"] if body["payload"] else []
+        return body["outcome"], {item["text"]: item["stoppable"] for item in items}
+
+    async def stop(key: str, unit: str = UNIT.id) -> tuple[int, dict[str, Any]]:
+        async with http.post(f"{base}/v1/intake/operations", headers=HEADERS_A, json={
+            "id": str(uuid4()), "kind": "stop", "unit": unit,
+            "subject": thread_address(unit, key),
+        }) as resp:
+            return resp.status, (await resp.json())["payload"]
+
+    assert await listed(ROOM_OPEN) == ("ok", {"Open room errand": False})
+    outcome, group = await listed(ROOM_GROUP)
+    assert outcome == "ok" and (group["Remind Alice"], group["Remind Bob"]) == (True, False)
+    # A room of another unit, another's direct room and an unknown one answer alike.
+    for room in (ROOM_OTHER, ("signal", DM_B), ("signal", "room-unknown")):
+        assert await listed(room) == ("nothing_found", {})
+
+    for key, unit, reason in (("intention:bobs", UNIT.id, "owed_to_someone_else"),
+                              ("intention:bob-dm", UNIT.id, "no_such_thread"),
+                              ("intention:other", UNIT_OTHER.id, "no_such_thread")):
+        _, record = await stop(key, unit)
+        assert (record["outcome"], record["reason"]) == ("rejected", reason), key
+    status, record = await stop("intention:alices")
+    assert (status, record["outcome"], record["reason"]) == (200, "complete", None)
+    async with http.get(f"{base}/v1/intake/operations/{record['id']}", headers=HEADERS_A) as resp:
+        assert (await resp.json())["payload"] == record
+    async with http.get(f"{base}/v1/graph/threads/{thread_address(UNIT.id, 'intention:alices')}",
+                        headers=HEADERS_A) as resp:
+        shown = (await resp.json())["payload"]
+    assert (shown["state"], shown["stopped"], shown["stoppable"]) == ("settled", True, False)
+    async with engine.begin() as conn:  # The failures below list what was there before.
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "intention:bobs").values(
+            state="ended", ending="dropped", ended_at=NOW))
 
 
 async def _assert_failures(

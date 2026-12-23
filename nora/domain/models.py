@@ -181,6 +181,8 @@ class DeliveryStatus(Enum):
     # row would keep the owner valid and invite a blind resend), never
     # folded into `failed`: an unknown outcome is not a proven non-send.
     UNCERTAIN = "uncertain"
+    # Never handed to the platform: a person stopped what it was for. No failure.
+    WITHHELD = "withheld"
 
 
 @dataclass(frozen=True)

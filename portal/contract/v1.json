@@ -1605,7 +1605,7 @@
     "type": "object"
    },
    "IntakeOperationItem": {
-    "description": "One recorded dispute or forget: echoed ids, its outcome and why it applied nothing.",
+    "description": "One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1614,7 +1614,8 @@
      "kind": {
       "enum": [
        "dispute",
-       "forget"
+       "forget",
+       "stop"
       ],
       "title": "Kind",
       "type": "string"
@@ -1633,6 +1634,16 @@
         "enum": [
          "no_such_claim",
          "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "enum": [
+         "no_such_thread",
+         "already_ended",
+         "owed_to_someone_else",
+         "owed_to_no_one_person",
+         "being_delivered"
         ],
         "type": "string"
        },
@@ -5929,6 +5940,10 @@
    "ThreadDetail": {
     "description": "A thread with what it rests on and what happened.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -6075,6 +6090,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -6095,11 +6118,14 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",
      "next",
      "changed_at",
+     "stoppable",
+     "stopped",
      "rests_on",
      "happened"
     ],
@@ -6109,6 +6135,10 @@
    "ThreadItem": {
     "description": "One matter going on in a unit, as the signed-in person may see it.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -6234,6 +6264,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -6254,11 +6292,14 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",
      "next",
-     "changed_at"
+     "changed_at",
+     "stoppable",
+     "stopped"
     ],
     "title": "ThreadItem",
     "type": "object"
@@ -8337,6 +8378,42 @@
      "from"
     ],
     "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, PlaceOperationItem]]",
+    "type": "object"
+   },
+   "intake_operations.stop": {
+    "additionalProperties": false,
+    "description": "Typed request body for `stop`: end what a thread is about, owed to the actor alone or an\nalert about what they do. `subject` is the thread's id.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "stop",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "subject"
+    ],
+    "title": "StopThreadOperation",
     "type": "object"
    },
    "links.item": {
@@ -14501,6 +14578,26 @@
      },
      {
       "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "A shared room the caller may view. Any other, their own direct room included, is nothing found.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
       "name": "cursor",
       "required": false,
       "schema": {
@@ -14732,7 +14829,8 @@
           "message": "#/components/schemas/message_operations.message",
           "remove_place": "#/components/schemas/place_operations.remove_place",
           "rename_place": "#/components/schemas/place_operations.rename_place",
-          "save_place": "#/components/schemas/place_operations.save_place"
+          "save_place": "#/components/schemas/place_operations.save_place",
+          "stop": "#/components/schemas/intake_operations.stop"
          },
          "propertyName": "kind"
         },
@@ -14742,6 +14840,9 @@
          },
          {
           "$ref": "#/components/schemas/intake_operations.forget"
+         },
+         {
+          "$ref": "#/components/schemas/intake_operations.stop"
          },
          {
           "$ref": "#/components/schemas/message_operations.message"
@@ -14913,6 +15014,7 @@
     "x-nora-operation-kinds": [
      "dispute",
      "forget",
+     "stop",
      "message",
      "save_place",
      "rename_place",

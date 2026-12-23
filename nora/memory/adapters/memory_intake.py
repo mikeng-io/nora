@@ -78,7 +78,7 @@ def _record(row: Any) -> MemoryOperationRecord:
     )
 
 
-async def _find_operation(
+async def find_operation(
     conn: AsyncConnection, actor: str, operation_id: UUID,
 ) -> MemoryOperationRecord | None:
     row = (await conn.execute(sa.select(MEMORY_OPERATION).where(
@@ -87,14 +87,14 @@ async def _find_operation(
     return None if row is None else _record(row)
 
 
-def _held(existing: MemoryOperationRecord, digest: str) -> MemoryOperationWrite:
+def held_operation(existing: MemoryOperationRecord, digest: str) -> MemoryOperationWrite:
     """What an id that already holds a record answers."""
     if existing.digest == digest:
         return MemoryOperationWrite("repeat", existing)
     return MemoryOperationWrite("conflict")
 
 
-async def _write_operation(
+async def write_operation(
     conn: AsyncConnection, op: MemoryOperationIn,
 ) -> MemoryOperationWrite:
     row = (await conn.execute(pg_insert(MEMORY_OPERATION).values(
@@ -103,10 +103,10 @@ async def _write_operation(
     ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(MEMORY_OPERATION))).first()
     if row is not None:
         return MemoryOperationWrite("written", _record(row))
-    existing = await _find_operation(conn, op.actor, op.id)
+    existing = await find_operation(conn, op.actor, op.id)
     if existing is None:  # the row that won the key was rolled back since
         raise RuntimeError("memory operation key held by no committed record")
-    return _held(existing, op.digest)
+    return held_operation(existing, op.digest)
 
 
 async def _lock_claim(
@@ -150,11 +150,11 @@ class SqlMemoryIntake:
         self, *, actor: str, operation_id: UUID,
     ) -> MemoryOperationRecord | None:
         async with self._engine.connect() as conn:
-            return await _find_operation(conn, actor, operation_id)
+            return await find_operation(conn, actor, operation_id)
 
     async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
         async with self._engine.begin() as conn:
-            return await _write_operation(conn, record)
+            return await write_operation(conn, record)
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
         """Apply a person's operation once per id; refused when it cannot be linked to them."""
@@ -163,9 +163,9 @@ class SqlMemoryIntake:
             committed = False
             try:
                 await lock_claim_unit(conn, record.unit)
-                existing = await _find_operation(conn, record.actor, record.id)
+                existing = await find_operation(conn, record.actor, record.id)
                 if existing is not None:
-                    return _held(existing, record.digest)
+                    return held_operation(existing, record.digest)
                 # The state part of `can_act` again, on the row this transaction holds.
                 claim = await _lock_claim(
                     conn, record.unit, record.subject,
@@ -183,7 +183,7 @@ class SqlMemoryIntake:
                         conn, unit=record.unit, author=record.actor,
                         claim_id=record.subject, at=at, claim=claim, linked=True,
                     )
-                written = await _write_operation(conn, record)
+                written = await write_operation(conn, record)
                 if written.status != "written":
                     return written  # a lost key race: the effect rolls back below
                 try:

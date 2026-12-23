@@ -16,7 +16,7 @@ import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
-import { anchorOf, inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
+import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
@@ -46,8 +46,8 @@ export function ThreadPage({ id }: { id: string }) {
   const end = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
   const over = stopped || head?.state === "settled";
-  const anchor = detail && anchorOf(detail);
-  const asks = refers && !over, stops = !!extra?.stoppable && !over;
+  const anchor = detail?.anchor;
+  const asks = refers && !over, stops = !!detail?.stoppable && !over;
 
   return (
     <div className="in wide">

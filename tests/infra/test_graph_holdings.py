@@ -308,6 +308,7 @@ async def test_by_id_gives_the_thread_an_anchor_opens_and_null_otherwise(door, s
                           viewer_access=door.graph.ask, screen=_screen(), room_label=_label)
     opened = await threads.get_thread(A, thread_id=anchored["thread"])
     assert opened.payload is not None and opened.payload.text == f"{SENTENCE}: {plan}"
+    assert opened.payload.anchor == plan
 
 
 async def test_access_lost_is_nothing_found_and_undecided_is_unavailable(door, scenario):

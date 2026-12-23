@@ -115,6 +115,10 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "ending": "unknown", "ended_at": T0, "form": "achieve", "owed_to": "generated-person",
         "condition_form": "untyped",
     },
+    "intention_stop": lambda i: {
+        "id": 93000 + i, "unit": "u", "author": "generated-person",
+        "graph_id": f"generated-stop-{i}", "intention_id": f"cg-stop-parent-{i}",
+    },
     "lesson_tally": lambda i: {
         "claim_id": f"cg-lesson-parent-{i}", "unit": "u", "graph_id": f"generated-lesson-tally-{i}",
         "support": 2, "contradiction": 1,
@@ -451,6 +455,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "claim_support": ("support_count", lambda i: i + 2),
     "lesson_tally": ("contradiction", lambda i: i + 2),
     "intention_verdict": ("state", lambda i: "tombstoned"),
+    "intention_stop": ("author", lambda i: f"generated-revised-person-{i}"),
     "forget_request": ("blocked", lambda i: [{"graph_id": "cg-claim-0", "table": "fixture"}]),
     "dispute": ("author", lambda i: f"generated-revised-person-{i}"),
     "expired_coverage": ("to", lambda i: T0 + timedelta(hours=2 + i)),

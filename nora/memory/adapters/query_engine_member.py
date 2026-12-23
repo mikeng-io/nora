@@ -33,6 +33,7 @@ from nora.memory.adapters.query_engine_ranges import (
     newest_room_items,
     open_anchor_ids,
     recorded_room_kinds,
+    stop_ids,
     unsent_rows,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
@@ -222,13 +223,16 @@ class _MemberSession(SqlGraphRead):
             removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
         )
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
-        """The unit's open intentions and open situations the member may see, with content."""
+    async def anchor_candidates(self, room: str | None = None) -> GraphReadResult[GraphRow]:
+        """The unit's open intentions and open situations the member may see, with content;
+        with `room`, a room key, only those from that shared room."""
         cap = self._budget.candidates
+        refs = stored_room_refs(self.scope) if room is None else (
+            room_refs(self.scope, room) if room in self.scope.rooms else ())
         try:
             async with asyncio.timeout_at(self._deadline):
                 kinds = await open_anchor_ids(
-                    self._conn, self._unit, self._time.clock, cap + 1, stored_room_refs(self.scope),
+                    self._conn, self._unit, self._time.clock, cap + 1, refs, roomless=room is None,
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
@@ -243,6 +247,20 @@ class _MemberSession(SqlGraphRead):
         if partial:
             return GraphReadResult("partial", tuple(rows), GraphStop("range", "candidates"))
         return GraphReadResult("ok", tuple(rows))
+
+    async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
+        """Those of `intentions` a person's own stop ended, where the member may see the stop."""
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                stops = await stop_ids(self._conn, self._unit, intentions)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        opened = await self.open_rows(tuple(stops), projection="structure")
+        return GraphReadResult(
+            opened.status,
+            tuple(stops[row.graph_id] for row in opened.values if not row.deleted_source),
+            opened.stop, cause=opened.cause,
+        )
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
@@ -422,8 +440,11 @@ class SqlMemberRead:
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
         return await self._session.edge_batch(endpoints, types)
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
-        return await self._session.anchor_candidates()
+    async def anchor_candidates(self, room: str | None = None) -> GraphReadResult[GraphRow]:
+        return await self._session.anchor_candidates(room)
+
+    async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
+        return await self._session.stopped(intentions)
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",

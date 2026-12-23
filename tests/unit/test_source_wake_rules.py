@@ -214,7 +214,7 @@ def test_a_failed_ride_along_never_backs_the_unit_off():
 
 def test_every_item_source_keeps_its_disposition_and_a_new_one_only_records():
     silent = {"nora_act", "nora_act_outcome", "nora_pass_output", "computer_events",
-              "tool_call_log"}
+              "tool_call_log", "intention_stop"}
     emission = EmissionPolicy()
     assert {s for s in ITEM_SOURCES if not emission.stimulates(s)} == silent
     assert emission.disposition("undeclared_source", "steam", "session_ended") == "record_only"
