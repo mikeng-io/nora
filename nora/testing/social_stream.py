@@ -21,10 +21,9 @@ _HALT = Failed(FailureKind.HALT, "needs_human")
 
 
 class FakeSocialSource:
-    """Scripted per account (`probes`, `stories`, `pages`), per cursor
-    (`after`) and per item (`items`, keyed by item id). `checkpointed` is the
-    session needing a human: every read halts and `healthy` is False;
-    `disconnected` is its network gone while the session stays signed in."""
+    """Scripted per account (`probes`, `stories`, `pages`), per cursor (`after`) and per item
+    (`items`, by item id). `checkpointed` is the session needing a human: every read halts and
+    `healthy` is False. `disconnected` is its network gone while it stays signed in."""
 
     def __init__(
         self, *, network: str = "instagram", probe_cost: int = 2,
