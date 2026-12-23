@@ -7,7 +7,6 @@ import sqlalchemy as sa
 from nora.domain.character_card import format_line
 from nora.domain.profile import ReviseOp
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.schema import PROFILE_LINE
 from tests.unit.test_character_card import trait
@@ -16,7 +15,6 @@ from tests.unit.test_profile_rules import CITABLE, HUMAN, NOW, _plan
 
 @pytest.fixture
 async def env(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         yield engine

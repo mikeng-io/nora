@@ -189,7 +189,6 @@ async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_r
             assert (status, [d["title"] for d in body["payload"]["items"]]) == (200, ["Plans"])
 
 
-@pytest.mark.fresh_database
 async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     caplog: pytest.LogCaptureFixture,
@@ -211,7 +210,6 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
         await engine.dispose()
 
 
-@pytest.mark.fresh_database
 async def test_a_schema_ahead_of_the_door_is_ready_and_said_once(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     caplog: pytest.LogCaptureFixture,

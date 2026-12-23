@@ -35,7 +35,6 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_run import _config, _driver, _ScriptedWakePass
 
 #: The backfill's state tables live in their own schema, so each case owns its database.
-pytestmark = pytest.mark.fresh_database
 
 A, B, B_ROOM = UNIT, "parity-b", "parity-b-room"
 B_PARTIAL = "wake:b-partial"

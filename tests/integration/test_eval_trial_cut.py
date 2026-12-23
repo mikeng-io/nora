@@ -181,7 +181,6 @@ async def test_rewind_leaves_one_exact_match_for_the_replayed_stimulus(registere
         assert await graph.message_id(conn, cause) == "generated-replay"
 
 
-@pytest.mark.fresh_database
 async def test_cut_gate_refuses_a_future_row_in_a_new_catalog_table(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
@@ -752,7 +751,6 @@ async def test_rewind_reports_constraint_identifiers_without_row_detail(register
     assert "earlier body" not in str(failure.value) + str(gate)
 
 
-@pytest.mark.fresh_database
 async def test_trial_fk_gate_refuses_an_orphan(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:

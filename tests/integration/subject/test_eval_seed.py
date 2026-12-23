@@ -25,8 +25,6 @@ from tests.integration.subject.eval_runner_support import (
     runner,
 )
 
-pytestmark = pytest.mark.fresh_database
-
 _DOC = {"id": str(UUID(int=13)), "title": "Generated comparison",
         "body": "The second option uses less material."}
 _REPORT = "Choose the option with the lower material cost."

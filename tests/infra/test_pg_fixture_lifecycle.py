@@ -1,246 +1,213 @@
-"""Real PostgreSQL clone ownership and isolation, including committed state."""
+"""The shared test server keeps runs apart, reuses only a current template and cleans up."""
 
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg import sql
 
-from nora.domain.media import MediaBlob
-from nora.domain.models import NormalizedMessage
-from nora.infra.sql.engine import create_sql_engine
 from tests.conftest import _pg_database
-from tests.fixtures.legacy_projection import ProjectingRecordStore
-from tests.infra.pg_baseline import PgBaseline
+from tests.infra import postgres_servers as servers
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
-def _row_and_sequence_state(conn):
-    tables = conn.execute(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
-    ).fetchall()
-    rows = {
-        table: conn.execute(sql.SQL(
-            "SELECT to_jsonb(t)::text FROM {} t ORDER BY 1"
-        ).format(sql.Identifier(table))).fetchall()
-        for (table,) in tables
-    }
-    sequences = conn.execute(
-        "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
-        "AND relkind = 'S' ORDER BY relname"
-    ).fetchall()
-    states = {
-        name: conn.execute(sql.SQL("SELECT last_value, is_called FROM {}").format(
-            sql.Identifier(name)
-        )).fetchone()
-        for (name,) in sequences
-    }
-    return rows, states
+@pytest.fixture
+def admin(pg_admin):
+    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
+        yield conn
 
 
-@pytest.fixture(scope="module")
-def record_template_state(pg_admin, pg_template):
-    with psycopg.connect(pg_admin.dsn(pg_template)) as conn:
-        return _row_and_sequence_state(conn)
+def _exists(conn, name):
+    return conn.execute(
+        "SELECT EXISTS (SELECT FROM pg_database WHERE datname = %s)", (name,)).fetchone()[0]
 
 
-def test_shared_postgres_data_is_in_memory_and_non_durable(_pg_container, pg_admin):
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db)) as conn:
-        settings = conn.execute(
-            "SELECT current_setting('fsync'), current_setting('synchronous_commit'), "
-            "current_setting('full_page_writes'), current_setting('max_wal_size'), "
-            "current_setting('data_directory')"
-        ).fetchone()
-    assert settings is not None
-    fsync, synchronous_commit, full_page_writes, max_wal_size, data_directory = settings
-    filesystem = _pg_container.get_wrapped_container().exec_run(
-        ["stat", "-f", "-c", "%T", data_directory]
-    )
-    assert filesystem.exit_code == 0, filesystem.output
-    observed = (
-        fsync, synchronous_commit, full_page_writes, max_wal_size, filesystem.output.strip(),
-    )
-    assert observed == ("off", "off", "off", "128MB", b"tmpfs")
+def _create(conn, name):
+    conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+
+
+def test_shared_postgres_data_is_in_memory_and_non_durable(admin):
+    settings = admin.execute(
+        "SELECT current_setting('fsync'), current_setting('synchronous_commit'), "
+        "current_setting('full_page_writes'), current_setting('max_wal_size'), "
+        "current_setting('data_directory'), pg_read_file('/proc/mounts')"
+    ).fetchone()
+    assert settings[:4] == ("off", "off", "off", "128MB")
+    mounts = [line.split()[1:3] for line in settings[5].splitlines()]
+    assert [servers.DATA, "tmpfs"] in mounts and settings[4].startswith(servers.DATA + "/")
+
+
+def test_the_shared_server_listens_on_loopback_only(_pg_container):
+    bindings = _pg_container.get_wrapped_container().attrs["NetworkSettings"]["Ports"]["5432/tcp"]
+    assert {binding["HostIp"] for binding in bindings} == {"127.0.0.1"}
 
 
 @pytest.mark.parametrize("attempt", [0, 1])
-async def test_record_reuse_resets_committed_state(
-    record_pg_url, pg_module_url, pg_admin, record_template_state, attempt,
-):
-    assert record_pg_url == pg_module_url
-    dsn = pg_admin.dsn(record_pg_url.rsplit('/', 1)[1])
-    with psycopg.connect(dsn) as conn:
-        # Catalogue-wide observation, independent of the reset's table list.
-        assert _row_and_sequence_state(conn) == record_template_state
-        assert conn.execute("SELECT current_setting('nora.row_history', true)").fetchone() != (
-            'off',
-        )
-    message = NormalizedMessage(
-        "signal", "generated-room", "group", "generated-sender", "Generated", attempt,
-        "generated record", {},
-        media_blobs=(MediaBlob(sha256='a' * 64, media_type='image/png', size=1, filename=None),),
-    )
-    store = ProjectingRecordStore(create_sql_engine(record_pg_url))
-    try:
-        assert await store.append(message=message, person_id="generated-person") == 1
-        await store.append_edit(message_id=1, message=message)
-    finally:
-        await store.aclose()
-    # Separate connection sees committed rows, projection and history: no outer rollback.
-    with psycopg.connect(dsn) as conn:
-        assert conn.execute("SELECT count(*) FROM messages").fetchone() == (1,)
-        assert conn.execute("SELECT count(*) FROM message_edit").fetchone() == (1,)
-        assert conn.execute("SELECT count(*) FROM memory_node").fetchone()[0] > 1
-        assert conn.execute("SELECT count(*) FROM memory_edge").fetchone()[0] > 0
-        assert conn.execute("SELECT count(*) FROM row_history").fetchone()[0] > 0
+def test_a_test_sees_nothing_another_committed(clean_pg_url, pg_admin, pg_template, attempt):
+    with (
+        psycopg.connect(pg_admin.dsn(clean_pg_url.rsplit("/", 1)[1])) as conn,
+        psycopg.connect(pg_admin.dsn(pg_template)) as template,
+    ):
+        for table in ("tag_debounce_state", "row_history", "memory_index_state",
+                      "alembic_version"):
+            query = sql.SQL("SELECT to_jsonb(t)::text FROM {} t ORDER BY 1").format(
+                sql.Identifier(table))
+            assert conn.execute(query).fetchall() == template.execute(query).fetchall()
+        assert conn.execute("SELECT nextval('messages_id_seq')").fetchone() == (1,)
+        assert conn.execute("SELECT to_regclass('generated_table')").fetchone() == (None,)
+        conn.execute("CREATE TABLE generated_table (id bigint)")
+        conn.execute("UPDATE memory_index_state SET status = 'building'")
         conn.execute(
-            "INSERT INTO memory_projection_queue (kind, source_id, last_error) "
-            "VALUES ('message', 'generated-retry', 'generated failure')"
-        )
+            "INSERT INTO tag_debounce_state (platform, conversation_id, last_allowed_at) "
+            "VALUES ('signal', 'generated-room', 1000)")
 
 
-def test_module_clone_isolation_and_exception_cleanup(pg_admin, pg_template):
-    def connect(url):
-        return psycopg.connect(pg_admin.dsn(url.rsplit('/', 1)[1]), autocommit=True)
-
-    with psycopg.connect(pg_admin.dsn(pg_template)) as template:
-        seeds = template.execute("SELECT * FROM memory_index_state").fetchall()
-        version = template.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert seeds and version
-    urls = []
+def test_a_database_goes_with_its_open_connections_when_its_owner_raises(
+    pg_admin, pg_template, admin,
+):
     with (
         pytest.raises(RuntimeError, match="generated failure"),
-        _pg_database(pg_admin, pg_template) as first,
+        _pg_database(pg_admin, pg_template) as url,
     ):
-        urls.append(first)
-        with connect(first) as conn:
-            assert conn.execute("SELECT * FROM memory_index_state").fetchall() == seeds
-            assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == version
-            conn.execute("CREATE TABLE generated_isolation (id bigserial PRIMARY KEY)")
-            assert conn.execute(
-                "INSERT INTO generated_isolation DEFAULT VALUES RETURNING id"
-            ).fetchone() == (1,)
-            conn.execute("SELECT pg_advisory_lock(472)")
-        # Separate connection sees committed state; no outer rollback hides commits.
-        with connect(first) as conn:
-            assert conn.execute("SELECT count(*) FROM generated_isolation").fetchone() == (1,)
-        with _pg_database(pg_admin, pg_template) as second:
-            urls.append(second)
-            assert first != second
-            with connect(second) as conn:
-                assert conn.execute(
-                    "SELECT to_regclass('generated_isolation')"
-                ).fetchone() == (None,)
-                assert conn.execute("SELECT * FROM memory_index_state").fetchall() == seeds
-        straggler = connect(first)
-        assert straggler.execute("SELECT 1").fetchone() == (1,)
+        name = url.rsplit("/", 1)[1]
+        straggler = psycopg.connect(pg_admin.dsn(name), autocommit=True)
+        assert _exists(admin, name)
         raise RuntimeError("generated failure")
-    try:
-        with pytest.raises(psycopg.OperationalError):
-            straggler.execute("SELECT 1")
-    finally:
-        straggler.close()
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db)) as admin:
-        names = [url.rsplit('/', 1)[1] for url in urls]
-        assert admin.execute(
-            "SELECT datname FROM pg_database WHERE datname = ANY(%s)", (names,)
-        ).fetchall() == []
-        assert admin.execute(
-            "SELECT datname FROM pg_database WHERE datname = %s", (pg_template,)
-        ).fetchone() == (pg_template,)
-
-
-def test_complete_reset_restores_seeds_history_and_rolled_back_sequences(pg_admin, pg_template):
-    with psycopg.connect(pg_admin.dsn(pg_template)) as conn:
-        baseline = PgBaseline.capture(conn)
-        expected = _row_and_sequence_state(conn)
-    with _pg_database(pg_admin, pg_template) as url:
-        dsn = pg_admin.dsn(url.rsplit('/', 1)[1])
-        with psycopg.connect(dsn) as conn:
-            conn.execute("UPDATE memory_index_state SET status = 'building'")
-            conn.execute(
-                "INSERT INTO tag_debounce_state (platform, conversation_id, last_allowed_at) "
-                "VALUES ('signal', 'generated-reset-room', 1000)"
-            )
-        with psycopg.connect(dsn) as conn:
-            assert conn.execute("SELECT count(*) FROM row_history").fetchone()[0] > 0
-            conn.execute("SELECT nextval('messages_id_seq')")
-            conn.rollback()
-        with psycopg.connect(dsn) as conn:
-            assert baseline.reset(conn) > 0
-        with psycopg.connect(dsn) as conn:
-            assert _row_and_sequence_state(conn) == expected
-            assert conn.execute("SELECT current_setting('nora.row_history', true)").fetchone() != (
-                'off',
-            )
-            # No new physical table files or reset DDL for an already-clean DB.
-            assert baseline.reset(conn) == 0
-
-
-def test_reset_rejects_live_connections_and_schema_changes(pg_admin, pg_template):
-    with psycopg.connect(pg_admin.dsn(pg_template)) as conn:
-        baseline = PgBaseline.capture(conn)
-    with _pg_database(pg_admin, pg_template) as url:
-        dsn = pg_admin.dsn(url.rsplit('/', 1)[1])
-        with psycopg.connect(dsn) as live, psycopg.connect(dsn) as reset:
-            assert live.execute("SELECT 1").fetchone() == (1,)
-            with pytest.raises(RuntimeError, match="test-owned connections"):
-                baseline.reset(reset)
-        with psycopg.connect(dsn) as conn:
-            conn.execute("CREATE TABLE generated_reset_drift (id bigint)")
-        with (
-            psycopg.connect(dsn) as conn,
-            pytest.raises(RuntimeError, match="schema changed"),
-        ):
-            baseline.reset(conn)
+    with straggler, pytest.raises(psycopg.OperationalError):
+        straggler.execute("SELECT 1")
+    assert not _exists(admin, name)
 
 
 def test_empty_database_is_actually_unmigrated(empty_pg_url, pg_admin):
-    with psycopg.connect(pg_admin.dsn(empty_pg_url.rsplit('/', 1)[1])) as conn:
-        assert conn.execute("SELECT current_database()").fetchone()[0].startswith('t_')
-        assert conn.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,)
+    with psycopg.connect(pg_admin.dsn(empty_pg_url.rsplit("/", 1)[1])) as conn:
         assert conn.execute(
-            "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
-        ).fetchone() == (0,)
+            "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").fetchone() == (0,)
 
 
-def test_reset_does_not_mistake_autovacuum_for_a_test_connection(pg_admin, pg_template):
-    maintenance = pg_admin.dsn(pg_admin.maintenance_db)
-    with psycopg.connect(maintenance, autocommit=True) as admin:
-        prior = admin.execute("SHOW autovacuum_naptime").fetchone()[0]
-        # Only this worker's disposable server; make the real background owner observable.
-        admin.execute("ALTER SYSTEM SET autovacuum_naptime = '1s'")
-        admin.execute("SELECT pg_reload_conf()")
+_JOIN = """
+import sys
+from tests.infra.postgres_servers import PgAdmin, PgServers
+servers = PgServers(sys.argv[1])
+server = servers.shared()
+admin = PgAdmin(server.host, server.port, server.username, server.password,
+                server.dbname, server.container.id, servers.run)
+print(server.container.id, server.started, servers.template(admin), flush=True)
+sys.stdin.read()
+servers.close()
+"""
+
+
+def _another_run(image):
+    run = subprocess.Popen(  # noqa: S603 — this interpreter, a generated second run
+        [sys.executable, "-W", "ignore", "-c", _JOIN, image], cwd=ROOT, text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    )
+    line = run.stdout.readline().split()
+    assert len(line) == 3, line
+    return run, line
+
+
+def test_a_second_run_joins_and_only_a_killed_run_is_swept(pg_admin, _pg_container, admin):
+    image = _pg_container.get_wrapped_container().attrs["Config"]["Image"]
+    run, (container, started, database) = _another_run(image)
     try:
-        with _pg_database(pg_admin, pg_template) as url:
-            dsn = pg_admin.dsn(url.rsplit('/', 1)[1])
-            with psycopg.connect(dsn) as conn:
-                conn.execute(
-                    "CREATE TABLE generated_vacuum (id bigint) WITH ("
-                    "autovacuum_vacuum_threshold=0, autovacuum_vacuum_scale_factor=0, "
-                    "autovacuum_vacuum_cost_delay=100, autovacuum_vacuum_cost_limit=1)"
-                )
-            with psycopg.connect(dsn) as conn:
-                baseline = PgBaseline.capture(conn)
-                conn.execute("INSERT INTO generated_vacuum SELECT generate_series(1, 10000)")
-                conn.execute("DELETE FROM generated_vacuum")
-            with psycopg.connect(dsn) as conn:
-                deadline = time.monotonic() + 20
-                while True:
-                    conn.execute("SELECT pg_stat_clear_snapshot()")
-                    observed = conn.execute(
-                        "SELECT pid FROM pg_stat_activity WHERE datname = current_database() "
-                        "AND backend_type = 'autovacuum worker'"
-                    ).fetchall()
-                    if observed:
-                        break
-                    assert time.monotonic() < deadline, "Real autovacuum worker was not observed"
-                    conn.commit()
-                    time.sleep(0.1)
-                # Positive control above: a real server worker is alive at the reset boundary.
-                assert baseline.reset(conn) == 0
+        assert (container, started) == (pg_admin.container_id, "False")
+        servers.sweep(admin)
+        assert _exists(admin, database), "a live run's database was swept"
+        run.kill()
+        run.wait(timeout=10)
+        deadline = time.monotonic() + 20
+        while _exists(admin, database):
+            assert time.monotonic() < deadline, "a killed run's database was kept"
+            servers.sweep(admin)
+            time.sleep(0.1)
     finally:
-        with psycopg.connect(maintenance, autocommit=True) as admin:
-            admin.execute(sql.SQL("ALTER SYSTEM SET autovacuum_naptime = {}").format(
-                sql.Literal(prior)
-            ))
-            admin.execute("SELECT pg_reload_conf()")
+        run.kill()
+        run.communicate()
+
+
+def test_a_run_that_ends_drops_its_template(_pg_container, admin):
+    image = _pg_container.get_wrapped_container().attrs["Config"]["Image"]
+    run, (_, _, database) = _another_run(image)
+    assert _exists(admin, database)
+    run.communicate(input="", timeout=30)
+    assert run.returncode == 0
+    assert not _exists(admin, database)
+
+
+def test_the_sweep_retires_an_unused_template_and_keeps_a_used_one(admin):
+    names = {"tpl_generated_old": time.time() - servers._TEMPLATE_UNUSED_SECONDS - 60,
+             "tpl_generated_new": time.time()}
+    try:
+        for name, used_at in names.items():
+            _create(admin, name)
+            admin.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(
+                sql.Identifier(name), sql.Literal(str(int(used_at)))))
+        servers.sweep(admin)
+        assert [_exists(admin, name) for name in names] == [False, True]
+    finally:
+        for name in names:
+            servers._drop(admin, name)
+
+
+def test_a_build_that_died_is_never_taken_for_a_template(pg_admin, admin, monkeypatch):
+    key = "feedc0de" + "0" * 16
+    built = []
+
+    def migrate(_admin, name):
+        built.append(name)
+        if len(built) == 1:
+            raise RuntimeError("generated failure")
+
+    monkeypatch.setattr(servers, "_migrate", migrate)
+    try:
+        with pytest.raises(RuntimeError, match="generated failure"):
+            servers.shared_template(admin, pg_admin, key)
+        assert not _exists(admin, f"tpl_{key}")
+        for _ in range(2):
+            assert servers.shared_template(admin, pg_admin, key) == f"tpl_{key}"
+        assert len(built) == 2, "the second use builds; the third reuses"
+    finally:
+        servers._drop(admin, f"tpl_{key}")
+        servers._drop(admin, f"tplbuild_{key}")
+
+
+def test_the_template_key_follows_the_code_that_builds_it(tmp_path, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    versions = tmp_path / "nora/infra/sql/migrations/versions"
+    versions.mkdir(parents=True)
+    (tmp_path / "uv.lock").write_text("generated")
+    files = [versions / "0001_generated.py", versions / "0001_generated.sql",
+             tmp_path / "nora/policy.py", tmp_path / "uv.lock"]
+    for path in files:
+        path.write_text("before")
+    keys = [servers.source_key(tmp_path)]
+    assert servers.source_key(tmp_path) == keys[0]
+    for path in files:
+        path.write_text("after!")
+        keys.append(servers.source_key(tmp_path))
+    files[0].rename(versions / "0002_generated.py")
+    keys.append(servers.source_key(tmp_path))
+    assert len(set(keys)) == len(keys)
+
+
+def test_a_server_that_stops_answering_is_an_error(monkeypatch):
+    class Stopped:
+        name, status = "generated", "exited"
+
+        def reload(self):
+            pass
+
+        def logs(self, tail):
+            return b"generated crash"
+
+    def refuse(**_kwargs):
+        raise psycopg.OperationalError("refused")
+
+    monkeypatch.setattr(servers.psycopg, "connect", refuse)
+    with pytest.raises(RuntimeError, match=r"generated is exited .*generated crash"):
+        servers._connect(Stopped(), "localhost", 1)

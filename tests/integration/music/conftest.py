@@ -13,7 +13,6 @@ from aiohttp import web
 
 from nora.domain.api import Caller, CallerKind
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.music.adapters.api import music_blob_route, music_operations_route, music_routes
 from nora.music.adapters.store import SqlMusicStore
 from nora.music.app.fetching import Fetching
@@ -122,7 +121,6 @@ class World:
 
 @pytest.fixture
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
-    run_migrations(clean_pg_url)
     made = World(url=clean_pg_url, members={"mei": {UNIT}, "theo": {UNIT}, "ravi": {"other"}},
                  source=Source(), maker=Maker(), blobs=FakeBlobStore())
     yield made

@@ -12,7 +12,6 @@ from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, ReactionPayload, SourceScope
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import MESSAGE_EDIT, PLATFORM_OBSERVATION
 from tests.fixtures.receipt import received_when_sent
@@ -32,9 +31,7 @@ async def make_store(clean_pg_url):
     policy, so a test that needs a small window builds a store with one rather
     than reaching into a private attribute.
 
-    Every store built here shares this test's own freshly-created Postgres
-    database (`clean_pg_url`); the schema is migrated once, idempotently."""
-    run_migrations(clean_pg_url)
+    Every store built here shares this test's own database (`clean_pg_url`)."""
     created = []
 
     def _make(*, max_per_conversation=500, metrics=None):

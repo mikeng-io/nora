@@ -125,7 +125,8 @@ async def test_guesses_at_one_id_take_turns_whether_or_not_it_exists(
         while waiting < len(guesses):
             assert not any(guess.done() for guess in guesses)
             waiting = int(await watch.scalar(sa.text(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")))
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")))
             await watch.rollback()
         await holder.rollback()
         assert await asyncio.gather(*guesses) == [None] * len(guesses)

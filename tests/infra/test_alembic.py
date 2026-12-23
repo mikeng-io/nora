@@ -82,7 +82,6 @@ def test_alembic_check_detects_a_missing_column(clean_pg_url, monkeypatch):
         command.check(alembic_config(clean_pg_url))
 
 
-@pytest.mark.fresh_database
 def test_the_x_db_override_redirects_the_target(pg_admin):
     """`-x db=` overrides the target with a full URL, so a command meant for a
     scratch database never runs against the one the Config carries. Build TWO
@@ -261,7 +260,6 @@ def test_0087_builds_document_state_on_a_clean_database(clean_pg_url):
     assert "(document_id, id)" in index
 
 
-@pytest.mark.fresh_database
 def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     engine = sa.create_engine(sync_url_for(clean_pg_url))
@@ -279,7 +277,6 @@ def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
         engine.dispose()
 
 
-@pytest.mark.fresh_database
 def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")

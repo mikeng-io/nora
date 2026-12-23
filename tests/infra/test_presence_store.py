@@ -14,7 +14,6 @@ import pytest
 
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
 from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
 from tests.test_whereis import persons  # noqa: F401 - pytest fixture
@@ -32,7 +31,6 @@ def _fix(*, ts: int, person="p1", circle="c1", lat=22.44, lng=114.02,
 
 @pytest.fixture
 async def make_store(clean_pg_url):
-    run_migrations(clean_pg_url)
     created = []
 
     def _make(*, retention_days=180):

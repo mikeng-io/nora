@@ -50,7 +50,6 @@ from tests.integration.subject.eval_runner_support import (
 )
 from tests.integration.subject.test_eval_seed import _REPORT, _case
 
-pytestmark = pytest.mark.fresh_database
 _REPLAY_TEXT = "Is the generated exhibit open on Tuesday?"
 _REPLAY_AT = CUT_MS + 90_000
 

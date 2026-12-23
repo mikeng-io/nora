@@ -9,7 +9,7 @@ A directory names **what makes the test true**, not what the test is about.
 | directory | a test here is true because … | needs |
 |---|---|---|
 | `unit/` | the logic is right; every collaborator is a fake or a value | nothing (a few existing files still request Postgres or start an HTTP server; they belong under `integration/` or `infra/`) |
-| `contract/` | ONE suite passes against N implementations of a port — the fake and production | Postgres for the SQL ones (fixture: *Disposable PostgreSQL reuse* below) |
+| `contract/` | ONE suite passes against N implementations of a port — the fake and production | Postgres for the SQL ones (fixture: *Test PostgreSQL* below) |
 | `integration/` | the wired pipeline behaves, through the real composition root | Postgres, real HTTP servers |
 | `infra/` | a real adapter agrees with its real backend | Postgres, rustfs, docker |
 | `architecture/` | a property of the SOURCE holds — read off the AST, never the runtime | nothing |
@@ -42,7 +42,7 @@ split it before a new group of behaviour would pass that.
 Shared modules at this level:
 
 - `conftest.py` — the fixtures every directory shares: the Postgres
-  testcontainer (`pg_url`, `pg_admin`, `pg_template`), rustfs, the doctrine
+  databases (`pg_url`, `pg_admin`, `pg_template`), rustfs, the doctrine
   store, the exported-spans provider, the two config fixtures.
 - `builders.py` — the ONLY module that constructs or copies a `nora.config`
   object (`override_config`, `make_*`, `copy_example_config`).
@@ -76,36 +76,32 @@ validation by impact on the final candidate; complete acceptance is hosted
 local pre-PR gate. `make full-gate` remains an explicit serial full-suite
 command (*Local gate receipts* below).
 
-Disposable PostgreSQL reuse:
+Test PostgreSQL:
 
-- `pg_url` remains a fresh migrated database per test, with `DATABASE_URL`
-  exported. Dedicated schema/downgrade/database-ownership tests keep it.
-- `clean_pg_url` is the ordinary SQL contract/adapter/composition/integration
-  fixture. It shares a migrated module clone per worker and exports `DATABASE_URL`.
-  Independent engines commit normally; a restart inside a case keeps its data.
-  After dependent engines and test-owned background work close, one catalogue-based
-  reset clears populated tables plus their FK closure, restores migration seeds
-  and changed sequence states, including increments from rolled-back transactions.
-  Empty tables are not unconditionally truncated. History capture is disabled
-  only in the reset transaction. Schema and triggers are preserved.
-  The fixture owns real async engines, including partial construction failures,
-  and closes them on their owning loop before reset. A small `_pg_engine_scope`
-  dependency keeps that loop alive; lazy SQL/fake fixtures declare it before
-  dynamically requesting the URL, without starting Docker for the fake branch.
-  A schema change, live old connection or failed reset stops subsequent reuse.
-  Deliberate schema/non-row-state cases use `@pytest.mark.fresh_database` to request
-  a dedicated migrated clone through the same caller fixtures. `empty_pg_url`
-  supplies an actually unmigrated database for bootstrap properties.
-- `pg_module_url` opts into one migrated clone per module **per worker**.
-  It does not export `DATABASE_URL`. The caller must reset its own tables and
-  dispose every engine; it is not a universal rollback or flush fixture.
-  Choose it only when a suite needs that isolation; each user owns its reset,
-  including any history-capture settings. Migration seeds, sequences, history
-  outside the reset tables and non-row state are not globally reset.
-- `record_pg_url` remains the compatibility name for media-fetch/tool-registry
-  consumers and delegates to the same complete `clean_pg_url` baseline reset.
-- Schema parity uses a module clone for catalogue reads and CHECK probes whose
-  SAVEPOINT always rolls back. Deliberate drift still uses scratch databases.
+- Every run on this machine shares one server, the container
+  `nora-test-postgres-<settings hash>` (`tests/infra/postgres_servers.py`). The
+  first run that needs it starts it on a loopback port and it stays up; its data
+  is in memory. `docker rm -f` on it is safe when no run is using it: the next
+  run starts another. If it stops during a run, that run's database tests error.
+- A run is one pytest process. Its databases carry its token, and it holds a lock
+  on the server while it lives, so the next run to join removes what a killed one
+  left. The migrated template is built once per state of `nora/` and `uv.lock`,
+  and dropped after two hours without use.
+- `clean_pg_url` is the ordinary fixture: a fresh migrated copy per test, exported
+  as `DATABASE_URL`, already at the head revision, so never call `run_migrations`
+  on it. Independent engines commit normally and a restart inside a case keeps its
+  data. The fixture closes the engines the test made, on their own loop. A lazy
+  SQL/fake fixture declares `_pg_engine_scope` before it asks for the URL
+  dynamically; that keeps the loop alive without a server for the fake branch.
+- `pg_url` is the same copy without engine ownership. `empty_pg_url` is an
+  unmigrated database for bootstrap properties. `pg_module_url` is one migrated
+  copy per module; its users reset their own tables and dispose their engines, and
+  `DATABASE_URL` is not exported.
+- Other runs are on the server too. A query over `pg_locks` or `pg_stat_activity`
+  names its own backend or `current_database()`. A module that changes server
+  settings, uses a fixed database name, compares the server's list of databases or
+  measures the server's work sets `pytestmark = pytest.mark.own_postgres` and gets
+  a server of the run's own; the timing modules get one without the marker.
 - Make targets use `python -m scripts.pytest_gate`: file-grouped workers per
   job, capped by `NORA_TEST_MAX_WORKERS` (two by default; a CI job may set its
   own), followed by a serial phase for the timing modules declared in that
@@ -113,16 +109,20 @@ Disposable PostgreSQL reuse:
   defaults to two; use zero or one to reduce concurrency. Full-gate stays serial.
 - Direct parallel pytest must exclude timing modules. Collection-only reads
   run without xdist workers or fixtures.
-- Each requesting worker owns a lazy PostgreSQL container. Its data directory
-  lives on a 2 GiB tmpfs at `/var/lib/postgresql`. The server runs with
-  `fsync`, `synchronous_commit`, and `full_page_writes` off and
-  `max_wal_size` at 128 MB. Testcontainers/Ryuk cleans up disposable
-  containers. Pure tests need no Docker.
+- Outside CI a run of more than 200 selected tests is refused before any test
+  runs, workers or not. Name the tests you touched; the pull request's Affected
+  run takes the rest. `NORA_TEST_LARGE_RUN=1` allows one that has to be local, and
+  `make test-all` and `make full-gate` set it.
+- A server of either kind runs with `fsync`, `synchronous_commit` and
+  `full_page_writes` off, `max_wal_size` at 128 MB and its data on tmpfs (8 GiB
+  shared, 2 GiB for a run's own, which Testcontainers/Ryuk removes). Pure tests
+  need no Docker.
 
 Each executed runner invocation keeps `nora-test-cost-<run-id>.json` in its
 worktree's Git directory. It records phase exit status, selected-node digest/count,
-outcomes, shared-fixture setup counts and each owned PostgreSQL server's observed
-pre-teardown WAL/checkpoints/Docker block writes. Custom database-owner calls are
+outcomes, shared-fixture setup counts and each PostgreSQL server's observed
+WAL/checkpoints/Docker block writes, whether this run started it, and whether it is
+the shared one, whose counters cover every run since it started. Custom database-owner calls are
 not inferred from fixture counts. The macOS runner also reads the Docker VM process
 before/after; that window includes other daemon services and is not SSD/NAND usage.
 It measures the test runner, excluding static checks that preceded it.

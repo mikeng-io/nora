@@ -587,7 +587,6 @@ async def test_access_changing_or_unreachable_makes_the_read_unavailable(world, 
     assert (await timed.list_threads(A, unit=UNIT)).outcome is ReadOutcome.UNAVAILABLE
 
 
-@pytest.mark.fresh_database
 async def test_a_missing_deed_table_makes_the_read_unavailable(world, scenario):
     await world.intention(ROOM, content="Shared errand")
     async with scenario.engine.begin() as conn:

@@ -1,14 +1,15 @@
 """Shared fixtures.
 
 The record store is PostgreSQL, so DB-touching tests run against a
-REAL Postgres in a testcontainer — never a mock, never an in-memory shim that
-would answer every query the same way (CLAUDE.md). Each requesting xdist worker
-shares one container; ordinary `clean_pg_url` callers reuse a module database,
-restoring its migrated baseline between cases. Dedicated `pg_url` callers keep
-fresh clones; `pg_module_url` also supports existing explicit module owners.
+REAL Postgres — never a mock, never an in-memory shim that would answer every
+query the same way. Every run on this machine shares one server and makes its
+own databases there (`tests/infra/postgres_servers.py`); a module marked
+`own_postgres`, and the timing contracts, get a server of the run's own. Each
+test that takes `clean_pg_url` or `pg_url` gets a fresh copy of the migrated
+template.
 
-The container starts lazily on the first `pg_url` request, so the pure-unit
-majority of the suite (which uses `FakeRecordStore`) pays nothing for it.
+The server is joined lazily on the first request, so the pure-unit majority of
+the suite (which uses `FakeRecordStore`) pays nothing for it.
 """
 
 from __future__ import annotations
@@ -18,10 +19,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -31,12 +30,11 @@ import psycopg
 import pytest
 from sqlalchemy import event
 from testcontainers.core.container import DockerContainer
-from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
 from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
-from tests.infra.pg_baseline import PgBaseline
+from tests.infra.postgres_servers import PgAdmin, PgServers, copy_database
 from tests.isolation_hooks import (
     OBTAIN,
     SANDBOX_LOCK,
@@ -221,34 +219,25 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
         provider.shutdown()
 
 
-@dataclass(frozen=True)
-class _PgAdmin:
-    host: str
-    port: int
-    user: str
-    password: str
-    maintenance_db: str
-    container_id: str
-
-    def dsn(self, dbname: str) -> str:
-        return (
-            f"host={self.host} port={self.port} user={self.user} "
-            f"password={self.password} dbname={dbname}"
-        )
-
-
 @pytest.fixture(scope="session")
-def _pg_container() -> Iterator[PostgresContainer]:
-    container = (
-        PostgresContainer(image_for_ci(PG_IMAGE), driver="psycopg")
-        .with_tmpfs_mount("/var/lib/postgresql", "size=2g")
-        .with_command([
-            "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
-            "-c", "full_page_writes=off", "-c", "max_wal_size=128MB",
-        ])
-    )
-    with container as pg:
-        yield pg
+def _pg_servers() -> Iterator[PgServers]:
+    servers = PgServers(image_for_ci(PG_IMAGE))
+    try:
+        yield servers
+    finally:
+        servers.close()
+
+
+# The server fixtures are per module because the choice of server is; the servers and
+# their templates live as long as the run.
+@pytest.fixture(scope="module")
+def _pg_container(request: pytest.FixtureRequest, _pg_servers: PgServers) -> Any:
+    from scripts.pytest_gate import TIMING_TESTS
+
+    path = request.path.relative_to(request.config.rootpath).as_posix()
+    if request.node.get_closest_marker("own_postgres") or path in TIMING_TESTS:
+        return _pg_servers.own()
+    return _pg_servers.shared()
 
 
 # MUST track docker-compose.yml's rustfs image (the same reason PG_IMAGE
@@ -314,94 +303,58 @@ def rustfs_client(rustfs_container: DockerContainer) -> Any:
     )
 
 
-@pytest.fixture(scope="session")
-def pg_admin(_pg_container: PostgresContainer) -> _PgAdmin:
-    return _PgAdmin(
+@pytest.fixture(scope="module")
+def pg_admin(_pg_container: Any, _pg_servers: PgServers) -> PgAdmin:
+    return PgAdmin(
         host=_pg_container.get_container_host_ip(),
         port=int(_pg_container.get_exposed_port(5432)),
         user=_pg_container.username,
         password=_pg_container.password,
         maintenance_db=_pg_container.dbname,
         container_id=_pg_container.get_wrapped_container().id,
+        run=_pg_servers.run,
     )
 
 
-def _async_url(admin: _PgAdmin, dbname: str) -> str:
-    return (
-        f"postgresql+asyncpg://{admin.user}:{admin.password}"
-        f"@{admin.host}:{admin.port}/{dbname}"
-    )
-
-
-@pytest.fixture(scope="session")
-def pg_template(pg_admin: _PgAdmin) -> str:
-    """One database with the WHOLE migration chain applied, built once per
-    session and used as a `CREATE DATABASE ... TEMPLATE` source.
-
-    Cloning avoids replaying the migration chain, but still writes database
-    blocks and WAL; dropping a clone forces a checkpoint. Ordinary callers
-    therefore use clean_pg_url's module clone and complete baseline reset.
-
-    Session-scoped on purpose. It is never written to — Postgres refuses to
-    copy a template with other sessions connected, and the only connection it
-    ever has is the one that migrates it here.
-    """
-    dbname = "t_template_" + uuid.uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    from nora.infra.sql.migrations_runner import run_migrations
-
-    run_migrations(_async_url(pg_admin, dbname))
-    return dbname
+@pytest.fixture(scope="module")
+def pg_template(pg_admin: PgAdmin, _pg_servers: PgServers) -> str:
+    """This run's own database with the WHOLE migration chain applied, a
+    `CREATE DATABASE ... TEMPLATE` source. A test may read it and never writes to it:
+    Postgres refuses to copy a database that has other sessions connected."""
+    return _pg_servers.template(pg_admin)
 
 
 @contextmanager
-def _pg_database(pg_admin: _PgAdmin, pg_template: str | None) -> Iterator[str]:
-    """Own a migrated clone or empty DB, including cleanup when its consumer raises."""
-    dbname = "t_" + uuid.uuid4().hex
+def _pg_database(pg_admin: PgAdmin, pg_template: str | None) -> Iterator[str]:
+    """Own a migrated copy or empty DB, including cleanup when its consumer raises."""
+    dbname = pg_admin.database_name()
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        # Terminate stragglers on the TEMPLATE first: Postgres refuses to copy a
-        # database that has any other session connected, and a pooled handle
-        # from a previous clone is exactly the kind of thing that lingers.
         if pg_template is None:
             conn.execute(f'CREATE DATABASE "{dbname}"')
         else:
+            # Terminate stragglers on the TEMPLATE first: a pooled handle from a
+            # previous reader is exactly the kind of thing that lingers.
             conn.execute(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = %s AND pid <> pg_backend_pid()",
                 (pg_template,),
             )
-            conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    url = _async_url(pg_admin, dbname)
+            copy_database(conn, dbname, pg_template)
     try:
-        yield url
+        yield pg_admin.url(dbname)
     finally:
         with psycopg.connect(
             pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
         ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
 
 
 @pytest.fixture(scope="module")
-def pg_module_url(pg_admin: _PgAdmin, pg_template: str) -> Iterator[str]:
-    """Opt-in module database; consumers own their table reset and engine disposal.
-
-    Raw ownership only; clean_pg_url adds DATABASE_URL export and baseline reset.
-    Deliberate schema changes and migration/bootstrap properties stay dedicated.
-    """
+def pg_module_url(pg_admin: PgAdmin, pg_template: str) -> Iterator[str]:
+    """One migrated database for the module; its consumers own their table reset and
+    engine disposal, and `DATABASE_URL` is not exported."""
     with _pg_database(pg_admin, pg_template) as url:
         yield url
-
-
-@pytest.fixture(scope="session")
-def _pg_baseline(pg_admin: _PgAdmin, pg_template: str) -> PgBaseline:
-    with psycopg.connect(pg_admin.dsn(pg_template)) as conn:
-        return PgBaseline.capture(conn)
 
 
 @pytest.fixture
@@ -411,18 +364,8 @@ async def _pg_engine_scope():
 
 
 @pytest.fixture
-def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> Iterator[str]:
-    """Real committed module DB, reset after all dependent engines/tasks close.
-
-    A named fresh_database case changes schema or database-level state, so owns
-    a dedicated clone. Other cases share only their module/worker's database.
-    """
-    if request.node.get_closest_marker("fresh_database"):
-        yield request.getfixturevalue("pg_url")
-        return
-    url = request.getfixturevalue("pg_module_url")
-    baseline = request.getfixturevalue("_pg_baseline")
-    monkeypatch.setenv("DATABASE_URL", url)
+def clean_pg_url(pg_url: str, monkeypatch, _pg_engine_scope) -> Iterator[str]:
+    """`pg_url`, closing every engine the test made on the loop that opened it."""
     from nora.infra.sql import engine as engine_module
 
     create = engine_module.create_async_engine
@@ -446,41 +389,30 @@ def clean_pg_url(request, pg_admin: _PgAdmin, monkeypatch, _pg_engine_scope) -> 
     # Keep real engines/commits, but own even partially constructed graphs.
     monkeypatch.setattr(engine_module, "create_async_engine", create_owned)
     try:
-        yield url
+        yield pg_url
     finally:
-        try:
-            for state, connected, disposed in reversed(owned):
-                engine = state["engine"]
-                if not state["closed"]:
-                    loop = state["loop"]
-                    if loop is None:
-                        engine.sync_engine.dispose()  # never connected
-                    elif loop.is_closed() or loop.is_running():
-                        raise RuntimeError("Close test-owned engines before their event loop ends")
-                    else:
-                        loop.run_until_complete(engine.dispose())
-                event.remove(engine.sync_engine, "engine_connect", connected)
-                event.remove(engine.sync_engine, "engine_disposed", disposed)
-            with psycopg.connect(pg_admin.dsn(url.rsplit('/', 1)[1])) as conn:
-                truncated = baseline.reset(conn)
-            from scripts.pytest_cost import cost
-
-            receipt = cost(request.config)
-            receipt["ordinary_resets"] += 1
-            receipt["truncated_tables"] += truncated
-        except Exception as exc:
-            request.session.shouldstop = f"Module DB reset unavailable: {exc}"
-            raise RuntimeError(request.session.shouldstop) from exc
+        for state, connected, disposed in reversed(owned):
+            engine = state["engine"]
+            if not state["closed"]:
+                loop = state["loop"]
+                if loop is None:
+                    engine.sync_engine.dispose()  # never connected
+                elif loop.is_closed() or loop.is_running():
+                    raise RuntimeError("Close test-owned engines before their event loop ends")
+                else:
+                    loop.run_until_complete(engine.dispose())
+            event.remove(engine.sync_engine, "engine_connect", connected)
+            event.remove(engine.sync_engine, "engine_disposed", disposed)
 
 
 @pytest.fixture
 def record_pg_url(clean_pg_url: str) -> str:
-    """Compatibility name for the record-only callers; use the complete reset."""
+    """Compatibility name for the record-only callers."""
     return clean_pg_url
 
 
 @pytest.fixture
-def empty_pg_url(pg_admin: _PgAdmin, monkeypatch) -> Iterator[str]:
+def empty_pg_url(pg_admin: PgAdmin, monkeypatch) -> Iterator[str]:
     """A genuinely empty database for bootstrap/migration properties."""
     with _pg_database(pg_admin, None) as url:
         monkeypatch.setenv("DATABASE_URL", url)
@@ -488,8 +420,8 @@ def empty_pg_url(pg_admin: _PgAdmin, monkeypatch) -> Iterator[str]:
 
 
 @pytest.fixture
-def pg_url(pg_admin: _PgAdmin, pg_template: str, monkeypatch) -> Iterator[str]:
-    """Dedicated migrated database for schema/non-row-state test properties."""
+def pg_url(pg_admin: PgAdmin, pg_template: str, monkeypatch) -> Iterator[str]:
+    """A fresh migrated database, exported as DATABASE_URL."""
     with _pg_database(pg_admin, pg_template) as url:
         monkeypatch.setenv("DATABASE_URL", url)
         yield url
@@ -616,8 +548,8 @@ def evaluation_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
 
 
 # The platform-bridge durable handoff's other half: a REAL Redis for the
-# consumer-group/dedupe Lua the queue contract is built on. Session-scoped like
-# `_pg_container`; each test flushes the keyspace so orderings never leak.
+# consumer-group/dedupe Lua the queue contract is built on. Session-scoped; each
+# test flushes the keyspace so orderings never leak.
 @pytest.fixture(scope="session")
 def _redis_container() -> Iterator[RedisContainer]:
     with RedisContainer(image_for_ci("redis:7.4-alpine")) as r:

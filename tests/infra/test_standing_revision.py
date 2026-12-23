@@ -8,9 +8,7 @@ with one real consumer. `tests/contract/test_standing_store_contract.py` stays
 the gate for everything both implementations do share, and this file covers the
 half that is the SQL store's alone.
 
-The database is MODULE-scoped per `test_culture_store.py`'s pattern: one
-`CREATE DATABASE` plus one migration chain for the whole file, truncated between
-tests.
+The database is MODULE-scoped, truncated between tests.
 
 **What these tests are really about is that the append is not decoration.** A
 revision table that exists, is written, and is never read back correctly is
@@ -21,17 +19,14 @@ them saw, or asserts the append happens at all.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.standing import STANDING_BODY_CEILING_CHARS, Standing
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import STANDING
 from nora.infra.sql.standing import SqlStandingStore
 
@@ -43,27 +38,8 @@ OTHER_CONV = "g2"
 
 
 @pytest.fixture(scope="module")
-def _standing_history_db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_standing_hist_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _standing_history_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture

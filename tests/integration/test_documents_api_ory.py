@@ -44,7 +44,6 @@ from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -256,7 +255,6 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
@@ -454,7 +452,6 @@ async def _assert_blob_reads_and_keto_outage(
 async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16

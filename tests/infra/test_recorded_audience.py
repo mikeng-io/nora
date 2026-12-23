@@ -201,7 +201,6 @@ async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any
     assert held == Roster(available=False)
 
 
-@pytest.mark.fresh_database  # renames room_roster mid-test
 async def test_a_failed_roster_write_serves_an_unavailable_roster_and_retries(
     engine: Any,
 ) -> None:
@@ -408,7 +407,6 @@ async def test_unreadable_circles_are_recorded_once_and_read_as_unavailable(
     assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
 
 
-@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_an_unrecorded_circle_is_not_served_and_the_next_read_records_it(
     engine: Any,
 ) -> None:
@@ -468,7 +466,6 @@ async def test_an_older_read_finishing_last_is_never_recorded_as_newer(engine: A
     assert served == {CIRCLE: frozenset({"p-ada", "p-miles"})}
 
 
-@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_no_provider_member_id_reaches_a_row_or_a_log(
     engine: Any, caplog: pytest.LogCaptureFixture,
 ) -> None:

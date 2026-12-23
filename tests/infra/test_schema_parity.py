@@ -605,7 +605,6 @@ def test_normalised_pg_dump_matches_the_checked_in_baseline(migrated, pg_admin):
     )
 
 
-@pytest.mark.fresh_database
 def test_a_deliberate_column_type_drift_is_caught(clean_pg_url, pg_admin):
     """The instrument check for the test above, in this file's own idiom.
 
@@ -662,7 +661,6 @@ def test_a_deliberate_column_type_drift_is_caught(clean_pg_url, pg_admin):
             conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
 
 
-@pytest.mark.fresh_database
 def test_a_deliberate_drift_is_caught(clean_pg_url, pg_admin):
     """The red-on-revert probe: drop the CHECK and flip the index to ASC,
     then confirm the two catalogue reads the gate relies on both report the
