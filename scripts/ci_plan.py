@@ -534,7 +534,7 @@ def _escape_report(
     try:
         selected, cause = selection()
     except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-        selected, cause = affected_tests.ALL, str(exc)
+        selected, cause = affected_tests.ALL, f"{type(exc).__name__}: {exc}"
     if cause:
         return ["### Escape report", f"unavailable: the change's selection is unknown ({cause})"]
     return escape_lines(failed, selected)

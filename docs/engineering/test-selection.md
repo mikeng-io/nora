@@ -74,7 +74,7 @@ imports. A test that is red on master is not rerun for an unrelated change.
 A miss is possible: code reached two or more imports away through a changed constant
 is not followed. Complete runs every test after the merge and catches it. A red Complete run
 of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
-the records its base had, would have run it. A test that was already failing, or that fails at
+the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
 
 `ory`, `ory-journey`, `portal-browser` and `graph-reader-pins` run on a pull request

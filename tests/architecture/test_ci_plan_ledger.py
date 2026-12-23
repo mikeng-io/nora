@@ -599,7 +599,8 @@ def test_escape_report_marks_only_failures_the_selection_skipped():
     ("push", ["tests/other.py"], f"- `{NODE}` — ESCAPED"),
     ("push", [FILE], f"- `{NODE}` — selected"),
     ("push", RuntimeError("no such commit"),
-     "unavailable: the change's selection is unknown (no such commit)"),
+     "unavailable: the change's selection is unknown (RuntimeError: no such commit)"),
+    ("push", RuntimeError(), "unavailable: the change's selection is unknown (RuntimeError: )"),
     ("push", "ALL", "unavailable: the change's selection is unknown (no record)"),
     ("schedule", ["tests/other.py"], None),
 ])
