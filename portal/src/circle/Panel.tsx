@@ -8,11 +8,12 @@ import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
 import { Glaze } from "../shell/Glaze";
-import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
+import { Avatar, Avatars, hue, nameOf, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
-import { ReadNotice } from "../threads/ReadNotice";
+import { Nothing, Waiting } from "../shell/states";
+import { Held, ReadNotice } from "../threads/ReadNotice";
 import { known, knownTogether, useWeek, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
@@ -26,7 +27,7 @@ const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", Calendar
 /** Everything on the map, in words: everyone, or the person, place, event or day being looked at. */
 export function Panel() {
   const week = useWeek();
-  const unread = useQuery(q.week).error;
+  const read = useQuery(q.week);
   const { sharing } = signal.use();
   const { who, place, event, adding, day } = view.use();
   // Someone who stops sharing while they are looked at, or of whom it cannot be told, leaves the page with everyone else on it.
@@ -37,7 +38,7 @@ export function Panel() {
   const track = week?.tracks(day).find((tr) => tr.person.id === who);
   const at = place ? week?.placeOf(place) : undefined;
   const coming = week?.events.find((c) => c.event.thread === event);
-  const body = !week ? unread && <ReadNotice error={unread} what={t("read.map")} />
+  const body = !week ? read.error ? <ReadNotice error={read.error} what={t("read.map")} /> : read.data ? <Nothing>{t("circle.nothing")}</Nothing> : <Waiting what={t("read.map")} many={4} />
     : !week.day(day) ? <p className="soft">{t("circle.noDay")}</p>
     : adding ? <Add week={week} kind={adding} />
     : track ? <PersonDay week={week} track={track} />
@@ -57,7 +58,7 @@ function Everyone({ week }: { week: Week }) {
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
   const where = useWhereNow();
   const tracks = week.tracks(day);
-  const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person_id));
+  const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person.id));
   const d = week.day(day);
   const now = useInstant();
   const together = knownTogether(d).filter((g) => g.from <= now || day < 0);
@@ -76,10 +77,10 @@ function Everyone({ week }: { week: Week }) {
         <ul className="list">
           {tracks.map((tr) => <PersonRow key={tr.person.id} week={week} track={tr} />)}
           {others.map((p) => (
-            <li key={p.person_id}>
-              <Link className="li" to="/people/$id" params={{ id: p.person_id }}>
-                <Avatar person={{ id: p.person_id, name: p.name }} />
-                <div><b>{p.name}</b><div className="small soft">{where(p.person_id, now)}</div></div>
+            <li key={p.person.id}>
+              <Link className="li" to="/people/$id" params={{ id: p.person.id }}>
+                <Avatar person={p.person} />
+                <div><b>{nameOf(p.person)}</b><div className="small soft">{where(p.person.id, now)}</div></div>
               </Link>
             </li>
           ))}
@@ -182,15 +183,17 @@ function Rooms() {
   const rooms = useQuery(q.rooms);
   return (
     <Block title={t("circle.rooms")}>
-      <ul className="list">
-        {rooms.data?.payload?.items.map((r) => (
-          <li key={r.id}>
-            <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-              <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <Held read={rooms} what={t("read.rooms")}>{({ items }) => (
+        <ul className="list">
+          {items.map((r) => (
+            <li key={r.id}>
+              <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
+                <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}</Held>
     </Block>
   );
 }

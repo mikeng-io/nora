@@ -58,7 +58,7 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
         status, body = await world.get(past, headers=world.headers)
         assert (status, [item["state"] for item in body["payload"]["items"]]) == (
             200, ["unavailable"])
-        assert body["payload"]["items"][0]["from"] == parts["platform.signal"]["since"]
+        assert body["payload"]["items"][0]["since"] == parts["platform.signal"]["since"]
         assert "socket closed" not in str(body)
 
         room = ResourceAddress(ResourceKind.GROUP_ROOM, "/".join(ROOM))
@@ -69,9 +69,10 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
         assert changed.status.value == "complete", changed
         assert (await managed.authority.publish()).status.value == "complete"
         status, body = await world.get("/v1/system/health", headers=world.headers)
-        nothing = {"reason": None, "last_event_at": None, "recorded_since": None}
+        nothing = {"reason": None, "last_event_at": None, "first_recorded_at": None}
         assert (status, body["payload"]["items"]) == (200, [
             {"id": "messages", "state": "unknown", "since": None, **nothing},
+            {"id": "model", "state": "unknown", "since": None, **nothing},
             {"id": "platform.signal", "state": "unavailable",
              "since": parts["platform.signal"]["since"], **nothing},
             {"id": "positions", "state": "unknown", "since": None, **nothing}])

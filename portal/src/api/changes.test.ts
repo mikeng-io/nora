@@ -43,6 +43,21 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("a notice that a part of her is in another state has all of them read again", () => {
+  client.setQueryData(["health", "parts"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"system","collection":"health","kind":"content_changed"}' });
+  expect([stale(["health", "parts"]), stale(["claims"])]).toEqual([true, false]);
+});
+
+test("a notice that somebody changed how they are drawn, or who may be seen, has the people read again", () => {
+  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["claims"]];
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"access_changed"}' });
+  expect(all.map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined, "held"]);
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });

@@ -43,7 +43,7 @@ SERVED_TYPES = ("image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4
 
 #: How many media one page of a search looks through, and how many before others get their turn.
 _LOOKED_THROUGH = 300
-_AT_ONCE = 25
+_AT_ONCE = 5
 
 
 class Named(Protocol):

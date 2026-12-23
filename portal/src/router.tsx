@@ -20,6 +20,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
@@ -34,7 +35,11 @@ const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", stat
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
 
 /* Signed in: every place inside the frame. */
-const frame = createRoute({ getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame });
+const frame = createRoute({
+  getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame,
+  /** `?talk` on any page opens the conversation with it, and says nothing else. */
+  validateSearch: (s: Record<string, unknown>): { talk?: true } => ("talk" in s ? { talk: true } : {}),
+});
 
 /** Which of their groups a page shows. */
 const ofUnit = (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {});
@@ -133,15 +138,17 @@ const manage = createRoute({
     return <ManagePage view={manage.useSearch().view ?? "people"} />;
   },
 });
+const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => StatusPage.preload?.(), component: () => <StatusPage /> });
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage, status]),
 ]);
 
 export const router = createRouter({
   routeTree,
-  defaultViewTransition: true,
+  // A step that stays on the page, as opening the conversation over it is, is no change of pages.
+  defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
   defaultNotFoundComponent: NoPage,
   defaultErrorComponent: Broken,
 });

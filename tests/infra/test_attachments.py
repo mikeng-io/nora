@@ -20,8 +20,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door
-from nora.app.documents_service import room_id, room_label
-from nora.domain.api import ContractName, decode_cursor, encode_cursor
+from nora.app.documents_service import primary_room, room_label
+from nora.domain.api import ContractName, NamedRoom, decode_cursor, encode_cursor
 from nora.domain.authentication import PersonSession
 from nora.domain.blobs import PIECE_BYTES
 from nora.domain.changes import Change, ChangeKind, export_change, media_lost
@@ -200,14 +200,14 @@ async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> Async
     for person, name in (("p1", "Ada"), ("p2", "Ben")):
         bindings.people[person] = replace(bindings.people[person], display_name=name)
     found = World(engine, record_store(engine, (policy, access)), bindings,
-                  partial(room_id, policy))
+                  lambda *room: NamedRoom.of(room, None, partial(primary_room, policy)).id)
     found.unowned = record_store(engine, (policy, access), owned=False)
     found.scopes = {person: scopes(SIGNAL, TELEGRAM, MOVED, MOVED_NOW) for person in ("p1", "p2")}
     reads = media_wire.attachments(
         engine, rooms=found.ask, ids=managed.identity_ids, blobs=found.blobs,
         people=ReleaseGuard(source="files.attachments", bindings=bindings,
                             screen=lambda text: None).active_people,
-        room_id=found.rooms, room_name=partial(room_label, policy),
+        primary_room=partial(primary_room, policy), room_label=partial(room_label, policy),
         screen=lambda text: "refused" if "unsayable" in text else None)
     sessions = FakeSessionAuthority()
     now = datetime.now(UTC)
@@ -565,7 +565,7 @@ async def test_a_name_the_database_cannot_read_is_recorded_without_it(
     {"media_json": '[{"sha256": "' + "0" * 64 + '", "size": 1, "filename": "a\\u0000"}]'},
     {"media_json": "not json"}, {"media_json": '{"sha256": 1}'}, {"media_json": "[7]"},
     {"media_json": '[{"sha256": "' + "0" * 64 + '", "size": "many"}]'},
-    {"raw_json": '{"name": "a\\u0000"}'}, {"raw_json": None}, {"ts": 2**60},
+    {"raw_json": '{"name": "a\\u0000"}'}, {"raw_json": None}, {"ts": 2**63 - 1},
 ])
 async def test_a_row_that_cannot_be_read_is_said_to_be_missing_and_takes_nothing_with_it(
     world: World, columns: dict[str, Any],

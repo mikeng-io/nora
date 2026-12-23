@@ -17,6 +17,7 @@ from uuid import UUID
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
+    NamedRoom,
     Page,
     Read,
     ReadOutcome,
@@ -53,16 +54,16 @@ _TYPES_REMEMBERED = 256
 LONGEST_TYPE_WAIT = 10.0
 
 RoomLabel = Callable[[str, str], str]
-RoomId = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
 @dataclass(frozen=True)
 class ExportView:
-    """One export with the room name this viewer may be told."""
+    """One export with the room this viewer may be told."""
 
     export: ComputerExport
-    room: str | None
+    room: NamedRoom | None
 
 
 @dataclass(frozen=True)
@@ -175,14 +176,14 @@ class ExportReads:
         named_rooms: NamedRooms,
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
-        room_id: RoomId | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._store = store
         self._named_rooms = named_rooms
         self._blobs = blobs
         self._room_label = room_label
-        self._room_id = room_id
+        self._primary_room = primary_room
         self._clock = clock
         self._types: OrderedDict[tuple[str, str], str | None] = OrderedDict()
         self._typing = asyncio.Lock()
@@ -194,9 +195,10 @@ class ExportReads:
             raise _Unsettled
         if room is None:
             return result
-        if self._room_id is None:
+        if self._primary_room is None:
             raise _Unsettled
-        chosen = frozenset(key for key in result if self._room_id(*key) == room)
+        chosen = frozenset(
+            key for key in result if NamedRoom.of(key, None, self._primary_room).id == room)
         if not chosen:
             raise _NotVisible
         return chosen
@@ -246,10 +248,10 @@ class ExportReads:
         return loaded, found, after
 
     def _view(self, export: ComputerExport, rooms: frozenset[RoomKey]) -> ExportView:
-        label = None
-        if self._room_label is not None and _room_of(export) in rooms:
-            label = self._room_label(*_room_of(export)) or None
-        return ExportView(export, label)
+        room = _room_of(export)
+        if room not in rooms:
+            return ExportView(export, None)
+        return ExportView(export, NamedRoom.of(room, self._room_label, self._primary_room))
 
     async def list_exports(
         self, viewer: str, *, room: str | None = None, cursor: str | None = None,

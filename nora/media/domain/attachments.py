@@ -13,7 +13,7 @@ from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.computer_exports import OPAQUE, sniff_export_head
 
 _MAX_PLACE = 2**31 - 1
-_MAX_MS = 2**62
+_MAX_MS = 2**63 - 1  # Whatever a stored clock may say, so that no page is the last by accident.
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 #: Beginnings of pictures and videos that `sniff_export_head` does not tell.

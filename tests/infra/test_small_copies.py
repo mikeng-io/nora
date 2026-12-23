@@ -4,6 +4,7 @@ they were taken, and gone with the original by every path. Every picture is gene
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
@@ -130,8 +131,11 @@ def _running(what: str) -> int:
 
 
 def _decoders() -> int:
-    """How many processes that make a copy are running, whoever started them."""
-    return _running("small_copy_process")
+    """How many processes that make a copy this one has running; another worker has its own."""
+    listed = subprocess.run(
+        ["ps", "-axo", "ppid=,command="], check=True, capture_output=True, text=True)
+    return sum(line.split()[0] == str(os.getpid()) and "small_copy_process" in line
+               for line in listed.stdout.splitlines())
 
 
 def _slow_photo() -> bytes:
@@ -305,6 +309,37 @@ async def test_pictures_that_can_never_be_read_let_the_older_past(world: Gallery
     assert [i["small"] is not None for i in await world.items()] == [False] * len(never) + [True]
 
 
+async def test_what_was_never_tried_comes_before_what_failed(world: GalleryWorld) -> None:
+    never = {await world.post(f"new-{n}", ago=1) for n in range(STORE_IS_DOWN)}
+    old = await world.post("old", ago=2)
+    get = world.blobs.get
+
+    async def _get(*, key: str) -> Any:
+        if key in never:
+            raise ConnectionError
+        return await get(key=key)
+
+    world.blobs.get = _get
+    await world.copies()
+    await world.hours_later()  # The newer ones may be tried again too.
+    await world.copies()
+    assert (await world.small())[old].state == "kept"
+
+
+async def test_a_maker_that_cannot_start_gives_nothing_up(world: GalleryWorld) -> None:
+    await world.post("fine")
+
+    class _Refused:
+        async def make(self, data: bytes, *, video: bool) -> Any:
+            raise BlockingIOError
+
+    for _ in range(limits.MOST_ATTEMPTS + 1):
+        await world.copies(maker=_Refused())
+        await world.hours_later()
+    await world.copies()
+    assert [i["small"] is not None for i in await world.items()] == [True]
+
+
 async def test_an_original_that_fails_for_a_passing_reason_is_tried_a_few_times(
     world: GalleryWorld,
 ) -> None:
@@ -401,6 +436,17 @@ def clip(tmp_path: Any) -> bytes:
 async def test_a_video_of_too_many_pixels_is_refused_by_its_own_decoder(tmp_path: Any) -> None:
     with pytest.raises(MakingFailedError):
         await SmallCopyProcess().make(_green(tmp_path / "wide.mp4", "8000x6000", 0.2), video=True)
+
+
+async def test_a_playlist_sent_as_a_video_opens_no_other_file(tmp_path: Any) -> None:
+    _green(tmp_path / "private.mp4", "640x360", 3)
+    playlist = f"""<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT3S"
+ profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4">
+<Representation id="0" bandwidth="1"><BaseURL>file:{tmp_path}/private.mp4</BaseURL>
+</Representation></AdaptationSet></Period></MPD>""".encode()
+    with pytest.raises(MakingFailedError):
+        await SmallCopyProcess().make(playlist, video=True)
 
 
 async def test_a_videos_copy_is_a_still_and_its_length_is_told(

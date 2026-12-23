@@ -335,7 +335,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
  # Notices in Nora's own change feed, on the writer's transaction.
- 'infra/sql/attachment_notices.py': {'tell_files publish': 1},
+ 'infra/sql/attachment_notices.py': {'_tell publish': 1},
  'infra/sql/computer_exports.py': {'SqlComputerExportStore.record publish': 1},
  'infra/sql/gallery_notices.py': {'tell_media publish': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
@@ -408,7 +408,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                  'recover_pass_stimuli sa.delete PENDING_PASS_STIMULUS': 1},
  'memory/adapters/replay_receipts.py': {'SqlReplayReceipts.record sa.delete GRAPH_REPLAY_READY_INPUT': 1},
  'memory/adapters/stored_row_registration.py': {'SqlStoredRows._register_aggregates PRESENCE_PLACES.delete': 1},
- 'music/adapters/sound.py': {'SourceSounds._encode asyncio.create_subprocess_exec': 1},
+ 'music/adapters/sound.py': {'SourceSounds._encode asyncio.create_subprocess_exec': 1,
+                              'SourceSounds._plays_as_is asyncio.create_subprocess_exec': 1},
  'music/adapters/store.py': {'_forget_unheard sa.delete MUSIC_SONGS': 1,
                              'SqlMusicStore.finish sa.delete MUSIC_WORK': 1,
                              'SqlMusicStore.keep_sound publish': 1,

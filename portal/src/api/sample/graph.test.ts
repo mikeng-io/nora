@@ -53,7 +53,7 @@ test("nothing rests on what came after it", () => {
 test("a belief the person it is about calls wrong is gone at once, and what they had said, and every other row, stays", () => {
   const cited = of.get("claim-bills")!.lines.map((l) => l.to);
   expect(cited.length).toBeGreaterThan(0);
-  sampleState.disputed.add("claim-bills");
+  sampleState.hidden.add("claim-bills");
   announce("you");
   try {
     const left = read();
@@ -61,7 +61,7 @@ test("a belief the person it is about calls wrong is gone at once, and what they
     expect(cited.every((id) => left.includes(id))).toBe(true);
     expect(left.flatMap((id) => holding(id)!.lines).some((l) => l.to === "claim-bills")).toBe(false);
   } finally {
-    sampleState.disputed.clear();
+    sampleState.hidden.clear();
     announce("you");
   }
 });
@@ -87,8 +87,8 @@ test("what people said outside a room the viewer is in has no words, and what sh
 test("every matter Threads lists is there and open, and leads to its thread by the same name", () => {
   const open = read({ open: true });
   for (const th of sampleThreads(new Date())) {
-    expect(open).toContain(th.id);
-    expect(of.get(th.id)).toMatchObject({ thread: th.id, text: th.text });
+    expect(open).toContain(th.anchor);
+    expect(of.get(th.anchor)).toMatchObject({ thread: th.id, text: th.text });
   }
 });
 

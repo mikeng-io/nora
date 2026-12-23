@@ -20,6 +20,16 @@ export function Arches() {
   );
 }
 
+/** Threads that run to one knot: whether every part of Nora reaches her. */
+export function Reaching() {
+  return (
+    <svg className="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 5c8 0 6 7 12.5 7M3 19c8 0 6-7 12.5-7M3 12h12.5" />
+      <circle cx="18" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
 /** Three loose threads, one of them knotted: what opens the places on a phone. */
 export function Strands() {
   return (

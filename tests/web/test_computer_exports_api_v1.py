@@ -19,6 +19,7 @@ from nora.computer.app.export_reads import encode_export_key
 from nora.domain.api import encode_cursor
 from nora.domain.blobs import PIECE_BYTES, CheckedBlob, HeldBlob
 from nora.domain.computer_exports import ComputerExport, file_names
+from nora.domain.identity import room_handle
 from nora.testing import FakeBlobStore, FakeComputerExportStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
@@ -108,7 +109,8 @@ async def test_the_list_is_the_viewers_rooms_sent_files_and_never_a_kept_one(
     assert page["complete"] is True
     assert page["items"][1] == {
         "id": str(sent.id), "kind": "chat", "title": "sent", "media_type": sent.media_type,
-        "size": len(PDF), "platform": "signal", "room": "Kitchen",
+        "size": len(PDF), "platform": "signal",
+        "room": {"id": room_handle(":".join(ROOM_A)), "name": "Kitchen"},
         "created_at": "2026-12-01T09:01:00Z", "revised": False,
     }
     # Neither the chat id nor the workspace path is anywhere in the answer.
@@ -160,7 +162,7 @@ async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_
     assert sorted(both) == ["mine elsewhere", "ours"]
 
     ours, theirs = (room_ref(*room) for room in (ROOM_A, ROOM_B))
-    search = {"collection": "documents", "query": "e", "room": theirs}
+    search = {"collection": "documents", "words": "e", "room": theirs}
     for path in (LIST, documents):
         page = await _payload(client, f"{path}?room={ours}")
         assert [i["title"] for i in page["items"]] == ["ours"]

@@ -34,7 +34,7 @@ from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import face_references, recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
-from nora.app.documents_service import room_id, room_label
+from nora.app.documents_service import primary_room, room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
@@ -332,8 +332,8 @@ def _parts(
             engine, blobs=shared.blobs, screen=screen, rooms=viewer, ids=access.identity_ids,
             people=ReleaseGuard(source="files.attachments", bindings=shared.managed.bindings,
                                 screen=screen).active_people,
-            room_id=functools.partial(room_id, policy),
-            room_name=functools.partial(room_label, policy))
+            primary_room=functools.partial(primary_room, policy),
+            room_label=functools.partial(room_label, policy))
 
     return DoorParts(
         shared=shared, policy=policy,
@@ -399,7 +399,8 @@ def public_door(parts: DoorParts) -> web.Application:
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
-        room_label=functools.partial(room_label, parts.policy), presence=parts.presence,
+        room_label=functools.partial(room_label, parts.policy),
+        primary_room=functools.partial(primary_room, parts.policy), presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy),
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
@@ -408,7 +409,6 @@ def public_door(parts: DoorParts) -> web.Application:
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         gallery=gallery, attachments=attachments,
-        room_id=functools.partial(room_id, parts.policy),
         recorded_health=parts.recorded_health,
     )
     operations = public_operations(

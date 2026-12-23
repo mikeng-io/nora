@@ -71,7 +71,9 @@ among others: it has no route of its own, and a screen puts together what it rea
   asking, and an identity the browser names is ignored.
 - **Reads go through the [query engine](../cognition/query-engine.md#authority)**
   under the member or subject authority, inside one unit.
-- **Each read answers ok, nothing found or unavailable**, and a page shows which.
+- **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
+  answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
+  What cannot be read can be asked for again.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
   it once, and it ends in one of the closed outcomes.
 - **Live, without a second read path.** An open portal is sent
@@ -107,11 +109,15 @@ in: the portal translates nobody.
 
 ## What stays on the device
 
-The device keeps the app itself, what the person has typed but not sent, what they
-ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+The device keeps the app itself, what the person has typed but not sent, with
+which record it is about and which words of hers it answers but never what either says, what they
+ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
+is open beside the page, which line of hers they last looked at, by its id alone, and who was
+signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. One she would not take stays with its
+shown nor sent while anyone else is signed in. One that never left the device can be
+taken back; one that got no answer cannot, because she may have it. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 

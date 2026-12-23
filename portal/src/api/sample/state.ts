@@ -16,8 +16,10 @@ export const sampleState = {
   answers: new Map<string, Answer>(),
   events: [] as AddedEvent[],
   places: [] as MapPlace[],
-  forgotten: new Set<string>(),
-  disputed: new Set<string>(),
+  /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
+  hidden: new Set<string>(),
+  /** What became of each such operation, by its id, so that a second try is answered like the first. */
+  intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
@@ -31,6 +33,7 @@ const listeners = new Set<(topic: Topic) => void>();
 let quietSince: number | null = null;
 demo.signalLost.subscribe(() => { quietSince = demo.signalLost.get() ? nowMs() : null; announce("positions"); });
 demo.locationDown.subscribe(() => announce("positions"));
+demo.manages.subscribe(() => announce("manage"));
 /** Since when the sample's one lost phone has been quiet. */
 export const quiet = () => quietSince;
 

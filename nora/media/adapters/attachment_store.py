@@ -42,7 +42,8 @@ def _listed() -> Any:
 _LISTED = _listed()
 _CARRIED = sa.func.jsonb_array_elements(_LISTED).table_valued(
     sa.column("blob", JSONB), with_ordinality="position").render_derived()
-_BLOB, _POSITION = _CARRIED.c.blob, _CARRIED.c.position
+_BLOB = _CARRIED.c.blob
+_POSITION: sa.ColumnElement[int] = _CARRIED.c.position
 _DIGEST = _BLOB["sha256"].astext
 _ORDER = (_M.ts.desc(), _M.graph_id, _POSITION)
 
@@ -72,8 +73,7 @@ def _readable() -> list[sa.ColumnElement[bool]]:
 
 
 def _files(*which: sa.ColumnElement[bool]) -> sa.Select[Any]:
-    """One row for each file of the messages `which` selects. What cannot be read has a row too,
-    so that somebody can say it is missing."""
+    """One row for each file of the messages `which` selects, and for each that is unreadable."""
     e = MESSAGE_EDIT.c
     # The newest by arrival, and also one that was itself forgotten: what it took off stays off.
     edit = sa.select(sa.func.coalesce(e.raw_json, "null")).where(
@@ -89,8 +89,8 @@ def _files(*which: sa.ColumnElement[bool]) -> sa.Select[Any]:
 
 
 def _admitted(scope: FileScope, limit: int, *which: sa.ColumnElement[bool]) -> sa.Select[Any]:
-    """The first `limit` rows that `scope` admits: the first of each room and of each owner, each
-    along its own index, and then the first of those."""
+    """The first `limit` rows that `scope` admits."""
+    # The first of each room and of each owner, each along its own index, then the first of those.
     rooms = sorted((r.platform, r.conversation_id, r.unit) for r in scope.rooms)
     room = sa.func.unnest(*(text_array([r[i] for r in rooms]) for i in range(3))).table_valued(
         "platform", "conversation_id", "unit").render_derived(name="room")
@@ -164,5 +164,5 @@ class SqlAttachments:
         async with self._engine.connect() as conn:
             row = (await conn.execute(_admitted(
                 scope, 1, _M.graph_id == _ITEM + key.message,
-                key.position == _POSITION))).one_or_none()
+                sa.literal(key.position) == _POSITION))).one_or_none()
         return None if row is None else _file(row)[0]

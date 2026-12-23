@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Protocol, TypeVar
 
 from nora.agent.egress import mask_coordinates, scan_identifiers
-from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
+from nora.domain.api import NamedRoom, Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import file_names
 from nora.domain.managed import CheckResult
@@ -71,20 +71,14 @@ class ViewerRooms(Protocol):
 @dataclass(frozen=True)
 class Authority:
     """Who may see what, asked anew at every call. `rooms` is one person's access, `ids` every id
-    that is theirs (None when unknown), `people` those of some ids who may be named, `room_id`
-    and `room_name` a room's opaque id and its label."""
+    that is theirs (None when unknown), `people` those of some ids who may be named,
+    `primary_room` and `room_label` what a room is listed under."""
 
     rooms: Callable[[str], Awaitable[ViewerRooms | CheckResult]]
     ids: Callable[[str], Awaitable[Collection[str] | None]]
     people: Callable[[Collection[str]], Awaitable[Mapping[str, Named]]]
-    room_id: Callable[[str, str], str]
-    room_name: Callable[[str, str], str]
-
-
-@dataclass(frozen=True)
-class ShownRoom:
-    id: str
-    name: str | None
+    primary_room: Callable[[str, str], str]
+    room_label: Callable[[str, str], str]
 
 
 @dataclass(frozen=True)
@@ -95,7 +89,7 @@ class ShownFile:
     name: str | None
     media_type: str
     sender: Named | None
-    room: ShownRoom | None
+    room: NamedRoom | None
 
 
 @dataclass(frozen=True)
@@ -186,33 +180,31 @@ class AttachmentReads:
         rooms = frozenset(r for r in scope.rooms if r.unit == unit)
         if room is None:
             return FileScope(rooms, scope.direct_units & {unit}, scope.owners)
-        chosen = frozenset(r for r in rooms if self._id_of(r) == room)
+        chosen = frozenset(r for r in rooms if self._named(r).id == room)
         if not chosen:
             raise _NotVisible
         return FileScope(chosen, frozenset(), scope.owners)
 
-    def _id_of(self, room: Room) -> str:
-        return self._authority.room_id(room.platform, room.conversation_id)
+    def _named(self, room: Room) -> NamedRoom:
+        return NamedRoom.of((room.platform, room.conversation_id), self._authority.room_label,
+                            self._authority.primary_room)
 
     async def _shown(self, files: Collection[SentFile]) -> tuple[ShownFile, ...]:
         senders = {file.sender for file in files if file.sender}
         people = await self._authority.people(sorted(senders)) if senders else {}
         return tuple(ShownFile(
             file, self._name(file.name), self._type(file.media_type), people.get(file.sender or ""),
-            None if file.room is None else ShownRoom(
-                self._id_of(file.room),
-                self._authority.room_name(file.room.platform, file.room.conversation_id) or None),
+            None if file.room is None else self._named(file.room),
         ) for file in files)
 
     def _refused(self, text: str) -> bool:
-        """Whether `text` holds what is never shown, also when `_` or `/` stands for a space.
-        Whatever the content checks say, a number of somebody else's is never shown whole."""
+        """Whether `text` holds what is never shown, also when `_` or `/` stands for a space."""
+        # Whatever the content checks say: a number of somebody else's is never shown whole.
         return any(scan_identifiers(as_read) or self._screen(as_read)
                    for as_read in (text, text.translate(_AS_SPACES)))
 
     def _name(self, raw: str | None) -> str | None:
-        """The sender's name for the file as plain text; None when it holds a number or a key,
-        in any part of what they wrote."""
+        """The sender's name as plain text; None when any part of it holds a number or a key."""
         whole = "".join(c for c in raw or "" if c.isprintable())
         last = whole.replace("\\", "/").rsplit("/", 1)[-1].strip()[:_NAME_CHARS]
         masked = mask_coordinates(last)

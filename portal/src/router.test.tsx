@@ -7,10 +7,12 @@ import { newCache } from "./api/cache";
 import { router } from "./router";
 
 let box: HTMLElement, root: Root;
+/** Drawing a page can take a busy machine more than the second that is waited by itself. */
+const SLOW = { timeout: 10_000 };
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   document.body.append((box = document.createElement("div")));
 });
@@ -23,8 +25,11 @@ afterEach(async () => {
 test("the tab follows the portal's own addresses, and an unknown one is not called after a place", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const lost = "There is no page here · Nora";
-  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
+  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/status", "Status · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
     await act(async () => void (await router.navigate({ to: to as never })));
-    await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])));
+    await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])), SLOW);
   }
-});
+  // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
+  await act(async () => void (await router.navigate({ to: "/nora" })));
+  await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+}, 60_000);

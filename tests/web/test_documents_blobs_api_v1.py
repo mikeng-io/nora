@@ -198,7 +198,7 @@ async def _setup_world(
             topology=topology,
             authority=authority,
             room_label=lambda p, c: labels.get((p, c), ""),
-            room_id=room_ref,
+            primary_room=lambda _platform, own: own,
             exports=exports,
         ),
         blobs=public_blobs(

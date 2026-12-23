@@ -241,7 +241,7 @@ async def _attachments(_env: dict[str, Any]) -> list[Page]:
 
     held: Any = _HeldFiles()
     reads = AttachmentReads(store=held, screen=lambda text: None, authority=Authority(
-        rooms=rooms, ids=nobody, people=nobody, room_id=str.__add__, room_name=str.__add__))
+        rooms=rooms, ids=nobody, people=nobody, primary_room=str.__add__, room_label=str.__add__))
 
     async def fetch(cursor: str | None) -> Page:
         read = await reads.list_files("alice", unit=UNIT, cursor=cursor, limit=1)

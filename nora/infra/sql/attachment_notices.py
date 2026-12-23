@@ -24,10 +24,9 @@ async def tell_files(
     conn: AsyncConnection, kind: ChangeKind, *which: sa.ColumnElement[bool],
 ) -> None:
     """Publish `kind` once for each room in which a message that `which` selects, and that is
-    shown as the transaction sees it now, carried a file: before a write that hides one.
-
-    The write goes on when this fails: a reader who was not told reads old news until the next
-    word, and a message that was not written is gone."""
+    shown as the transaction sees it now, carried a file: before a write that hides one."""
+    # The write goes on when this fails: who was not told reads old news until the next word, and
+    # a message that was not written is gone.
     try:
         async with conn.begin_nested():
             await _tell(conn, kind, *which)

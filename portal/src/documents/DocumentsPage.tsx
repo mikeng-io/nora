@@ -5,6 +5,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { language, t } from "../i18n";
+import { Cut, Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView, readDocument } from "./render";
@@ -32,7 +33,8 @@ function Documents() {
   const [text, setText] = useState("");
   const query = useDeferredValue(text.trim());
   const all = useQuery(q.documents);
-  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1, placeholderData: (prev) => prev });
+  // While somebody types, what was found stays until there is more to show. That nothing was found holds only for its own words.
+  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1, placeholderData: (before) => (before?.payload?.items.length ? before : undefined) });
   const list = query.length > 1 ? found : all;
   const items = (list.data?.payload?.items ?? []).filter((d) => "title" in d);
   return (
@@ -43,7 +45,8 @@ function Documents() {
         <input id="doc-search" className="input" placeholder={t("documents.search")} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
-      {list.data && items.length === 0 && <p className="soft" style={{ marginTop: 16 }}>{query ? t("documents.noneFound") : t("documents.none")}</p>}
+      {list.isPending && <Waiting what={t("read.documents")} like="leaves" />}
+      {list.data && items.length === 0 && <Nothing>{query ? t("documents.noneFound") : t("documents.none")}</Nothing>}
       <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
     </>
   );
@@ -51,13 +54,13 @@ function Documents() {
 
 /** A document as the page it is, small. Reading it here also has it ready when it is opened. */
 function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
-  const whole = useQuery(q.document(d.id)).data?.payload;
+  const read = useQuery(q.document(d.id)), whole = read.data?.payload;
   const root = useMemo(() => (whole ? readDocument(whole.spec) : null), [whole]);
   return (
     <li className="leaf">
-      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
+      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
-      <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
+      <span className="small soft">{[d.room ? d.room.name ?? t("room.unnamed") : t("documents.yours"), clock(d.changed_at)].join(" · ")}</span>
     </li>
   );
 }
@@ -70,7 +73,8 @@ function Files() {
   return (
     <>
       <ReadNotice error={files.error} what={t("read.files")} />
-      {files.data?.payload?.length === 0 && <p className="soft">{t("files.none")}</p>}
+      {files.isPending && <Waiting what={t("read.files")} />}
+      {files.data && !files.data.payload?.length && <Nothing>{t("files.none")}</Nothing>}
       <ul className="list">
         {files.data?.payload?.map((f) => (
           <li key={f.id}>

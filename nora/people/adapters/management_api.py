@@ -53,7 +53,7 @@ class IdentityItem(BaseModel):
     their own record it is present, null when it could not be read; elsewhere it is absent."""
 
     id: str
-    display_name: str
+    name: str
     recognition: RecognitionItem | None = None
 
     @model_serializer(mode="wrap")
@@ -117,7 +117,7 @@ def _nothing_found_read(source: str, observed_at: datetime) -> Read[T]:
 def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> IdentityItem:
     """The holder's own record: the only projection there is, so it always says recognition."""
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
-    return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown)
+    return IdentityItem(id=person.person_id, name=person.display_name, recognition=shown)
 
 
 def _project_account(account: ManagedAccount) -> AccountItem:

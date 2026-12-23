@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
-import { demo } from "../demo";
+import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -31,9 +32,11 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
-    const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
-    return paged(holderList(within, { named: q, cursor, limit }));
+    const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
+    return paged(holderList(within, { named: words, cursor, limit }));
   }],
+  ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
+  ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
     const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");
@@ -51,8 +54,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { query: string };
-    return json(merged.documentSearch(body.query));
+    const body = (await r.json()) as { words: string };
+    return json(merged.documentSearch(body.words));
   }],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
@@ -70,9 +73,18 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as Parameters<typeof sampleSay>[0] & { kind: string };
+    const { kind, ...said } = (await r.json()) as { id: string; kind: "message" } & Parameters<typeof sampleSay>[0] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    if ("subject" in said) {
+      if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+      const { id, unit, subject } = said;
+      const known = merged.held().some((c) => c.id === subject) && !(kind === "dispute" && sampleState.hidden.has(subject));
+      const done = sampleState.intake.get(id) ?? { outcome: known ? "complete" as const : "rejected" as const, reason: known ? null : "no_such_claim" as const };
+      sampleState.intake.set(id, done);
+      if (done.outcome === "complete") { sampleState.hidden.add(subject); announce("you"); }
+      return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
+    }
     const { line, at } = sampleSay(said);
-    return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
+    return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
   ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],
@@ -108,7 +120,13 @@ export async function sampleFetch(input: Request): Promise<Response> {
   if (named && named !== people.you.id) return json({ error: "different_person" }, 403);
   for (const [method, pattern, handle] of routes) {
     const match = pattern.exec(url.pathname);
-    if (match && method === input.method) return handle(match, input, url);
+    if (!match || method !== input.method) continue;
+    // Who is here and in which rooms is known in any case, or there would be no page to look at.
+    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
+    const answer = await answered(() => handle(match, input, url));
+    const how = demo.answers.get();
+    if (!answer.ok || how === "now" || how === "late") return answer;
+    return how === "nothing" ? json(nothing()) : json({ outcome: "unavailable", when: new Date().toISOString(), payload: null }, 503);
   }
   return json({ error: "not in the sample" }, 404);
 }

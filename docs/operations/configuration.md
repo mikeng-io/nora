@@ -275,11 +275,20 @@ change of access made in Nora can show here up to a minute late.
 
 `GET /v1/system/health` tells of the parts this file switches on: each enabled
 `[platforms]` entry, her work on messages where one of them has `mode = "bridge"`, `[presence]`,
-and online activity where Discord or `[online]` is on. Social reading is not among them yet.
+online activity where Discord or `[online]` is on, and always the model that `[llm]` answers people
+with. Social reading is not among them yet.
 Everyone signed in may read it, and [sees less of it](../design/web/status.md#who-sees-what) than
 whoever holds a management action. Her work on messages is what `/health` calls `bridge`: that they
-are taken up and worked on, not that her model answers. While the model fails it still reads `ok`. The
-door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
+are taken up and worked on. While the model fails it still reads `ok`, and `model` is the part that
+says so.
+
+`model` is told [from her own turns](../design/web/status.md#whether-her-model-answers) and costs no
+call. It is `unavailable` when three minutes after the first failed turn no answer has come. A model
+that hangs is known to fail only when `[llm] timeout_seconds` is over, and one whose gateway answers
+400 to everything is not told of. After a start the last reading stands until it is five minutes old,
+then it is `unknown` until she first asks the model.
+
+The door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
 the `source_health` rows: the list looks one day back, so a state older than that has
 `since: null`, and a part's interruptions go back 90 days.
 
@@ -293,7 +302,7 @@ gaps of the past are told as `unknown`.
 |---|---|
 | unset | rows are never removed; it tells of up to 90 days |
 | 90 or more | the same 90 days, and the table stops growing |
-| fewer than 90 | each sweep moves a part's `recorded_since` up; nothing is said of the days before it, neither that a part worked nor that it did not |
+| fewer than 90 | each sweep moves a part's `first_recorded_at` up; nothing is said of the days before it, neither that a part worked nor that it did not |
 
 ## Model endpoints
 
@@ -426,6 +435,8 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
   mean that.
 - **On an EC2 instance,** name `169.254.169.254` in `NO_PROXY` when `HTTP_PROXY` is set. The
   library asks for the instance's role through that proxy otherwise.
+
+[A CloudFormation stack](../../deploy/aws/README.md) makes the bucket and both sets of rights described here.
 
 What the role needs, and nothing else:
 

@@ -372,8 +372,9 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "838be6889e5463cde735"): "c378ac8285c2d56497dd",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
+    # The parent read is the same; word of a file the edit took off follows the insert.
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "8dc8b973c86b0f665818",
+         "5dfd277b4e165e297d59"): "798e4e4f58604a7e093f",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",
