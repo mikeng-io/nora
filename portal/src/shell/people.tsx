@@ -30,12 +30,15 @@ export function Avatar({ person, large = false, alone = false, look }: { person:
   );
 }
 
+/** A row of faces, four at most with the number of the others, read as one list of names. */
 export function Avatars({ people }: { people: Person[] }) {
+  const rest = people.slice(4);
   return (
-    <span className="avs">
-      {people.map((p) => (
-        <Avatar key={p.id} person={p} alone />
+    <span className="avs" {...(people.length > 0 && { role: "img", "aria-label": list().format(people.map((p) => p.name)) })}>
+      {people.slice(0, 4).map((p) => (
+        <Avatar key={p.id} person={p} />
       ))}
+      {rest.length > 0 && <span className="av av-rest" aria-hidden="true" title={list().format(rest.map((p) => p.name))}>+{rest.length}</span>}
     </span>
   );
 }

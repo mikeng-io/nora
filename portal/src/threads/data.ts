@@ -38,13 +38,14 @@ const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
   items: reads.flatMap((r) => r.data?.payload?.items ?? []),
   error: reads.find((r) => r.error)?.error ?? null,
   all: reads.every((r) => r.data),
+  partly: reads.some((r) => r.data?.payload?.complete === false),
 });
 
-/** Every open thread the viewer may see. `all` says whether each of their units has answered. */
-export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean } {
+/** Every open thread the viewer may see. `all` says whether each of their units has answered, `partly` that some could not be read. */
+export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean } {
   const rooms = useQuery(q.rooms);
-  const { items, error, all } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
-  return { items, error: rooms.error ?? error, all: !!rooms.data && all };
+  const { items, error, all, partly } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
+  return { items, error: rooms.error ?? error, all: !!rooms.data && all, partly };
 }
 
 export const threadQuery = (id: string) =>
@@ -61,11 +62,26 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
 
-/** What Nora will still do, soonest first, across these threads. */
+/** Rows in the order of time, and last those that have none. */
+export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
+  const ms = (row: T) => Date.parse(at(row) ?? "") || Infinity;
+  return [...rows].sort((a, b) => ms(a) - ms(b) || 0);
+}
+
+/** What Nora does next in a thread, soonest first: the steps that serve it, and with `own` the thread itself, which may be due too.
+    Nora gives a time that has passed where none follows; what was due then is still to be done, but no longer at that time. */
+export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | "next" | "next_delivery_at">, now: number) {
+  const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null);
+  return inTime([
+    ...(next_delivery_at ? [{ id, text: null, at: ahead(next_delivery_at), own: true }] : []),
+    ...next.map((s) => ({ id: s.id, text: s.text, at: ahead(s.next_delivery_at), own: false })),
+  ], (s) => s.at);
+}
+
+/** What Nora does at a time still to come, soonest first, across these threads. */
 export function stepsAhead(threads: ThreadItem[], now: number) {
   return threads
-    .flatMap((thread) => thread.next.map((step) => ({ id: step.id, text: step.text, thread, ms: step.next_delivery_at ? Date.parse(step.next_delivery_at) : NaN })))
-    .filter((s) => s.ms > now)
+    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? thread.text : s.text, thread, ms: Date.parse(s.at) }] : [])))
     .sort((a, b) => a.ms - b.ms);
 }
 

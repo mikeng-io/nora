@@ -16,8 +16,10 @@ export const sampleState = {
   answers: new Map<string, Answer>(),
   events: [] as AddedEvent[],
   places: [] as MapPlace[],
-  forgotten: new Set<string>(),
-  disputed: new Set<string>(),
+  /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
+  hidden: new Set<string>(),
+  /** What became of each such operation, by its id, so that a second try is answered like the first. */
+  intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
