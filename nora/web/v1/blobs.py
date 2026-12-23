@@ -1,10 +1,18 @@
-"""Declared blob read routes (`GET /v1/{contract}/blobs/{key}`) for Nora's v1 API door."""
+"""Declared blob read routes (`GET /v1/{contract}/blobs/{key}`) for Nora's v1 API door. A file
+leaves a piece at a time: the next is read when the client took the last, so a slow client holds a
+piece and no connection to the store. One that cannot be finished is cut off, never ended.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import functools
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
+import socket
+import sys
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -19,6 +27,7 @@ from nora.domain.api import (
     Read,
     ReadOutcome,
 )
+from nora.domain.blobs import CheckedBlob
 
 from .envelope import (
     UNAUTHORIZED_RESPONSE,
@@ -31,6 +40,9 @@ from .envelope import (
 from .routes import STABLE_NAME_RE, RecordRead, TraceId
 
 log = logging.getLogger("nora.web.v1.blobs")
+
+#: How long a client may take nothing of what waits for it before it is let go, in seconds.
+STALLED_SECONDS = 60.0
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _BLOB_HEADERS = {
@@ -47,22 +59,17 @@ _SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,160}")
 
 @dataclass(frozen=True)
 class BlobPayload:
-    """Verified blob bytes, sniffed media type and content hash. `attachment` is for a type a
-    browser must download and never render; it needs the `filename` it is saved under."""
+    """A checked file and its sniffed media type. `attachment` is for a type a browser must
+    download and never render; it needs the `filename` it is saved under."""
 
     media_type: str
-    data: bytes
-    sha256: str
+    content: CheckedBlob
     filename: str | None = None
     attachment: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.media_type, str) or not self.media_type.strip():
             raise ValueError("BlobPayload.media_type must be non-empty")
-        if not isinstance(self.data, bytes):
-            raise TypeError("BlobPayload.data must be bytes")
-        if not isinstance(self.sha256, str) or not self.sha256.strip():
-            raise ValueError("BlobPayload.sha256 must be non-empty")
         if self.filename is not None and not _SAFE_FILENAME.fullmatch(self.filename):
             raise ValueError("BlobPayload.filename must be plain ASCII without quotes or paths")
         if self.attachment and self.filename is None:
@@ -279,16 +286,79 @@ def add_blob_paths(
         }
 
 
+def _let_go_when_stalled(request: web.Request) -> None:
+    """Have the kernel end the connection once the client takes nothing for `STALLED_SECONDS`."""
+    # Only the kernel sees a slow client move: its buffer is refilled in steps of megabytes.
+    sock = None if request.transport is None else request.transport.get_extra_info("socket")
+    if sys.platform == "linux" and sock is not None:
+        sock.setsockopt(
+            socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, int(STALLED_SECONDS * 1000))
+
+
+def _cut_off(request: web.Request) -> None:
+    """End the connection at once: the client got less than the length it was told."""
+    if request.transport is not None:
+        request.transport.abort()
+
+
+async def _send(
+    request: web.Request, response: web.StreamResponse, pieces: AsyncGenerator[bytes, None],
+    begins: Callable[[], None],
+) -> web.StreamResponse:
+    """Send each piece, reading one only when the last was taken; raises only before the status."""
+    async with contextlib.aclosing(pieces):
+        piece = await anext(pieces, b"")
+        begins()
+        try:
+            _let_go_when_stalled(request)
+            await response.prepare(request)
+            while piece:
+                await response.write(piece)
+                piece = await anext(pieces, b"")
+            await response.write_eof()
+        except ConnectionError:  # the client left, or was let go
+            _cut_off(request)
+        except Exception as exc:  # noqa: BLE001 — too late for a status; never log the key
+            log.error("api blob broken off: error=%s", type(exc).__name__)
+            _cut_off(request)
+    return response
+
+
+class _Sending:
+    """The blob requests being answered now, so that stopping the door ends them."""
+
+    def __init__(self) -> None:
+        self._now: dict[asyncio.Task[Any], web.Request] = {}
+
+    async def run(
+        self, request: web.Request, handle: Callable[[web.Request], Awaitable[web.StreamResponse]],
+    ) -> web.StreamResponse:
+        task = asyncio.current_task()
+        if task is None:
+            raise RuntimeError("a request is answered in a task")
+        self._now[task] = request
+        try:
+            return await handle(request)
+        finally:
+            del self._now[task]
+
+    async def end(self, _app: web.Application) -> None:
+        """Cut every answer off; what a client did not take yet is freed with its connection."""
+        for task, request in tuple(self._now.items()):
+            _cut_off(request)
+            task.cancel()
+
+
 def _make_blob_view(
     route: BlobRoute,
     *,
     caller_key: str,
     record: RecordRead,
     trace_id: TraceId,
-) -> Callable[[web.Request], Awaitable[web.Response]]:
+) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
     """Build the aiohttp GET handler for one declared blob route."""
 
-    async def _handle(request: web.Request) -> web.Response:
+    async def _handle(request: web.Request) -> web.StreamResponse:
         caller: Caller = request[caller_key]
         if caller.kind not in route.callers:
             return web.json_response({"error": "not_found"}, status=404)
@@ -304,33 +374,32 @@ def _make_blob_view(
                     or payload.media_type not in route.media_types
                 ):
                     raise TypeError("blob handler returned an undeclared payload or media type")
-                etag = f'"{payload.sha256}"'
+                content = payload.content
+                begins = functools.partial(
+                    record, route.contract.value, "blobs", ReadOutcome.OK.value)
+                etag = f'"{content.sha256}"'
                 headers = {
                     **_BLOB_HEADERS,
                     "Content-Disposition": payload.disposition,
                     "ETag": etag,
                     "Accept-Ranges": "bytes",
                 }
-                record(route.contract.value, "blobs", ReadOutcome.OK.value)
                 if _etag_matches(request.headers.getall("If-None-Match", []), etag):
+                    begins()
                     return web.Response(status=304, headers=headers)
-                size = len(payload.data)
+                size = content.size
                 part = _part(request, etag, size)
-                if part is None:
-                    return web.Response(
-                        body=payload.data, content_type=payload.media_type, headers=headers,
-                    )
-                start, stop = part
-                if start >= size:
+                start, stop = part or (0, size)
+                if part is not None and start >= size:
+                    begins()
                     headers["Content-Range"] = f"bytes */{size}"
                     return web.Response(status=416, headers=headers)
-                headers["Content-Range"] = f"bytes {start}-{stop - 1}/{size}"
-                return web.Response(
-                    status=206,
-                    body=payload.data[start:stop],
-                    content_type=payload.media_type,
-                    headers=headers,
-                )
+                if part is not None:
+                    headers["Content-Range"] = f"bytes {start}-{stop - 1}/{size}"
+                response = web.StreamResponse(status=200 if part is None else 206, headers=headers)
+                response.content_type = payload.media_type
+                response.content_length = stop - start
+                return await _send(request, response, content.pieces(start, stop), begins)
             body = serialize_read_envelope(read, payload=None, trace_id=trace_id())
             status = 404 if read.outcome is ReadOutcome.NOTHING_FOUND else 503
             record(route.contract.value, "blobs", read.outcome.value)
@@ -362,10 +431,10 @@ def register_blob_routes(
     record: RecordRead,
     trace_id: TraceId,
 ) -> None:
-    """Register GET-only handlers for all declared blob routes on `app`."""
+    """Register GET-only handlers for all declared blob routes; stopping `app` ends them."""
+    sending = _Sending()
+    app.on_shutdown.append(sending.end)
     for blob in tuple(blobs):
-        app.router.add_get(
-            blob.path,
-            _make_blob_view(blob, caller_key=caller_key, record=record, trace_id=trace_id),
-            allow_head=False,
-        )
+        view = _make_blob_view(blob, caller_key=caller_key, record=record, trace_id=trace_id)
+        app.router.add_get(blob.path, functools.partial(sending.run, handle=view),
+                           allow_head=False)

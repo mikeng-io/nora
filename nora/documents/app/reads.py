@@ -10,9 +10,9 @@ from typing import Generic, TypeVar
 from uuid import UUID
 
 from nora.documents.app.media import (
-    DocumentPicture,
+    OpenedPicture,
     decode_blob_key,
-    load_document_picture,
+    open_document_picture,
 )
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -25,6 +25,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.documents import (
     DocumentCursor,
     DocumentStore,
@@ -42,7 +43,6 @@ from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, r
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
-from nora.domain.ports import BlobStore
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -191,7 +191,7 @@ class DocumentReads:
         store: DocumentStore,
         bindings: BindingStore,
         named_rooms: NamedRooms,
-        blobs: BlobStore | None = None,
+        blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
@@ -395,12 +395,13 @@ class DocumentReads:
 
         return await self._answer(_REVISIONS_SOURCE, _work)
 
-    async def get_blob(self, viewer: str, key: str) -> Read[DocumentPicture]:
-        """Read one picture named by a visible document, checking access again after bytes load."""
+    async def get_blob(self, viewer: str, key: str) -> Read[OpenedPicture]:
+        """Open one picture a visible document names, asking for access again once it is checked."""
         decoded = decode_blob_key(key)
 
-        async def _work() -> DocumentPicture:
-            if self._blobs is None:
+        async def _work() -> OpenedPicture:
+            blobs = self._blobs
+            if blobs is None:
                 raise _Unsettled
             if decoded is None:
                 raise _NotVisible
@@ -408,9 +409,9 @@ class DocumentReads:
 
             async def _load(
                 stored: StoredDocument, _rooms: frozenset[RoomKey],
-            ) -> DocumentPicture | None:
-                return await load_document_picture(
-                    store=self._store, blobs=self._blobs, stored=stored, sha256=sha256,
+            ) -> OpenedPicture | None:
+                return await open_document_picture(
+                    store=self._store, blobs=blobs, stored=stored, sha256=sha256,
                 )
 
             return (await self._opened(viewer, str(doc_id), _load))[0]

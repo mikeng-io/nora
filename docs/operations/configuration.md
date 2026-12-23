@@ -160,6 +160,11 @@ nothing; while it is not ready, every other request is unavailable. Policy and
 identity reload as they do in Nora. It records the circle audiences it serves,
 as Nora does. It keeps metrics but does not serve them.
 
+At most 4 music searches and 8 reads of a file's bytes run at once; one that finds
+no thread free within 10 s is unavailable. A client that takes nothing of a file for
+60 s is let go, on Linux only. Stopping the door breaks off the files it is sending;
+a client asks again for the part it lacks.
+
 What it does not do:
 
 - It cannot send a sign-in code, so both sign-in steps answer unavailable.

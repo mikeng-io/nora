@@ -30,6 +30,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.documents import (
     DOCUMENT_QUERY_MAX,
     DocumentOperationKind,
@@ -46,7 +47,6 @@ from nora.domain.documents import (
     normalize_query,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.domain.ports import BlobStore
 from nora.web.v1 import (
     BlobPayload,
     BlobRoute,
@@ -481,7 +481,7 @@ def documents_blob_route(
     store: DocumentStore,
     bindings: BindingStore,
     named_rooms: NamedRooms,
-    blobs: BlobStore | None = None,
+    blobs: CheckedBlobs | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> BlobRoute:
     """Declare the `files` picture blob read route (`GET /v1/files/blobs/{key}`)."""
@@ -500,7 +500,7 @@ def documents_blob_route(
         result = await reads.get_blob(person_id, key)
         return _map_item_read(
             result,
-            lambda pic: BlobPayload(media_type=pic.media_type, data=pic.data, sha256=pic.sha256),
+            lambda pic: BlobPayload(media_type=pic.media_type, content=pic.blob),
         )
 
     return BlobRoute(

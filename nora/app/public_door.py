@@ -39,6 +39,7 @@ from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -64,13 +65,19 @@ if TYPE_CHECKING:
 
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
-    from nora.domain.ports import BlobStore
+    from nora.domain.blobs import CheckedBlobs
     from nora.people import ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
+
+#: How many music searches run at once, and how many reads of a file from its store.
+SEARCH_THREADS = 4
+FILE_THREADS = 8
+#: How long either waits for a thread before it is unavailable, in seconds.
+LONGEST_WAIT = 10.0
 
 
 class PublicDoorError(Exception):
@@ -84,7 +91,7 @@ class SharedParts:
 
     managed: ManagedServices
     doctrine: DoctrineStore
-    blobs: BlobStore | None
+    blobs: CheckedBlobs | None
     metrics: Metrics
     session: aiohttp.ClientSession
 
@@ -151,7 +158,9 @@ async def open_door_parts(
     try:
         if shared is None:
             shared = await _own_shared(cfg, engine, policy, owned)
-        return _parts(cfg, engine, policy, database_url, shared, tuple(owned))
+        searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
+        owned.append(searches.aclose)
+        return _parts(cfg, engine, policy, database_url, shared, searches, tuple(owned))
     except BaseException:
         with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
             await close_each(reversed(owned))
@@ -186,7 +195,7 @@ async def _own_shared(
                        session=session)
 
 
-def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
+def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
     media = cfg.media
     raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
@@ -218,13 +227,14 @@ def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
     async def _close() -> None:
         await asyncio.to_thread(s3.close)
 
-    owned.append(_close)
-    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher)
+    files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose)
+    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run)
 
 
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
-    owned: tuple[Close, ...],
+    searches: BlockingPool, owned: tuple[Close, ...],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "music", "people")}
@@ -278,7 +288,7 @@ def _parts(
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
-            blobs=shared.blobs, session=shared.session),
+            blobs=shared.blobs, session=shared.session, run=searches.run),
         owned=owned,
     )
 

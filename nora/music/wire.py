@@ -9,7 +9,9 @@ from typing import Any
 
 import aiohttp
 
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.changes import ChangeAudience
+from nora.infra.blocking import RunBlocking
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.music.adapters.sound import SourceSounds
 from nora.music.adapters.store import SqlMusicStore
@@ -49,14 +51,14 @@ def person_names(person: Callable[[str], Awaitable[Any]]) -> PersonNames:
 
 
 def door(
-    engine: Any, *, member_units: MemberUnits, names: PersonNames, blobs: SoundBlobs | None,
-    session: aiohttp.ClientSession,
+    engine: Any, *, member_units: MemberUnits, names: PersonNames, blobs: CheckedBlobs | None,
+    session: aiohttp.ClientSession, run: RunBlocking,
 ) -> DoorMusic:
-    """The music the door serves, over `engine`; searching asks the track source, and nothing
-    the door does fetches a sound."""
+    """The music the door serves, over `engine`; searching asks the track source, in the threads
+    `run` has for it, and nothing the door does fetches a sound."""
     store = SqlMusicStore(engine)
     reads = MusicReads(store=store, member_units=member_units, names=names,
-                       source=SourceSounds(YtDlpSource(), session), blobs=blobs)
+                       source=SourceSounds(YtDlpSource(run=run), session), blobs=blobs)
     return DoorMusic(reads=reads,
                      operations=MusicOperations(store=store, member_units=member_units),
                      names=names, audience=MusicChangeAudience(member_units))

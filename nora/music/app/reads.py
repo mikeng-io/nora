@@ -5,7 +5,6 @@ unit; to anyone else there is no such list, song or sound. No read fetches anyth
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -22,8 +21,9 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.music.domain.model import FOUND_MAX, LONGEST_SECONDS, Held, Sound, StoredSong
-from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource, SoundBlobs
+from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource
 from nora.music.domain.rules import GroupMusic
 
 log = logging.getLogger("nora.music.reads")
@@ -58,20 +58,12 @@ class SongView:
     sound: Sound | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Heard:
-    """A song's sound, checked against its hash."""
-
-    data: bytes
-    sha256: str
-
-
 class MusicReads:
     """Answers a person's reads of their units' music."""
 
     def __init__(
         self, *, store: MusicStore, member_units: MemberUnits, names: PersonNames,
-        source: SongSource | None = None, blobs: SoundBlobs | None = None,
+        source: SongSource | None = None, blobs: CheckedBlobs | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._store = store
@@ -174,10 +166,10 @@ class MusicReads:
 
         return await self._guarded("queries", _work)
 
-    async def sound(self, viewer: str, key: str) -> Read[Heard]:
+    async def sound(self, viewer: str, key: str) -> Read[CheckedBlob]:
         """The sound of a song on the viewer's list: unavailable while it is on its way."""
 
-        async def _work() -> Read[Heard]:
+        async def _work() -> Read[CheckedBlob]:
             song = await self._store.song(key)
             if song is None or song.unit not in await self._member_units(viewer):
                 return self._read(None)
@@ -189,12 +181,12 @@ class MusicReads:
             sound = await self._store.sound(song.id)
             if sound is None or self._blobs is None:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
-            data = await self._blobs.get(key=sound.key)
-            if data is None or hashlib.sha256(data).hexdigest() != sound.sha256:
+            blob = await self._blobs.open(key=sound.key)
+            if blob is None or blob.sha256 != sound.sha256:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
-            # Asked again before the bytes go: the slow read above may outlast membership.
+            # Asked again before the bytes go: the slow check above may outlast membership.
             if song.unit not in await self._member_units(viewer):
                 return self._read(None)
-            return self._read(Heard(data=data, sha256=sound.sha256))
+            return self._read(blob)
 
         return await self._guarded("blobs", _work)
