@@ -15,7 +15,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.engine import make_url
 
 from nora.app import bridge_outage
-from nora.app.bridge_queue import BridgeRuntime, StreamReader
+from nora.app.bridge_queue import _LANES, BridgeRuntime, StreamReader
 from nora.app.runtime import BackgroundTasks
 from nora.infra.sql.bridge_store import WORK_UNFINISHED
 from nora.infra.sql.engine import create_sql_engine
@@ -153,7 +153,7 @@ async def test_work_reading_and_inspection_go_on_after_the_database_was_away(
 
 
 async def _lanes_failing(runtime: BridgeRuntime) -> bool:
-    return len(runtime.runner.outage._failing) == 4
+    return len(runtime.runner.outage._failing) == sum(workers for *_, workers in _LANES)
 
 
 async def _all_failing(runtime: BridgeRuntime) -> bool:

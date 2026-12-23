@@ -133,6 +133,21 @@ class AdmissionService:
             self._record_outcomes(items, result.outcomes)
             return result
 
+    async def check_grade(
+        self, grade: CreateClaim, context: PassContext, shown: Iterable[str],
+    ) -> Refusal | Unavailable | None:
+        """Why `admit` would not store this grade now, by the same path. It writes nothing."""
+        if refusal := self._protect(grade):
+            return refusal
+        try:
+            current = await self._context(context)
+        except AdmissionUnavailableError as exc:
+            return Unavailable(grade.id, exc.commit_uncertain)
+        if isinstance(current, Refusal):
+            return current
+        outcome, _ = await self._try(grade, current, set(shown), set(), write=False)
+        return None if isinstance(outcome, Stored) else outcome
+
     def _record_outcomes(
         self, proposals: tuple[Proposal, ...],
         outcomes: tuple[Stored | Refusal | Unavailable, ...],
@@ -259,6 +274,7 @@ class AdmissionService:
         shown: set[str],
         unknown: set[str],
         topics: tuple[Proposal, ...] = (),
+        *, write: bool = True,
     ) -> tuple[Stored | Refusal | Unavailable, tuple[Stored, ...]]:
         data = fields(proposal)
         if not isinstance(data, ProposalFields):
@@ -341,6 +357,10 @@ class AdmissionService:
             )
             related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
                             for topic in choice.topics)
+            if not write:
+                if isinstance(data, CreateClaim) and data.part == "grade":
+                    await self._store.check_grade(context.unit, data)
+                return stored, related
             await self._store.persist_admitted_proposal(
                 choice, context, stored, checked_law=checked_law,
                 skill_rules=self._rules_for(data),

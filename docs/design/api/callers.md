@@ -52,6 +52,14 @@ Both doors serve the same routes from the same code. They differ in who is let t
   [each may call](contracts.md). Her [issuer](#client-sign-in) is reached at the same URL.
   A service or operator credential is refused there, so one that leaks is useless from
   outside.
+- **The public door is a process of its own** beside Nora, from the same image, and exactly
+  one runs. The two share the database and the identity services, and never call each
+  other: what passes between them is stored. The door records a
+  [sign-in code's request](../web/sign-in.md#a-sign-in-code), and
+  [a person's message](../web/chat.md#one-conversation) with the turn it is owed. Nora
+  takes both up, sends the code, answers the message and stores the answer, which the door
+  reads and tells the person's open connections of. While she is stopped a message waits
+  for her, and a code's request lapses unless she is back within the code's lifetime.
 - **The private door** listens only inside Nora's own network, the private one her
   installation's processes share. It is a listener apart from the public door's,
   reachable from nowhere outside that network and forwarded by nothing in front of the
@@ -208,3 +216,7 @@ from the contract document. It adds no route and no rule.
   one API.
 - **Two doors rather than one**: the internet needs none of what moves between Nora's
   own parts.
+- **The public door outside Nora's process.** Anyone may call it, and a call holds
+  connections, threads and memory while it waits. Inside her process those are the ones a
+  conversation needs, and each new route is a new way to take them. Apart, a flood or a
+  failure of the door ends at the door.

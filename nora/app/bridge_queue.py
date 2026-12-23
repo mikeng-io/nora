@@ -92,11 +92,13 @@ _COMPREHEND_KINDS = frozenset({
 })
 _SPEAK_KINDS = frozenset({"turn"})
 
-#: (kinds, workers): two of each — one suspended turn can occupy at most one
-#: speak worker, and one slow ingest at most one comprehend worker.
-_LANES: tuple[tuple[frozenset[str], int], ...] = (
-    (_COMPREHEND_KINDS, 2),
-    (_SPEAK_KINDS, 2),
+#: (kinds, the portal's rows alone or without them, workers): two of each — one suspended turn
+#: can occupy at most one speak worker, and one slow ingest at most one comprehend worker. Portal
+#: turns, which anyone signed in can queue, have a worker of their own and never take another's.
+_LANES: tuple[tuple[frozenset[str], bool | None, int], ...] = (
+    (_COMPREHEND_KINDS, None, 2),
+    (_SPEAK_KINDS, False, 2),
+    (_SPEAK_KINDS, True, 1),
 )
 
 
@@ -295,8 +297,8 @@ class WorkRunner:
         self._attempts: dict[int, tuple[Any, dict[str, Any], int]] = {}
 
     async def run(self) -> None:
-        lanes = [asyncio.ensure_future(self._claim_loop(kinds))
-                 for kinds, workers in _LANES for _ in range(workers)]
+        lanes = [asyncio.ensure_future(self._claim_loop(kinds, portal))
+                 for kinds, portal, workers in _LANES for _ in range(workers)]
         try:
             await asyncio.gather(*lanes)
         except BaseException:
@@ -309,14 +311,14 @@ class WorkRunner:
             await asyncio.gather(*lanes, return_exceptions=True)
             raise
 
-    async def _claim_loop(self, kinds: frozenset[str]) -> None:
+    async def _claim_loop(self, kinds: frozenset[str], portal: bool | None) -> None:
         lane, swept = object(), False
         while not self._stop.is_set():
             try:
                 if not swept:
                     await self._store.expire_leases()
                     swept = True
-                work = await self._claim_next(kinds)
+                work = await self._claim_next(kinds, portal)
                 if work is None:
                     await self._store.expire_leases()
                 self.outage.worked(lane)
@@ -337,7 +339,9 @@ class WorkRunner:
             await self._repark(work, seconds=0, reason="cancelled")
             raise
 
-    async def _claim_next(self, kinds: frozenset[str]) -> BridgeWork | None:
+    async def _claim_next(
+        self, kinds: frozenset[str], portal: bool | None = None,
+    ) -> BridgeWork | None:
         """Claim the earliest due work within one lane using the store's atomic claim."""
         # Shield the commit so cancellation cannot leave the claim outcome unknown.
         live = self._live_platforms() if self._live_platforms else None
@@ -345,7 +349,7 @@ class WorkRunner:
             return None
         claim = asyncio.ensure_future(self._store.claim_next(
             owner=self._owner, lease_seconds=self._lease, kinds=kinds,
-            platforms=live))
+            platforms=live, portal=portal))
         try:
             return await asyncio.shield(claim)
         except asyncio.CancelledError:

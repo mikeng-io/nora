@@ -104,6 +104,60 @@ persons = []
     assert guild not in said[0]
 
 
+async def test_a_discord_server_a_reload_adds_is_said_once_naming_no_server(
+    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, second = "100000000000000204", "100000000000000205"
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
+    cfg = door_config(example_config, tmp_path, ory)
+    caplog.set_level(logging.INFO)
+    process = PublicDoorProcess(cfg, readiness_seconds=60.0, reload_seconds=0.05)
+    running = asyncio.ensure_future(process.run())
+
+    def _said() -> list[str]:
+        return [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+
+    async def _reloaded(**servers: str) -> None:
+        """Name `servers`, by label, in the policy and wait for the process's own loop."""
+        cfg.policy_file.write_text(POLICY + "".join(f"""
+[[conversations]]
+platform = "discord"
+guild = "{guild}"
+unit = "family"
+label = "{label}"
+persons = []
+""" for label, guild in servers.items()), encoding="utf-8")
+
+        async def _taken_in() -> bool:
+            assert process.reload is not None
+            return set(servers) <= {r.label for r in process.reload.policy.conversations}
+
+        await _until(_taken_in)
+
+    try:
+        async def _listening() -> bool:
+            return process.listening
+
+        await _until(_listening)
+        assert _said() == []
+        await _reloaded(Zone=first)
+        await _reloaded(Renamed=first)  # the same server is not said again
+        await _reloaded(Renamed=first, Other=second)
+
+        async def _both() -> bool:
+            return len(_said()) >= 2
+
+        await _until(_both)
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        await process.shutdown()
+
+    assert len(_said()) == 2
+    assert not any(guild in said for guild in (first, second) for said in _said())
+
+
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])
 async def test_ory_down_at_start_is_not_ready_until_it_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, which: int,
