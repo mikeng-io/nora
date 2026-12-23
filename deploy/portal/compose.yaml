@@ -1,0 +1,45 @@
+# portal — the web app's files, and the way to Nora's public door on the same origin.
+#
+# Off by default: a project of its own, not part of docker-compose.yml and carried by no
+# release. See README.md beside it before running it.
+name: nora-portal
+
+services:
+  portal:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: nora-portal
+    restart: unless-stopped
+    # Its own network: what faces the internet reaches the door, and nothing else of Nora's.
+    networks: [portal]
+    ports: ["127.0.0.1:3401:8080"]
+    environment:
+      - NORA_PUBLIC_DOOR=${NORA_PUBLIC_DOOR:?set NORA_PUBLIC_DOOR to the host:port of nora public-door}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Not made when it is missing, so an app that was not built stops the start.
+      - type: bind
+        source: ${PORTAL_FILES:-../../portal/dist}
+        target: /srv
+        read_only: true
+        bind: {create_host_path: false}
+    user: "65532:65532"
+    read_only: true
+    tmpfs: ["/data:uid=65532,gid=65532,mode=0700,size=1m"]  # Caddy's own notes; nothing in it matters
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+    healthcheck:
+      # The files alone: whether the door answers is the door's own readiness.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  portal: {}

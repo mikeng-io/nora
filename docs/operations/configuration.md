@@ -198,7 +198,8 @@ API door on its own from the same image. It is off unless `enabled = true`. The
 command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting.
+refusal names the setting. The portal's pages reach the door through
+[the server of their files](../../deploy/portal/README.md).
 
 | key | default | meaning |
 |---|---|---|
