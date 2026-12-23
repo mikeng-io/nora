@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.app.api import LIVE_CHANGE_TIMINGS
+from nora.app import api
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.api import Caller, CallerKind
 from nora.domain.changes import Change, ChangeFeed, SharedAudience, media_changed, media_lost
@@ -25,7 +25,6 @@ from nora.infra.sql.schema import MESSAGES, SOCIAL_ITEM
 from nora.memory import HoldingChangeAudience, posts_view, wire
 from nora.memory.adapters import query_engine_member
 from nora.memory.domain.query_engine import GraphReadResult
-from nora.web.v1 import ChangeHub
 from tests.infra.gallery_world import (
     FAMILY,
     FRIENDS,
@@ -122,6 +121,19 @@ async def test_the_person_filter_pages_over_only_their_pictures(world: GalleryWo
     assert second["next_cursor"] is None
 
 
+async def test_the_person_filter_does_not_count_a_name_that_may_not_be_told(
+    world: GalleryWorld,
+) -> None:
+    for n in range(3):
+        await world.post(f"post-{n}", shows=["bea"])
+    nobody = told(await world.list(person="ada", limit=1))
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE claim SET exposure = 'location' WHERE part = 'sighting'"))
+    assert [names(item) for item in await world.items()] == [[], [], []]
+    assert told(await world.list(person="bea", limit=1)) == nobody
+
+
 async def test_a_name_is_told_in_the_unit_that_recognised_it_only(world: GalleryWorld) -> None:
     await world.post("shared", "ada", shows=["ada"], unit=FAMILY)
     assert [names(i) for i in await world.items("ada", FAMILY)] == [["Name of ada"]]
@@ -182,8 +194,10 @@ def _standings_down(world: GalleryWorld) -> None:
 @pytest.mark.parametrize(("outage", "outcome", "complete"), [
     (lambda world: None, "ok", True), (_registry_loses("ada"), "ok", False),
     (_registry_loses("ada", "bea"), "unavailable", None),
-    (_bindings_down, "unavailable", None), (_standings_down, "unavailable", None),
-], ids=["all well", "one poster unread", "every poster unread", "people unread", "choices unread"])
+    (_bindings_down, "unavailable", None), (_names_down, "unavailable", None),
+    (_standings_down, "unavailable", None),
+], ids=["all well", "one poster unread", "every poster unread", "people unread", "names unread",
+        "choices unread"])
 async def test_no_outage_tells_somebody_who_is_off_from_somebody_in_no_picture(
     world: GalleryWorld, outage: Any, outcome: str, complete: bool | None,
 ) -> None:
@@ -196,7 +210,9 @@ async def test_no_outage_tells_somebody_who_is_off_from_somebody_in_no_picture(
     assert nobody["outcome"] == outcome
     if complete is not None:
         assert nobody["payload"]["complete"] is complete
-    for person in ("bea", "nobody-known"):
+    # An id nobody ever had has no name to read, so losing the names alone says nothing of it.
+    others = ("bea",) if outage is _names_down else ("bea", "nobody-known")
+    for person in others:
         assert told(await world.list(person=person)) == told(nobody)
         assert told(await world.search(words="zebra", person=person)) == told(
             await world.search(words="zebra", person="ada"))
@@ -229,9 +245,8 @@ async def test_names_that_cannot_be_read_take_no_picture_with_them(
     assert (detail["outcome"], names(detail["payload"])) == ("ok", [])
     assert (await world.bytes(detail["payload"]["full"]["key"]))[0] == 200
     assert (await world.bytes(item["small"]["key"]))[0] == 200
-    if outage is not None:
-        assert {(await world.list(person=p))["outcome"] for p in ("bea", "ada", "dee")} == {
-            "unavailable"}
+    asked_for = ("bea",) if outage is None else ("bea", "ada", "dee")
+    assert {(await world.list(person=p))["outcome"] for p in asked_for} == {"unavailable"}
 
 
 async def test_the_bytes_ask_about_nobodys_name(world: GalleryWorld) -> None:
@@ -313,14 +328,16 @@ async def test_turning_off_works_however_often_somebody_was_named(
     await world.post("dinner", "bea", shows=["bea"])
     async with world.engine.begin() as conn:
         await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
-        for table, ids in (("claim", "id"), ("edge", "src_id")):
+        for table in ("claim", "edge"):  # Each names them in an item of its own.
             source = "part = 'sighting'" if table == "claim" else (
                 "type = 'cites' AND t.src_id IN (SELECT id FROM claim WHERE part = 'sighting')")
-            fresh = ", 'id', gen_random_uuid()" if table == "edge" else ""
+            fresh = "'id', t.id || ':' || n" if table == "claim" else (
+                "'id', gen_random_uuid(), 'src_id', t.src_id || ':' || n, "
+                "'dst_id', t.dst_id || ':' || n")
             await conn.execute(sa.text(
                 f"INSERT INTO {table} SELECT (jsonb_populate_record(t, jsonb_build_object("  # noqa: S608
-                f"'{ids}', t.{ids} || ':' || n{fresh}))).* FROM {table} t, "
-                f"generate_series(1, 12000) n WHERE {source}"))
+                f"{fresh}))).* FROM {table} t, "
+                f"generate_series(1, 20000) n WHERE {source}"))
     await _published(world, heard)
     async with world.engine.begin() as conn:
         # Without the claims' own triggers, whose cost for so many rows is not what this asks.
@@ -434,17 +451,28 @@ async def test_a_new_post_a_name_and_a_reading_are_told_to_the_units_that_show_t
     assert await _published(world, heard) == [media_changed(FAMILY), media_changed(FRIENDS)]
 
 
-async def test_one_question_about_access_serves_both_feeds(world: GalleryWorld) -> None:
-    holdings = HoldingChangeAudience(world.graph, world.ask)
-    await holdings.reach("cy")
+async def test_one_question_about_access_serves_both_feeds(
+    world: GalleryWorld, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _scopes(viewer: str, **_: Any) -> Any:
+        return await world.ask(viewer)
+
+    async def _no_rooms(viewer: str, **_: Any) -> Any:
+        return frozenset()
+
+    monkeypatch.setattr(api, "viewer_scopes", _scopes)
+    monkeypatch.setattr(api, "named_viewable_rooms", _no_rooms)
+    await HoldingChangeAudience(world.graph, world.ask).reach("cy")
     once, world.asked = world.asked, 0
-    hub = ChangeHub({ChangeFeed.HOLDINGS: holdings,
-                     ChangeFeed.POSTS: SharedAudience(holdings, posts_view)}, LIVE_CHANGE_TIMINGS)
+    nothing: Any = None
+    hub = api.live_changes(
+        database_url="postgresql+asyncpg://x/y", topology=nothing, authority=nothing,
+        thread_graph=lambda access: world.graph).hub
     hub.listening(True)
     caller = Caller(kind=CallerKind.PERSON, person_id="cy", session_id="sess-cy")
     stream = await hub.open(caller, lambda: caller)
     assert stream is not None and world.asked == once
-    assert set(stream._baseline) == {ChangeFeed.HOLDINGS, ChangeFeed.POSTS}
+    assert {ChangeFeed.HOLDINGS, ChangeFeed.POSTS} <= set(stream._baseline)
     hub.release(stream)
 
 

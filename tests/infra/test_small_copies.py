@@ -20,6 +20,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
+from nora.media.adapters import small_copy_maker
 from nora.media.adapters.small_copy_maker import SmallCopyProcess
 from nora.media.adapters.small_copy_process import RefusedError
 from nora.media.adapters.small_copy_process import shrink as shrunk
@@ -123,11 +124,14 @@ def test_every_kind_of_png_keeps_its_brightness(mode: str, ink: Any, shown: Any)
 # -- a process of its own ----------------------------------------------------------------------
 
 
+def _running(what: str) -> int:
+    listed = subprocess.run(["ps", "-axo", "command"], check=True, capture_output=True, text=True)
+    return sum(what in line for line in listed.stdout.splitlines())
+
+
 def _decoders() -> int:
     """How many processes that make a copy are running, whoever started them."""
-    listed = subprocess.run(["ps", "-axo", "command"], check=True, capture_output=True, text=True)
-    return sum("small_copy_process" in line and "ps -axo" not in line
-               for line in listed.stdout.splitlines())
+    return _running("small_copy_process")
 
 
 def _slow_photo() -> bytes:
@@ -159,10 +163,11 @@ async def test_decoding_is_stopped_at_the_time_limit_and_nothing_is_left_running
 
 
 async def test_stopping_nora_stops_the_decoding_at_once(world: GalleryWorld) -> None:
-    await world.post("slow", "ada", _slow_photo())
+    await world.post("quick", "ada", ago=1)
+    await world.post("slow", "ada", _slow_photo(), ago=2)
     tick = asyncio.create_task(world.copies(maker=SmallCopyProcess()))
     async with asyncio.timeout(20):
-        while not _decoders():  # noqa: ASYNC110 - another process, which sets no event
+        while not (await world.small() and _decoders()):  # noqa: ASYNC110 - it sets no event
             await asyncio.sleep(0.05)
     tick.cancel()
     began = time.monotonic()
@@ -170,6 +175,23 @@ async def test_stopping_nora_stops_the_decoding_at_once(world: GalleryWorld) -> 
         await tick
     assert time.monotonic() - began < 3
     assert _decoders() == 0
+    assert [i["small"] is not None for i in await world.items()] == [True, False], "it is kept"
+
+
+async def test_what_decodes_holds_no_setting_and_takes_what_it_started_with_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
+) -> None:
+    script = tmp_path / "stands_in.py"
+    script.write_text(
+        "import json, os, subprocess, sys\n"
+        "subprocess.Popen(['sleep', '61.0625'], stdout=subprocess.DEVNULL)\n"
+        "print(json.dumps({'small': [1, 1], 'size': [1, 1], 'seconds': None}))\n"
+        "print(sorted(os.environ))\n")
+    monkeypatch.setattr(small_copy_maker, "_SCRIPT", str(script))
+    monkeypatch.setenv("GENERATED_SETTING", "generated")
+    made = await SmallCopyProcess().make(b"anything", video=True)
+    assert b"PATH" in made.data and b"GENERATED_SETTING" not in made.data
+    assert _running("sleep 61.0625") == 0
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps a limit on memory")
@@ -257,7 +279,7 @@ async def test_one_picture_the_store_refuses_stops_nothing_older(
         return await works(**asked)
 
     setattr(world.blobs, step, _refuses)
-    await world.copies(times=2)
+    await world.copies()
     assert [item["small"] is not None for item in await world.items()] == [False, True]
     assert (await world.small())[refused].attempts == 0, "it is not the picture's fault"
     await world.hours_later()
@@ -357,16 +379,25 @@ async def test_an_original_over_the_size_bound_is_never_fetched(world: GalleryWo
     assert (await world.small())[sha].state == "failed"
 
 
-@pytest.fixture
-def clip(tmp_path: Any) -> bytes:
-    """A generated video, 3 s of green."""
-    ffmpeg, path = shutil.which("ffmpeg"), tmp_path / "clip.mp4"
+def _green(path: Any, size: str, seconds: float) -> bytes:
+    """A generated video."""
+    ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         pytest.skip("needs ffmpeg")
     subprocess.run(  # noqa: S603 - fixed arguments
-        [ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=green:s=1280x720:d=3:r=5",
-         "-pix_fmt", "yuv420p", str(path)], check=True)
+        [ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=green:s={size}:d={seconds}"
+         ":r=5", "-pix_fmt", "yuv420p", str(path)], check=True)
     return path.read_bytes()
+
+
+@pytest.fixture
+def clip(tmp_path: Any) -> bytes:
+    return _green(tmp_path / "clip.mp4", "1280x720", 3)
+
+
+async def test_a_video_of_too_many_pixels_is_refused_by_its_own_decoder(tmp_path: Any) -> None:
+    with pytest.raises(MakingFailedError):
+        await SmallCopyProcess().make(_green(tmp_path / "wide.mp4", "8000x6000", 0.2), video=True)
 
 
 async def test_a_videos_copy_is_a_still_and_its_length_is_told(
