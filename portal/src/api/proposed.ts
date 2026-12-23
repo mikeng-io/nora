@@ -10,8 +10,10 @@ export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
 /** How somebody proves again that it is them: by signing in, or with the passkey or second factor that they set up. */
 export type ProofStep = "sign_in" | "second_factor";
-/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. */
-export type Act = { outcome: "complete" | "incomplete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep };
+/** Each thing that can be shown for it, as Nora's sign-in steps name them. */
+export type ProofWay = "code" | "passkey" | "second_factor";
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old; `atHost`, that whoever runs Nora has to set up the first one with them. */
+export type Act = { outcome: "complete" | "incomplete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep; steps?: ProofWay[]; atHost?: true };
 
 export type Person = { id: string; name: string };
 
@@ -79,8 +81,6 @@ export type Me = { person: Person; operator: boolean };
 
 /** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
 export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
-export type Passkey = { id: string; label: string; added_at: string };
-export type Choices = { social_reading: boolean };
 
 /* What nobody can ask of Nora yet in Manage: changing any of it. */
 

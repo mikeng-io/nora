@@ -1,13 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { KeyRound, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
+import { api } from "../api/client";
 import { demo, sampled } from "../api/demo";
+import { q } from "../api/queries";
 import { inLanguage, t } from "../i18n";
 import { neverLeft, signedOut } from "../shell/session";
+import { Waiting } from "../shell/states";
+import { ReadNotice } from "../threads/ReadNotice";
 import { Brand } from "./Brand";
-import { CodeSteps } from "./CodeSteps";
+import { awaited, codesTo, CodeSteps } from "./CodeSteps";
 import { LegalLinks } from "./Legal";
+import { Passkey, type End } from "./Passkey";
+import { canPasskey } from "./webauthn";
 
 const STORY = ["signin.story.1", "signin.story.2", "signin.story.3", "signin.story.4"] as const;
 
@@ -19,10 +26,19 @@ function pieces(text: string): string[] {
   return all;
 }
 
-/** Only people Nora already knows sign in; nobody registers here. A code is the one way she serves so far, so only the sample asks which.
+/** What was shown opened a session, is refused, or could not be checked. One of the wrong form is refused as a question; any other failure is no word about it. */
+const opened = async (call: Promise<{ data?: unknown; response: Response }>): Promise<End> => {
+  const r = await call.catch(() => null);
+  return r?.data ? "in" : r?.response.status === 401 || r?.response.status === 400 ? "refused" : "away";
+};
+
+/** Only people Nora already knows sign in; nobody registers here. She says which ways there are, and where that is a code alone it begins with it.
     `next` is the page they came for. */
 export function SignIn({ next = "/" }: { next?: string }) {
-  const [byCode, setByCode] = useState(!sampled);
+  const ways = useQuery(q.ways), to = codesTo(ways.data?.code_platforms ?? []);
+  // What she names is drawn only where this browser can do it. The sample alone shows the one that has no page to come back to yet.
+  const byPasskey = !!ways.data?.passkey && canPasskey(), choice = byPasskey || (sampled && !!ways.data);
+  const [chosen, setByCode] = useState(awaited), byCode = chosen || (!choice && to.length > 0);
   const { history } = useRouter();
   const ended = useRouterState({ select: (s) => s.location.state.ended });
   // Whoever was here before, the next person starts from nothing.
@@ -49,15 +65,17 @@ export function SignIn({ next = "/" }: { next?: string }) {
       <div className="box">
         {mark}
         {ended && <p className="note" role="status">{t("signin.ended")}</p>}
-        {!byCode && (
+        {!byCode && !ways.data && (ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />)}
+        {!byCode && ways.data && !choice && <p className="soft">{t("signin.noWay")}</p>}
+        {!byCode && choice && (
           <>
             <p className="soft" style={{ marginBottom: 8 }}>{t("signin.lede")}</p>
-            <button className="b pri" onClick={enter}><KeyRound className="i" aria-hidden="true" />{t("signin.passkey")}</button>
-            <button className="b" onClick={() => setByCode(true)}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>
-            <button className="b" onClick={enter}><Brand of="discord" />{t("signin.discord")}</button>
+            {byPasskey && <Passkey go="signin.passkey" check={(body) => opened(api.POST("/v1/sign-in/passkey-session", { body }))} done={enter} />}
+            {to.length > 0 && <button className="b" onClick={() => setByCode(true)}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>}
+            {sampled && <button className="b" onClick={enter}><Brand of="discord" />{t("signin.discord")}</button>}
           </>
         )}
-        {byCode && <CodeSteps stays done={enter} leave={sampled ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
+        {byCode && <CodeSteps stays {...(ways.data && { to })} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
         <LegalLinks />
       </div>
     </main>

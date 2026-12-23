@@ -153,6 +153,9 @@ not open, and is itself replaced once somebody is in, so Back leads to neither.
 Whoever comes after somebody who left on purpose begins at the first page. A session that ended by
 itself while a page was open says so on every open page of the device, and leads each back to where it was.
 
+The page offers the ways that this installation names and the browser can do. Where that is a code alone,
+it begins with it. When the ways cannot be read it says so, and offers none.
+
 While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
 account. It goes once it is used.
 
@@ -182,9 +185,10 @@ passkey proves themselves again with it; for one who has not, a
 that would do for this person at this door; it is never waived because the check could not be made. What was
 asked is not recorded until then, so the same request is sent again after the proof.
 
-Every way of proving it opens a session, which may be somebody else's. So the page goes on only once
-Nora says that it is still the same person. When she names another, or keeps silent, the page is
-nobody's and nothing is done. Where she kept silent, the person is told so once the page is theirs again.
+The page asks over what the person was doing, offers each step that was named and no other, and then
+goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
+person it is for: where somebody else is signed in on that browser by then, it is refused and the page is
+nobody's. A browser's own passkey window that is closed changes nothing, and is no fault.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
 the phone receives it.
