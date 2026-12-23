@@ -47,6 +47,8 @@ let statements: Statement[] = [
 const did = (kind: Change["kind"], subject: Person, actions: Action[], resource: string, days: number, by: Person | null, more: Partial<Change> = {}): Change[] =>
   actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: by, ...more }));
 let changed: Change[] = [
+  ...did("given", you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96, null), ...did("given", theo, [...TALK, "direct", "manage_members"], UNIT, 90, null),
+  ...did("given", lin, TALK, rooms.flat.id, 44, null, { source: { kind: "member_list", resource: rooms.flat.id } }),
   ...did("given", mei, TALK, rooms.hikers.id, 61, null, { source: { kind: "member_list", resource: rooms.hikers.id } }), ...did("given", mei, ["direct"], UNIT, 61, null),
   ...did("given", mei, TALK, CRAG, 40, theo), ...did("given", mei, ["manage_members"], UNIT, 38, you), ...did("taken_back", mei, ["manage_members"], UNIT, 24, you),
   ...did("given", mei, TALK, KYOTO, 11, you), ...did("given", mei, TALK, rooms.flat.id, 8, theo), ...did("taken_back", mei, TALK, rooms.flat.id, 5, theo),

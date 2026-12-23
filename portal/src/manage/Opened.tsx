@@ -1,6 +1,6 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { readable, type Action, type Place, type Statement } from "../api/managed";
 import type { Managed, ManageOp } from "../api/proposed";
 import { Brand } from "../gate/Brand";
@@ -25,7 +25,8 @@ const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
   { value: "none", Icon: Minus, name: "manage.choice.none" }, { value: "look", Icon: Eye, name: "manage.choice.look" }, { value: "talk", Icon: MessageCircle, name: "manage.choice.talk" }, { value: "shut", Icon: Ban, name: "manage.given.shut" },
 ];
 type Act = { ops: ManageOp[]; wanted: readonly Action[] };
-type Asked = Act & { at: string; text: string; go: string | null; from: Element | null };
+/** `ends`: what it was asked from goes away once it is done. */
+type Asked = Act & { ends: boolean; at: string; text: string; go: string | null; from: Element | null };
 
 /** Moves along the choices and chooses none of them, for each changes what somebody may do. */
 function along(e: KeyboardEvent<HTMLElement>) {
@@ -41,19 +42,20 @@ function along(e: KeyboardEvent<HTMLElement>) {
 export function Opened({ who, member, unit, places, stands }: { who: Who; member: Managed | undefined; unit: Place; places: Place[]; stands: Stands }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
   const name = anyone ? t("manage.anyone") : member?.person.name ?? "";
   const shut: MessageKey = me ? "manage.shutOwn" : "manage.shutHere";
   const does = (at: string, { ops, wanted }: Act) => { setAsked(null); setLast(at); void manage(ops, wanted); };
-  const ask = (at: string, act: Act, text: string, go: string | null) => setAsked({ ...act, at, text, go, from: document.activeElement });
+  const ask = (at: string, act: Act, text: string, go: string | null, ends = false) => setAsked({ ...act, ends, at, text, go, from: document.activeElement });
   /** Goes back to where it was asked from, for the question goes away with what was pressed in it. */
   const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); };
   /** Ends what a member list holds only after that was said, for it takes a deny. */
   const blocked = (at: string, act: Act, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
+      {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => { back(); if (asked.ends) box.current!.closest("tr")!.previousElementSibling!.querySelector("button")!.focus({ preventScroll: true }); does(at, asked); }} onLeave={back}>{asked.text}</Sure>}
       {last === at && failure}
       {last === at && still && <p className="small" role="status">{t(still)}</p>}
     </>
@@ -82,7 +84,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
       if (blocks.length) return blocked(at, act, blocks);
       if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: nameOf(place) }), t("manage.keeps.give"));
       if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: nameOf(place) }), t("manage.showIt"));
-      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"));
+      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"), true);
       does(at, act);
     };
     return (
@@ -108,7 +110,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk"), items = choices.map(({ value, Icon, name }) => ({ value, label: <span title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></span> }));
   const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
-    <div className="person1 swap">
+    <div className="person1 swap" ref={box}>
       {!changeable && <p className="unserved small soft">{t(!anyone && places.some((p) => p.actions.includes("manage_grants")) ? "manage.notHereSay" : "manage.notHere", { add: ADD, remove: REMOVE })}</p>}
       <div>
         <div className="key">

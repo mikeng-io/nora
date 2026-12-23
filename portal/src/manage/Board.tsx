@@ -55,6 +55,7 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
     box.current!.scrollTop += moved();
     const rest = moved();
     if (rest) window.scrollBy({ top: rest, behavior: "instant" });
+    if (open !== null) show(box.current!, was.row);
   }, [open]);
   const servers = groups(rooms, places), row = { stands, unit, rooms, places, onOpen: press };
   return (
@@ -87,6 +88,20 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
       </table>
     </div>
   );
+}
+
+/** So much of an opened person is brought into sight, in px. */
+const ENOUGH = 240;
+/** Brings the beginning of an opened person into sight, as far as their row stays there too. */
+function show(box: HTMLElement, row: Element) {
+  const around = box.getBoundingClientRect(), panel = row.nextElementSibling!.getBoundingClientRect();
+  const missing = Math.min(ENOUGH, panel.height) - (Math.min(around.bottom, innerHeight) - panel.top);
+  const free = row.getBoundingClientRect().top - Math.max(0, around.top + box.querySelector("thead")!.offsetHeight);
+  const by = Math.min(missing, free), inBox = Math.min(by, box.scrollHeight - box.clientHeight - box.scrollTop);
+  if (by <= 0) return;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  box.scrollBy({ top: inBox, behavior });
+  if (by > inBox) window.scrollBy({ top: by - inBox, behavior });
 }
 
 /** Everybody's row but that of the one that changes stays as it is drawn. Without a member it is that of anyone at all. */

@@ -11,7 +11,7 @@ import { useNames } from "../shell/people";
 import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { above, denied, given, inTree, LOOKS_AFTER, type Who } from "./access";
+import { above, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, ToSay } from "./parts";
@@ -85,9 +85,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
       rooms: there.filter((p) => p.kind === "room" && readable(p)), closed: there.filter((p) => !readable(p)),
       // What is seldom is explained only where it is to be seen.
       marks: { speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)),
-        beneath: each.some(({ own, wide }) => held(own, wide)), keeps: all.some((own) => LOOKS_AFTER.some((action) => own.some((s) => s.action === action && s.effect === "allow"))) },
+        beneath: each.some(({ own, wide }) => held(own, wide)), keeps: [...some].some((who) => who !== "anyone" && looksAfter(stands, who, places, unit)) },
     };
-  }, [places, statements, stands]);
+  }, [places, statements, stands, unit]);
   const more = () => {
     setMany(many + PAGE);
     if (!whole && people.length < many + PAGE) next();

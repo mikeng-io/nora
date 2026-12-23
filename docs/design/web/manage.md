@@ -6,6 +6,7 @@ owns:
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/identity/administration.md, rel: uses}
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
@@ -108,10 +109,10 @@ statements.
 - Nobody gives themselves a management action, not even one they gave up a moment ago.
 - While nothing can be changed in the portal, the page says so once and draws no control.
 
-A new person is made known, and let into a room, by a command written in that room; the page shows
-those the viewer may use, as Nora knows them, in every language. A new room is added on Nora's own
-machine by whoever runs her. She keeps an account nobody registered as a
-[count, never a list](../identity/identity.md), and nothing at all of a room she was not given.
+How a new person and a new room join is [administration](../identity/administration.md)'s to say; the
+page shows the words that Nora acts on, and only those the viewer may use. She keeps an account
+nobody registered as a [count, never a list](../identity/identity.md), and nothing at all of a room
+she was not given.
 
 ## What it never shows
 
