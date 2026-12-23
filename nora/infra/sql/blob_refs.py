@@ -112,6 +112,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,
     ("dispute", "lineage"): _LINEAGE,
+    ("intention_stop", "lineage"): _LINEAGE,
     ("forget_request", "lineage"): _LINEAGE,
     ("media_item", "lineage"): _LINEAGE,
     ("media_item", "sha256"): (

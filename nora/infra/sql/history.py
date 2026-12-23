@@ -71,6 +71,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "expired_coverage": ("id",),
     "forget_request": ("id",),
     "dispute": ("id",),
+    "intention_stop": ("id",),
     "claim_support": ("claim_id", "unit"),
     "lesson_tally": ("claim_id", "unit"),
     "intention_verdict": ("intention_id", "unit"),

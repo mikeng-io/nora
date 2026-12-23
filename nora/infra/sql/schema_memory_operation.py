@@ -1,4 +1,4 @@
-"""Memory's append-only record of each `intake` dispute or forget, keyed per actor."""
+"""Memory's append-only record of each `intake` dispute, forget or stop, keyed per actor."""
 
 from __future__ import annotations
 
@@ -8,15 +8,19 @@ from sqlalchemy.dialects import postgresql as pg
 from nora.infra.sql.metadata import METADATA
 
 # The vocabularies of `nora.memory.domain.operations`, which this module may not import.
-_KINDS = ("dispute", "forget")
+_KINDS = ("dispute", "forget", "stop")
 _OUTCOMES = ("complete", "rejected")
+_STOP_REASONS = (
+    "no_such_thread", "already_ended", "owed_to_someone_else", "owed_to_no_one_person",
+    "being_delivered",
+)
 
 
 def _sql_in(values: tuple[str, ...]) -> str:
     return ", ".join(f"'{v}'" for v in values)
 
 
-# `subject` has no foreign key: an id no claim holds is recorded as rejected too.
+# `subject` has no foreign key: an id no claim or thread holds is recorded as rejected too.
 MEMORY_OPERATION = sa.Table(
     "memory_operation",
     METADATA,
@@ -47,7 +51,8 @@ MEMORY_OPERATION = sa.Table(
         f"outcome IN ({_sql_in(_OUTCOMES)})", name="ck_memory_operation_outcome",
     ),
     sa.CheckConstraint(
-        "reason IS NULL OR reason = 'no_such_claim'",
+        f"reason IS NULL OR (kind <> 'stop' AND reason = 'no_such_claim') "
+        f"OR (kind = 'stop' AND reason IN ({_sql_in(_STOP_REASONS)}))",
         name="ck_memory_operation_reason",
     ),
     sa.CheckConstraint(

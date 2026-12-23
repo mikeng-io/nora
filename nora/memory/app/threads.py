@@ -36,6 +36,7 @@ from nora.memory.app.member_reads import (
     row_people,
 )
 from nora.memory.domain.graph import EdgeType
+from nora.memory.domain.member_scope import shared_room
 from nora.memory.domain.query_engine import (
     DeedAccount,
     GraphReadBudget,
@@ -56,6 +57,7 @@ from nora.memory.domain.threads import (
     is_situation,
     owed_at,
     parse_address,
+    stop_refusal,
     thread_address,
     waits_on,
     was_anchor,
@@ -143,6 +145,9 @@ class ShownThread:
     rests_on: tuple[ShownRow, ...]
     next: tuple[ShownNext, ...]
     happened: tuple[ShownClosed | ShownDeed, ...]
+    #: Whether the viewer may stop it, and whether a person's own stop ended it.
+    stoppable: bool
+    stopped: bool
     key: ThreadKey
 
 
@@ -162,11 +167,13 @@ class _Draft:
     names: tuple[str, ...]
     #: The rooms whose name may be shown; none when the anchor was said in a direct room.
     rooms: Collection[RoomKey]
+    stoppable: bool
+    stopped: bool = False
     complete: bool = True
 
 
 @dataclass
-class _Walk:
+class Walk:
     """What one read reached, and whether any bound stopped it."""
 
     complete: bool = True
@@ -200,12 +207,18 @@ class ThreadReads:
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
 
     async def list_threads(
-        self, viewer: str, *, unit: str, cursor: str | None = None, limit: int = MAX_PAGE_LIMIT,
+        self, viewer: str, *, unit: str, room: str | None = None, cursor: str | None = None,
+        limit: int = MAX_PAGE_LIMIT,
     ) -> Read[Page[ShownThread]]:
+        """The unit's open threads, or with `room`, a room's handle, those from that room."""
         after = ThreadKey.from_cursor(cursor) if cursor is not None else None
 
-        async def _work(read: MemberRead, walk: _Walk) -> tuple[list[_Draft], bool, bool]:
-            candidates = tuple(row for row in walk.take(await read.anchor_candidates())
+        async def _work(read: MemberRead, walk: Walk) -> tuple[list[_Draft], bool, bool]:
+            key = None if room is None else shared_room(
+                read.scope, read.snapshot.room_units, room)
+            if room is not None and key is None:
+                raise NotVisible
+            candidates = tuple(row for row in walk.take(await read.anchor_candidates(key))
                                if is_open(row))
             parents, resting = await _shape(read, walk, candidates)
             anchors = tuple(
@@ -234,20 +247,12 @@ class ThreadReads:
             return await self._guard.answer(_nothing)
         unit, anchor = address
 
-        async def _work(read: MemberRead, walk: _Walk) -> _Draft:
-            found = await read.current((anchor,))
-            reached = dict(walk.take(found))
-            if anchor not in reached:
-                # A bound that stopped the walk to the anchor leaves it unknown, not absent.
-                raise Unsettled if found.status == "partial" else NotVisible
-            opened = walk.take(await read.open_rows((reached[anchor].graph_id,)))
-            if len(opened) != 1:
-                raise NotVisible
-            row = opened[0]
-            if await thread_of(read, row) is None:
-                raise NotVisible
+        async def _work(read: MemberRead, walk: Walk) -> _Draft:
+            row = await reach_anchor(read, walk, anchor)
             (draft,) = await _assemble(read, walk, (row,), self._guard.read_clock(), detail=True)
-            return replace(draft, complete=walk.complete)
+            stopped = ending(row) == "dropped" and bool(
+                walk.take(await read.stopped((row.graph_id,))))
+            return replace(draft, stopped=stopped, complete=walk.complete)
 
         shown: list[_Draft] = []
 
@@ -259,12 +264,12 @@ class ThreadReads:
         return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
     async def _read(
-        self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],
+        self, viewer: str, unit: str, work: Callable[[MemberRead, Walk], Awaitable[T]],
         names: Callable[[T], Iterable[str]],
     ) -> tuple[T, Mapping[str, ActivePerson]]:
         return await read_twice(
             self._graph, self._guard, self._viewer_access, self._timeout, THREAD_BUDGET,
-            viewer, unit, lambda read: work(read, _Walk()), names,
+            viewer, unit, lambda read: work(read, Walk()), names,
         )
 
     def _render(
@@ -295,7 +300,7 @@ class ThreadReads:
                   for k in kids if k.state == "ended"],
                 *[self._deed(d) for d in draft.deeds],
             ) if detail else (),
-            key=draft.key,
+            stoppable=draft.stoppable, stopped=draft.stopped, key=draft.key,
         )
 
     def _text(self, row: GraphRow) -> str | None:
@@ -330,7 +335,7 @@ class ThreadReads:
 
 
 async def _assemble(
-    read: MemberRead, walk: _Walk, anchors: tuple[GraphRow, ...], now: datetime, *,
+    read: MemberRead, walk: Walk, anchors: tuple[GraphRow, ...], now: datetime, *,
     detail: bool = False,
 ) -> list[_Draft]:
     """Each anchor's thread; a list reads only what orders it, a detail all it shows."""
@@ -397,6 +402,7 @@ async def _assemble(
                                    changed, address),
             names=tuple(person for row in named for person in row_identities(row)),
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
+            stoppable=stop_refusal(anchor, read.scope.viewer_ids) is None,
         ))
     return drafts
 
@@ -405,10 +411,24 @@ async def _nothing() -> ShownThread:
     raise NotVisible
 
 
+async def reach_anchor(read: MemberRead, walk: Walk, anchor: str) -> GraphRow:
+    """The current revision of the row an address names, with content, when it is or was the
+    anchor of a thread the viewer may see; NotVisible for every other."""
+    found = await read.current((anchor,))
+    reached = dict(walk.take(found))
+    if anchor not in reached:
+        # A bound that stopped the walk to the anchor leaves it unknown, not absent.
+        raise Unsettled if found.status == "partial" else NotVisible
+    opened = walk.take(await read.open_rows((reached[anchor].graph_id,)))
+    if len(opened) != 1 or await thread_of(read, opened[0]) is None:
+        raise NotVisible
+    return opened[0]
+
+
 async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
     """The address of the thread `row` anchors, or anchored when it ended, else None; a
     bound that stops the walk to what it serves leaves it unknown, never absent."""
-    shape = _Walk()
+    shape = Walk()
     parents, resting = await _shape(read, shape, (row,), content=True)
     if not shape.complete:
         raise Unsettled
@@ -419,7 +439,7 @@ async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
 
 
 async def _shape(
-    read: MemberRead, walk: _Walk, rows: tuple[GraphRow, ...], *, content: bool = False,
+    read: MemberRead, walk: Walk, rows: tuple[GraphRow, ...], *, content: bool = False,
 ) -> tuple[dict[str, tuple[GraphRow, ...]], dict[str, tuple[GraphRow, ...]]]:
     """What each row serves, at its current revision, and the intentions resting on it."""
     if not rows:
@@ -448,7 +468,7 @@ async def _shape(
 
 
 async def _chains(
-    read: MemberRead, walk: _Walk, anchors: tuple[GraphRow, ...],
+    read: MemberRead, walk: Walk, anchors: tuple[GraphRow, ...],
 ) -> dict[str, tuple[str, ...]]:
     # A child serving an earlier revision still serves the matter: a revision declares its
     # own edges, so the walk reaches back over every revision the viewer may see.
@@ -471,7 +491,7 @@ async def _chains(
 
 
 async def _closers(
-    read: MemberRead, walk: _Walk, ended: list[GraphRow], projection: ReadProjection,
+    read: MemberRead, walk: Walk, ended: list[GraphRow], projection: ReadProjection,
 ) -> dict[str, GraphRow]:
     if not ended:
         return {}
@@ -484,7 +504,7 @@ async def _closers(
 
 
 async def _counts(
-    read: MemberRead, walk: _Walk, rows: Iterable[GraphRow],
+    read: MemberRead, walk: Walk, rows: Iterable[GraphRow],
 ) -> dict[str, int | None]:
     """Items since each claim, one count per viewable room; a failed count fails the read."""
     by_room: dict[str, list[GraphRow]] = {}

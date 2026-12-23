@@ -1,4 +1,4 @@
-"""A person's `intake` dispute or forget: its record and the ports that decide and apply it."""
+"""A person's `intake` dispute, forget or stop: its record and the ports that decide and do it."""
 
 from __future__ import annotations
 
@@ -8,9 +8,15 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-MemoryOperationKind = Literal["dispute", "forget"]
+ClaimOperationKind = Literal["dispute", "forget"]
+MemoryOperationKind = Literal["dispute", "forget", "stop"]
 MemoryOperationOutcome = Literal["complete", "rejected"]
-MemoryRejectionReason = Literal["no_such_claim", "operation_conflict"]
+#: Why a stop applied nothing. `being_delivered`: Nora's message went out first.
+StopRefusal = Literal[
+    "no_such_thread", "already_ended", "owed_to_someone_else", "owed_to_no_one_person",
+    "being_delivered",
+]
+MemoryRejectionReason = Literal["no_such_claim", "operation_conflict"] | StopRefusal
 
 
 class MemoryCommitUncertainError(Exception):
@@ -39,7 +45,7 @@ class MemoryOperationIn:
 
 @dataclass(frozen=True, slots=True)
 class MemoryOperationRecord:
-    """One stored dispute or forget record, read back only by its actor."""
+    """One stored dispute, forget or stop, read back only by its actor."""
 
     actor: str
     id: UUID
@@ -65,10 +71,22 @@ class ClaimActing(Protocol):
     """The one decision whether a person may dispute or forget a claim (`SqlSubjectClaims`)."""
 
     async def can_act(
-        self, *, kind: MemoryOperationKind, actor: str, unit: str, claim_id: str,
+        self, *, kind: ClaimOperationKind, actor: str, unit: str, claim_id: str,
         viewer_rooms: Collection[tuple[str, str]],
     ) -> bool:
         """Yes or no, never the claim's content."""
+        ...
+
+
+class ThreadStopping(Protocol):
+    """The effect of a person's stop, written with its record."""
+
+    async def stop(
+        self, record: MemoryOperationIn, *, intention: str, owed_to: str, at: datetime,
+    ) -> MemoryOperationWrite | StopRefusal:
+        """End the open `intention` still owed to `owed_to`, its own act the witness, and commit
+        both with the record, or raise `MemoryCommitUncertainError`. `gone` when it is no longer
+        that open row; a refusal when it ended, or a delivery of it went out first."""
         ...
 
 

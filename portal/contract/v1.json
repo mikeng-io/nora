@@ -1437,7 +1437,7 @@
     "type": "object"
    },
    "IntakeOperationItem": {
-    "description": "One recorded dispute or forget: echoed ids, its outcome and why it applied nothing.",
+    "description": "One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1446,7 +1446,8 @@
      "kind": {
       "enum": [
        "dispute",
-       "forget"
+       "forget",
+       "stop"
       ],
       "title": "Kind",
       "type": "string"
@@ -1465,6 +1466,16 @@
         "enum": [
          "no_such_claim",
          "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "enum": [
+         "no_such_thread",
+         "already_ended",
+         "owed_to_someone_else",
+         "owed_to_no_one_person",
+         "being_delivered"
         ],
         "type": "string"
        },
@@ -3953,6 +3964,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -3978,6 +3997,8 @@
      "people",
      "next",
      "changed_at",
+     "stoppable",
+     "stopped",
      "rests_on",
      "happened"
     ],
@@ -4113,6 +4134,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -4137,7 +4166,9 @@
      "state",
      "people",
      "next",
-     "changed_at"
+     "changed_at",
+     "stoppable",
+     "stopped"
     ],
     "title": "ThreadItem",
     "type": "object"
@@ -5885,6 +5916,42 @@
      "from"
     ],
     "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
+    "type": "object"
+   },
+   "intake_operations.stop": {
+    "additionalProperties": false,
+    "description": "Typed request body for `stop`: end what a thread is about, owed to the actor alone.\n`subject` is the thread's id.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "stop",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "subject"
+    ],
+    "title": "StopThreadOperation",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -9923,6 +9990,25 @@
      },
      {
       "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
       "name": "cursor",
       "required": false,
       "schema": {
@@ -10151,7 +10237,8 @@
          "mapping": {
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
-          "message": "#/components/schemas/message_operations.message"
+          "message": "#/components/schemas/message_operations.message",
+          "stop": "#/components/schemas/intake_operations.stop"
          },
          "propertyName": "kind"
         },
@@ -10161,6 +10248,9 @@
          },
          {
           "$ref": "#/components/schemas/intake_operations.forget"
+         },
+         {
+          "$ref": "#/components/schemas/intake_operations.stop"
          },
          {
           "$ref": "#/components/schemas/message_operations.message"
@@ -10304,6 +10394,7 @@
     "x-nora-operation-kinds": [
      "dispute",
      "forget",
+     "stop",
      "message"
     ],
     "x-nora-outcomes": [

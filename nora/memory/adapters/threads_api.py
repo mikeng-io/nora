@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -40,9 +40,14 @@ from nora.memory.app.threads import (
 )
 from nora.web.v1 import CollectionRoute
 
+ROOM_MAX_LENGTH = 128
+
 
 class ThreadListParams(ClaimListParams):
-    """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims."""
+    """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims, and one
+    of its rooms by the id `management` `rooms` gives it."""
+
+    room: Annotated[str, Field(min_length=1, max_length=ROOM_MAX_LENGTH)] | None = None
 
 
 class ThreadPerson(BaseModel):
@@ -113,6 +118,10 @@ class ThreadItem(BaseModel):
     changed_at: datetime
     ending: str | None = None
     ended_at: datetime | None = None
+    #: Whether the caller may `stop` it: it is open and owed to them alone.
+    stoppable: bool
+    #: Whether a person's own `stop` ended it.
+    stopped: bool
 
 
 class ThreadDetail(ThreadItem):
@@ -143,6 +152,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
         "next": [ThreadNext(id=n.id, text=n.text, people=[_person(p) for p in n.people],
                             next_delivery_at=n.next_delivery_at) for n in shown.next],
         "ending": shown.ending, "ended_at": shown.ended_at,
+        "stoppable": shown.stoppable, "stopped": shown.stopped,
     }
 
 
@@ -188,7 +198,8 @@ def threads_route(
         if not isinstance(request.params, ThreadListParams):
             raise TypeError("list_threads requires ThreadListParams")
         result = await reads.list_threads(
-            _viewer_id(request), unit=request.params.unit, cursor=request.cursor,
+            _viewer_id(request), unit=request.params.unit, room=request.params.room,
+            cursor=request.cursor,
             limit=request.limit or DEFAULT_PAGE_LIMIT,
         )
         return _map_page_read(result, _to_item)

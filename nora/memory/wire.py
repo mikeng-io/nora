@@ -71,6 +71,7 @@ from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTar
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
 from nora.memory.adapters.sightings import SqlSightings
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
+from nora.memory.adapters.thread_stops import SqlThreadStops
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
@@ -233,6 +234,9 @@ def memory_intake(
         support=claim_support(engine, timezone=timezone),
     )
 
+
+def thread_stops(engine: AsyncEngine, registration: SqlItemRegistration) -> SqlThreadStops:
+    return SqlThreadStops(engine, registration, SqlCognitiveGraph(engine))
 
 
 def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSupport:

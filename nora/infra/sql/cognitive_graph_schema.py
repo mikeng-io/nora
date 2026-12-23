@@ -458,6 +458,13 @@ FORGET_REQUEST = sa.Table(
     sa.Column("blocked", pg.JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
 )
 
+#: A person's own act that ends an intention owed to them alone, and what closed it.
+INTENTION_STOP = sa.Table(
+    "intention_stop", METADATA,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("author", sa.Text, nullable=False),
+    sa.Column("intention_id", sa.Text, nullable=False),
+)
 DISPUTE = sa.Table(
     "dispute", METADATA,
     sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
@@ -556,6 +563,7 @@ _ITEM_WRITERS = {
     "tool_call_log": ("SqlToolCallLogStore", "internal"),
     "forget_request": ("SqlMemoryIntake", "internal"),
     "dispute": ("SqlMemoryIntake", "internal"),
+    "intention_stop": ("SqlThreadStops", "internal"),
 }
 
 GRAPH_DEED = graph_deed_table(METADATA)
@@ -586,7 +594,7 @@ _AGGREGATE_WRITERS = {
 
 _SCOPED_ONLY = frozenset({
     "activity_event", "activity_session", "rollup_coplay",
-    "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
+    "forget_request", "dispute", "intention_stop", "claim_support", "intention_verdict", "lesson_tally",
     "graph_deed", "graph_exchange",
 })
 
@@ -695,6 +703,13 @@ for _key in ("unit", "graph_id"):
     WATCH_RESULT.c[_key].nullable = False
 DISPUTE.append_constraint(sa.ForeignKeyConstraint(
     ["claim_id", "unit"], ["claim.id", "claim.unit"], name="fk_dispute_claim",
+))
+INTENTION_STOP.append_constraint(sa.UniqueConstraint(
+    "intention_id", "unit", name="uq_intention_stop_intention",
+))
+INTENTION_STOP.append_constraint(sa.ForeignKeyConstraint(
+    ["intention_id", "unit"], ["intention.id", "intention.unit"],
+    name="fk_intention_stop_intention",
 ))
 CLAIM_SUPPORT.append_constraint(sa.PrimaryKeyConstraint("claim_id", "unit"))
 CLAIM_SUPPORT.append_constraint(sa.ForeignKeyConstraint(

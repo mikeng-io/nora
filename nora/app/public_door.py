@@ -121,6 +121,7 @@ class DoorParts:
     exports: SqlComputerExportStore
     claims: Any
     memory_operations: Any
+    thread_stops: Any
     thread_graph: Callable[[Any], Any]
     presence: Any
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
@@ -315,6 +316,7 @@ def _parts(
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(engine, registration,
                                                timezone=cfg.cognition.timezone),
+        thread_stops=memory.thread_stops(engine, registration),
         thread_graph=lambda viewer: memory.graph_query_engine(
             engine, access, lineage, viewer_access=viewer),
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
@@ -379,6 +381,7 @@ def public_door(parts: DoorParts) -> web.Application:
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
+        thread_stops=parts.thread_stops, thread_graph=parts.thread_graph,
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit,

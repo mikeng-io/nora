@@ -42,6 +42,8 @@ ITEM_SOURCES = MappingProxyType({
     "presence_event": ItemSource(("subject_id",), "location", "SqlMobilityStore"),
     "forget_request": ItemSource(("author",), "internal", "SqlMemoryIntake"),
     "dispute": ItemSource(("author",), "internal", "SqlMemoryIntake"),
+    # Written at the limits of the intention it ends, so its thread can say it was stopped.
+    "intention_stop": ItemSource(("author",), "internal", "SqlThreadStops"),
 })
 
 # ponytail: Nora's own act records are kept until a design ruling sets their retention.

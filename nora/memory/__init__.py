@@ -79,6 +79,7 @@ from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn
 from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperationRecord
 from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
+from nora.memory.domain.operations import ThreadStopping as ThreadStopping
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,

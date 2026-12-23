@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from nora.domain.identity import room_handle
 from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
@@ -92,6 +93,19 @@ def place_room(scope: MemberScope, ref: str) -> Place | None:
         # Another person's direct room is held by someone who is never the viewer.
         return key, scope.viewer if key in scope.own_rooms else ""
     return key, None
+
+
+def shared_room(
+    scope: MemberScope, granted: Mapping[tuple[str, str], str], handle: str,
+) -> str | None:
+    """The key of the shared room `handle` names, among the rooms access `granted` the viewer in
+    this unit; None for any other, a direct room included."""
+    for (platform, ref), unit in granted.items():
+        key = scope.known.get(room_key(platform, ref))
+        if (unit == scope.unit and key is not None and key not in scope.direct_rooms
+                and room_handle(key) == handle):
+            return key
+    return None
 
 
 def room_refs(scope: MemberScope, key: str) -> tuple[str, ...]:

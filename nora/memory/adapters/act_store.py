@@ -30,6 +30,7 @@ from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
+from nora.memory.adapters.thread_stops import withdrawn
 from nora.memory.app.acts import PassItem
 from nora.memory.domain.acts import (
     Act,
@@ -98,6 +99,11 @@ class SqlActStore:
         ).on_conflict_do_nothing(index_elements=[ACT.c.id])
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):
+                return False
+            if act.kind == "delivery" and authority.intention is not None and await withdrawn(
+                conn, authority.unit, authority.intention,
+            ):
+                await attempt.rollback()
                 return False
             at = self._registration.semantic_now()
             planes = await self._registration.planes(

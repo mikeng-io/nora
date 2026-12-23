@@ -1,10 +1,12 @@
-"""Use case for `intake` `dispute` and `forget`: a person acts on a claim about themselves."""
+"""Use case for `intake` `dispute` and `forget`: a person acts on a claim about themselves; and
+what every kind of memory's own shares, one record per id."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -26,12 +28,14 @@ from nora.memory.app.subject_claims import (
 )
 from nora.memory.domain.operations import (
     ClaimActing,
+    ClaimOperationKind,
     MemoryCommitUncertainError,
     MemoryOperationIn,
     MemoryOperationKind,
     MemoryOperationRecord,
     MemoryOperations,
     MemoryOperationWrite,
+    MemoryRejectionReason,
 )
 
 log = logging.getLogger("nora.memory.intake")
@@ -57,21 +61,17 @@ def _parse_uuid(raw: str) -> UUID | None:
         return None
 
 
-class ClaimOperations:
-    """Apply a person's dispute or forget once per id, under managed authority, and read it back."""
+class RecordedOperations:
+    """One record per actor and id: a repeat answers the first, another effect is refused."""
 
     def __init__(
         self,
         *,
         store: MemoryOperations,
-        claims: ClaimActing,
-        viewer_access: ViewerAccess,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
         self._store = store
-        self._claims = claims
-        self._viewer_access = viewer_access
         self._clock = clock
         self._read_timeout = read_timeout
 
@@ -103,27 +103,6 @@ class ClaimOperations:
             recorded_at=observed_at,
         ), observed_at)
 
-    async def _access(self, actor: str) -> ViewerScopeSnapshot:
-        result = await self._viewer_access(actor)
-        if isinstance(result, CheckResult):
-            raise _Unsettled
-        return result
-
-    async def _can_act(
-        self, kind: MemoryOperationKind, actor: str, unit: str, claim_id: str,
-        access: ViewerScopeSnapshot,
-    ) -> bool:
-        """`ClaimActing.can_act` under `access`, inside the read's time bound."""
-        if unit not in access.units:
-            return False
-        return await asyncio.wait_for(
-            self._claims.can_act(
-                kind=kind, actor=actor, unit=unit, claim_id=claim_id,
-                viewer_rooms=access.rooms,
-            ),
-            timeout=self._read_timeout,
-        )
-
     async def _recorded(
         self, actor: str, operation_id: UUID,
     ) -> MemoryOperationRecord | None:
@@ -132,19 +111,18 @@ class ClaimOperations:
             timeout=self._read_timeout,
         )
 
-    async def _reject(self, op: MemoryOperationIn, observed_at: datetime) -> Answer:
-        """One answer for every claim that cannot be acted on, whatever the cause."""
-        rejected = MemoryOperationIn(
-            actor=op.actor, id=op.id, kind=op.kind, unit=op.unit, subject=op.subject,
-            digest=op.digest, outcome="rejected", reason="no_such_claim",
-        )
+    async def _reject(
+        self, op: MemoryOperationIn, reason: MemoryRejectionReason, observed_at: datetime,
+    ) -> Answer:
+        rejected = replace(op, outcome="rejected", reason=reason)
         return self._from_write(await self._store.record_rejection(rejected), op, observed_at)
 
-    async def apply(
+    async def _once(
         self, *, actor: str, operation_id: UUID, kind: MemoryOperationKind, unit: str,
-        subject: str,
+        subject: str, effect: Callable[[MemoryOperationIn, datetime], Awaitable[Answer]],
     ) -> Answer:
-        """Dispute or forget one claim about `actor`; a repeat answers its first record."""
+        """The record an id already holds, else what `effect` answers; a failure applied nothing
+        unless its commit's answer was lost."""
         observed_at = self._clock()
         op = MemoryOperationIn(
             actor=actor, id=operation_id, kind=kind, unit=unit, subject=subject,
@@ -152,7 +130,7 @@ class ClaimOperations:
             outcome="complete",
         )
         try:
-            # Before anything else: a claim the first send hid must still answer complete.
+            # Before anything else: what the first send took away must still answer complete.
             existing = await self._recorded(actor, operation_id)
             if existing is not None:
                 return self._from_write(
@@ -160,18 +138,7 @@ class ClaimOperations:
                     if existing.digest == op.digest else MemoryOperationWrite("conflict"),
                     op, observed_at,
                 )
-            before = await self._access(actor)
-            if not await self._can_act(kind, actor, unit, subject, before):
-                return await self._reject(op, observed_at)
-            # Asked again as the effect applies, outside any transaction.
-            after = await self._access(actor)
-            changed = (after.units, after.rooms) != (before.units, before.rooms)
-            if changed and not await self._can_act(kind, actor, unit, subject, after):
-                return await self._reject(op, observed_at)
-            written = await self._store.apply(op, at=observed_at)
-            if written.status == "gone":
-                return await self._reject(op, observed_at)
-            return self._from_write(written, op, observed_at)
+            return await effect(op, observed_at)
         except MemoryCommitUncertainError as exc:
             log.error(
                 "intake operation commit uncertain: kind=%s error=%s",
@@ -200,4 +167,67 @@ class ClaimOperations:
         return Read(
             outcome=ReadOutcome.NOTHING_FOUND if record is None else ReadOutcome.OK,
             payload=record, observed_at=observed_at, source=_OPS_SOURCE, scope=_SELF_SCOPE,
+        )
+
+
+class ClaimOperations(RecordedOperations):
+    """Apply a person's dispute or forget once per id, under managed authority, and read it back."""
+
+    def __init__(
+        self,
+        *,
+        store: MemoryOperations,
+        claims: ClaimActing,
+        viewer_access: ViewerAccess,
+        clock: Callable[[], datetime] = _now_utc,
+        read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+    ) -> None:
+        super().__init__(store=store, clock=clock, read_timeout=read_timeout)
+        self._claims = claims
+        self._viewer_access = viewer_access
+
+    async def _access(self, actor: str) -> ViewerScopeSnapshot:
+        result = await self._viewer_access(actor)
+        if isinstance(result, CheckResult):
+            raise _Unsettled
+        return result
+
+    async def _can_act(
+        self, kind: ClaimOperationKind, actor: str, unit: str, claim_id: str,
+        access: ViewerScopeSnapshot,
+    ) -> bool:
+        """`ClaimActing.can_act` under `access`, inside the read's time bound."""
+        if unit not in access.units:
+            return False
+        return await asyncio.wait_for(
+            self._claims.can_act(
+                kind=kind, actor=actor, unit=unit, claim_id=claim_id,
+                viewer_rooms=access.rooms,
+            ),
+            timeout=self._read_timeout,
+        )
+
+    async def apply(
+        self, *, actor: str, operation_id: UUID, kind: ClaimOperationKind, unit: str,
+        subject: str,
+    ) -> Answer:
+        """Dispute or forget one claim about `actor`; a repeat answers its first record."""
+
+        async def _effect(op: MemoryOperationIn, observed_at: datetime) -> Answer:
+            before = await self._access(actor)
+            if not await self._can_act(kind, actor, unit, subject, before):
+                return await self._reject(op, "no_such_claim", observed_at)
+            # Asked again as the effect applies, outside any transaction.
+            after = await self._access(actor)
+            changed = (after.units, after.rooms) != (before.units, before.rooms)
+            if changed and not await self._can_act(kind, actor, unit, subject, after):
+                return await self._reject(op, "no_such_claim", observed_at)
+            written = await self._store.apply(op, at=observed_at)
+            if written.status == "gone":
+                return await self._reject(op, "no_such_claim", observed_at)
+            return self._from_write(written, op, observed_at)
+
+        return await self._once(
+            actor=actor, operation_id=operation_id, kind=kind, unit=unit, subject=subject,
+            effect=_effect,
         )
