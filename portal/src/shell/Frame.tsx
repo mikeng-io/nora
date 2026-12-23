@@ -146,7 +146,7 @@ function Inside({ away }: { away: boolean }) {
   useLayoutEffect(() => besideMap(map), [map]);
   useStep();
   // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
-  const navigate = useNavigate(), asked = useRouterState({ select: (s) => "talk" in s.location.search });
+  const navigate = useNavigate(), asked = useRouterState({ select: (s) => (s.location.search as { talk?: unknown }).talk !== undefined });
   useEffect(() => {
     if (asked) void navigate({ to: ".", search: ({ talk: _, ...rest }) => rest, hash: true, replace: true, viewTransition: false }).then(() => talk.open.set(true));
   }, [asked, navigate]);

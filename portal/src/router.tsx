@@ -57,7 +57,7 @@ const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticDa
 const frame = createRoute({
   getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame,
   /** `?talk` on any page opens the conversation with it, and says nothing else. */
-  validateSearch: (s: Record<string, unknown>): { talk?: true } => ("talk" in s ? { talk: true } : {}),
+  validateSearch: (s: Record<string, unknown>): { talk?: true | undefined } => ({ talk: s.talk === undefined ? undefined : true }),
 });
 
 /** Which of their groups a page shows. */
@@ -158,13 +158,11 @@ const you = createRoute({
   getParentRoute: () => frame,
   path: "/you",
   staticData: { called: "nav.you" },
-  validateSearch: (s: Record<string, unknown>): { view?: "control" } => (s.view === "control" ? { view: "control" } : {}),
+  validateSearch: (s: Record<string, unknown>): { view?: "control" | undefined } => ({ view: s.view === "control" ? s.view : undefined }),
   component: function You() {
     const go = you.useNavigate();
-    // What the address asks for reaches the page also when there is no such side.
-    const side = you.useSearch().view === "control" ? "control" : "beliefs";
     // Without the page's own transition, which would hold the glass still while it slides.
-    return <YouPage view={side} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
+    return <YouPage view={you.useSearch().view ?? "beliefs"} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
   },
 });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
