@@ -33,6 +33,10 @@ export const sampleState = {
   /** Not answered, so that the question can be seen. */
   recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "unanswered"; since: string | null },
   signedInAgain: false,
+  /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */
+  faces: new Map<string, number | "no">(),
+  /** The pictures they took away from what their face was learned from. */
+  unlearned: new Set<string>(),
   looks: new Map<string, Look>(),
   /** What was put away, taken away or brought back while the page was open. */
   documents: new Map<string, "active" | "archived" | "deleted">(),

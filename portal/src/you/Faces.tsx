@@ -20,6 +20,8 @@ export function useRecognition() {
     });
     // Nora said it is done, so that stands even when she cannot be read right after.
     if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString() } });
+    // With a no her names of them go everywhere, so nothing that was read with them stays.
+    if (done) for (const key of ["pictures", "references"]) void client[to === "off" ? "resetQueries" : "invalidateQueries"]({ queryKey: [key] });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
     return done;
   };

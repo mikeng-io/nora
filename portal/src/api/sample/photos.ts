@@ -2,7 +2,8 @@
 import { face, hue } from "../../shell/looks";
 import type { Schemas } from "../client";
 import { demo } from "../demo";
-import { at, nothing, ok, people, UNIT } from "./common";
+import { at, nothing, ok, page, people, UNIT } from "./common";
+import { announce, sampleState } from "./state";
 
 type Item = Schemas["MediaItem"];
 type Who = keyof typeof people;
@@ -97,11 +98,60 @@ const shown = (i: Item): Item => (demo.copies.get() ? i : { ...i, small: null, w
 type Asked = { unit: string; person?: string | null; since?: string | null; until?: string | null; words?: string; cursor?: string | null; limit?: number };
 export function mediaList({ unit, person, since, until, words = "", cursor, limit = 25 }: Asked) {
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = all.filter(({ item: i, caption, reading }) => unit === UNIT && (!person || i.people.some((p) => p.id === person)) && (!since || i.shared_at >= since) && (!until || i.shared_at < until) && wanted.every((w) => `${caption ?? ""} ${reading}`.toLowerCase().includes(w)));
+  const found = all.map(inWords).filter(({ item: i, caption, reading }) => unit === UNIT && (!person || i.people.some((p) => p.id === person)) && (!since || i.shared_at >= since) && (!until || i.shared_at < until) && wanted.every((w) => `${caption ?? ""} ${reading}`.toLowerCase().includes(w)));
   const from = cursor ? Number(cursor) : 0, some = found.slice(from, from + limit);
   return found.length ? ok({ items: some.map((h) => shown(h.item)), order: "newest", complete: true, next_cursor: from + limit < found.length ? String(from + limit) : null }) : nothing();
 }
+/** Those whom Nora may name in one: the signed-in person only with their yes, and what they said of it goes before what she takes them for. */
+const MAYBE = "photo-7-0", NAMELESS: Record<string, Who> = { "photo-5-0": "ravi" };
+function namedIn({ item: { id }, who }: Held): Who[] {
+  const said = sampleState.faces.get(id), on = sampleState.recognition.state === "on";
+  return [...who.filter((w, i) => (w === "you" ? on && said === undefined && id !== MAYBE : NAMELESS[id] !== w && said !== i)), ...(on && typeof said === "number" ? ["you" as const] : [])];
+}
+const inWords = (h: Held): Held => ({ ...h, item: { ...h.item, people: namedIn(h).map((w) => people[w]) } });
+export function markList(id: string) {
+  const h = all.find((one) => one.item.id === id);
+  if (!h) return nothing();
+  const names = namedIn(h), [w, high] = h.size, on = sampleState.recognition.state === "on", said = sampleState.faces.get(id);
+  const [y, most] = h.scene === "cake" ? [high * 0.81, 170] : [high + 6, h.scene === "gate" ? 170 : h.scene === "ferry" ? 150 : 200], size = Math.min(most, (w * 0.82) / Math.max(1.6, h.who.length * 1.12));
+  const items = h.who.map((who, i): Schemas["MediaMark"] => {
+    const mine = on && said === i, top = y + (i % 2) * size * 0.08 - size * 1.62, left = w / 2 + (i - (h.who.length - 1) / 2) * size * 1.12 - size / 2;
+    const maybe = on && who === "you" && id === MAYBE && said === undefined, known = mine || names.includes(who);
+    return { id: `${id}-face-${i}`, state: mine ? "confirmed" : maybe ? "maybe_you" : known ? "recognised" : "unnamed", person: mine || maybe ? people.you : known ? people[who] : null, box: { x: left / w, y: top / high, width: size / w, height: size / high }, at_second: null };
+  });
+  return ok(page(items, "face"));
+}
+/** The pictures Nora learned the signed-in person's face from: their own posts, and those they said show them. */
+const learnedFrom = () => (sampleState.recognition.state !== "on" ? [] : all.filter((h) => !sampleState.unlearned.has(h.item.id) && sampleState.faces.get(h.item.id) !== "no" && (typeof sampleState.faces.get(h.item.id) === "number" || (h.who.includes("you") && h.item.source.posted_by?.id === people.you.id && h.item.id !== MAYBE))));
+export const referenceList = () => ok(page(learnedFrom().map(({ item: i }): Schemas["FaceReferenceItem"] => ({ id: `ref-${i.id}`, unit: UNIT, learned_from_at: i.shared_at, confirmed: typeof sampleState.faces.get(i.id) === "number", small: shown(i).small })), "learned_from_at desc,id"));
+/** What the signed-in person says of their own face. */
+export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"]["kind"]; subject: string }): Pick<Schemas["FaceOperationItem"], "outcome" | "reason" | "turned_off"> {
+  const no = (reason: Schemas["FaceOperationItem"]["reason"]) => ({ outcome: "rejected" as const, reason, turned_off: false }), [, photo, face] = /^(photo-\d+-\d+)-face-(\d+)$/.exec(subject) ?? [];
+  if (kind === "name_own_face") {
+    const mark = markList(photo ?? "").payload?.items.find((m) => m.id === subject);
+    if (!mark) return no("no_such_mark");
+    if (sampleState.recognition.state !== "on") return no("recognition_off");
+    if (mark.person && mark.person.id !== people.you.id) return no("already_named");
+    sampleState.faces.set(photo!, Number(face));
+  } else if (kind === "refuse_name") {
+    if (!all.some((h) => h.item.id === subject)) return no("no_such_medium");
+    sampleState.faces.set(subject, "no");
+  } else {
+    const id = subject.replace("ref-", "");
+    if (!learnedFrom().some((h) => h.item.id === id)) return no("no_such_reference");
+    sampleState.unlearned.add(id);
+    sampleState.faces.set(id, "no");
+    if (!learnedFrom().length) {
+      sampleState.recognition = { state: "off", since: new Date().toISOString() };
+      announce("you");
+      announce("pictures");
+      return { outcome: "complete", reason: null, turned_off: true };
+    }
+  }
+  announce("pictures");
+  return { outcome: "complete", reason: null, turned_off: false };
+}
 export function mediaItem(id: string) {
-  const one = all.find((h) => h.item.id === id);
+  const found = all.find((h) => h.item.id === id), one = found && inWords(found);
   return one ? ok({ ...shown(one.item), caption: one.caption, reading: one.reading, /** The sample has no film to play. */ full: one.item.kind === "video" ? null : { key: `${id}/whole`, hash: "b".repeat(64), media_type: "image/svg+xml", size: 240_000, width: one.size[0], height: one.size[1] } }) : nothing();
 }

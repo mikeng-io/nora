@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
 import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
-import { NoRooms } from "../shell/First";
+import { First, NoRooms } from "../shell/First";
 import { useGroup } from "../threads/group";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
@@ -82,7 +82,8 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
       {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
       {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
       {partly && <p className="small soft">{t("pictures.partly")}</p>}
-      {pages.data && !items.length && !hasNextPage && !partly && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
+      {pages.data && !items.length && !hasNextPage && !partly && (narrowed ? <Nothing>{t("documents.noneFound")}</Nothing> : <First of="pictures" title="pictures.none"><p className="soft">{t("pictures.noneBrings")}</p></First>)}
+      {items.length > 0 && items.every((i) => !i.small) && <p className="small soft nosmall">{t("pictures.noSmall")}</p>}
       {pages.isPlaceholderData && <p className="sr" role="status">{t("read.coming", { what: t("pictures.title") })}</p>}
       <div className="hangs" aria-busy={pages.isPlaceholderData || undefined}>
         {byMonth(items).map(([m, some]) => (

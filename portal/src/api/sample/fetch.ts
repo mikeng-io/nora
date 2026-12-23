@@ -9,7 +9,7 @@ import { skillList, toolList } from "./herself";
 import { changeList, holderList, peopleList, resourceList, sampleManage, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
-import { mediaItem, mediaList } from "./photos";
+import { markList, mediaItem, mediaList, referenceList, sayOfFace } from "./photos";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
@@ -150,6 +150,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["GET", /^\/v1\/files\/media$/, (_m, _r, url) => { const asked = Object.fromEntries(url.searchParams) as { unit: string }; return json(mediaList({ ...asked, limit: Number(url.searchParams.get("limit") ?? 25) })); }],
+  ["GET", /^\/v1\/files\/media\/([^/]+)\/marks$/, (m) => json(markList(decodeURIComponent(m[1]!)))],
+  ["GET", /^\/v1\/files\/references$/, () => json(referenceList())],
   ["GET", /^\/v1\/files\/media\/([^/]+)$/, (m) => json(mediaItem(decodeURIComponent(m[1]!)))],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
@@ -161,7 +163,12 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => manage((await r.json()) as Managed)],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    const all = (await r.json()) as S["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string } | S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"];
+    if (all.kind === "name_own_face" || all.kind === "refuse_name" || all.kind === "remove_reference") {
+      const came = sayOfFace(all);
+      return json({ ...ok({ ...all, ...came, recorded_at: new Date().toISOString() }), outcome: came.outcome });
+    }
+    const { kind, ...said } = all;
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return unproven();
       const { id, unit, subject } = said;

@@ -88,11 +88,11 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
-    whole: { late: [["Pictures"]], nothing: ["There are no pictures yet."], unread: ["Pictures"] },
+    whole: { late: [["Pictures"]], nothing: ["Pictures from posts hang here."], unread: ["Pictures"] },
   },
   {
     page: "one picture", draw: () => <PicturesPage search={{ open: "photo-1-0" }} />, main: /^(rooms|pictures,unit)/,
-    whole: { late: [["Pictures", "This picture"]], nothing: ["There are no pictures yet.", "This picture is not there for you. It may have been taken down where it was posted."], unread: ["Pictures", "This picture"] },
+    whole: { late: [["Pictures", "This picture"]], nothing: ["Pictures from posts hang here.", "This picture is not there for you. It may have been taken down where it was posted."], unread: ["Pictures", "This picture"] },
     parts: { late: [["This picture"]], nothing: ["This picture is not there for you. It may have been taken down where it was posted."], unread: ["This picture"] },
   },
   {

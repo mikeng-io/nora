@@ -7,6 +7,7 @@ import { newCache } from "../api/cache";
 import { demo } from "../api/demo";
 import { people } from "../api/sample/common";
 import { mediaItem, mediaList } from "../api/sample/photos";
+import { sampleState } from "../api/sample/state";
 import { pickPlace, showEveryone } from "../circle/moment";
 import { Panel } from "../circle/Panel";
 import { askAgain, present } from "../shell/session";
@@ -64,6 +65,7 @@ beforeEach(() => {
   seen(false);
   vi.stubGlobal("scrollTo", () => {});
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close() {} });
+  sampleState.recognition = { state: "on", since: null };
   askAgain();
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));

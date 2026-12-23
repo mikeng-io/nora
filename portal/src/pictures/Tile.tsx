@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Play } from "lucide-react";
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { blobUrl } from "../api/pictures";
 import { Brand } from "../gate/Brand";
@@ -36,8 +36,8 @@ export function Back({ item: i }: { item: Item }) {
   );
 }
 
-/** One picture on the wall, with the names of those in it. */
-export function Tile({ item: i, search, held = false, small = false, take }: { item: Item; /** Among a few beside something else, where there is no room for names. */ small?: boolean; search: Choosing; /** Whether it is the one that is taken off the wall or put back, which moves between the two. */ held?: boolean; take?: (id: string) => void }) {
+/** One picture on the wall, with the names of those in it. There may be hundreds, and somebody types beside them. */
+export const Tile = memo(function Tile({ item: i, search, held = false, small = false, take }: { item: Item; /** Among a few beside something else, where there is no room for names. */ small?: boolean; search: Choosing; /** Whether it is the one that is taken off the wall or put back, which moves between the two. */ held?: boolean; take?: (id: string) => void }) {
   const names = useNames(), described = useDescribed(), src = i.small && blobUrl(i.small.key);
   return (
     <li className="shot" data-back={!src || undefined} style={{ "--r": ratioOf(i), viewTransitionName: held ? "look" : undefined } as CSSProperties}>
@@ -47,4 +47,4 @@ export function Tile({ item: i, search, held = false, small = false, take }: { i
       <Link to="/pictures" search={{ ...search, open: i.id }} aria-label={described(i)} onClick={() => take && flushSync(() => take(i.id))} viewTransition />
     </li>
   );
-}
+});

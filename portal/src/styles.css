@@ -2255,6 +2255,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .hangs { transition: opacity .2s; } .hangs[aria-busy=true] { opacity: .35; transition-delay: .3s; }
 .month { margin-top: 36px; container-type: inline-size; }
 .month > h2 { margin-bottom: 12px; font-size: 22px; letter-spacing: calc(-.02em * var(--tight)); }
+.nosmall { margin-top: 12px; }
 .wall { --tall: clamp(132px, 30cqi, 230px); display: flex; flex-wrap: wrap; gap: 8px; }
 .wall::after { content: ""; flex: 1e6 1 0; }
 .shot { position: relative; flex: calc(var(--r) * 100) 1 calc(var(--r) * var(--tall)); aspect-ratio: var(--r); overflow: hidden; border-radius: 12px; background: var(--p4); container-type: inline-size; }
@@ -2294,6 +2295,18 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .look .shown[data-back] { background: var(--raised); }
 .look div.shown > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .look img[data-whole] { opacity: 0; transition: opacity .24s var(--in); } .look img[data-whole=there] { opacity: 1; }
+/* the faces that were found: a thin frame, and a name where there is one */
+.face { position: absolute; border: 1.5px solid rgb(255 255 255 / .6); border-radius: 26%; box-shadow: 0 0 0 1px rgb(18 22 38 / .28); transition: border-color .16s var(--in), box-shadow .16s var(--in); }
+.face::before { content: ""; position: absolute; inset: 50%; min-width: 32px; min-height: 32px; width: 100%; height: 100%; translate: -50% -50%; }
+.face:hover { border-color: #fff; }
+.face[aria-pressed=true] { border-color: #fff; border-width: 2.5px; box-shadow: 0 0 0 2px rgb(18 22 38 / .55); }
+.face[data-state=maybe_you] { border-style: dashed; border-color: #fff; }
+.face:focus-visible { outline: 3px solid var(--copper); outline-offset: 2px; }
+.face > span { position: absolute; left: 50%; top: calc(100% + 6px); translate: -50% 0; max-width: 160px; padding: 2px 9px; border-radius: 99px; background: rgb(18 22 38 / .72); color: #fff; font-size: 12.5px; font-weight: 550; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.face[data-high] > span { top: auto; bottom: calc(100% + 6px); }
+.offace { display: grid; gap: 10px; padding: 14px 16px; border-radius: 16px; background: var(--raised); border: 1px solid var(--p6); } .offace:focus { outline: 0; }
+.saysof { display: flex; flex-wrap: wrap; gap: 8px; } .saysof .b { min-height: 40px; padding: 0 18px; } .offace > .b { justify-self: start; }
+.learned { margin-top: 20px; } .learned img.tile { object-fit: cover; } .learned > div { margin-top: 8px; }
 .known { display: flex; flex-direction: column; gap: 20px; min-height: 0; padding: 16px 28px 32px; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--p6); }
 .lookbar { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; margin: 0 -12px; } .lookbar [aria-disabled=true] { opacity: .35; } .lookbar .sp { flex: 1; }
 .whose { display: flex; align-items: center; gap: 12px; font-weight: 550; } .whose > span { display: grid; } .whose .brand { width: 26px; height: 26px; }

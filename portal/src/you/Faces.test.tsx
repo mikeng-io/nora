@@ -81,6 +81,13 @@ test("closing it is no answer: nothing is sent, and a page loaded anew does not 
   expect(card()).not.toBeNull();
 });
 
+test.each([["No", undefined], ["Yes", "held"]])("after a %s the pictures that were read with her names of them are %s", async (name, kept) => {
+  await open();
+  client.setQueryData(["pictures", "unit"], "held");
+  await press(name);
+  expect(client.getQueryData(["pictures", "unit"])).toBe(kept);
+});
+
 test("whoever was asked before the page was loaded is not asked again", async () => {
   facesAsked.keep(facesAsked.stay(people.you.id));
   await open();

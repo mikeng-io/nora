@@ -804,7 +804,7 @@ test("without the sample there is no word of what no route serves yet", async ()
   vi.resetModules();
   await open({ state: "on", since: null }, [], undefined, ["here"]);
   await sees(() => expect(row("This device")).toHaveLength(1));
-  expect([...box.querySelectorAll("h2, h3")].map((h) => h.textContent)).toEqual(["Where Nora knows you", "How you get in", "Signed in on", "Passkeys and authenticator app", "What Nora may do"]);
+  expect([...box.querySelectorAll("h2, h3")].map((h) => h.textContent)).toEqual(["Where Nora knows you", "How you get in", "Signed in on", "Passkeys and authenticator app", "What Nora may do", "Learned from these pictures"]);
   expect(box.querySelectorAll(".unserved")).toHaveLength(0);
   expect(box.textContent).not.toMatch(/Your apps/);
   vi.unstubAllEnvs();
