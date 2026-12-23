@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ADDS, startAdding } from "../circle/moment";
+import { startAdding } from "../circle/moment";
 import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
 import { t } from "../i18n";
@@ -118,7 +118,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       { id: "status", name: t("nav.status"), note: t("status.lede"), mark: <Reaching />, go: () => void navigate({ to: "/status", viewTransition }) },
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
-      { id: "add", name: t(ADDS.length > 1 ? "jump.add" : "jump.addPlace"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding(ADDS[0])) },
+      { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];

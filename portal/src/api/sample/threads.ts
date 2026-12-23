@@ -1,7 +1,10 @@
 import type { Schemas, ThreadDetail, ThreadRow } from "../client";
 import { ago, at, HOUR, nextWeekday, people, roomRef, rooms, UNIT } from "./common";
+import { offerOn } from "./offers";
 import { sampleState } from "./state";
+import { PLACES } from "../../circle/sampleCity";
 import { now as clockNow } from "../../now";
+import { calendar } from "../../time";
 
 const { you, theo, mei, ravi } = people;
 
@@ -17,15 +20,30 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
 });
 
 /** A thread as Nora answers it, by an address that is not the id of the row it stands on. */
-function whole(thread: Open): ThreadDetail {
+function whole(thread: Open, now: Date): ThreadDetail {
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
-  return { ending: null, ended_at: null, stoppable: false, stopped: false, event: null, offer: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
   const soonest = (th: ThreadDetail) => [th.next_delivery_at, ...th.next.map((n) => n.next_delivery_at)].filter((d) => d !== null).sort()[0] ?? "9";
-  return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
+  return threads(now).map((th) => whole(th, now)).sort((a, b) => soonest(a).localeCompare(soonest(b)));
+}
+
+/** What takes place: its places by their keys on the sample's map, and only what of the time was said. */
+const event = (created_by: Schemas["PersonRef"], keys: string[], time: Partial<Schemas["ThreadEvent"]>): Schemas["ThreadEvent"] => ({
+  since: null, until: null, date: null, part_of_day: null, created_by, places: keys.map((key) => ({ id: `place-${key}`, name: PLACES[key]!.name })), ...time,
+});
+/** The open threads whose event lies in a span, in the order they begin. */
+export function sampleComing(since: string | null, until: string | null): ThreadDetail[] {
+  const day = 86_400_000;
+  return sampleThreads().filter((th) => th.state === "open").flatMap((th) => {
+    const e = th.event, from = e?.since ? Date.parse(e.since) : e?.date ? calendar.instant(e.date) : null;
+    if (from === null) return [];
+    const to = e!.until ? Date.parse(e!.until) : e!.since ? from : from + day;
+    return (!since || to > Date.parse(since) || from >= Date.parse(since)) && (!until || from < Date.parse(until)) ? [{ th, from }] : [];
+  }).sort((a, b) => a.from - b.from).map(({ th }) => th);
 }
 
 type Unsaid = "ending" | "ended_at" | "stoppable" | "stopped" | "event" | "offer";
@@ -48,10 +66,7 @@ function threads(now: Date): Open[] {
       state: "open",
       text: "Find a place for Wednesday's dinner",
       people: [you, theo, mei, ravi],
-      event: {
-        since: at(wednesday, 19, 0, now), until: null, date: null, part_of_day: null, created_by: theo,
-        places: [{ id: null, name: "Harbour Lane" }, { id: null, name: "Peak Kitchen" }],
-      },
+      event: event(you, ["pier", "kiln"], { since: at(wednesday, 19, 30, now) }),
       changed_at: ago(1, now),
       asserted_at: ago(30, now),
       next_delivery_at: null,
@@ -63,7 +78,7 @@ function threads(now: Date): Open[] {
         row({ text: "An early table suits most of you.", by: null, at: ago(48, now), part: "guess", reasoning: "abduced", items_since: 3 }),
       ],
       next: [
-        ...(sampleState.picks.has(theo.id) ? [] : [{ text: "Ask Theo, if there is still no answer", people: [theo], next_delivery_at: evening }]),
+        ...(sampleState.picks.has(`offer-dinner/${theo.id}`) ? [] : [{ text: "Ask Theo, if there is still no answer", people: [theo], next_delivery_at: evening }]),
         { text: "Tell the room which place it is", people: [you, theo, mei, ravi], next_delivery_at: at(0, 20, 0, now) },
         { text: "Send everyone the way there", people: [you, theo, mei, ravi], next_delivery_at: at(wednesday, 17, 0, now) },
       ],
@@ -77,6 +92,7 @@ function threads(now: Date): Open[] {
       kind: "situation",
       state: "open",
       text: "Football at the park pitches tonight",
+      event: event(theo, ["pitch"], { since: at(0, 20, 0, now), until: at(0, 22, 0, now) }),
       people: [theo, ravi, you],
       changed_at: ago(3, now),
       asserted_at: ago(50, now),
@@ -97,6 +113,7 @@ function threads(now: Date): Open[] {
       kind: "situation",
       state: "open",
       text: "Print night at Mei's studio on Monday",
+      event: event(mei, ["studio"], { since: at(monday, 19, 0, now), until: at(monday, 22, 0, now) }),
       people: [mei, you, theo],
       changed_at: ago(20, now),
       asserted_at: ago(70, now),
@@ -113,6 +130,7 @@ function threads(now: Date): Open[] {
       kind: "situation",
       state: "open",
       text: e.title,
+      event: { ...event(you, [], { since: e.from, until: e.to }), places: [{ id: null, name: e.where }] },
       people: [you, ...Object.values(people).filter((p) => e.invited.includes(p.id))],
       changed_at: now.toISOString(),
       asserted_at: now.toISOString(),
@@ -153,6 +171,7 @@ function threads(now: Date): Open[] {
       kind: "situation",
       state: "open",
       text: "The boiler is repaired on Tuesday",
+      event: event(theo, ["flat"], { date: calendar.dateAt(Date.parse(at(tuesday, 9, 0, now))), part_of_day: "morning" }),
       people: [theo, you],
       changed_at: ago(26, now),
       asserted_at: ago(26, now),

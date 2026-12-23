@@ -1,13 +1,12 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
-import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
-import { AnswerChips, useInvite } from "../circle/Events";
-import { closed, OfferChips } from "../cards/OfferChips";
+import { WaitingDrafts } from "../cards/Drafts";
+import { OfferChips, useAsked, useWaits } from "../cards/OfferChips";
 import { toTalk } from "../conversation/state";
 import { listed, t } from "../i18n";
 import { useNow } from "../now";
@@ -21,7 +20,7 @@ import { Ahead } from "./Ahead";
 import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
-import { useThreadPlaces } from "./places";
+import { useOnMap, useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
@@ -37,6 +36,7 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <button className="ib seeks" onClick={() => jump.set(true)} aria-label={t("jump.label")}><Search className="i" aria-hidden="true" /></button>
         {!again && units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
+      <WaitingDrafts />
       <ReadNotice error={error} what={t("read.rooms")} />
       {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
@@ -118,11 +118,9 @@ function UnitThreads({ unit }: { unit: Unit }) {
 }
 
 function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: number; first: boolean; last: boolean }) {
-  const extra = useQuery(q.threadExtra(th.id)).data?.payload;
-  const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
+  const offer = useAsked(th.offer), waits = useWaits(offer);
   const names = useNames();
-  const places = useThreadPlaces(th.id);
-  const invite = useInvite(th.id);
+  const places = useThreadPlaces(th), onMap = useOnMap(th.id, places);
   const [step] = stepsOf(th, now);
   return (
     <li className={`row${step?.at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
@@ -136,20 +134,16 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
             <Avatars people={th.people} />
             <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
             {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
-            {((offer && !offer.mine && !closed(offer)) || invite?.open) && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
+            {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>
         </Link>
         {places.length > 0 && (
-          <Link className="thumb" to="/circle" search={invite ? { event: th.id } : { place: places[0]!.id }} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
+          <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
         )}
-        {(extra?.offer || invite?.open) && (
-          <div className="ans">
-            {extra?.offer ? <OfferChips offerId={extra.offer} /> : <AnswerChips event={invite!.event} />}
-          </div>
-        )}
+        {offer && <div className="ans"><OfferChips key={offer.id} id={offer.id} given={offer} /></div>}
       </div>
     </li>
   );

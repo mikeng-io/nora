@@ -7,13 +7,15 @@ import { useOffline } from "../shell/online";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
-import { hourMinute, weekdayOf } from "../time";
+import { dayLabel, hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { ADDS, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
+import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
+import { titleOf } from "./Events";
 import { EventIcon, PlaceIcon } from "./parts";
+import { placesOf } from "../threads/event";
 import { signal, usePeople } from "./signal";
 import { dayWords } from "./words";
 
@@ -35,8 +37,10 @@ export function CityMap() {
   const together = bunches.use();
   const offline = useOffline();
   const waits = !!failed && offline;
-  const adding = v.adding && ADDS.includes(v.adding) ? v.adding : null;
-  const named = t(adding ? "circle.mapPin" : "circle.mapName");
+  const adding = v.adding;
+  // Until a place is known, no words tell where the pin is.
+  const pin = adding === "place" || week.read.places.length ? adding : null;
+  const named = t(pin ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
   useEffect(() => {
@@ -85,19 +89,19 @@ export function CityMap() {
   useEffect(() => city?.name(named), [city, named]);
 
   return (
-    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!adding || undefined}>
+    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
       <div className="ground" ref={floor} />
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
       {isPending && <Waiting like="map" many={7} />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
-      {!failed && <Marks week={week} together={together} adding={adding} onPick={() => drawn.current?.turn()} />}
+      {!failed && <Marks week={week} together={together} adding={pin} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />
         <div className="tools">
           <Grounds />
-          {!adding && !failed && week.places !== "unserved" && (
-            <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding(ADDS[0])}><span className="word">{t("add.open")}</span></Button>
+          {!adding && (
+            <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
           )}
           <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} title={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.turn())} />
         </div>
@@ -143,13 +147,13 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
           <b>{names([person])}</b>
         </button>
       ))}
-      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
+      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => placesOf(c.event).filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${titleOf(c.event)}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
-          <span><i><EventIcon event={c.event} /></i><b>{c.event.title}</b>{flagTime(c)}</span>
+          <span><i><EventIcon /></i><b>{titleOf(c.event)}</b>{flagTime(c)}</span>
         </button>
       )))}
       {adding && <div className="at drop"><u /><i>{adding === "event" ? <PartyPopper className="i" aria-hidden="true" /> : <Bookmark className="i" aria-hidden="true" />}</i></div>}
@@ -157,9 +161,9 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
   );
 }
 
-/** "20:00" today, "Wed 19:30" on another day, or the day alone while no time is known. */
+/** "20:00" today, "Wed 19:30" on another day and "5 Jan 19:30" on one far off, or the day alone while no time is known. */
 function flagTime(c: Coming): string {
-  const day = c.day ? weekdayOf(startOf(c.day)) : "";
+  const day = !c.day ? "" : Math.abs(c.day) < 7 ? weekdayOf(startOf(c.day)) : dayLabel(startOf(c.day));
   return [day, c.event.from ? hourMinute(beginsAt(c)) : ""].filter(Boolean).join(" ") || t("circle.today");
 }
 

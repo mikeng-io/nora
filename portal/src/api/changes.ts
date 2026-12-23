@@ -10,7 +10,8 @@ const READS: Record<string, string[][]> = {
   "graph/messages": [LINES],
   // A skill she learned goes with what it was learned from.
   "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
-  "graph/threads": [["threads"], ["thread"]],
+  "graph/threads": [["threads"], ["thread"], ["room-threads"], ["offer"], ["map", "events"]],
+  "graph/drafts": [["draft"]],
   "files/documents": [["documents"]],
   "presence/positions": [["positions"]],
   "presence/places": [["map", "places"]],

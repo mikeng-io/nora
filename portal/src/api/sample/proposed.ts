@@ -1,20 +1,20 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, Choices, ClientGrant, Draft, MapEvent,
-  Offer, Passkey, Read, ThreadExtra, Whole,
+  Act, Choices, ClientGrant, Passkey, Read,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
-import { demo } from "../demo";
-import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, sampleEvents, samplePlace } from "./days";
+import { ago, page, people, rooms } from "./common";
+import { peakMoment } from "./days";
+import { propose } from "./drafts";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
-import { announce, sampleState } from "./state";
+import { announce, sampleState, type AddedEvent } from "./state";
 import { threadRoom } from "./threads";
-import { now as clockNow } from "../../now";
+import { now as clockNow, nowMs } from "../../now";
+import { calendar, writtenDay } from "../../time";
 
 const { you, theo, mei, ravi } = people;
 
@@ -68,7 +68,6 @@ const PAGE = 6;
 /** She takes one message after the other, each in a turn of its own. */
 let turns: Promise<void> = Promise.resolve();
 let seq = 5;
-const drafts = new Map<string, Draft>();
 
 const SUGGESTED = (Object.keys(en) as MessageKey[]).filter((k) => k.startsWith("talk.suggest."));
 /** What was asked, in English when it is one of the suggestions in another language. */
@@ -77,13 +76,31 @@ function inEnglish(text: string): string {
   return key ? en[key] : text;
 }
 
-function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard } {
+/** An event asked for in the words that the map writes, which is all that Nora is told of it. */
+function eventIn(said: string): AddedEvent | null {
+  for (const key of ["add.message", "add.messageAlone"] as const) {
+    const m = new RegExp(`^${t(key).replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, "(?<$1>.+?)")}$`).exec(said)?.groups;
+    const date = m && [0, 1, 2, 3].map((d) => calendar.dateAt(nowMs() + d * 86_400_000)).find((d) => writtenDay(d, true) === m.day), room = Object.values(rooms).find((r) => r.name === m?.room);
+    if (!m || !date || !room) continue;
+    const [from, to] = [m.from!, m.to!].map((time) => new Date(calendar.instant(date, time)).toISOString()) as [string, string];
+    return { thread: `thread-added-${seq++}`, title: m.title!, room: room.id, from, to, where: m.where!, invited: [you, theo, mei, ravi].filter((p) => m.names?.includes(p.name)).map((p) => p.id) };
+  }
+  return null;
+}
+
+function reply({ text, about, reply_to }: Said, own: string): { text: string; card?: LineCard } {
+  const event = eventIn(text);
+  if (event) {
+    sampleState.events.push(event);
+    threadRoom[event.thread] = event.room;
+    announce("threads");
+    return { text: event.invited.length ? "I have it. I will ask them, and tell you who comes." : "I have it, and I will remind you.", card: card({ type: "Open", props: { kind: "thread", id: event.thread } }) };
+  }
   const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
-    const id = `draft-${seq}`;
-    drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
-    return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
+    propose(`I'll be about ${/half/.test(asked) ? "half an hour" : "20 minutes"} late on Wednesday. Start without waiting.`, own);
+    return { text: "This is what I would send. Say yes and it goes exactly like this." };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
@@ -124,7 +141,7 @@ async function answer(said: Said, own: string) {
     stands(own, "working", step);
     await pause(1500);
   }
-  const { text, ...more } = reply(said);
+  const { text, ...more } = reply(said, own);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   stands(own, "answered");
 }
@@ -150,98 +167,14 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
 
 /* threads */
 
-function offer(): Offer {
-  const by = (option: string) => [mei, ravi, theo, you].filter((p) => sampleState.picks.get(p.id) === option);
-  return {
-    id: "offer-dinner",
-    thread: "thread-dinner",
-    question: "Which place?",
-    room: rooms.hikers.name,
-    open_until: at(0, 20),
-    mine: sampleState.picks.get(you.id) ?? null,
-    options: [
-      { id: "harbour", label: "Harbour Lane", detail: "Quiet, by the pier", place: samplePlace("pier"), picked_by: by("harbour") },
-      { id: "kiln", label: "Kiln Street", detail: "Closer, and louder", place: samplePlace("kiln"), picked_by: by("kiln") },
-    ],
-  };
-}
-
 export const sampleProposed = {
-  async draft(id: string): Promise<Read<Draft>> {
-    return read(drafts.get(id) ?? null);
-  },
-  /** Takes the yes to exactly the words that were read, once. They are sent a moment later. */
-  async approveDraft(id: string): Promise<Act> {
-    if (demo.offline.get()) return { outcome: "unavailable" };
-    const draft = drafts.get(id);
-    if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
-    const stands = (state: Draft["state"]) => (drafts.set(id, { ...draft, state }), announce("conversation"));
-    stands("approved");
-    void pause(1500).then(() => stands("sent"));
-    return complete;
-  },
-
-  async threadExtra(id: string): Promise<Read<ThreadExtra>> {
-    if (!(id in threadRoom)) return read<ThreadExtra>(null);
-    return read({
-      thread: id,
-      offer: id === "thread-dinner" ? "offer-dinner" : null,
-      stoppable: id === "thread-passport",
-    });
-  },
-  async offer(id: string): Promise<Read<Offer>> {
-    return read(id === "offer-dinner" ? offer() : null);
-  },
-  async pick(offerId: string, option: string): Promise<Act> {
-    if (offerId !== "offer-dinner") return { outcome: "rejected", reason: "no_such_offer" };
-    await pause(250);
-    sampleState.picks.set(you.id, option);
-    announce("offers");
-    announce("conversation");
-    return complete;
-  },
-  async stop(threadId: string): Promise<Act> {
-    await pause(250);
-    sampleState.stopped.add(threadId);
-    announce("threads");
-    return complete;
-  },
   /** A sample control: another person answers the offer, so a change arrives in place. */
   theoPicks() {
-    sampleState.picks.set(theo.id, "harbour");
+    sampleState.picks.set(`offer-dinner/${theo.id}`, "harbour");
     announce("offers");
-    announce("threads");
-    announce("conversation");
   },
 
   /* What lies on the map. */
-  async mapEvents(): Promise<Read<Whole<MapEvent>>> {
-    return read({ items: sampleEvents(), complete: true });
-  },
-  async answerEvent(thread: string, answer: Answer): Promise<Act> {
-    await pause(150);
-    sampleState.answers.set(`${thread}/${you.id}`, answer);
-    announce("map");
-    return complete;
-  },
-  /** Adding an event is a message to Nora. She takes it, holds it as a thread a moment later and answers. */
-  async addEvent(e: { text: string; title: string; from: string; to: string; room: string; invited: string[] }): Promise<Act> {
-    await pause(250);
-    lines = [...lines, line(`l${seq++}`, "person", clockNow().toISOString(), e.text)];
-    announce("conversation");
-    void pause(2500).then(() => {
-      const id = `thread-added-${seq++}`;
-      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, invited: e.invited });
-      threadRoom[id] = e.room;
-      lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "I have it. I will ask them, and tell you who comes." : "I have it, and I will remind you.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
-      announce("threads");
-      announce("conversation");
-    });
-    return complete;
-  },
-  async roomThreads(room: string): Promise<Read<string[]>> {
-    return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
 
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([

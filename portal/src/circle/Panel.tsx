@@ -21,7 +21,8 @@ import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { known, knownTogether, metAt, REACH, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
-import { ADDS, instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
+import { placesOf } from "../threads/event";
+import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, metres, type Leg, type Track } from "./movement";
 import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
@@ -39,7 +40,7 @@ const toMap = (from: Element | null) => from?.closest(".deck")?.scrollTo({ top: 
 /** Everything on the map, in words: everyone, or the person, place, event or day being looked at. */
 export function Panel() {
   const { who, place, event, adding: wanted, day } = view.use();
-  const adding = wanted && ADDS.includes(wanted) ? wanted : null;
+  const adding = wanted;
   const week = useWeek([0, day]);
   const { people, error, complete } = usePeople();
   const box = useRef<HTMLDivElement>(null);
@@ -166,7 +167,7 @@ function Everyone({ week }: { week: Week }) {
       )}
       {day === 0 && !off.includes("events") && !nobody && (week.events.length > 0 || week.coming === "whole") && (
         <Block title={t("circle.coming")}>
-          {!week.events.length && <p className="soft">{t("circle.nothingAhead")}</p>}
+          {!week.events.length && <p className="soft">{t("circle.noEvents")}</p>}
           <ul className="list">{week.events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>
           {week.coming === "partly" && <p className="small soft">{t("read.partly")}</p>}
         </Block>
@@ -393,7 +394,7 @@ function PlaceView({ place }: { place: MapPlace }) {
     return groups.reverse().map((g) => ({ ...g, day }));
   });
   const line = usePlaceLine(), group = useGroupName();
-  const coming = hidden.includes("events") ? [] : week.events.filter(({ event }) => event.places.includes(place.id));
+  const coming = hidden.includes("events") ? [] : week.events.filter(({ event }) => placesOf(event).includes(place.id));
   const days = lately.map((day) => week.day(day).part), shown = turned < -3 ? [...lately, turned] : lately;
   const some = days.some((d) => d !== "whole");
   const nobody = !visits.length && !peopleAt(week, place, nowMs(), 0, true).length;
@@ -494,7 +495,7 @@ function DayAhead({ week, day }: { week: Week; day: number }) {
       <Unread week={week} days={[]} />
       {week.coming === "waits" && <Waiting what={t("read.events")} />}
       {hidden ? <div className="row1 dayword"><span className="soft">{t("circle.eventsHidden")}</span><button className="b sm" onClick={(e) => (e.currentTarget.closest(".in")!.querySelector("h2")!.focus(), toggleKind("events"))}>{t("circle.showEvents")}</button></div>
-        : week.coming === "whole" && events.length === 0 && <p className="soft dayword">{t("circle.nothingAhead")}</p>}
+        : week.coming === "whole" && events.length === 0 && <p className="soft dayword">{t(week.events.length ? "circle.nothingAhead" : "circle.noEvents")}</p>}
       {!hidden && <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>}
     </>
   );

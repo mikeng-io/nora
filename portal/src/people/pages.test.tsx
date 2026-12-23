@@ -69,12 +69,12 @@ const now = async () => new Date().toISOString();
 
 test("on another's page a row says what they answered, leaves out what they will miss, and asks the viewer nothing", async () => {
   await open("person", "person-mei");
-  await sees(() => expect(rows("Coming up")).toEqual(["Print night", "Dinner for eight"]));
-  expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei", "Going"]);
+  await sees(() => expect(rows("Coming up")).toEqual(["Print night at Mei's studio on Monday", "Find a place for Wednesday's dinner"]));
+  expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei"]);
   await act(async () => root.unmount());
   // Theo made the football, which the viewer has yet to answer.
   await open("person", "person-theo");
-  await sees(() => expect(rows("Coming up")).toContain("Football"));
+  await sees(() => expect(rows("Coming up")).toContain("Football at the park pitches tonight"));
   expect(box.querySelector("[role=group]")).toBeNull();
 });
 
@@ -122,7 +122,7 @@ const instead = (change: Asked) => (m: Awaited<ReturnType<typeof modules>>) => v
   const body = await answer.json();
   return new Response(JSON.stringify({ ...body, payload: { ...body.payload, ...to(body.payload) } }));
 });
-const POSITIONS = "/v1/presence/positions", STAYS = "/v1/presence/stays", AWAY = ["Not here yet: Coming up."];
+const POSITIONS = "/v1/presence/positions", STAYS = "/v1/presence/stays";
 /** What stands on the page of somebody: under their name, the headings, whether there is a map, and the quiet line. */
 const page = () => [all("h1"), all(".top p"), all(".blk h2"), !!box.querySelector(".scene"), all(".not-yet")];
 
@@ -132,22 +132,22 @@ test("the page of somebody says where they are and how their day went, as the ma
   const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
   const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Today", "Places", "Rooms you share"], true, AWAY]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Coming up", "Threads", "Today", "Places", "Rooms you share"], true, []]));
   expect([all(".top button"), all(".note")]).toEqual([[], []]);
   await act(async () => root.unmount());
   vi.resetModules();
   // Where they are now was said under the name already.
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Places", "Rooms you share"], true, AWAY]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Coming up", "Threads", "Places", "Rooms you share"], true, []]));
 });
 
 test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
   await open("person", "person-ravi", { real: true });
-  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Threads", "Places", "Rooms you share"], false, AWAY]));
+  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Coming up", "Threads", "Places", "Rooms you share"], false, []]));
   await act(async () => root.unmount());
   vi.resetModules();
   await open("person", "person-ravi", { real: true, before: instead({ [POSITIONS]: (p) => ({ items: p.items.filter((i) => i.person.id !== "person-ravi") }) }) });
-  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Threads", "Places", "Rooms you share"], false, AWAY]));
+  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Coming up", "Threads", "Places", "Rooms you share"], false, []]));
 });
 
 /** The threads' own answer, changed or held back before the page has it. */
@@ -186,10 +186,10 @@ test("a map picture that cannot be drawn says so", async () => {
 /** What Nora made for the hikers. */
 const FILES = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"];
 
-test("in a room of today what is served is shown, and the rest is named once", async () => {
+test("in a room of today what is served is shown, and nothing is said to be missing", async () => {
   await open("room", "room-hikers", { real: true });
   await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
-  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: Coming up."], [], ["Threads", "Documents", "People"], [""]]);
+  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([[], [], ["Threads", "Coming up", "Documents", "People"], [""]]);
   expect(rows("People")).toEqual(["You", "Mei", "Ravi", "Theo"]);
 });
 
@@ -251,7 +251,10 @@ test("a file of a room opens at its own page", async () => {
 });
 
 test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
-  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapEvents").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
+  const unread = (m: Awaited<ReturnType<typeof modules>>) => {
+    const get = m.client.api.GET.bind(m.client.api) as (...asked: unknown[]) => unknown;
+    vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, asked: { params?: { query?: { since?: string } } }) => (asked?.params?.query?.since && path === "/v1/graph/threads" ? { data: { outcome: "unavailable", when: await now(), payload: null }, response: new Response() } : get(path, asked))) as never);
+  };
   for (const [page, id] of [["room", "room-hikers"], ["person", "person-theo"]] as const) {
     await open(page, id, { before: unread });
     await sees(() => expect(all(".note.bad span")).toEqual(["Events can't be read right now."]));

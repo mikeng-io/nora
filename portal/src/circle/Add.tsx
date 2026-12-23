@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
 import { useRef, useState } from "react";
-import { proposed, type MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { talk } from "../conversation/state";
@@ -17,7 +17,8 @@ import { group, pick } from "../threads/group";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { minuteOf, weekdayOf, writtenDay } from "../time";
 import { beginsAt, type Week } from "./data";
-import { ADDS, atTime, change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf, undrawn } from "./moment";
+import { change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf, undrawn } from "./moment";
+import { titleOf } from "./Events";
 import { metres } from "./movement";
 import { NAME, NOTE, groupOf, plain, REFUSED } from "./parts";
 
@@ -52,13 +53,18 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const unit = groups?.find((u) => u.id === (picked ?? first.current)), gone = !!groups?.length && !unit;
   const { act, busy, failure } = useAct(REFUSED);
   // What is asked for in a room names no place that only another circle knows.
-  const near = at && nearest(kind === "event" ? week.read.places.filter(knownTo(room)) : week.read.places, at);
+  const places = kind === "event" ? week.read.places.filter(knownTo(room)) : week.read.places;
+  const near = at && nearest(places, at);
+  // An event is told in words, so where no place is known to tell it by, or no map to point on, there is no pin to ask for.
+  const pinned = kind === "place" || (places.length > 0 && !noMap);
   const known = near && near.away < NEAR ? near.place : null;
 
+  const kinds = (["event", "place"] as const).filter((k) => k === "event" || week.places !== "unserved");
+
   const save = async () => {
-    if (!at || !plain(name)) return;
+    if ((pinned && !at) || !plain(name)) return;
     if (kind === "place") {
-      if (unit) await act(async (person) => {
+      if (unit && at) await act(async (person) => {
         const saved = await submit("/v1/intake/operations", person, { kind: "save_place", unit: unit.id, name: plain(name), note: plain(note) || null, radius_m: null, coordinate: { latitude: at[1], longitude: at[0] } });
         if (saved.outcome === "complete") {
           await client.invalidateQueries({ queryKey: q.mapPlaces.queryKey });
@@ -70,13 +76,13 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         return saved;
       });
     } else if (room) {
-      const [from, to] = time.map((m) => new Date(atTime(day, m)).toISOString()) as [string, string];
       const asked = people.filter((p) => !left.includes(p.id));
       // She is told in words alone, and cannot see the pin: a place with no name is what the person calls it and how far it is from one that has.
       const words = spoken.trim();
       const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereWords", { where: words, place: near.place.name, distance: distance(near.away) }) : t("add.whereAt", { place: words });
       const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: writtenDay(dateOf(day), true), from: hours(time[0]), to: hours(time[1]), where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
-      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, to, room: room.id, invited: asked.map((p) => p.id) })));
+      setTold(await act((person) => submit("/v1/intake/operations", person, { kind: "message", text, reply_to: null, about: null })));
+      void client.invalidateQueries({ queryKey: q.portalLines.queryKey });
     }
   };
 
@@ -95,11 +101,13 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2 tabIndex={-1}>{t("add.title")}</h2>
-      {ADDS.length > 1 && <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={ADDS.map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
-      {noMap ? <p className="small" role="status">{t("add.needsMap")}</p> : <p className="small soft">{t("add.how")}</p>}
-      <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
-        {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
-      </p>
+      {kinds.length > 1 && <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={kinds.map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
+      {pinned && <>
+        {noMap ? <p className="small" role="status">{t("add.needsMap")}</p> : <p className="small soft">{t("add.how")}</p>}
+        <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
+          {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
+        </p>
+      </>}
       <div className="field">
         <label htmlFor="add-name">{t(kind === "event" ? "add.what" : "add.name")}</label>
         <input id="add-name" className="input" value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
@@ -168,7 +176,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       {kind === "event" ? <p className="small soft">{t("add.eventNote")}</p> : unit ? <p className="small">{t("add.placeNote", { group: groupOf(unit.rooms) })}</p> : !groups ? !inThem.error && <Waiting what={t("read.rooms")} many={1} /> : !groups.length && <p className="small soft">{t("add.noGroup")}</p>}
       {failure}
       <div className="quickopts">
-        {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || !at || (kind === "place" && !unit)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}
+        {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || (pinned && !at) || (kind === "place" && !unit)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}
         <button type="button" className="b q" onClick={showEveryone}>{t("add.cancel")}</button>
       </div>
     </form>
@@ -179,7 +187,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
 const minuteOn = (ms: number, day: number) => Math.round(minuteOf(ms)) + (dayOf(ms) - day) * 24 * 60;
 /** What the map already has on a day. One known only as in the morning has no time to stand at. */
 const busyOn = (week: Week, day: number) => week.events.filter((c) => c.day === day && c.event.from).map((c) => ({
-  from: minuteOn(beginsAt(c), day), to: c.event.to ? minuteOn(Date.parse(c.event.to), day) : null, name: c.event.title,
+  from: minuteOn(beginsAt(c), day), to: c.event.to ? minuteOn(Date.parse(c.event.to), day) : null, name: titleOf(c.event),
 }));
 /** What else falls in the time chosen. */
 const met = (week: Week, day: number, [from, to]: Minutes) => busyOn(week, day).find((b) => b.from < to && (b.to ?? b.from + 1) > from)?.name ?? null;

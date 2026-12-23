@@ -4,17 +4,19 @@
 import { nowMs } from "../../now";
 import { demo } from "../demo";
 import type { components } from "../contract.gen";
-import type { Answer } from "../proposed";
 
-export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
-/** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
-export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; invited: string[] };
+export type Topic = "threads" | "conversation" | "offers" | "drafts" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
+/** An event that Nora was asked for while the page was open. */
+export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; where: string; invited: string[] };
 
 export const sampleState = {
   stopped: new Set<string>(),
-  picks: new Map<string, string>([["person-mei", "harbour"], ["person-ravi", "kiln"]]),
-  /** What each person answered to an invitation, by thread and person. */
-  answers: new Map<string, Answer>(),
+  /** What each person picked, by offer and person. */
+  picks: new Map<string, string>([
+    ["offer-dinner/person-mei", "harbour"], ["offer-dinner/person-ravi", "kiln"],
+    ["offer-thread-football/person-theo", "going"], ["offer-thread-football/person-ravi", "going"], ["offer-thread-football/person-mei", "no"],
+    ["offer-thread-print/person-mei", "going"], ["offer-thread-print/person-you", "going"], ["offer-thread-print/person-theo", "maybe"],
+  ]),
   events: [] as AddedEvent[],
   /** Places as they were saved, renamed or, with null, removed. */
   places: new Map<string, components["schemas"]["PlaceItem"] | null>(),

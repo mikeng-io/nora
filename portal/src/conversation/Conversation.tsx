@@ -5,6 +5,7 @@ import { Check, ChevronRight, Copy, Reply, X } from "lucide-react";
 import { LONGEST, type PortalLine } from "../api/messages";
 import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
+import { DraftsFor, DraftsUnread } from "../cards/Drafts";
 import { parts, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { useOffline } from "../shell/online";
@@ -56,6 +57,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
+          {!room.error && <DraftsUnread lines={lines} />}
           {doing && <Working {...doing} />}
         </ThreadPrimitive.Viewport>
         <SelectionToolbarPrimitive.Root className="onsel">
@@ -106,6 +108,7 @@ function Line() {
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached, files: Files } } }} />
+        <Drafted />
         <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{ended ? parts([when, t("talk.ended")]) : when}{hers && <Doing />}</span>
         {refused && <Refused />}
         {held && <Held />}
@@ -127,6 +130,15 @@ const Files = ({ data }: { data: number }) => <div className="bub soft" data-aui
 function Attached({ data }: { data: NonNullable<PortalLine["card"]> }) {
   const message = useAuiState((s) => s.message.id);
   return <CardView {...data} message={message} />;
+}
+
+/** The words that a message asked her to say elsewhere, under the last thing said on it. */
+function Drafted() {
+  const line = useAuiState(({ message: { id }, thread: { messages } }) => {
+    const at = messages.findIndex((m) => m.id === id), last = messages[at + 1]?.role !== "assistant";
+    return last ? messages.slice(0, at + 1).findLast((m) => m.role === "user")?.id : undefined;
+  });
+  return line && <DraftsFor line={line} />;
 }
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */

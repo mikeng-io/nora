@@ -19,12 +19,6 @@ export type Person = { id: string; name: string };
 /** What a portal message was asked about, carried as a reference and never as text. */
 export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "row"; id: string; label: string };
 
-/** Words waiting for a person's yes. The room hears `said_as: text`. `text` is null where Nora may not say it, `room` where the person may not see it now; `uncertain` may have arrived. */
-export type Draft = {
-  id: string; room: string | null; said_as: string; text: string | null; open_until: string;
-  state: "waiting" | "approved" | "sent" | "lapsed" | "refused" | "uncertain"; reason: "expired" | "replaced" | "not_allowed" | "guard" | "unreachable" | null;
-};
-
 /** Which step a running pass is at, in plain words; never its content. */
 
 /* What lies on the map and has no route yet, each a read of its own (docs/design/web/map.md). */
@@ -35,34 +29,6 @@ export type LngLat = [number, number];
 export type Whole<T> = { items: T[]; complete: boolean };
 /** A place as Nora gives it, with its point as the map takes one. */
 export type MapPlace = components["schemas"]["PlaceItem"] & { at: LngLat };
-export type Answer = "going" | "maybe" | "no";
-/** Something with a place and a time: a thread, seen on the map. Several places are a choice still open. */
-export type MapEvent = {
-  /** `room` is where the matter is, and so who sees each answer. */
-  thread: string; title: string; room: string; use: "food" | "sport" | "repair" | "gathering";
-  /** The day it is on, as YYYY-MM-DD, and the time once one is known. */
-  date: string; from: string | null; to: string | null; part: "morning" | null;
-  /** Each place by its id; one the viewer may not see by its name alone. */
-  places: string[];
-  /** Who made it, and what each person invited has answered. */
-  by: Person; people: { person: Person; answer: Answer | null }[];
-};
-
-export type Offer = {
-  id: string;
-  thread: string;
-  question: string;
-  room: string;
-  open_until: string | null;
-  mine: string | null;
-  options: { id: string; label: string; detail: string; place: MapPlace | null; picked_by: Person[] }[];
-};
-
-/** What a thread needs beyond the thread read: an open offer, and whether the viewer may stop it. */
-export type ThreadExtra = {
-  thread: string; offer: string | null; stoppable: boolean;
-};
-
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 

@@ -71,11 +71,11 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
     page: "threads", draw: () => <ThreadsPage />,
-    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Threads"] },
+    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Words waiting for your yes", "Threads"] },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
-    whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
+    whole: { late: [["This thread"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,
@@ -133,7 +133,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,
     whole: { late: [["The conversation"], ["This", "The options", "The map", "This"]], nothing: ["Write to Nora as you would to anybody."], unread: ["The conversation"] },
-    parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This"] },
+    parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This", "Words waiting for your yes"] },
   },
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];

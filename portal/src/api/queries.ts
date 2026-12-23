@@ -1,11 +1,11 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, every, read, Unavailable, Unserved, type Schemas, type ThreadItem } from "./client";
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
-import { nowMs, pace } from "../now";
+import { now, nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
-import { proposed, type MapPlace, type Me, type Read } from "./proposed";
+import { proposed, type MapPlace, type Me, type Read, type Whole } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -61,6 +61,16 @@ const dayList = <T extends { when: string; payload: { complete: boolean } | null
   ...WATCHED,
 });
 
+/** The open threads with an event that is not over, of each group that their rooms are in. */
+async function coming(client: QueryClient): Promise<Read<Whole<ThreadItem>>> {
+  const { when, payload } = await client.fetchQuery(q.rooms), since = now().toISOString();
+  const lists = await Promise.all([...new Set(payload?.items.map((r) => r.unit))].map((unit) => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, since, ...(cursor && { cursor }) } } })))));
+  return {
+    outcome: "ok", when: lists[0]?.when ?? when,
+    payload: { items: lists.flatMap((l) => l.payload?.items ?? []), complete: payload?.complete !== false && lists.every((l) => l.payload?.complete !== false) },
+  };
+}
+
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
   people: queryOptions({ queryKey: ["people"], queryFn: everybody }),
@@ -96,7 +106,8 @@ export const q = {
 
   /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
   mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: placesKept, ...WATCHED }),
-  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
+  /** What is coming in all of the person's groups. That something is over is told by no notice. */
+  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: ({ client }) => coming(client), refetchInterval: () => (5 * 60_000) / pace(), ...WATCHED }),
   stays: (date: string) => dayList(date, "stays", (query, signal) => read(api.GET("/v1/presence/stays", { params: { query }, signal }))),
   /** Each with its line, for a day is asked for by its date; the page draws the line of one person alone. */
   trips: (date: string) => dayList(date, "trips", (query, signal) => read(api.GET("/v1/presence/trips", { params: { query }, signal }))),
@@ -110,11 +121,14 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.payload?.before ?? null,
   }),
-  threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
-  draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
-  offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
+  /** That one which is on its way can no longer arrive is told by its time alone. */
+  draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => read(api.GET("/v1/graph/drafts/{id}", { params: { path: { id } } })), refetchInterval: ({ state }) => state.data?.payload?.state === "approved" && 10_000 }),
+  /** The person's own newest drafts. */
+  drafts: queryOptions({ queryKey: ["draft", "newest"], queryFn: () => read(api.GET("/v1/graph/drafts", { params: { query: { limit: 50 } } })) }),
+  /** What others pick is told by no notice, so an open question is read again now and then. */
+  offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => read(api.GET("/v1/graph/offers/{id}", { params: { path: { id } } })), refetchInterval: ({ state }) => state.data?.payload?.state === "open" && 30_000 }),
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => every((cursor) => read(api.GET("/v1/management/rooms/{id}/members", { params: { path: { id: room }, query: { limit: 50, ...(cursor && { cursor }) } } }))) }),
-  roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
+  roomThreads: (unit: string, room: string) => queryOptions({ queryKey: ["room-threads", unit, room], queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, room, ...(cursor && { cursor }) } } }))) }),
   /** The rooms where the viewer sees somebody. */
   roomsWith: (person: string) => queryOptions({ queryKey: ["rooms", "with", person], queryFn: () => read(api.GET("/v1/management/rooms", { params: { query: { person } } })) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),

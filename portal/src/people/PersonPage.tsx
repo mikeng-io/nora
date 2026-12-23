@@ -35,7 +35,7 @@ export function PersonPage({ id }: { id: string }) {
   const person = read.data?.payload;
   const theirs = threads.items.filter((th) => th.people.some((p) => p.id === id));
   // On another's page a row says what they answered, so it asks the viewer nothing.
-  const events = week.events.filter((c) => c.event.people.some((p) => p.person.id === id && (mine || p.answer !== "no")));
+  const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
   const about = (

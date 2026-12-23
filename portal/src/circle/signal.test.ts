@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Schemas } from "../api/client";
-import type { LngLat, MapEvent, MapPlace, Person } from "../api/proposed";
+import type { Schemas, ThreadItem } from "../api/client";
+import type { LngLat, MapPlace, Person } from "../api/proposed";
 import { known, knownTogether, weekOf, type Part } from "./data";
 import { placeAt, type Heard, type Staying, type Track } from "./movement";
 import { DAYS } from "../api/queries";
@@ -28,7 +28,7 @@ const way: Schemas["Trip"] = {
   line: [600, 900, 1200, 1500, 1800].map((s) => ({ ...coordinate([(0.01 * (s - 600)) / 1200, 0]), taken_at: iso(s) })),
 };
 const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", people: [], unit: null, room: { id: "r", name: "Room" }, note: null, saved_by: null, saved_at: null, coordinate: { latitude: point[1], longitude: point[0] }, at: point, radius_m: 60, revision: null });
-const NONE = { places: [] as MapPlace[], events: [] as MapEvent[], days: [] };
+const NONE = { places: [] as MapPlace[], events: [] as ThreadItem[], days: [] };
 const local = (s: number) => { const d = new Date(at(s)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const today = (part: Part) => weekOf({ ...NONE, days: [{ date: local(0), part, stays: [], trips: [], together: [] }] }, null);
 const week = today("whole");
@@ -97,10 +97,13 @@ test("of a day that was not read whole nothing is said to be unseen", () => {
   expect((["unread", "partly", "waits", "unserved", "whole"] as const).map(say)).toEqual(["Can't check right now", "Can't check right now", "", "", "Not worked out yet"]);
 });
 
-test("a place has no name until the places are read, and one that is not among them is given by its own", () => {
-  const read = (places: Part) => weekOf({ ...NONE, places: [kept("pier", [0, 0])] }, null, { places, coming: "whole", failed: [] });
-  expect((["waits", "unread", "partly", "whole"] as const).map((p) => read(p).nameOf("place-2"))).toEqual([null, null, null, "place-2"]);
-  expect(read("partly").nameOf("pier")).toBe("The pier");
+test("what is coming stands in the order it begins, and what began before today stays while it goes on", () => {
+  const plan = (id: string, event: Partial<ThreadItem["event"] & object>) => ({ id, text: id, people: [], offer: null, event: { since: null, until: null, date: null, part_of_day: null, places: [], created_by: null, ...event } }) as unknown as ThreadItem;
+  const events = [
+    plan("later", { since: iso(3500) }), plan("morning", { date: local(86_400), part_of_day: "morning" }), plan("that day", { date: local(86_400) }), plan("tomorrow", { since: iso(86_400 + 3500) }),
+    plan("over", { since: iso(-86_400), until: iso(-80_000) }), plan("still on", { since: iso(-86_400), until: iso(3500) }), plan("no day", {}),
+  ];
+  expect(weekOf({ ...NONE, events }, null).events.map((c) => [c.event.thread, c.day])).toEqual([["still on", -1], ["later", 0], ["that day", 1], ["morning", 1], ["tomorrow", 1]]);
 });
 
 test("in a gap nobody is said to be anywhere, and the record leaves it empty", () => {

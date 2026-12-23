@@ -1,6 +1,6 @@
-import { Bookmark, ChevronLeft, Flag, House, PartyPopper, Trophy, Utensils, Wrench, type LucideIcon } from "lucide-react";
+import { Bookmark, CalendarDays, ChevronLeft, House } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapEvent, MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/proposed";
 import { listed, t, type MessageKey } from "../i18n";
 import { useUnits } from "../threads/data";
 import { showEveryone } from "./moment";
@@ -22,24 +22,18 @@ export function useGroupName(): (unit: string | null) => string {
   return (id) => groupOf(units.find((u) => u.id === id)?.rooms ?? []);
 }
 
-const EVENT: Record<MapEvent["use"], LucideIcon> = { food: Utensils, sport: Trophy, repair: Wrench, gathering: PartyPopper };
 
 export function PlaceIcon({ place }: { place: MapPlace }) {
   const Icon = place.kind === "home" ? House : Bookmark;
   return <Icon className="i" aria-hidden="true" />;
 }
-export function EventIcon({ event }: { event: MapEvent }) {
-  const Icon = EVENT[event.use] ?? Flag;
-  return <Icon className="i" aria-hidden="true" />;
-}
+export const EventIcon = () => <CalendarDays className="i" aria-hidden="true" />;
 
 export function PlaceMark({ place }: { place: MapPlace }) {
   return <span className={`pm ${place.kind}`}><PlaceIcon place={place} /></span>;
 }
 
-export function EventMark({ event }: { event: MapEvent }) {
-  return <span className="pm ev"><EventIcon event={event} /></span>;
-}
+export const EventMark = () => <span className="pm ev"><EventIcon /></span>;
 
 export function Block({ title, children }: { title: string; children: ReactNode }) {
   return (

@@ -14,7 +14,6 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { failing, noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
-import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
@@ -24,19 +23,17 @@ import { clock } from "../time";
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));
-  const inRoom = useQuery(q.roomThreads(id));
-  const threads = useThreads();
-  // Until a route gives a room's threads, they are those that name it.
-  const named = inRoom.error instanceof Unserved;
-  const threadIds = inRoom.data?.payload ?? (named ? threads.items.filter((th) => th.room?.id === id).map((th) => th.id) : []);
   const coming = useQuery(q.mapEvents);
   const week = useWeek();
-  const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
   const documents = useQuery(q.documents);
   const files = useQuery(q.files);
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
+  // The menu's rooms say it sooner than the room's own read.
+  const unit = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id)?.unit ?? r?.unit;
+  const inRoom = useQuery({ ...q.roomThreads(unit ?? "", id), enabled: !!unit }), threads = inRoom.data?.payload?.items ?? [];
+  const events = week.events.filter((c) => threads.some((th) => th.id === c.event.thread));
   const members = people.data?.payload?.items ?? [];
   const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
   const roomFiles = (r && files.data?.payload?.items.filter((f) => f.room?.id === r.id)) ?? [];
@@ -67,14 +64,14 @@ export function RoomPage({ id }: { id: string }) {
             <div>
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
-                <ReadNotice error={failing(inRoom.error) ?? threads.error} what={t("read.threads")} />
-                {(inRoom.isPending || ((named ? !threadIds.length : threadIds.length > 0) && !threads.all && !threads.error)) && <Waiting what={t("read.threads")} />}
-                {(named ? threads.all && !threads.partly : inRoom.data) && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
-                <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
-                {named && threads.partly && <p className="small soft">{t("read.partly")}</p>}
+                <ReadNotice error={inRoom.error} what={t("read.threads")} />
+                {inRoom.isPending && <Waiting what={t("read.threads")} />}
+                {inRoom.data && inRoom.data.payload?.complete !== false && threads.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
+                <ThreadLinks threads={threads} />
+                {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
               <Unread week={week} days={[]} />
-              {week && events.length > 0 && (
+              {events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} linked />)}</ul>

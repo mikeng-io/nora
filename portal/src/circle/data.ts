@@ -2,13 +2,13 @@
 // events. Each is read by itself, so one that is late, fails or has no route leaves the others standing.
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { Unserved, type Schemas } from "../api/client";
-import { sampled } from "../api/demo";
-import type { MapEvent, MapPlace, Person, Read, Whole } from "../api/proposed";
+import { Unserved, type Schemas, type ThreadItem } from "../api/client";
+import type { MapPlace, Person, Read, Whole } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { nameOf } from "../shell/people";
 import { nowMs } from "../now";
+import { eventOf, type Event } from "../threads/event";
 import { atTime, dateOf, dayOf, dayOfDate, startOf, useToday } from "./moment";
 import { metres, tracksOf, type Heard, type Leg, type Track } from "./movement";
 import { knownUntil, usePeople, type Sharer } from "./signal";
@@ -18,7 +18,7 @@ export type Part = "waits" | "whole" | "partly" | "unread" | "unserved";
 /** A time some people were at one place together; `on` while they still are, and then it has no end. `since` tells when it began, where that was before today. */
 export type Met = { id: string; place: string | null; name: string | null; from: number; to: number; on: boolean; since?: number; people: Person[] };
 export type Day = { part: Part; tracks: Track[]; together: Met[] };
-export type Coming = { event: MapEvent; day: number };
+export type Coming = { event: Event; day: number };
 
 export type Week = {
   read: { places: MapPlace[] };
@@ -27,8 +27,6 @@ export type Week = {
   /** Why parts of it cannot be read, by what is missing: of a day, whether all of it or some, and which day. */
   failed: { what: "places" | "events" | "day" | "dayPart"; day?: number; error: unknown }[];
   placeOf: (id: string) => MapPlace | undefined;
-  /** A place's name, and none until the places are read. One the viewer may not see is given by its name alone. */
-  nameOf: (id: string) => string | null;
   /** Where somebody's newest position is: the place of the stay it is in, or else the place kept on whose ground it lies. */
   placeNow: (newest: Pick<Heard, "place" | "stay">) => { id: string | null; name: string } | null;
   day: (day: number) => Day;
@@ -38,11 +36,17 @@ export type Week = {
   events: Coming[];
 };
 
-/** When an event begins; one known only as in the morning counts from nine. */
-export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(event.from) : atTime(day, 9 * 60));
+/** From which hour a part of a day counts, so that what is on it stands in order. */
+const PARTS_FROM = { morning: 9, afternoon: 14, evening: 19, night: 22 };
+/** When an event begins; one known only as in the morning counts from nine, and one with no hour at all from midnight. */
+export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(event.from) : atTime(day, (event.part ? PARTS_FROM[event.part] : 0) * 60));
+/** An event with the day it is on; none while no day is known. */
+export const dated = (event: Event | null): Coming | null => (event?.date ? { event, day: dayOfDate(event.date) } : null);
+/** Whether it is today or later, or began before and is still going on. */
+const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
 
 type Reads = {
-  places: MapPlace[]; events: MapEvent[];
+  places: MapPlace[]; events: ThreadItem[];
   days: ({ date: string; part: Part; stays: Schemas["Stay"][]; trips: Schemas["Trip"][]; together: Schemas["TimeTogether"][] })[];
 };
 const PARTS = { places: "whole", coming: "whole", failed: [] } satisfies Pick<Week, "places" | "coming" | "failed">;
@@ -111,7 +115,6 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     ...parts,
     read: { places: read.places },
     placeOf,
-    nameOf: (id) => places.get(id)?.name ?? (parts.places === "whole" ? id : null),
     placeNow: ({ place, stay }) => {
       // A place is called what it is called now.
       if (stay?.name) return { id: stay.place, name: (stay.place && placeOf(stay.place)?.name) || stay.name };
@@ -119,7 +122,7 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     },
     day: dayOn,
     tracks: (n) => dayOn(n).tracks,
-    events: read.events.map((event) => ({ event, day: dayOfDate(event.date) })).filter((c) => c.day >= 0).sort((a, b) => beginsAt(a) - beginsAt(b)),
+    events: read.events.flatMap((th) => dated(eventOf(th)) ?? []).filter(notOver).sort((a, b) => beginsAt(a) - beginsAt(b)),
   };
 }
 
@@ -151,7 +154,7 @@ export function useWeek(shown: readonly number[] = [], visited: readonly number[
       { what: "places" as const, error: places.error }, { what: "events" as const, error: events.error },
       ...days.map((d) => ({ what: d.part === "unread" ? "day" as const : "dayPart" as const, day: dayOfDate(d.date), error: d.error })),
     ].filter(({ error }) => error && !(error instanceof Unserved));
-    return weekOf({ places: items(places), events: items(events), days }, people?.filter((p) => p.sharing === "sharing") ?? null, { places: partOf(places), coming: partOf(events, sampled), failed });
+    return weekOf({ places: items(places), events: items(events), days }, people?.filter((p) => p.sharing === "sharing") ?? null, { places: partOf(places), coming: partOf(events), failed });
   }, [read, key, shownKey, people, places.data, places.error, events.data, events.error]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 

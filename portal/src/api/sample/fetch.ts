@@ -3,15 +3,17 @@ import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
+import { approve, draftItem, draftList } from "./drafts";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
 import { changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
+import { offerItem, pickOffer } from "./offers";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
-import { sampleThreads } from "./threads";
+import { sampleComing, sampleThreads } from "./threads";
 import { samplePlaces } from "./days";
 import type { components } from "../contract.gen";
 
@@ -34,6 +36,20 @@ async function named({ kind, id }: components["schemas"]["About"]): Promise<stri
     case "document": return merged.documentItem(id)?.payload?.title ?? null;
     case "row": return (await told()).holding(id)?.text ?? null;
   }
+}
+
+/** What became of an act on a matter: a stop, a yes to a draft or a pick. */
+function operated(kind: "stop" | "approval" | "pick", { id, subject, unit, option }: { id: string; subject: string; unit?: string; option?: string }) {
+  const end = <P extends { reason?: string | null }>(did: P) => {
+    const outcome = did.reason ? "rejected" as const : "complete" as const;
+    return { ...ok({ id, kind, subject, ...did, outcome, recorded_at: new Date().toISOString() }), outcome };
+  };
+  if (kind === "approval") return end(approve(subject));
+  if (kind === "pick") return end({ option, reason: pickOffer(subject, option!) });
+  const thread = sampleThreads().find((th) => th.id === subject);
+  const reason = !thread ? "no_such_thread" : thread.state !== "open" ? "already_ended" : !thread.stoppable ? "owed_to_no_one_person" : null;
+  if (!reason) { sampleState.stopped.add(subject); announce("threads"); }
+  return end({ unit, reason });
 }
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
@@ -107,8 +123,9 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
     if (/_place$/.test(kind)) return json(circle.onPlace({ kind, ...said } as unknown as Parameters<typeof circle.onPlace>[0]));
+    if ("subject" in said && !("unit" in said && kind !== "stop")) return json(operated(kind as "stop" | "approval" | "pick", said));
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
       const { id, unit, subject } = said;
@@ -127,11 +144,15 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/music\/songs\/([^/]+)$/, (m) => json(sampleMusic.song(m[1]!))],
   ["POST", /^\/v1\/music\/queries$/, async (_m, r) => json(sampleMusic.find(((await r.json()) as { words: string }).words))],
   ["POST", /^\/v1\/music\/operations$/, async (_m, r) => json(sampleMusic.operate((await r.json()) as Parameters<typeof sampleMusic.operate>[0]))],
-  ["GET", /^\/v1\/graph\/threads$/, () => {
-    const items = sampleThreads()
-      .filter((t) => t.state === "open")
+  ["GET", /^\/v1\/graph\/drafts$/, () => { const all = draftList(); return json(all.length ? ok(page(all, "made_at desc,id desc")) : nothing()); }],
+  ["GET", /^\/v1\/graph\/drafts\/([^/]+)$/, (m) => { const found = draftItem(decodeURIComponent(m[1]!)); return json(found ? ok(found) : nothing()); }],
+  ["GET", /^\/v1\/graph\/offers\/([^/]+)$/, (m) => { const found = offerItem(decodeURIComponent(m[1]!)); return json(found ? ok(found) : nothing()); }],
+  ["GET", /^\/v1\/graph\/threads$/, (_m, _r, url) => {
+    const [since, until, room] = ["since", "until", "room"].map((name) => url.searchParams.get(name)) as [string | null, string | null, string | null];
+    const items = (since || until ? sampleComing(since, until) : sampleThreads())
+      .filter((t) => t.state === "open" && (!room || t.room?.id === room))
       .map(({ rests_on: _r, happened: _h, ...item }) => item);
-    return json(ok(page(items, "owed_soonest")));
+    return json(ok(page(items, since || until ? "event_begins_at,id" : "owed_soonest")));
   }],
   ["GET", /^\/v1\/graph\/threads\/([^/]+)$/, (m) => {
     const found = sampleThreads().find((t) => t.id === decodeURIComponent(m[1]!));

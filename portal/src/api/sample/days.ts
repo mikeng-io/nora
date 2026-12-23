@@ -4,13 +4,12 @@ import { metres } from "../../circle/movement";
 import { PLACES, STATIONS, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
 import type { components } from "../contract.gen";
-import type { Answer, LngLat, MapEvent, MapPlace, Person } from "../proposed";
+import type { LngLat, MapPlace, Person } from "../proposed";
 import { ago, people, roomRef, rooms, UNIT } from "./common";
 import { quiet, sampleState } from "./state";
-import { threadRoom } from "./threads";
 
 type S = components["schemas"];
-const { you, theo, mei, ravi } = people;
+const { you, theo, mei } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
 const seeds: S["PlaceItem"][] = Object.entries(PLACES).map(([id, { name, kind = "saved" as const, people: living = [], room, saved_by, note = null, at: [longitude, latitude], radius_m }]) => ({
@@ -169,35 +168,6 @@ export function sampleDay<K extends keyof Lists>(list: K, date: string | null): 
 
 const iso = (ms: number) => new Date(ms).toISOString();
 export const coordinate = ([longitude, latitude]: LngLat) => ({ longitude, latitude, accuracy_m: 20 });
-const minuteOf = (offset: number, minute: number) => iso(dayStart(offset) + minute * MINUTE);
-
-/** The sample's plans on a day, with whatever was answered while the page is open. */
-function events(offset: number): MapEvent[] {
-  const asked = (thread: string, by: Person, answers: [Person, Answer | null][]) => ({
-    thread, by, room: Object.values(rooms).find((r) => r.id === threadRoom[thread])!.name, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
-  });
-  const planned: Record<number, MapEvent[]> = {
-    0: [{
-      ...asked("thread-football", theo, [[theo, "going"], [ravi, "going"], [you, null], [mei, "no"]]),
-      title: "Football", use: "sport", date: dateOf(0), from: minuteOf(0, 1200), to: minuteOf(0, 1320), part: null, places: ["place-pitch"],
-    }],
-    1: [{
-      ...asked("thread-print", mei, [[mei, "going"], [you, "going"], [theo, "maybe"]]),
-      title: "Print night", use: "gathering", date: dateOf(1), from: minuteOf(1, 1140), to: minuteOf(1, 1320), part: null, places: ["place-studio"],
-    }],
-    2: [{
-      ...asked("thread-boiler", theo, [[theo, "going"]]),
-      title: "Boiler repair", use: "repair", date: dateOf(2), from: null, to: null, part: "morning", places: ["place-flat"],
-    }],
-    3: [{
-      ...asked("thread-dinner", you, [[you, "going"], [theo, null], [mei, "going"], [ravi, "going"]]),
-      title: "Dinner for eight", use: "food", date: dateOf(3), from: minuteOf(3, 1170), to: null, part: null, places: ["place-pier", "place-kiln"],
-    }],
-  };
-  return planned[offset] ?? [];
-}
-
-export const sampleEvents = (): MapEvent[] => [0, 1, 2, 3].flatMap(events);
 
 /** Where the three were together on the Peak, for an answer that points at that moment. */
 export const peakMoment = () => new Date(dayStart(0) + 724 * MINUTE).toISOString();

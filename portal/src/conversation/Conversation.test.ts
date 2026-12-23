@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
+type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
 type Op = { text: string; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
@@ -30,7 +30,7 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     if (found === "ill") return answer({ outcome: "unavailable", payload: null }, 503);
     if (found) return answer({ outcome: "ok", payload: Array.isArray(found) ? { items: found, order: "x", complete: true, next_cursor: null } : found });
     if (!path.endsWith("graph/messages")) return answer({ outcome: "nothing_found", payload: null });
-    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
+    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), ...l, platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: before ? "c" : null } });
   });
   const { default: Conversation } = await import("./Conversation");
@@ -104,6 +104,35 @@ test("where no answer will come it is said, and the last thing said can be asked
   await c.press(c.line("second"), "Ask again");
   expect(c.buttons(c.el)).not.toContain("Ask again");
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "second" }]));
+});
+
+test("the words that a message asked her to say elsewhere stand under the last thing said on it, and nowhere else", async () => {
+  const draft = (id: string, message: string | null, text: string) => ({ id, message, text, said_as: "Ines", room: { id: "r", name: "Sunday hikers" }, platform: "signal", state: "waiting", reason: null, made_at: "2026-12-20T08:00:00Z", until: "2999-01-01T09:00:00Z", approved_at: null, settled_at: null });
+  more["graph/drafts"] = [draft("d", "1", "I'll be late."), draft("e", null, "Asked for in another chat.")];
+  more["graph/drafts/d"] = (more["graph/drafts"] as object[])[0]!;
+  const c = await page([{ id: "1", author: "person", text: "tell them" }, { id: "2", author: "nora", text: "Look it over." }, { id: "3", author: "nora", text: "It waits for you." }, { id: "4", author: "person", text: "thanks" }]);
+  await c.settled(() => expect([...c.el.querySelectorAll("blockquote")].map((b) => [b.textContent, b.closest(".m") === c.line("It waits for you.")])).toEqual([["Ines: I'll be late.", true]]));
+  expect(c.buttons(c.line("It waits"))).toContain("Send it");
+});
+
+test("that words for a room cannot be read is said once, and only where some may wait for a yes", async () => {
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString(), notes = (el: HTMLElement) => [...el.querySelectorAll(".note.bad")].map((n) => n.textContent);
+  const asks: Item[] = [{ id: "1", author: "person", text: "tell them", sent_at: at(2) }, { id: "2", author: "nora", text: "Look it over.", sent_at: at(1) }];
+  const shown = async (room: Item[]) => { const c = await page(room); await c.settled(() => expect(asked).toContain("graph/drafts")); await act(async () => void (await new Promise((r) => setTimeout(r)))); return c; };
+  more["graph/drafts"] = "ill";
+  const c = await shown(asks);
+  await c.settled(() => expect(notes(c.el)).toEqual([expect.stringContaining("Words waiting for your yes")]));
+  expect(c.line("Look it over.").compareDocumentPosition(c.el.querySelector(".note.bad")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // Those of long ago wait no more, and what she has not answered holds none yet.
+  for (const room of [asks.map((l) => ({ ...l, sent_at: at(30) })), asks.slice(0, 1)]) {
+    await act(async () => root!.unmount());
+    asked = [];
+    expect(notes((await shown(room)).el)).toEqual([]);
+  }
+  // Where Nora makes none she reads as having none, or has no route for them.
+  await act(async () => root!.unmount());
+  [more["graph/drafts"], asked] = [[], []];
+  expect(notes((await shown(asks)).el)).toEqual([]);
 });
 
 const toHer: Item = { id: "2", author: "person", text: "why?", answer: { state: "ended" }, reply_to: { message_id: "1", part: "at nine" } };
