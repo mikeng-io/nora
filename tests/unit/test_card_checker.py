@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from nora.documents import card_prompt
 from nora.documents import check as checker
 from nora.documents.check import CARD_MAX_BYTES, check_card, check_document
 
@@ -142,3 +143,8 @@ def test_a_document_is_refused_in_its_own_words() -> None:
         block("Countdown", label="a", date="soon")]}}
     assert said("Page", page) == "does not have the required form"
     assert "YYYY-MM-DD" in said("Card", card(block("Figure", label="a", date="soon")))
+
+
+def test_the_guide_offers_no_record_the_server_refuses() -> None:
+    [way] = [line for line in card_prompt().splitlines() if line.startswith("- **Open**")]
+    assert '"document"' in way and '"place"' not in way

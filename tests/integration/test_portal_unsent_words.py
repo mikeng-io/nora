@@ -32,12 +32,13 @@ class Scripted(Model):
 
     def __init__(self, *steps: Step) -> None:
         self._steps, self.calls = list(steps), 0
+        self._config: dict[str, Any] = {}
 
     def update_config(self, **model_config: Any) -> None:
-        return None
+        self._config.update(model_config)
 
     def get_config(self) -> Any:
-        return {}
+        return dict(self._config)
 
     async def structured_output(self, output_model: Any, prompt: Any = None, **kwargs: Any) -> Any:
         raise NotImplementedError
@@ -104,7 +105,9 @@ PARTS = [(f"Fixture part {n}", False) for n in range(4)]
 
 @pytest.mark.parametrize(("steps", "said"), [
     ([[send(card=BAD)]], [(WORDS, False)]),
-    ([[send(card=BAD)], "Fixture I have sent it."], [(WORDS, False)]),
+    # The runner would have her send the prose; the words of the card's call come first.
+    ([[send(card=BAD)], "Fixture I have sent it.", [send("Fixture I have sent it.")]],
+     [(WORDS, False)]),
     ([[send(card={})]], [(WORDS, False)]),
     ([[send(card=[1])]], [(WORDS, False)]),
     ([[send(card=BAD)], RuntimeError("generated")], [(WORDS, False)]),

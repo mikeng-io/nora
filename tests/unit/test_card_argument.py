@@ -4,6 +4,7 @@ word. Generated placeholders."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -318,3 +319,19 @@ def test_a_file_link_of_a_card_never_reaches_a_later_turn_raw(before: str) -> No
     body = with_card(line).body
 
     assert "[card: " in body and "google.com" not in body and file_id[:6] not in body
+
+
+async def test_a_turn_that_ends_while_a_card_is_judged_still_has_her_words():
+    turn, judging = Turn(), asyncio.Event()
+
+    async def never(**_: Any) -> Any:
+        judging.set()
+        await asyncio.Event().wait()
+
+    turn.ground.ground_card = never  # type: ignore[method-assign]
+    call = asyncio.create_task(turn(card(block("Note", title="a"))))
+    await judging.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert turn.deliverer.unsent.held
