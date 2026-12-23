@@ -89,6 +89,14 @@ def _rev(title: str) -> RevisionIn:
                       written_by="tag:1")
 
 
+class OftenChecked(ChangeTimings):
+    """Checks a fraction of a second apart, each with far longer to be answered: a stream whose
+    check is late ends, and a busy machine stalls longer than such a test can wait between two."""
+
+    def __post_init__(self) -> None:
+        """Nora's own timings refuse an answer that may come after the next check is due."""
+
+
 class _Heard:
     """The listener's receiver: keeps what it hears in order and passes it on to the hub."""
 

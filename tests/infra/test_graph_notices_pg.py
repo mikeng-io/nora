@@ -28,17 +28,17 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.admission_proposals import CreateClaim, Retire, Scope
 from nora.memory.domain.holdings import LINE_TYPES, SENT_PARTS
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
-from nora.web.v1 import ChangeHub, ChangeTimings
+from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import ChangeStream, notice_frame
 from tests.infra.test_graph_threads import DM_B, A, B, _Graph, _scopes
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
-from tests.infra.test_live_changes_pg import _Heard
+from tests.infra.test_live_changes_pg import OftenChecked, _Heard
 from tests.infra.test_pass_leftovers import RegistrationScope, RuntimeRevisions, SqlItemRegistration
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
-TIMINGS = ChangeTimings(keepalive=1000.0, decide=0.05, check=0.6, check_timeout=0.5, life=1000.0,
-                        per_person=3, total=8, slow_bound=10)
+TIMINGS = OftenChecked(keepalive=1000.0, decide=0.05, check=0.6, check_timeout=15.0, life=1000.0,
+                       per_person=3, total=8, slow_bound=10)
 COLLECTIONS = ("holdings", "threads")
 CONTENT = b"".join(notice_frame(ContractName.GRAPH, name, ChangeKind.CONTENT_CHANGED)
                    for name in COLLECTIONS)

@@ -39,16 +39,16 @@ from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.web.v1 import ChangeHub, ChangeTimings
+from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import ChangeStream, notice_frame
 from nora.web.v1.changes_route import ChangesRoute, add_changes_path
-from tests.infra.test_live_changes_pg import _Heard
+from tests.infra.test_live_changes_pg import OftenChecked, _Heard
 from tests.infra.test_portal_room_lines import FORMER, MS, _store
 from tests.infra.test_portal_room_lines import scenario as scenario
 from tests.infra.test_retrieval_scope import OTHER, PERSON, ROOM, UNIT, Scenario
 
-TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=0.4, check_timeout=0.3, life=100.0,
-                        per_person=3, total=8, slow_bound=10)
+TIMINGS = OftenChecked(keepalive=10.0, decide=0.05, check=0.4, check_timeout=15.0, life=100.0,
+                       per_person=3, total=8, slow_bound=10)
 MARKER = line_change("fixture-nobody")  # a line no stream's person owns
 MESSAGES_FRAME = notice_frame(ContractName.GRAPH, "messages", ChangeKind.CONTENT_CHANGED)
 ACCESS_FRAME = notice_frame(ContractName.GRAPH, "messages", ChangeKind.ACCESS_CHANGED)
