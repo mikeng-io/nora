@@ -1,6 +1,5 @@
 import { ArrowUpRight, Check, CircleDashed, Clock, Phone, X } from "lucide-react";
 import { use, useEffect, useMemo, useState } from "react";
-import { checklistKey, readTicks, writeTicks } from "../../../app/src/components/documents/checklist-state";
 import { telHref } from "../../../app/src/components/documents/contact-phone";
 import { ownStorage } from "../conversation/unsent";
 import { parts as together, t, tn } from "../i18n";
@@ -8,6 +7,7 @@ import { store } from "../shell/store";
 import { writtenDay } from "../time";
 import { ANSWERS, type Answer, type Props } from "./blocks";
 import { Inside, Out, Photo, Reading } from "./shared";
+import { lineKeys, readLines, writeLines } from "./ticks";
 
 type Row = Extract<Props<"List">, { rows: unknown }>["rows"][number];
 
@@ -18,19 +18,20 @@ const made = store(0);
 function useTicks(title: string | undefined, all: Row[]) {
   const { id } = use(Reading);
   const said = JSON.stringify(all.filter((r) => r.tick).map((r) => r.title));
-  const [key, count] = useMemo(() => { const texts = JSON.parse(said) as string[]; return [checklistKey(id, title, texts), texts.length] as const; }, [id, title, said]);
-  const read = () => new Set(readTicks(ownStorage, key, count));
+  const texts = useMemo(() => JSON.parse(said) as string[], [said]);
+  const lines = useMemo(() => lineKeys(texts), [texts]);
+  const read = () => readLines(ownStorage, id, title, texts);
   const [ticked, setTicked] = useState(read);
   const turn = made.use();
-  useEffect(() => { setTicked(read()); }, [key, count, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTicked(read()); }, [id, title, texts, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (i: number) => {
     const next = new Set(ticked);
-    if (!next.delete(i)) next.add(i);
+    if (!next.delete(lines[i]!)) next.add(lines[i]!);
     setTicked(next);
     // A device that keeps nothing still shows the tick while the page is open.
-    if (writeTicks(ownStorage, key, [...next]) && readTicks(ownStorage, key, count).length === next.size) made.set(turn + 1);
+    if (writeLines(ownStorage, id, title, next) && readLines(ownStorage, id, title, texts).size === next.size) made.set(turn + 1);
   };
-  return { ticked, count, flip };
+  return { done: lines.filter((l) => ticked.has(l)).length, count: lines.length, ticked: (i: number) => ticked.has(lines[i]!), flip };
 }
 
 const ANSWER = { yes: Check, maybe: Clock, no: X, none: CircleDashed };
@@ -41,12 +42,14 @@ export function List({ props }: { props: Props<"List"> }) {
   const groups = "groups" in props ? props.groups : [{ title: "", note: undefined, rows: props.rows }];
   const seats = "groups" in props ? props.seats : undefined;
   const all = groups.flatMap((g) => g.rows);
-  const { ticked, count, flip } = useTicks(props.title, all);
+  const { done, count, ticked, flip } = useTicks(props.title, all);
   const nth = new Map(all.filter((r) => r.tick).map((r, i) => [r, i]));
   const answered = (a: Answer) => all.filter((r) => r.answer === a).length;
+  // Who is not coming takes no seat.
+  const taken = (rows: Row[]) => rows.filter((r) => r.answer !== "no").length;
   const told = together([
-    count > 0 && t("block.ticked", { done: ticked.size, all: count }),
-    !!seats && groups.length > 1 && t("block.seats", { taken: all.length, seats: seats * groups.length }),
+    count > 0 && t("block.ticked", { done, all: count }),
+    !!seats && groups.length > 1 && t("block.seats", { taken: taken(all), seats: seats * groups.length }),
     ...("groups" in props ? ANSWERS : []).map((a) => answered(a) > 0 && tn(`block.answered.${a}`, answered(a))),
   ]);
   return (
@@ -54,17 +57,17 @@ export function List({ props }: { props: Props<"List"> }) {
       {(props.title || told) && (
         <p className="bk-top">
           {props.title && <b dir="auto">{props.title}</b>}
-          <span className="small soft" role={count ? "status" : undefined}>{count > 0 && <span className="short">{t("block.of", { value: ticked.size, max: count })}</span>}<span className={count > 0 ? "long" : undefined}>{told}</span></span>
-          {count > 0 && <svg className="ring" viewBox="0 0 24 24" data-all={ticked.size === count || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - ticked.size / count }} /></svg>}
+          <span className="small soft" role={count ? "status" : undefined}>{count > 0 && <span className="short">{t("block.of", { value: done, max: count })}</span>}<span className={count > 0 ? "long" : undefined}>{told}</span></span>
+          {count > 0 && <svg className="ring" viewBox="0 0 24 24" data-all={done === count || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - done / count }} /></svg>}
         </p>
       )}
       <div className={"groups" in props ? "bk-groups" : undefined}>
         {groups.map((g, i) => (
           <div key={i} className={"groups" in props && !inside ? "bk-panel" : undefined}>
-            {"groups" in props && <p className="bk-top"><b dir="auto">{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: g.rows.length, seats })}</span>}</p>}
+            {"groups" in props && <p className="bk-top"><b dir="auto">{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: taken(g.rows), seats })}</span>}</p>}
             {g.note && <p className="small soft" dir="auto">{g.note}</p>}
-            {seats && g.rows.length > seats ? <p className="small danger">{tn("block.over", g.rows.length - seats)}</p> : null}
-            <ul>{g.rows.map((r, j) => <li key={j}><Item row={r} ticked={ticked.has(nth.get(r)!)} flip={() => flip(nth.get(r)!)} /></li>)}</ul>
+            {seats && taken(g.rows) > seats ? <p className="small danger">{tn("block.over", taken(g.rows) - seats)}</p> : null}
+            <ul>{g.rows.map((r, j) => <li key={j}><Item row={r} ticked={ticked(nth.get(r)!)} flip={() => flip(nth.get(r)!)} /></li>)}</ul>
           </div>
         ))}
       </div>
