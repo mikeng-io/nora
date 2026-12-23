@@ -1335,12 +1335,17 @@ async def test_a_reaction_failure_never_prevents_the_reply():
     assert _held(pipeline) is False
 
 
-async def test_no_progress_mark_is_tried_where_telegram_would_refuse_it():
+@pytest.mark.parametrize("durable", [False, True])
+async def test_no_progress_mark_is_tried_where_telegram_would_refuse_it(durable):
     adapter = _ReactingAdapter()
     adapter.platform = "telegram"
     pipeline, metrics, _audit, background = _build_pipeline(adapter=adapter)
 
-    await pipeline.run(_request(replace(_msg(), platform="telegram")))
+    request = _request(replace(_msg(), platform="telegram"))
+    if durable:
+        await pipeline.run_durable(request, bound_adapter=adapter)
+    else:
+        await pipeline.run(request)
     await _drain(background)
 
     assert adapter.texts == ["今晚七點半得"]
