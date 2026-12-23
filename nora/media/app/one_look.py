@@ -33,6 +33,8 @@ class OneLook:
         self._wait = wait_seconds
         self._rest = rest_seconds
         self._turn = asyncio.Lock()
+        #: Held here because a task nothing refers to may be dropped, and its turn never end.
+        self._looking: asyncio.Task[FaceResult | None] | None = None
 
     async def at(self, medium: PostMedium) -> FaceResult | None:
         """The faces of one picture, or None when it was not looked at. It never tries again."""
@@ -44,7 +46,8 @@ class OneLook:
         except TimeoutError:
             return None
         # Whoever asked may leave; the turn ends only when the recogniser is done with it.
-        return await asyncio.shield(asyncio.create_task(self._look(medium.sha256)))
+        self._looking = asyncio.create_task(self._look(medium.sha256))
+        return await asyncio.shield(self._looking)
 
     async def _look(self, sha256: str) -> FaceResult | None:
         found = None

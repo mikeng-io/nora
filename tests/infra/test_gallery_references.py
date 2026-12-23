@@ -84,7 +84,9 @@ async def test_somebody_who_is_off_or_left_holds_none(world: GalleryWorld) -> No
         assert told(await world.references("bea")) == nobody, ends.__name__
 
 
-async def test_an_outage_is_never_no_references(world: GalleryWorld) -> None:
+async def test_an_outage_is_never_no_references(
+    world: GalleryWorld, caplog: pytest.LogCaptureFixture,
+) -> None:
     sha = await world.post("dinner", "ada")
     await world.learn("cy", sha)
     world.registry.down = True
@@ -93,7 +95,10 @@ async def test_an_outage_is_never_no_references(world: GalleryWorld) -> None:
     assert len(_items(await world.references())) == 1
     world.recognition = False
     await world.door()
+    caplog.clear()
     assert (await world.references())["outcome"] == "unavailable"
+    faults = [r for r in caplog.records if r.name.startswith("nora") and r.levelname == "ERROR"]
+    assert not faults, "switched off is no fault"
     world.recognition = True
     _standings_down(world)
     await world.door()

@@ -138,7 +138,9 @@ async def answered(
         return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=at,
                     source=source, scope=scope)
     except Exception as exc:  # noqa: BLE001 — fail closed; the message may name what was read
-        log.error("%s read failed: error=%s", source, type(exc).__name__)
+        # Unsettled is an expected answer, also of a part that is switched off: no fault to report.
+        level = logging.WARNING if isinstance(exc, Unsettled) else logging.ERROR
+        log.log(level, "%s read failed: error=%s", source, type(exc).__name__)
         return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=at,
                     source=source, scope=scope, failed_sources=(source,), complete=False)
     return Read(outcome=ReadOutcome.OK, payload=payload, observed_at=at, source=source,
