@@ -340,13 +340,7 @@ def public_routes(
     links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
-    routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition),
-        accounts_route(bindings=bindings, links=links),
-        sessions_route(bindings=bindings, sessions=sessions),
-    ]
-    if links is not None:
-        routes.append(links_route(links=links))
+    routes = _own_routes(bindings, sessions, recognition, links)
     if documents is not None:
         if topology is None or authority is None:
             raise ValueError("documents, topology and authority must be provided together")
@@ -435,6 +429,21 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _own_routes(
+    bindings: BindingStore, sessions: SessionAuthority, recognition: RecognitionOperations | None,
+    links: PortalLinks | None,
+) -> list[CollectionRoute[Any]]:
+    """What a person reads of themselves: their identity, accounts, sessions and open links."""
+    routes: list[CollectionRoute[Any]] = [
+        identities_route(bindings=bindings, recognition=recognition),
+        accounts_route(bindings=bindings, links=links),
+        sessions_route(bindings=bindings, sessions=sessions),
+    ]
+    if links is not None:
+        routes.append(links_route(links=links))
+    return routes
 
 
 def _management_routes(

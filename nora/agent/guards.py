@@ -453,14 +453,12 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                otp = self._audience == ONE_TIME_CODE
-                notice = self._audience in NOTICE_AUDIENCES  # no model turn stands behind it
+                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
                 result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not notice,
-                    fulfils=fulfils and not notice,
-                    author=self._target.conversation_id if notice else None,
+                    "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
+                    self._target, self._tag_id.removeprefix("otp-"),
+                    self._attempts - 1, send, from_pass=turn, fulfils=fulfils and turn,
+                    author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:
