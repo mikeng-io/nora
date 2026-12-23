@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -7,7 +7,7 @@ vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: Reac
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
 vi.mock("glisse", () => ({
   SegmentedControl: ({ "aria-label": label }: { "aria-label": string }) => <div role="radiogroup" aria-label={label} />,
-  Switch: ({ checked, disabled, onCheckedChange, "aria-labelledby": by }: { checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
+  Switch: ({ ref, checked, disabled, onCheckedChange, "aria-labelledby": by }: { ref?: Ref<HTMLButtonElement>; checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button ref={ref} role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
   Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>close</button></div> : null),
 }));
 
@@ -69,6 +69,22 @@ test("turning recognition off is asked once more, with what is deleted, before a
   await press(button("Turn it off"));
   await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));
   expect(sent.map((s) => s.kind)).toEqual(["turn_off_recognition"]);
+});
+
+test("the question takes the keyboard to its safe answer, and gives it back to the switch when it is left", async () => {
+  await open({ state: "on", since: null });
+  await press(lever());
+  expect(document.activeElement).toBe(button("Leave it on"));
+  await press(button("Leave it on"));
+  expect(document.activeElement).toBe(lever());
+});
+
+test("an answered question gives the keyboard back to the switch as well", async () => {
+  const { held } = await open({ state: "on", since: null }, [done]);
+  await press(lever());
+  held.recognition = { state: "off", since: "2026-12-01T00:00:00Z" };
+  await press(button("Turn it off"));
+  await sees(() => expect(document.activeElement).toBe(lever()));
 });
 
 test("an off that Nora did not confirm still shows as on, and says so", async () => {

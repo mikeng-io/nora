@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
@@ -156,6 +156,12 @@ function Recognition() {
   const recognition = useQuery(q.recognition), client = useQueryClient();
   const [asked, setAsked] = useState(false);
   const { act, busy, failure } = useAct();
+  // The switch cannot hold the focus while the question stands, so the question takes it and gives it back.
+  const lever = useRef<HTMLButtonElement>(null), leave = useRef<HTMLButtonElement>(null), owed = useRef(false);
+  useEffect(() => {
+    if (asked) { owed.current = true; leave.current?.focus(); }
+    else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
+  }, [asked, busy]);
   const turn = async (to: "on" | "off") => {
     const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
     const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
@@ -169,14 +175,14 @@ function Recognition() {
       {({ state }) => (
         <>
           <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")} line={t(`you.recognition.${state}`)}>
-            {state !== "not_started" && <Switch aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+            {state !== "not_started" && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
           {asked && (
             <div className="leave swap" role="alert">
               <p className="small">{t("you.recognition.offNote")}</p>
               <div>
                 <button className="b bad sm" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</button>
-                <button className="b q sm" disabled={busy} onClick={() => setAsked(false)}>{t("you.recognition.leave")}</button>
+                <button ref={leave} className="b q sm" disabled={busy} onClick={() => setAsked(false)}>{t("you.recognition.leave")}</button>
               </div>
             </div>
           )}
