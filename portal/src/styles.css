@@ -452,7 +452,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .search .input { padding-left: 42px; }
 .finding { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; } .finding > .search { flex: 1 1 240px; }
 .further { display: flex; margin: 28px auto 0; }
-.filename { display: block; overflow-wrap: anywhere; }
+.filename { display: block; overflow-wrap: anywhere; text-align: left; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--p6); margin-bottom: 16px; }
 .tabs a, .tabs button { padding: 10px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-weight: 500; color: var(--soft); }
 .tabs [aria-current=page], .tabs [aria-selected=true] { color: var(--ink); border-color: var(--copper); }

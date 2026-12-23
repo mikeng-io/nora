@@ -99,8 +99,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
-    whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "People"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
+    whole: { late: [["This room"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Threads", "Documents", "Files", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -111,6 +111,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     page: "documents", draw: () => <DocumentsPage tab="documents" />, main: /^documents($|,search)/,
     whole: { late: [["Documents"], SHEETS], nothing: ["Ask Nora to write it up, and it stays here."], unread: ["Documents"] },
     parts: { late: [SHEETS], nothing: [], unread: [] },
+  },
+  // The sample holds pages with little on them, which are asked for one after another.
+  {
+    page: "the files of a room", draw: () => <DocumentsPage tab="files" room={rooms.hikers.id} />, main: /^rooms/,
+    whole: { late: [["Files"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Files"], ["Files"], ["Files"]], nothing: ["Files that people send in this room, and what Nora makes for it, are kept here."], unread: ["Files"] },
   },
   { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["What Nora makes as a file comes here."], unread: ["Files"] } },
   {

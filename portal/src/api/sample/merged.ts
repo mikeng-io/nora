@@ -142,13 +142,13 @@ const wordsOf = (id: string, n: number, now: Date): number => {
   return n > first ? wordsOf(id, sampleState.restored.get(id)![n - first - 1]!, now) : n;
 };
 
-export function documents(state = "active", now = clockNow()): S["documents.list"] {
-  return ok(page(docItems(now).filter((d) => d.state === state), "updated"));
+export function documents(state = "active", now = clockNow(), room: string | null = null): S["documents.list"] {
+  return ok(page(docItems(now).filter((d) => d.state === state && (!room || d.room?.id === room)), "updated"));
 }
 
-export function documentSearch(words: string, state = "active", now = clockNow()): S["documents.list"] {
+export function documentSearch(words: string, state = "active", room: string | null = null, now = clockNow()): S["documents.list"] {
   const q = words.toLowerCase();
-  return ok(page(docItems(now).filter((d) => d.state === state && d.title.toLowerCase().includes(q)), "relevance"));
+  return ok(page(docItems(now).filter((d) => d.state === state && (!room || d.room?.id === room) && d.title.toLowerCase().includes(q)), "relevance"));
 }
 
 export function documentItem(id: string, now = clockNow()): S["documents.item"] | null {
