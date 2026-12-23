@@ -74,13 +74,13 @@ _MILES = PersonRef(person_id="miles", name="Miles")
 
 
 def _specs(*, platform: str, persons=None, music=None, group=None, tagger=None,
-           unit: str | None = "family") -> dict:
+           unit: str | None = "family", chat: str = "group") -> dict:
     room = Room(
         platform=platform, conversation_id="g1/c1", roster_source=None,
         persons=persons or _FakePersons(), tagger=tagger,
     )
     specs = build_tool_specs(
-        store=None, conversation_id="g1/c1", conversation_type="group",
+        store=None, conversation_id="g1/c1", conversation_type=chat,
         persons=persons or _FakePersons(), deliverer=None,
         metrics=Metrics(), room=room,
         music=MusicBridges(voice=music, group=group), unit_for=lambda *_: unit,
@@ -132,8 +132,9 @@ async def test_a_chats_music_is_never_changed_for_somebody_unnamed_or_by_guessin
                        ("music_cancel", {"scope": "track"}), ("music_update", {"position": 1})):
         assert (await tools[tool](**args))["status"] == "unavailable", tool
     assert group.calls == []
-    await _specs(platform="signal", group=group, tagger=_MILES, unit=None)["music_read"]()
-    assert group.calls[0][1]["asker"].unit is None
+    for elsewhere in ({"unit": None}, {"chat": "dm"}):
+        await _specs(platform="signal", group=group, tagger=_MILES, **elsewhere)["music_read"]()
+        assert group.calls.pop()[1]["asker"].unit is None, elsewhere
 
 
 async def test_the_group_players_volume_is_the_devices_own():
@@ -169,9 +170,10 @@ async def test_music_play_is_unavailable_with_no_bridge_wired():
 
 
 async def test_music_play_is_unavailable_with_no_tagger():
-    tools = _specs(platform="discord", music=_FakeBridge(), tagger=None)
+    bridge = _FakeBridge()
+    tools = _specs(platform="discord", music=bridge, tagger=None)
     out = await tools["music_play"](query="apt")
-    assert out["status"] == "unavailable"
+    assert (out["status"], bridge.play_calls) == ("unavailable", [])
 
 
 async def test_music_play_is_unavailable_when_tagger_has_no_discord_id():

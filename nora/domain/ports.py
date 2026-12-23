@@ -1263,7 +1263,7 @@ class MusicToolBridge(Protocol):
 @dataclass(frozen=True)
 class MusicAsker:
     """The person who asks for a change to their group's music, and the chat they ask in. `unit`
-    is None when the chat belongs to none."""
+    is None when the chat stands for none: a private one, or a room without one."""
 
     person_id: str
     platform: str

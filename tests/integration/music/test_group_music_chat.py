@@ -6,7 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
+from nora.domain.api import OperationAnswer, OperationOutcome
 from nora.domain.ports import MusicAsker, MusicToolOutcome
 from nora.memory import ActAuthority, Outcome
 from nora.music.adapters.chat import GroupMusicInChat
@@ -108,7 +110,9 @@ async def test_skipping_and_turning_it_off_lose_nobodys_songs(
         assert (await asked(asker=by("mei"))).status == "nothing_found"
     for n in range(1, 4):
         await _ask_for(chat, world, "mei", n)
-    assert (await chat.skip(asker=by("theo"))).title == "Song 1"
+    skipped = await chat.skip(asker=by("theo"))
+    assert (skipped.title, skipped.upcoming) == ("Song 1", ("Song 2", "Song 3"))
+    assert "skipped" in skipped.note
     off = await chat.stop(asker=by("theo"))
     assert off.status == "ok" and "paused" in off.note
     music = await _held(world)
@@ -118,20 +122,90 @@ async def test_skipping_and_turning_it_off_lose_nobodys_songs(
     assert not (await _held(world)).now.paused
 
 
-async def test_it_is_said_whether_a_device_plays(
+async def _each_answer(chat: GroupMusicInChat, world: World, n: int) -> dict[str, str]:
+    """What is said by everything after which somebody expects to hear a song."""
+    me = by("mei")
+    return {
+        "add": (await _ask_for(chat, world, "mei", n)).note,
+        "add more": (await _ask_for(chat, world, "mei", n + 1)).note,
+        "read": (await chat.status(asker=me)).note,
+        "put next": (await chat.top(asker=me, position=1)).note,
+        "skip": (await chat.skip(asker=me)).note,
+        "resume": (await chat.resume(asker=me)).note,
+    }
+
+
+async def test_it_is_said_after_each_change_whether_a_device_plays(
     world: World, chat: GroupMusicInChat, aiohttp_client: Any,
 ) -> None:
-    await _ask_for(chat, world, "mei", 1)
-    for silent in (await chat.status(asker=by("mei")), await chat.resume(asker=by("mei"))):
-        assert "Play here" in silent.note
+    for what, note in (await _each_answer(chat, world, 1)).items():
+        assert "Play here" in note, what
     door = await aiohttp_client(world.door())
     await door.post("/v1/music/operations", headers=as_("theo"),
                     json=op("play_on", device="phone-1"))
-    assert (await chat.status(asker=by("mei"))).note == ""
-    assert "Play here" not in (await _ask_for(chat, world, "mei", 2)).note
+    for what, note in (await _each_answer(chat, world, 3)).items():
+        assert "Play here" not in note, what
     await chat.stop(asker=by("mei"))
-    assert "paused" in (await chat.status(asker=by("mei"))).note
+    assert (await chat.status(asker=by("mei"))).note == "The music is paused."
     assert (await chat.resume(asker=by("mei"))).note == ""
+
+
+@pytest.mark.parametrize("paused", [False, True])
+async def test_a_device_that_fell_quiet_is_not_called_playing(
+    world: World, chat: GroupMusicInChat, aiohttp_client: Any, paused: bool,
+) -> None:
+    await _ask_for(chat, world, "mei", 1)
+    door = await aiohttp_client(world.door())
+    await door.post("/v1/music/operations", headers=as_("theo"),
+                    json=op("play_on", device="phone-1"))
+    if paused:
+        await chat.stop(asker=by("mei"))
+    async with world.store()._engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE music_lists SET heard = heard - interval '1 minute',"
+            " as_of = as_of - interval '1 minute'"))
+    for what, note in (await _each_answer(chat, world, 2)).items():
+        assert "Play here" in note, what
+
+
+async def test_the_only_song_starts_at_once_where_a_device_plays(
+    world: World, chat: GroupMusicInChat, aiohttp_client: Any,
+) -> None:
+    door = await aiohttp_client(world.door())
+    await door.post("/v1/music/operations", headers=as_("theo"),
+                    json=op("play_on", device="phone-1"))
+    assert (await _ask_for(chat, world, "mei", 1)).note == "It starts now."
+
+
+async def test_a_song_taken_off_meanwhile_is_not_said_to_be_next(
+    world: World, chat: GroupMusicInChat, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for n in range(1, 4):
+        await _ask_for(chat, world, "mei", n)
+    change = chat._change
+
+    async def _overtaken(group: Any, kind: Any, **named: Any) -> Any:
+        await change(group, "remove", entry=named["entry"])
+        return await change(group, kind, **named)
+
+    monkeypatch.setattr(chat, "_change", _overtaken)
+    moved = await chat.top(asker=by("mei"), position=2)
+    assert (moved.status, moved.title) == ("nothing_found", None)
+
+
+async def test_a_change_nobody_knows_the_end_of_is_called_neither_done_nor_failed(
+    world: World, chat: GroupMusicInChat, acts: Acts, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _ask_for(chat, world, "mei", 1)
+    uncertain = chat._operations._answer(OperationOutcome.UNCERTAIN, None)
+
+    async def _unknown(*_a: Any) -> OperationAnswer[Any]:
+        return uncertain
+
+    monkeypatch.setattr(chat._operations, "apply", _unknown)
+    for answer in (await _ask_for(chat, world, "mei", 2), await chat.skip(asker=by("mei"))):
+        assert answer.status == "unavailable" and "not known whether" in answer.note
+        assert acts.kept[-1][3].verdict == "uncertain"
 
 
 async def test_a_link_adds_every_song_behind_it_and_words_add_one(
@@ -139,10 +213,20 @@ async def test_a_link_adds_every_song_behind_it_and_words_add_one(
 ) -> None:
     listed = await chat.play(
         asker=by("mei"), query_or_url="https://www.youtube.com/playlist?list=PL1")
-    assert listed.title == "Song 1" and "5 songs" in listed.note
+    assert listed.title == "Song 1" and "5 songs were added" in listed.note
     assert len((await _held(world)).next) == 4
     await chat.play(asker=by("mei"), query_or_url="the low tide")
     assert len((await _held(world)).next) == 5
+
+
+async def test_a_link_with_more_songs_than_are_taken_is_not_called_whole(
+    world: World, chat: GroupMusicInChat, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world.source.found = [track(n) for n in range(1, 30)]
+    link = "https://www.youtube.com/playlist?list=PL1"
+    assert "The first 8 songs" in (await chat.play(asker=by("mei"), query_or_url=link)).note
+    monkeypatch.setattr("nora.music.app.operations.NEXT_MAX", 9)
+    assert "Only 2 of the 8" in (await chat.play(asker=by("mei"), query_or_url=link)).note
 
 
 async def test_only_people_of_the_group_hear_about_or_change_its_music(
@@ -178,7 +262,8 @@ async def test_what_cannot_be_added_is_said_and_never_called_done(
     world: World, chat: GroupMusicInChat, acts: Acts, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world.source.found = []
-    assert (await chat.play(asker=by("mei"), query_or_url="x")).status == "nothing_found"
+    nothing = await chat.play(asker=by("mei"), query_or_url="x")
+    assert nothing.status == "unavailable" and "did not answer" in nothing.note
 
     async def _away(*_a: Any) -> Any:
         raise RuntimeError("away")

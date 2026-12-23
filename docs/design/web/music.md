@@ -51,8 +51,9 @@ same operations and the same checks as the page.
 - **The chat decides which player it is.** In a Discord room the music tools control
   [the voice channel's player](../voice/music.md); in every other chat they control the list of the
   chat's unit. So a pass never has two players to choose from.
-- A chat that belongs to no unit stands for the only unit its person is in. When there are several,
-  nothing is changed and she says to ask in the group's own chat.
+- A private chat, and a room that belongs to no unit, stand for the only unit the person is in. When
+  there are several, nothing is changed and she says to ask in the group's own chat.
+- Only the asker has to be of the unit: what she answers is heard by whoever is in that chat.
 - She does it only when a person asks in that turn, never on her own.
 - What she adds is that person's song. Asked to stop, she pauses, so nobody's songs are lost.
 - **She cannot make a device sound.** While none plays, a song is still put on the list, and she says

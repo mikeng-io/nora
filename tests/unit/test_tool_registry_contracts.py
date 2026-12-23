@@ -15,6 +15,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
 from nora.agent.room import Room
+from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeSandboxRuntime
 from tests.unit.test_tool_registry import (
@@ -134,6 +135,12 @@ def test_non_discord_catalog_omits_music_tools():
     )
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
+    served = ToolRegistry(music=MusicBridges(group=object())).surface(
+        store=_FakeStore(), conversation_id="g1", conversation_type="group",
+        persons=_FakePersons(), deliverer=_deliverer(),
+        metrics=Metrics(), room=signal_room,
+    )
+    assert music <= {t.tool_name for t in served.tools}
 
 def test_budgets_match_todays_table():
     assert dict(ToolRegistry().budgets()) == {

@@ -476,3 +476,9 @@ async def test_the_reader_that_marks_arrivals_is_the_one_that_reads_what_is_owed
         assert deps.ingest._comprehension is deps.owed_readings
     finally:
         await deps.background.cancel_all()
+
+
+@pytest.mark.parametrize("served", [True, False])
+async def test_a_groups_music_is_asked_for_in_a_chat_only_where_its_list_is_served(cfg, served):
+    deps = await build_dependencies(override_config(cfg, {"api.public.enabled": served}))
+    assert (deps.engagement._tool_registry._music.group is not None) is served

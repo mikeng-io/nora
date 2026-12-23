@@ -15,9 +15,9 @@ from nora.domain.ports import MusicAsker, MusicToolOutcome
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.music.app.operations import Ask, Done, MusicOperations
 from nora.music.app.reads import ListView, MusicReads
-from nora.music.domain.model import LONGEST_SECONDS, NEXT_MAX, OperationKind
+from nora.music.domain.model import FOUND_MAX, LONGEST_SECONDS, NEXT_MAX, OperationKind
 from nora.music.domain.ports import MemberUnits
-from nora.music.domain.rules import GroupMusic
+from nora.music.domain.rules import PATIENCE, GroupMusic, Song
 
 #: How many of the songs that come next are told.
 UPCOMING = 10
@@ -29,8 +29,13 @@ _NOT_THEIRS = MusicToolOutcome(
     status="unavailable", note="Only people of this group can hear about or change its music.")
 _WHICH_GROUP = MusicToolOutcome(
     status="unavailable",
-    note="This chat belongs to no one group, so it is not known whose music is meant. Say to ask "
-         "in the group's own chat.")
+    note="It is not known here which group's music is meant. Say to ask in the group's own chat.")
+#: The source answers nothing alike for no such song and when it could not be asked.
+_NOTHING_CAME = MusicToolOutcome(
+    status="unavailable",
+    note=f"Nothing came back for that. There may be no such song of up to {LONGEST_SECONDS // 60} "
+         "minutes, or the music service did not answer.")
+_NONE_THERE = MusicToolOutcome(status="nothing_found", note="No song waits at that place now.")
 _UNCERTAIN = MusicToolOutcome(
     status="unavailable",
     note="It is not known whether that was done. Read what is on before trying again.")
@@ -51,10 +56,8 @@ class _Group:
     room: str
 
 
-def _refused(answer: OperationAnswer[Done]) -> MusicToolOutcome | None:
-    """Why nothing was changed; None when it was."""
-    if answer.outcome is OperationOutcome.COMPLETE:
-        return None
+def _refused(answer: OperationAnswer[Done]) -> MusicToolOutcome:
+    """Why nothing was changed, or that it is not known."""
     if answer.outcome is OperationOutcome.UNCERTAIN:
         return _UNCERTAIN
     reason = answer.payload.record.reason if answer.payload else None
@@ -69,10 +72,30 @@ def _refused(answer: OperationAnswer[Done]) -> MusicToolOutcome | None:
 
 
 def _silence(music: GroupMusic, now: datetime) -> str:
-    """Why no sound is heard though a song is on; empty when one is."""
-    if music.player is None or music.quiet(now):
+    """Why no sound is heard though a song is on; empty when one is. A device that has not been
+    heard from plays nothing, and one that was paused may be gone."""
+    if music.now is None:
+        return ""
+    if music.player is None or now - music.player.heard > PATIENCE:
         return _NO_DEVICE
-    return _PAUSED if music.now is not None and music.now.paused else ""
+    return _PAUSED if music.now.paused else ""
+
+
+def _titles(songs: tuple[Song, ...]) -> tuple[str, ...]:
+    return tuple(s.found.title for s in songs[:UPCOMING])
+
+
+def _how_many(added: int, behind: int) -> str:
+    """What of a link was added, when that is not simply its one song."""
+    if added < behind:
+        return f"Only {added} of the {behind} songs could be added."
+    if behind == FOUND_MAX:
+        return f"The first {FOUND_MAX} songs behind the link were added; any after them were not."
+    return f"{added} songs were added." if added > 1 else ""
+
+
+def _told(*said: str) -> str:
+    return " ".join(filter(None, said))
 
 
 class GroupMusicInChat:
@@ -115,14 +138,19 @@ class GroupMusicInChat:
     async def _change(
         self, group: _Group, kind: OperationKind, *, song: str | None = None,
         entry: str | None = None,
-    ) -> OperationAnswer[Done]:
+    ) -> tuple[GroupMusic, datetime] | MusicToolOutcome:
+        """The list after the change and the moment of it, or why there was none."""
         ask = Ask(id=str(uuid4()), kind=kind, unit=group.unit, song=song, entry=entry)
-        return await self._effects.invoke(
+        answer = await self._effects.invoke(
             "music.group", f"group-music:{group.unit}", ask.id,
             ActAuthority(group.unit, group.person, room=group.room),
             lambda: self._operations.apply(group.person, ask),
             judge=lambda answer: _JUDGED.get(answer.outcome, Outcome("failed")),
         )
+        if (answer.outcome is not OperationOutcome.COMPLETE or answer.payload is None
+                or answer.payload.held is None):
+            return _refused(answer)
+        return answer.payload.held.music, answer.observed_at
 
     async def play(self, *, asker: MusicAsker, query_or_url: str) -> MusicToolOutcome:
         """Adds the first song found, or every one found behind a link."""
@@ -131,48 +159,48 @@ class GroupMusicInChat:
             return group
         words = query_or_url.strip()
         found = await self._reads.find(group.person, group.unit, words)
-        if found.outcome is ReadOutcome.UNAVAILABLE:
-            return _NOT_REACHED
         songs = [view.song for view in found.payload.items] if found.payload else []
         if not songs:
-            return MusicToolOutcome(
-                status="nothing_found",
-                note=f"No song of up to {LONGEST_SECONDS // 60} minutes was found for that.")
-        if not words.startswith(("http://", "https://")):
-            songs = songs[:1]
+            return _NOT_REACHED if found.outcome is ReadOutcome.UNAVAILABLE else _NOTHING_CAME
+        linked = words.startswith(("http://", "https://"))
         first = await self._change(group, "add", song=songs[0].id)
-        if (refused := _refused(first)) is not None:
-            return refused
-        added = 1
-        for song in songs[1:]:
-            if _refused(await self._change(group, "add", song=song.id)) is not None:
+        if isinstance(first, MusicToolOutcome):
+            return first
+        added, more = 1, songs[1:] if linked else []
+        for song in more:
+            if isinstance(await self._change(group, "add", song=song.id), MusicToolOutcome):
                 break
             added += 1
-        held = first.payload.held if first.payload else None
-        if held is None:
-            return _UNCERTAIN
-        places = [i for i, s in enumerate(held.music.next, 1)
+        music, now = first
+        places = [i for i, s in enumerate(music.next, 1)
                   if s.found.track == songs[0].id and s.added_by == group.person]
-        said = [f"{added} songs were added."] if added > 1 else []
+        silence = _silence(music, now)
         if places:
-            said.append(f"It is number {places[-1]} of what comes next: say it waits, not that "
-                        "it is playing.")
-        silence = _silence(held.music, first.observed_at)
-        if not places:
-            said.append("It is on the group's list." if silence else "It starts now.")
-        said.append(silence)
-        return MusicToolOutcome(status="ok", title=songs[0].title, queued=bool(places),
-                                note=" ".join(filter(None, said)))
+            where = (f"It is number {places[-1]} of what comes next: say it waits, not that it is "
+                     "playing.")
+        else:
+            where = "It is on the group's list." if silence else "It starts now."
+        return MusicToolOutcome(
+            status="ok", title=songs[0].title, queued=bool(places),
+            note=_told(_how_many(added, len(more) + 1), where, silence))
 
     async def skip(self, *, asker: MusicAsker) -> MusicToolOutcome:
         seen = await self._seen(asker)
         if isinstance(seen, MusicToolOutcome):
             return seen
         group, view = seen
-        if (now := view.held.music.now) is None:
+        if (skipped := view.held.music.now) is None:
             return _NOTHING_ON
-        answer = await self._change(group, "go_past", entry=now.song.id)
-        return _refused(answer) or MusicToolOutcome(status="ok", title=now.song.found.title)
+        after = await self._change(group, "go_past", entry=skipped.song.id)
+        if isinstance(after, MusicToolOutcome):
+            return after
+        music, now = after
+        on = (music.now.song,) if music.now else ()
+        said = ("The title is the song that was skipped; the first of next is on now." if on
+                else "The title is the song that was skipped, and nothing follows it yet.")
+        return MusicToolOutcome(
+            status="ok", title=skipped.song.found.title, note=_told(said, _silence(music, now)),
+            upcoming=_titles((*on, *music.next)))
 
     async def top(self, *, asker: MusicAsker, position: int) -> MusicToolOutcome:
         seen = await self._seen(asker)
@@ -181,10 +209,17 @@ class GroupMusicInChat:
         group, view = seen
         waiting = view.held.music.next
         if not 1 <= position <= len(waiting):
-            return MusicToolOutcome(status="nothing_found", note="No song waits at that place.")
+            return _NONE_THERE
         song = waiting[position - 1]
-        answer = await self._change(group, "put_next", entry=song.id)
-        return _refused(answer) or MusicToolOutcome(status="ok", title=song.found.title)
+        after = await self._change(group, "put_next", entry=song.id)
+        if isinstance(after, MusicToolOutcome):
+            return after
+        music, now = after
+        # Somebody may have skipped to it or taken it off since the list was read.
+        if not music.next or music.next[0].id != song.id:
+            return _NONE_THERE
+        return MusicToolOutcome(
+            status="ok", title=song.found.title, note=_silence(music, now))
 
     async def stop(self, *, asker: MusicAsker) -> MusicToolOutcome:
         return await self._sounding(asker, "pause")
@@ -197,15 +232,17 @@ class GroupMusicInChat:
         if isinstance(seen, MusicToolOutcome):
             return seen
         group, view = seen
-        if (now := view.held.music.now) is None:
+        if view.held.music.now is None:
             return _NOTHING_ON
-        if (refused := _refused(await self._change(group, kind))) is not None:
-            return refused
-        if kind == "pause":
-            note = "It is paused, and the list is kept."
-        else:
-            note = "" if view.held.music.player else _NO_DEVICE
-        return MusicToolOutcome(status="ok", title=now.song.found.title, note=note)
+        after = await self._change(group, kind)
+        if isinstance(after, MusicToolOutcome):
+            return after
+        music, now = after
+        if music.now is None:
+            return _NOTHING_ON
+        note = ("It is paused, and the list is kept." if kind == "pause"
+                else _silence(music, now))
+        return MusicToolOutcome(status="ok", title=music.now.song.found.title, note=note)
 
     async def status(self, *, asker: MusicAsker) -> MusicToolOutcome:
         seen = await self._seen(asker)
@@ -217,4 +254,4 @@ class GroupMusicInChat:
             return _NOTHING_ON
         return MusicToolOutcome(
             status="ok", title=music.now.song.found.title, note=_silence(music, view.now),
-            upcoming=tuple(s.found.title for s in music.next[:UPCOMING]))
+            upcoming=_titles(music.next))

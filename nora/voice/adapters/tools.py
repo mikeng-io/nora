@@ -67,7 +67,8 @@ def _player(deps, bridges: MusicBridges) -> tuple[Any, dict[str, Any]] | None:
         return None
     return bridges.group, {"asker": MusicAsker(
         person_id=room.tagger.person_id, platform=room.platform,
-        conversation_id=deps.conversation_id, unit=deps._unit())}
+        conversation_id=deps.conversation_id,
+        unit=deps._unit() if deps.conversation_type == "group" else None)}
 
 
 async def _asked(
@@ -148,10 +149,10 @@ def _make_music_read(deps):
     async def music_read() -> dict:
         """Read what music is on: in this Discord voice channel, or on the
         group's shared list elsewhere. Call this when somebody asks what song
-        is on or comes next.
+        is on.
 
-        Returns `status`: ok (`title` is on now, `next` follows in order where
-        known), nothing_found or unavailable, with a `note`.
+        Returns `status`: ok (`title` is on now; off Discord `next` lists what
+        follows, in order), nothing_found or unavailable, with a `note`.
         """
         _, result = await _asked(
             deps, music, "music_read", lambda player, who: player.status(**who))
@@ -173,7 +174,8 @@ def _make_music_update(deps):
         resume the music.
 
         Use a position someone named or that was shown in this conversation;
-        music_read lists what comes next. Give one argument per call.
+        off Discord, music_read gives them in `next`. Give one argument per
+        call.
         Returns status: ok, nothing_found or unavailable, with a note when needed.
 
         Args:
