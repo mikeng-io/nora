@@ -43,6 +43,7 @@ from nora.config_plugins import (
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
+from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
@@ -1679,22 +1680,6 @@ class MetricsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     port: int
-
-
-class TracingConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool
-    exporter: Literal["console", "otlp_http", "file"]
-    endpoint: str
-    # OTLP headers as comma-separated key=value pairs from the named variable; empty sends none.
-    headers_env: str = ""
-
-    @model_validator(mode="after")
-    def _check_otlp_endpoint(self) -> TracingConfig:
-        if self.exporter == "otlp_http" and not self.endpoint:
-            raise ValueError("obs.tracing.endpoint is required when exporter is 'otlp_http'")
-        return self
 
 
 class ErrorsConfig(BaseModel):

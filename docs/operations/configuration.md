@@ -630,6 +630,38 @@ three roles; SQS's own encryption needs nothing.
 Nora signs in as she does for [files](#files-in-amazon-s3). A room's id and a unit's name stand in
 the message, and a schedule's name holds only a hash of them.
 
+## Her traces on AWS
+
+On AWS, `nora work-door` and `nora public-door` can send their traces to a log group of yours,
+with no collector in between. Nothing changes without `aws_log_group`.
+
+```toml
+[obs.tracing]
+enabled = true
+exporter = "otlp_http"
+endpoint = "https://xray.ap-southeast-1.amazonaws.com/v1/traces"
+aws_log_group = "/nora/spans"
+```
+
+The address names the region, and each request is signed for it as the process's own role. The log
+stream is the name of the process, `nora` or `public-door`; X-Ray makes it. You make the log group,
+in the same region, because X-Ray refuses spans for one that is not there.
+
+- **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
+  That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work
+  stands. A stream's own span ends with the stream, so it leaves with the next answer.
+- **No words leave.** A span says which call it was, how long it took, how many tokens it used and
+  how it ended, with ids. What people wrote, what Nora said and the text of errors stay behind.
+
+What the role of each process needs for it:
+
+| action | on |
+|---|---|
+| `xray:PutTraceSegments` | `*` |
+| `logs:PutLogEvents`, `logs:CreateLogStream` | `arn:aws:logs:<region>:<account>:log-group:<name>` and the same with `:*` |
+
+Leave the function's own active tracing off: AWS would keep its part of a trace somewhere else.
+
 ## Video reads and message reactions
 
 Video reads default to 30-second windows, at most 30 windows (15 minutes), in

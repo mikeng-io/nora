@@ -160,7 +160,7 @@ warn_unused_ignores = true
 module = [
     "nora.domain.*", "nora.config", "nora.config_cards", "nora.config_google_cloud", "nora.config_identity",
     "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_tracing", "nora.config_work_queue",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
     "nora.skills.*", "nora.instructions.*", "nora.engagement.*", "nora.web.*",
@@ -306,7 +306,7 @@ source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_tracing", "nora.config_work_queue",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
@@ -335,7 +335,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_tracing", "nora.config_work_queue",
 ]
 # An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
 ignore_imports = ["nora.infra.sql.graph_query_prepare -> nora.config_wake"]
@@ -353,7 +353,7 @@ type = "forbidden"
 source_modules = ["nora"]
 forbidden_modules = [
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_tracing", "nora.config_work_queue",
 ]
 as_packages = false
 

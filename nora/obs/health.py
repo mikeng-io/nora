@@ -370,6 +370,8 @@ async def serve(
     *,
     host: str = "0.0.0.0",  # noqa: S104 — health/metrics binds all interfaces unless overridden
 ) -> web.AppRunner:
+    from nora.obs.bootstrap import spans_leave
+    app.on_response_prepare.append(spans_leave)
     # Disable access logs to avoid a line per health check and scrape.
     runner = web.AppRunner(app, access_log=None)
     try:
