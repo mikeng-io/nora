@@ -164,7 +164,7 @@
  "tests/test_turn_budget.py": 1,
  "tests/test_version_stamp_build.py": 3,
  "tests/test_vision.py": 6,
- "tests/test_web_fetch_tool.py": 2,
+ "tests/test_web_fetch_tool.py": 1,
  "tests/test_whatsapp_parser.py": 2,
  "tests/test_whatsapp_self_id.py": 1,
  "tests/test_whereis.py": 36,

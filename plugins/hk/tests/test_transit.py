@@ -642,12 +642,7 @@ async def test_a_near_answer_is_still_bounded(operators):
 # ---- the tool, as the model sees it -----------------------------------------
 
 def _tool_wiring(client: TransitClient) -> dict:
-    """`build_tools` with everything except transit stubbed out to nothing.
-
-    The other collaborators are the ones `tests/tool_helpers.py` already covers;
-    what is exercised here is the one tool that has a collaborator outside the
-    host, against a server that behaves like the two real operators.
-    """
+    """The transit tool alone, against a server that behaves like the two real operators."""
     from hk_tools import hk_specs
     from nora_hk.sources import HkSources
 
