@@ -231,6 +231,11 @@ def told(body: Any) -> str:
     return json.dumps({k: v for k, v in body.items() if k not in ("when", "trace")})
 
 
+def logged(caplog: Any) -> str:
+    """What Nora's own code logged. The server's access log is the test's, the door keeps none."""
+    return "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("nora"))
+
+
 def names(item: Any) -> list[str]:
     return [person["name"] for person in item["people"]]
 
