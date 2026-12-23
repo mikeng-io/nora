@@ -58,6 +58,9 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.change_audiences import ManagedChangeAudience as ManagedChangeAudience
+from nora.people.app.change_audiences import OwnChangeAudience as OwnChangeAudience
+from nora.people.app.change_audiences import PeopleChangeAudience as PeopleChangeAudience
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
@@ -82,7 +85,6 @@ from nora.people.app.management_reach import read_by_management as read_by_manag
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
 from nora.people.app.own_look import LookOperations as LookOperations
-from nora.people.app.people_in_reach import PeopleChangeAudience as PeopleChangeAudience
 from nora.people.app.people_in_reach import PeopleInReach as PeopleInReach
 from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes

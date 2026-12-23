@@ -2,7 +2,7 @@
 recognition off or on, and one's own «profile».
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition off: those only take away, so a borrowed device gains nothing."""
+turning their own recognition off, which only take away, and their own look, which gives nothing."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def _now_utc() -> datetime:
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION})
+_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION, PROFILE})
 _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),

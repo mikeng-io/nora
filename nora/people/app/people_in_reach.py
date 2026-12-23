@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from nora.domain.access_contract import Action, ResourceKind
-from nora.domain.changes import Change, ChangeView
 from nora.domain.managed import AccessQuestion, Outcome, Verdict, complete, unavailable
 from nora.domain.managed_ports import TopologySource
 from nora.domain.management import Scope, ScopeKind
@@ -34,6 +33,12 @@ class SeenPeople:
     people: Mapping[str, KnownPerson]
     #: (room id, person id), for every room that counts.
     places: frozenset[tuple[str, str]]
+    #: Every room the viewer may view, whether or not they are told who is in it.
+    rooms: frozenset[str] = frozenset()
+
+    def shared_with(self, person_id: str) -> frozenset[str]:
+        """The rooms where the viewer sees `person_id`; none for whoever they do not see."""
+        return frozenset(room for room, listed in self.places if listed == person_id)
 
     def others(self) -> tuple[KnownPerson, ...]:
         """Everybody but the viewer, by name."""
@@ -97,7 +102,8 @@ class PeopleInReach:
             viewer, [scope for scopes in asked.values() for scope in scopes])
         counted: dict[str, tuple[Scope, ...]] = {}
         places: set[tuple[str, str]] = set()
-        for room, open_to_anyone in (await self._viewed(viewer, asked)).items():
+        viewed = await self._viewed(viewer, asked)
+        for room, open_to_anyone in viewed.items():
             members = frozenset().union(
                 *(listed.lists.get(scope, frozenset()) for scope in asked[room]))
             # Whoever sees a room only because anyone may look has not met its people there.
@@ -107,7 +113,16 @@ class PeopleInReach:
             places |= {(room, person) for person in members}
         seen = {person for _, person in places} | {viewer}
         people = {pid: person for pid, person in listed.people.items() if pid in seen}
-        return SeenPeople(viewer, people, frozenset(places)), counted
+        return SeenPeople(viewer, people, frozenset(places), frozenset(viewed)), counted
+
+    async def alone(self, viewer: str) -> SeenPeople | None:
+        """`viewer` as they are drawn, without asking access whom they see."""
+        try:
+            listed = await self._reads.listed(viewer, ())
+        except Exception as exc:  # noqa: BLE001 — fail closed without logging people
+            log.error("own look unavailable: %s", type(exc).__name__)
+            return None
+        return SeenPeople(viewer, listed.people, frozenset())
 
     async def seen_by(self, viewer: str) -> SeenPeople | None:
         """Everyone `viewer` may see now, themselves included; None when nobody can tell."""
@@ -135,35 +150,3 @@ class PeopleInReach:
         listed = {person for _, person in seen.places}
         members = sorted((p for p in seen.people.values() if p.id in listed), key=_by_name)
         return complete(), RoomMembers(tuple(members), observed)
-
-
-@dataclass(frozen=True)
-class PeopleView:
-    """Whom one person sees, and in which rooms, at one moment."""
-
-    viewer: str
-    places: frozenset[tuple[str, str]]
-
-    def sees(self, change: Change) -> bool:
-        """Whether the person who changed is seen, or is the viewer."""
-        person = change.scope[0]
-        return person == self.viewer or any(person == listed for _, listed in self.places)
-
-    def lost_since(self, earlier: ChangeView) -> bool:
-        """Whether somebody is no longer seen in a room where they were."""
-        return not isinstance(earlier, PeopleView) or bool(earlier.places - self.places)
-
-    def gained_since(self, earlier: ChangeView) -> bool:
-        """Whether somebody is seen in a room where they were not."""
-        return not isinstance(earlier, PeopleView) or bool(self.places - earlier.places)
-
-
-class PeopleChangeAudience:
-    """Satisfies `nora.domain.changes.ChangeAudience` for people."""
-
-    def __init__(self, people: PeopleInReach) -> None:
-        self._people = people
-
-    async def reach(self, person_id: str) -> PeopleView | None:
-        seen = await self._people.seen_by(person_id)
-        return None if seen is None else PeopleView(person_id, seen.places)

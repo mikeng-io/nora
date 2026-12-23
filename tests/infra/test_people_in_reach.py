@@ -20,8 +20,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.api import Caller, CallerKind, OperationOutcome, encode_cursor
-from nora.domain.authentication import PersonSession, SessionProof
-from nora.domain.changes import CHANGES_CHANNEL, Change, decode_change, look_change
+from nora.domain.authentication import PersonSession
+from nora.domain.changes import (
+    CHANGES_CHANNEL,
+    Change,
+    decode_change,
+    encode_change,
+    feed_of,
+    look_change,
+    managed_change,
+    own_change,
+)
 from nora.domain.identity import Identifier, room_handle
 from nora.domain.managed import (
     AccountState,
@@ -41,7 +50,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
-from nora.domain.resource_registry import room_address
+from nora.domain.resource_registry import Conversation, room_address
 from nora.domain.rollup import room_key
 from nora.infra.sql.engine import connect_listener, create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -51,12 +60,17 @@ from nora.people import (
     AuthorityService,
     DoorPeople,
     LookOperations,
+    ManagedChangeAudience,
+    OwnChangeAudience,
     PeopleChangeAudience,
     PeopleInReach,
     SqlPeopleInReach,
 )
+from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.operations_api import ProfileOperation
+from nora.people.app.management_reach import resource_id
 from nora.people.domain.people_in_reach import Look
+from nora.policy import Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -179,9 +193,8 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
         sessions, now = FakeSessionAuthority(), datetime.now(UTC)
         sessions.mint(VIEWER_TOKEN, PersonSession(
             session_id="sess-viewer", external_id=VIEWER, authenticated_at=now,
-            expires_at=now + timedelta(hours=1), methods=("code",),
-            proofs=(SessionProof(now, second_factor=False),)))
-        people = DoorPeople(world.reach, world.looks, PeopleChangeAudience(world.reach))
+            expires_at=now + timedelta(hours=1), methods=("code",)))
+        people = DoorPeople(world.reach, world.looks, {})
         world.client = await aiohttp_client(build_public_door(
             routes=public_routes(
                 bindings=world.bindings, sessions=sessions, topology=world.topology,
@@ -331,6 +344,33 @@ async def test_access_is_asked_in_one_question_and_once_more_before_release(worl
         world.grants.asked = 0
         await world.get(path)
         assert world.grants.asked == 2
+
+
+async def test_a_first_page_of_one_is_the_caller_and_asks_access_nothing(world: World) -> None:
+    await world.looks.submit(_caller(), operation_id=uuid4(), look=Look(shape="blob"))
+    world.grants.asked = 0
+    _, body = await world.get(f"{PEOPLE}?limit=1")
+    _, item = await world.get(f"{PEOPLE}/{VIEWER}")
+    assert world.grants.asked == 0
+    (mine,) = body["payload"]["items"]
+    assert mine == item["payload"] and mine["self"] is True and mine["look"]["shape"] == "blob"
+    assert body["payload"]["complete"] is True
+    assert await world.names(f"{PEOPLE}?cursor={body['payload']['next_cursor']}") == ["ada", "Ben"]
+
+
+async def test_the_rooms_shared_with_somebody_are_those_where_they_are_seen(world: World) -> None:
+    async def shared(person: str) -> list[str]:
+        _, body = await world.get(f"/v1/management/rooms?person={person}")
+        return [room["id"] for room in body["payload"]["items"]]
+
+    hikers, flat = (room_handle(room_key("signal", room)) for room in (HIKERS, FLAT))
+    assert await shared("person-ada") == [hikers]
+    assert await shared("person-ben") == sorted([hikers, flat])
+    rooms = "/v1/management/rooms?person="
+    assert await world.alike(*(rooms + who for who in (
+        "person-far", "person-plaza", "person-invented")))
+    world.grants.down = True
+    assert (await world.get(f"{rooms}person-ada"))[0] == 503
 
 
 def _sync(observed_ms: int, *people: str, complete: bool = True) -> Operation:
@@ -485,5 +525,57 @@ async def test_only_those_who_see_somebody_are_told_and_losing_sight_is_a_loss(
     gone = await view()
     assert gone.lost_since(shorter) and not gone.sees(look_change("person-ada"))
 
+    world.grants.down = True
+    assert await audience.reach(VIEWER) is None
+
+
+async def test_a_room_lost_is_a_loss_even_where_nobody_was_named(world: World) -> None:
+    audience = PeopleChangeAudience(world.reach)
+    before = await audience.reach(VIEWER)
+    await world.access(release=[_view(ANYONE, PLAZA)])
+    after = await audience.reach(VIEWER)
+    assert before is not None and after is not None and after.lost_since(before)
+
+
+async def test_what_is_ones_own_is_told_to_nobody_else_and_never_lost(world: World) -> None:
+    mine, theirs = [await OwnChangeAudience().reach(who) for who in (VIEWER, "person-ada")]
+    change = own_change(VIEWER, "accounts")
+    assert decode_change(encode_change(change)) == change
+    assert mine is not None and theirs is not None
+    assert mine.sees(change) and not theirs.sees(change)
+    assert not mine.lost_since(mine)
+
+
+async def test_what_is_managed_is_told_to_whoever_manages_it_and_losing_that_is_a_loss(
+    world: World,
+) -> None:
+    topology = FileTopologySource(Policy(conversations=tuple(
+        Conversation(platform="signal", ids=frozenset({room}), persons=None, unit="near")
+        for room in (HIKERS, FLAT))))
+    authority = AuthorityService(world.bindings, world.statements, world.grants, topology)
+    audience = ManagedChangeAudience(topology=topology, authority=authority)
+
+    async def change(**kinds: Any) -> None:
+        out = await world.statements.change(operation_id=uuid4().hex, **kinds)
+        assert out.status is OutcomeStatus.COMPLETE
+        assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+
+    await change(release=[_view(Identity("person-far"), CHESS), _view(ANYONE, PLAZA)])
+    manages = Statement(Identity(VIEWER), Action.MANAGE_GRANTS, room_address("signal", FLAT),
+                        Effect.ALLOW, authored())
+    await change(add=[manages])
+    flat, hikers = (managed_change(resource_id(room_address("signal", room)), "statements")
+                    for room in (FLAT, HIKERS))
+    assert len({feed_of(flat), feed_of(look_change(VIEWER)), feed_of(
+        own_change(VIEWER, "accounts"))}) == 3
+
+    before = await audience.reach(VIEWER)
+    assert before is not None and before.sees(flat) and not before.sees(hikers)
+    other = await audience.reach("person-ada")
+    assert other is not None and not other.sees(flat)
+
+    await change(release=[manages])
+    after = await audience.reach(VIEWER)
+    assert after is not None and after.lost_since(before) and not after.sees(flat)
     world.grants.down = True
     assert await audience.reach(VIEWER) is None

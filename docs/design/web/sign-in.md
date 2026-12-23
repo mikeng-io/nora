@@ -90,8 +90,9 @@ holders; a settings page that could do it alone would go around that consent.
 ## Fresh proof
 
 Some acts must not be possible on a phone left on a table. Every management operation a
-person makes needs fresh proof, except ending their own session or client sign-in and
-turning their own [recognition](../media/recognition.md#boundaries) off.
+person makes needs fresh proof, except ending their own session or client sign-in,
+turning their own [recognition](../media/recognition.md#boundaries) off and choosing how they are
+drawn.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
 need it. A management operation asked for in a chat is proved by its own message instead, and
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
@@ -112,7 +113,8 @@ the phone receives it.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition off is the same: it
-only takes away what Nora learned, and turning it on again needs the proof.
+only takes away what Nora learned, and turning it on again needs the proof. How somebody is
+drawn takes nothing and gives nothing, and their next choice undoes it.
 
 ## When it is down
 

@@ -52,7 +52,10 @@ FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
-PeopleCollection = Literal["identities"]
+PeopleCollection = Literal["identities", "rooms"]
+#: What only its holder reads, and what is read within a management reach.
+OwnCollection = Literal["accounts"]
+ManagedCollection = Literal["resources", "statements", "subjects"]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000
@@ -67,6 +70,8 @@ class ChangeFeed(StrEnum):
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
     PEOPLE = ContractName.MANAGEMENT.value
+    OWN = "management.own"
+    MANAGED = "management.managed"
 
 
 @dataclass(frozen=True)
@@ -87,8 +92,8 @@ class ChangeShape:
 
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); lines and people, the person it is about; music, a unit;
-# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# files (platform, conversation id); lines, people and own, a person; managed, a resource's id;
+# music, a unit; holdings, a unit and the member rule's inputs of each row (`holding_notices`).
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
@@ -101,6 +106,10 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
     ChangeFeed.PEOPLE: ChangeShape(
         ContractName.MANAGEMENT, frozenset(get_args(PeopleCollection)), range(1, 2)),
+    ChangeFeed.OWN: ChangeShape(
+        ContractName.MANAGEMENT, frozenset(get_args(OwnCollection)), range(1, 2)),
+    ChangeFeed.MANAGED: ChangeShape(
+        ContractName.MANAGEMENT, frozenset(get_args(ManagedCollection)), range(1, 2)),
 })
 
 
@@ -115,8 +124,18 @@ def line_change(owner: str) -> Change:
 
 
 def look_change(person_id: str) -> Change:
-    """The change a new look publishes; the person who chose it is the scope."""
+    """The change a new look publishes, told to whoever sees the person who chose it."""
     return Change(ContractName.MANAGEMENT, ("identities",), (person_id,))
+
+
+def own_change(person_id: str, *collections: OwnCollection) -> Change:
+    """A change of what `person_id` alone reads, told to them alone."""
+    return Change(ContractName.MANAGEMENT, tuple(sorted(collections)), (person_id,))
+
+
+def managed_change(resource: str, *collections: ManagedCollection) -> Change:
+    """A change on the resource of this id, told to whoever holds a management action there."""
+    return Change(ContractName.MANAGEMENT, tuple(sorted(collections)), (resource,))
 
 
 def encode_change(change: Change) -> str:

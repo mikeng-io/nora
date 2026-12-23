@@ -10,17 +10,19 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     from nora.config_identity import ManagedOryConfig
+    from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
     from nora.people.app.own_look import LookOperations
-    from nora.people.app.people_in_reach import PeopleChangeAudience, PeopleInReach
+    from nora.people.app.people_in_reach import PeopleInReach
     from nora.people.domain.recognition import LearnedErasure
     from nora.policy import Policy
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
+from nora.domain.changes import ChangeFeed
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.ports import SteamPresenceProvider
 from nora.domain.presence_circles import CircleObservations, CircleRecord
@@ -196,23 +198,33 @@ def managed_services(
 @dataclass(frozen=True)
 class DoorPeople:
     """What the public door serves of people who see each other: whom somebody may see, how
-    each is drawn, and who is told of a change."""
+    each is drawn, and who is told of a change in `management`, by feed."""
 
     reach: PeopleInReach
     looks: LookOperations
-    audience: PeopleChangeAudience
+    audiences: Mapping[ChangeFeed, ChangeAudience]
 
 
 def door_people(engine: AsyncEngine, services: ManagedServices) -> DoorPeople:
     """Built over the door's own engine, so no read waits for a running Nora."""
     from nora.people.adapters.people_in_reach import SqlPeopleInReach
+    from nora.people.app.change_audiences import (
+        ManagedChangeAudience,
+        OwnChangeAudience,
+        PeopleChangeAudience,
+    )
     from nora.people.app.own_look import LookOperations
-    from nora.people.app.people_in_reach import PeopleChangeAudience, PeopleInReach
+    from nora.people.app.people_in_reach import PeopleInReach
 
     store = SqlPeopleInReach(engine)
     reach = PeopleInReach(
         topology=services.topology, authority=services.authority, reads=store)
-    return DoorPeople(reach, LookOperations(store), PeopleChangeAudience(reach))
+    return DoorPeople(reach, LookOperations(store), {
+        ChangeFeed.PEOPLE: PeopleChangeAudience(reach),
+        ChangeFeed.OWN: OwnChangeAudience(),
+        ChangeFeed.MANAGED: ManagedChangeAudience(
+            topology=services.topology, authority=services.authority),
+    })
 
 
 def holder_links(

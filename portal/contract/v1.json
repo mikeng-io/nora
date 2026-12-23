@@ -4674,7 +4674,12 @@
     "properties": {
      "collection": {
       "enum": [
-       "identities"
+       "accounts",
+       "identities",
+       "resources",
+       "rooms",
+       "statements",
+       "subjects"
       ],
       "type": "string"
      },
@@ -10909,7 +10914,7 @@
   },
   "/v1/management/identities": {
    "get": {
-    "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone.",
+    "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone. The first page of one is the caller and asks nothing else; the page after it may be empty.",
     "operationId": "list_identities",
     "parameters": [
      {
@@ -11291,8 +11296,7 @@
     ],
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
-     "turn_on_recognition",
-     "profile"
+     "turn_on_recognition"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -11749,6 +11753,27 @@
    "get": {
     "description": "A room's `members` are the active people on its member list, by name. Their answer's `when` is the time that list was last seen whole; where no such time is known the page is not `complete`.",
     "operationId": "list_rooms",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {

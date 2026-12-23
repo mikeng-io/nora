@@ -108,8 +108,8 @@ one's exact name and shape.
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
 - In `management`, *identities* are the caller and [whom they
   see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
-  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, and
-  a room's *members* the people on its member list, told with the time that list was last seen
+  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of them
+  or those where they see one person, and a room's *members* the people on its member list, told with the time that list was last seen
   whole. Where no such time is known the page is not complete, so nobody is taken to have left.
   *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):

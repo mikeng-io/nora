@@ -178,6 +178,12 @@ def _project_account(account: ManagedAccount) -> AccountItem:
     )
 
 
+class RoomsQuery(BaseModel):
+    """`person` keeps the rooms where the caller sees that person."""
+
+    person: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 def _project_room(room: ViewableRoom) -> RoomItem:
     return RoomItem(
         id=room.id,
@@ -234,16 +240,20 @@ def identities_route(
 
     async def _read(
         request: ReadRequest,
+        *, alone: bool,
     ) -> tuple[ManagedPerson | None, SeenPeople | None, tuple[str, ...]]:
-        """The caller, whom they see and what failed; the caller is asked for last."""
-        caller = request.caller.person_id
-        seen = None if people is None or caller is None else await people.seen_by(caller)
+        """The caller, whom they see unless `alone`, and what failed. The caller is read last."""
+        caller, seen = request.caller.person_id, None
+        if people is not None and caller is not None:
+            seen = await (people.alone(caller) if alone else people.seen_by(caller))
         _, person = await read_own_identity(request.caller, bindings=bindings)
         return person, seen, () if seen is not None else (_REACH_SOURCE,)
 
     async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
         observed_at = clock()
-        person, seen, failed = await _read(request)
+        # The caller comes first, so a page of one needs no answer about anybody else.
+        first = request.limit == 1 and request.cursor is None
+        person, seen, failed = await _read(request, alone=first)
         if person is None:
             return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
         if seen is None and request.cursor is not None:
@@ -252,6 +262,8 @@ def identities_route(
         shown = [KnownPerson(person.person_id, person.display_name),
                  *(other for other in others if not other.held)]
         page, cursor = _people_page(shown, request, {})
+        if first and seen is not None:  # whether anybody follows is for the next page to say
+            cursor = encode_cursor({"after": person.person_id})
         items: list[IdentityItem] = []
         for known in page:
             if known.id == person.person_id:
@@ -274,7 +286,8 @@ def identities_route(
 
     async def _get_identity(request: ReadRequest) -> Read[IdentityItem]:
         observed_at = clock()
-        person, seen, failed = await _read(request)
+        own_item = request.item_id == request.caller.person_id
+        person, seen, failed = await _read(request, alone=own_item)
         if person is None:
             return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
         if request.item_id == person.person_id:
@@ -311,7 +324,8 @@ def identities_route(
         description="The caller first, then by name the active people on the member list of a "
                     "room the caller may view now. In a room that anyone may view, only for a "
                     "caller who is on its list. Not `complete` while who is seen cannot be "
-                    "told: the caller is then given alone.",
+                    "told: the caller is then given alone. The first page of one is the caller and "
+                    "asks nothing else; the page after it may be empty.",
     )
 
 
@@ -410,7 +424,16 @@ def rooms_route(
     each room's members when `people` is given."""
 
     async def _list_rooms(request: ReadRequest) -> Read[Page[RoomItem]]:
-        observed_at = clock()
+        observed_at, caller = clock(), request.caller.person_id
+        person = None if request.params is None else request.params.person
+        shared: frozenset[str] = frozenset()
+        if person is not None:
+            seen = None if people is None or caller is None else await people.seen_by(caller)
+            if seen is None:
+                return _unavailable_read(_ROOMS_SOURCE, observed_at)
+            shared = seen.shared_with(person)
+            if not shared:
+                return _nothing_found_read(_ROOMS_SOURCE, observed_at)
         outcome, found = await list_own_rooms(
             request.caller,
             bindings=bindings,
@@ -420,7 +443,8 @@ def rooms_route(
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
-        items = tuple(_project_room(entry) for entry in found)
+        items = tuple(
+            _project_room(entry) for entry in found if person is None or entry.id in shared)
         return Read(
             outcome=ReadOutcome.OK,
             payload=Page(items=items, order="unit,platform,id", next_cursor=None, complete=True),
@@ -459,6 +483,7 @@ def rooms_route(
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_rooms,
         item_handler=_get_room,
+        query_type=RoomsQuery,
         sub_collection=None if people is None else _members_route(people, clock),
         description="A room's `members` are the active people on its member list, by name. "
                     "Their answer's `when` is the time that list was last seen whole; where no "

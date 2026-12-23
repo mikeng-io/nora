@@ -13,9 +13,9 @@ export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   return answer;
 }
 
-/** Those the asker may see begin with themselves, marked by Nora. */
+/** The asker, marked by Nora: they come first, so one is enough and she works out nobody else. */
 async function asker() {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities", { params: { query: { limit: 1 } } }));
   return { outcome, when, person: payload?.items.find((p) => p.self) };
 }
 
