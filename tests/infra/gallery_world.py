@@ -11,12 +11,13 @@ from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from types import MappingProxyType
 from typing import Any
+from uuid import uuid4
 
 import sqlalchemy as sa
 from PIL import Image
 
 from nora.agent.lineage import LineagePolicy
-from nora.app.api import build_public_door
+from nora.app.api import build_public_door, public_operations
 from nora.domain.authentication import PersonSession
 from nora.domain.faces import FoundFace
 from nora.domain.managed import ManagedPerson, PersonLifecycle
@@ -103,6 +104,8 @@ class GalleryWorld:
         #: Run at each question about access, given how many were asked before it.
         self.on_ask: Any = None
         self.recognition = True
+        #: The connections beside the requests' own, as the public door opens one.
+        self.writes: Any = None
         self.client: Any = None
         self._posts = 0
 
@@ -132,11 +135,15 @@ class GalleryWorld:
         lineage = LineagePolicy.from_policy(self.world.policy, access=self.access)
         self.graph = wire.graph_query_engine(
             self.engine, self.access, lineage, viewer_access=self.ask)
-        gallery = media_wire.gallery(
+        self.gallery = gallery = media_wire.gallery(
             self.engine, blobs=self.blobs, social_off=self.access.social_off_ids,
             screen=lambda text: "refused" if "unsayable" in text else None,
             names_person=wire.names_person, finder=self.world.finder,
             references=_References(self) if self.recognition else None,
+            told=wire.told_sightings(
+                self.engine, self.engine.get_execution_options()["item_registration"],
+                self.world.policy, self.access),
+            writes=self.writes,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
                 screen=lambda text: None,
@@ -144,6 +151,7 @@ class GalleryWorld:
         self.routes = gallery_routes(gallery)
         self.http = await self.client(build_public_door(
             routes=self.routes, blobs=(media_blob_route(gallery.reads),),
+            operations=public_operations(gallery=gallery),
             metrics=self.world.metrics, bindings=self.bindings, sessions=self.sessions))
 
     async def _standings(self, unit: str, people: Any) -> Any:
@@ -262,6 +270,18 @@ class GalleryWorld:
     async def marks(self, key: str, viewer: str = "cy") -> Any:
         return await (await self.http.get(
             f"/v1/files/media/{key}/marks", **self._as(viewer))).json()
+
+    async def say(
+        self, viewer: str, kind: str, subject: str, *, again: str | None = None,
+    ) -> dict[str, Any]:
+        """What a member says of their own face, under a new id or one used before."""
+        response = await self.http.post("/v1/intake/operations", json={
+            "id": again or str(uuid4()), "kind": kind, "subject": subject}, **self._as(viewer))
+        return await response.json()
+
+    async def said(self, viewer: str, operation: str) -> dict[str, Any]:
+        return await (await self.http.get(
+            f"/v1/intake/operations/{operation}", **self._as(viewer))).json()
 
     async def references(self, viewer: str = "cy", unit: str = FRIENDS) -> Any:
         return await (await self.http.get(

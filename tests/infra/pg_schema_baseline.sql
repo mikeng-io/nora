@@ -413,6 +413,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -714,6 +715,7 @@ ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_face_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
@@ -976,6 +978,7 @@ ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
+ALTER TABLE ONLY public.face_operation
 ALTER TABLE ONLY public.face_reference
 ALTER TABLE ONLY public.face_refusal
 ALTER TABLE ONLY public.fact
@@ -1764,6 +1767,12 @@ CONSTRAINT ck_events_reasoning_is_a_mode CHECK (((reasoning IS NULL) OR (reasoni
 CONSTRAINT ck_events_status CHECK ((status = ANY (ARRAY['staged'::text, 'proposed'::text, 'confirmed'::text, 'happened'::text, 'cancelled'::text, 'lapsed'::text, 'evicted'::text])))
 CONSTRAINT ck_expired_coverage_order CHECK (("from" <= "to"))
 CONSTRAINT ck_extraction_state CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'retired'::text, 'failed'::text])))
+CONSTRAINT ck_face_operation_ids CHECK (((length(actor) > 0) AND (length(subject) > 0))),
+CONSTRAINT ck_face_operation_kind CHECK ((kind = ANY (ARRAY['name_own_face'::text, 'refuse_name'::text, 'remove_reference'::text]))),
+CONSTRAINT ck_face_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
+CONSTRAINT ck_face_operation_outcome_reason CHECK (((outcome = 'rejected'::text) = (reason IS NOT NULL))),
+CONSTRAINT ck_face_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_mark'::text, 'no_such_medium'::text, 'no_such_reference'::text, 'recognition_off'::text, 'already_named'::text])))),
+CONSTRAINT ck_face_operation_turned_off CHECK (((NOT turned_off) OR ((outcome = 'complete'::text) AND (kind = 'remove_reference'::text))))
 CONSTRAINT ck_face_reference_ids CHECK (((length(unit) > 0) AND (length(person_id) > 0) AND (length(matcher) > 0) AND (length(source) > 0))),
 CONSTRAINT ck_face_reference_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_face_reference_quality CHECK ((jsonb_typeof(quality) = 'object'::text))
@@ -2766,6 +2775,7 @@ CREATE TABLE public.extraction (
 CREATE TABLE public.extraction_attempt (
 CREATE TABLE public.extraction_claim (
 CREATE TABLE public.extraction_queue (
+CREATE TABLE public.face_operation (
 CREATE TABLE public.face_reference (
 CREATE TABLE public.face_refusal (
 CREATE TABLE public.fact (
@@ -4336,6 +4346,7 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
@@ -5334,6 +5345,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5479,6 +5491,7 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
+kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
@@ -6034,6 +6047,7 @@ outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text,
 outcome text,
 outcome text,
@@ -6319,6 +6333,7 @@ reason text,
 reason text,
 reason text,
 reason text,
+reason text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -6394,6 +6409,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -7174,6 +7190,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject text NOT NULL,
 subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
@@ -7349,6 +7366,7 @@ ts bigint NOT NULL,
 ts bigint NOT NULL,
 ts bigint NOT NULL,
 turn_id bigint NOT NULL,
+turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,

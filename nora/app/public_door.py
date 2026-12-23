@@ -315,11 +315,16 @@ def _parts(
         return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer)
 
     references = face_references(cfg, engine, access)
+    face_writes = None if references is None else _beside(
+        cfg, database_url, "nora_public_door_faces", 1, owned)
 
     def _gallery(viewer: Any) -> Any:
         return wires["media"].gallery(
             engine, blobs=shared.blobs, social_off=access.social_off_ids, screen=screen,
             names_person=memory.names_person, references=references,
+            told=None if references is None else memory.told_sightings(
+                engine, registration, policy, access, timezone=cfg.cognition.timezone),
+            writes=face_writes,
             finder=wires["media"].face_finder(cfg.media.recognition),
             posts=MemberPosts(
                 graph=_thread_graph(viewer), viewer_access=viewer, screen=screen,
@@ -411,7 +416,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, gallery=gallery,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

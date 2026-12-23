@@ -30,7 +30,8 @@ class MediumKey:
         return encode_cursor({"v": 1, "m": str(self.post), "p": self.position, "s": size})
 
 
-def _medium(data: Mapping[str, object], fields: set[str]) -> MediumKey | None:
+def medium_in(data: Mapping[str, object], fields: set[str]) -> MediumKey | None:
+    """The medium that a decoded token of exactly `fields` names, or None."""
     post, position = data.get("m"), data.get("p")
     if (set(data) != fields or type(data["v"]) is not int or data["v"] != 1
             or not isinstance(post, str) or type(position) is not int
@@ -46,7 +47,7 @@ def _medium(data: Mapping[str, object], fields: set[str]) -> MediumKey | None:
 def decode_medium(token: str) -> MediumKey | None:
     """The medium an id names, or None when it is not one."""
     try:
-        return _medium(decode_cursor(token), {"v", "m", "p"})
+        return medium_in(decode_cursor(token), {"v", "m", "p"})
     except InvalidCursorError:
         return None
 
@@ -57,7 +58,7 @@ def decode_blob(token: str) -> tuple[MediumKey, Size] | None:
         data = decode_cursor(token)
     except InvalidCursorError:
         return None
-    medium, size = _medium(data, {"v", "m", "p", "s"}), data.get("s")
+    medium, size = medium_in(data, {"v", "m", "p", "s"}), data.get("s")
     if medium is None or (size != "small" and size != "full"):
         return None
     return medium, "small" if size == "small" else "full"
@@ -80,7 +81,7 @@ class GalleryPlace:
     @classmethod
     def parse(cls, token: str, unit: str) -> GalleryPlace:
         data = decode_cursor(token)
-        medium, raw = _medium(data, {"v", "u", "t", "m", "p"}), data.get("t")
+        medium, raw = medium_in(data, {"v", "u", "t", "m", "p"}), data.get("t")
         if medium is None or data["u"] != unit or not isinstance(raw, str):
             raise InvalidCursorError("invalid gallery cursor")
         try:

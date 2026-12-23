@@ -53,12 +53,14 @@ place, and so does each thing named:
 
 | act | who may | effect |
 |---|---|---|
-| **that's me** | a person, for their own face | names it in that picture, and counts when Nora next learns |
-| **not me** | the person named, or shown *maybe you* | the name goes from that picture for good; what else goes is under [references](../media/recognition.md#where-references-come-from) |
+| **that's me** | a person, for their own face in a picture they may see | names it in that picture, and counts when Nora next learns |
+| **not me** | a person, for a picture they may see | the name goes from that picture for good, if there was one; what else goes is under [references](../media/recognition.md#where-references-come-from) |
 | **name a thing** | a member, for a thing of theirs | gives it its name and says whose it is |
 | **dispute** | anyone who sees a wrong name | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules |
 
-Each is an [operation](../api/contracts.md#telling-nora-something) recorded as that person's.
+Each is an [operation](../api/contracts.md#telling-nora-something) recorded as that person's. The
+first two, and removing a reference, are taken only from a person's own session, never from an
+outside client.
 Nobody corrects another person's face here; the operator does that
 [at the host](../api/callers.md).
 

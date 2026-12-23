@@ -387,10 +387,19 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/learning_process.py': {
      'LearnApart.__call__ asyncio.create_subprocess_exec': 1},
  'media/adapters/face_finder.py': {'HttpFaceFinder.find_faces session.post self._url': 1},
- # Erasing face references is a row delete in Nora's own store, not an outward act.
+ # Face references and refusals are rows of Nora's own store; a notice tells their person alone.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
+                                       'FaceReferenceErasure.erase publish': 1,
+                                       'SqlFaceReferences.replace_on sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.replace_on publish': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFUSAL': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.confirm publish': 1,
+                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.remove publish': 1,
+                                       'SqlFaceReferences.refuse sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.refuse publish': 1,
+                                       'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1},
  # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
  'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
                                         'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},

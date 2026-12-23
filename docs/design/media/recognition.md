@@ -89,11 +89,18 @@ tags anyone for her to begin. She already holds the evidence:
 - **Someone who turned recognition off is still weighed**, in memory and only so that their face
   is not taken for someone else's. A face that fits them best is given to nobody. A person whose
   posts may not be read cannot be weighed; the clear lead is then the only guard.
-- **A person's own word outranks what she learned**, and is optional. *That's me* names that
-  picture and counts as one more post of theirs. *Not me* takes the name off that picture for
-  good. Where the name was a sighting it also removes the reference that sighting came nearest
-  to, unless they had confirmed that one; where it was only possible it removes nothing. The
-  operator may correct a name at the host, but never puts back one its person refused.
+- **A person's own word outranks what she learned**, and is optional. *That's me* names them in
+  that picture's post and counts as one more post of theirs, which learning never takes away.
+  *Not me* takes the name off that picture for good. Where the name was a sighting it also removes
+  the reference that sighting came nearest to, unless they had confirmed that one; where it was
+  only possible it removes nothing. A sighting that its own person disputes or forgets is a *not
+  me* for the pictures of that post; somebody else's dispute is not.
+- **The later word stands.** Only the person takes back their own *not me*, by saying *that's me*
+  of the same picture, and the other way round. Learning, naming and the operator, who may correct
+  a name at the host, never put back one its person refused.
+- ***That's me* is taken at their word.** It is refused only on a face that everybody is already
+  told is somebody else's, and to somebody who is off. On every other face it succeeds and says
+  nothing of what Nora thought, as *not me* says nothing of whether anything had named them.
 - **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
@@ -116,8 +123,9 @@ the model that [reads](comprehension.md) it, wherever that model runs.
   part of a profile, and needs no edge of its own. *That's me* makes it told by that person.
 - A **kept thing** is an entity admitted with a claim citing the pictures it keeps appearing
   in. Appearing in someone's pictures never makes it theirs.
-- A correction and a removal are items of the person who did them. *Not me* hides the sighting
-  through the graph, in the same transaction that bars the name.
+- What a person says of their own face is recorded as theirs, once, with its effect: the reference,
+  the refusal and the sighting are written together or not at all. The record keeps what was said
+  and of which mark, picture or reference, and never a name or how a face compared.
 - References are not graph rows. They are source evidence, like raw position fixes: no pass
   reads, renders or searches them.
 - A sighting takes every limit of its item. One from a direct room follows that room's
@@ -148,8 +156,9 @@ exposure.
   their references under [You](../web/gallery.md) turns it off, recorded with their identity in the same transaction;
   *not me* never does.
 - **Leaving the unit does the same**, for that unit.
-- **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
-  unconfirmed sightings that came nearest to it. Its picture is not learned from again.
+- **Removing one reference** deletes its numbers at once, not at a retention horizon, and hides the
+  sightings that came nearest to it and their name on its own picture, which is not learned from
+  again.
 - References keep no history. A restore applies again every removal and every choice to be off
   made since, and both follow a person across [linked](../identity/linking.md) and retired
   identities: linking an identity to one that is off erases what was learned of either.
@@ -169,7 +178,8 @@ exposure.
 - **What everybody is told of a face depends on nobody who is not named.** The faces in an opened
   picture are compared, for everybody, only with the references of the people its post already
   names. So no answer changes because somebody else is known, only possible, refused or off.
-  Being named there is no evidence for a face: only a sure match puts a name on one.
+  Being named there is no evidence for a face: only a sure match, or that person's own word, puts
+  a name on one, and which of the two it was is told to them alone.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles

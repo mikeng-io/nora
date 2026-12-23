@@ -106,6 +106,7 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_otp import (
     UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
 )
+from nora.infra.sql.schema_recognition import FACE_OPERATION as FACE_OPERATION
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT

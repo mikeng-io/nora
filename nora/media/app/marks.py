@@ -14,7 +14,6 @@ from nora.domain.api import Page, Read
 from nora.domain.faces import FaceResult
 from nora.media.app.face_look import measured
 from nora.media.app.gallery import (
-    GalleryReads,
     Named,
     NotVisible,
     PostAuthority,
@@ -70,11 +69,13 @@ class OwnReference:
 @dataclass(frozen=True)
 class _Looked:
     """What was found for one medium before its names were read. `found` is None when it was not
-    looked at, `viewer` when no possible match may be told, `settled` false when that is unknown."""
+    looked at, `viewer` when no possible match may be told, `settled` false when that is unknown.
+    `told` is the face of it that each person who said so said is theirs."""
 
     medium: PostMedium
     found: FaceResult | None
     references: Mapping[str, Sequence[Reference]]
+    told: Mapping[str, Face]
     viewer: Named | None
     settled: bool
 
@@ -123,13 +124,15 @@ class MarkReads:
                 raise NotVisible
             [looked] = seen.loaded
             named: dict[str, Named] = {p.id: p for p in seen.posts[asked.graph_id].named}
+            me = looked.viewer.id if looked.viewer else None
             if looked.found is None or not seen.named:
-                marks, complete = names_only(key, named), False
+                marks, complete = names_only(
+                    key, named, confirmed=me if me in looked.told else None), False
             else:
                 marks, complete = place(
-                    key, looked.found, _faces(asked, looked.found), named=named,
-                    viewer=looked.viewer.id if looked.viewer else None,
-                    references=looked.references, alone=asked.in_post == 1)
+                    key, looked.found, faces_in(asked, looked.found), named=named,
+                    viewer=me, references=looked.references, alone=asked.in_post == 1,
+                    told=looked.told)
             people = {**({looked.viewer.id: looked.viewer} if looked.viewer else {}), **named}
             complete = complete and looked.settled and seen.complete
             return Page(items=tuple(
@@ -139,15 +142,12 @@ class MarkReads:
         return await answered(_MARKS_SOURCE, self._clock(), _work)
 
     async def _looked(self, viewer: str, medium: PostMedium) -> _Looked:
-        nothing = _Looked(medium, None, {}, None, False)
+        nothing = _Looked(medium, None, {}, {}, None, False)
         if self._look is None or self._references is None:
             return nothing
-        found = await self._look.at(medium)
-        if found is None or (medium.width is not None and (
-                medium.width, medium.height) != (found.width, found.height)):
-            return nothing  # Turned another way than the picture is shown, its places mean nothing.
+        found = await looked_at(self._look, medium)
         try:
-            references = await _by_person(self._references, medium.unit)
+            references, told = await by_person(self._references, medium)
         except Exception as exc:  # noqa: BLE001 - nothing to compare with is not looked at
             log.warning("files.media: references not read: %s", type(exc).__name__)
             return nothing
@@ -157,8 +157,8 @@ class MarkReads:
                 me = None
         except Exception as exc:  # noqa: BLE001 - no possible match is told on a doubt
             log.warning("files.media: a possible match not settled: %s", type(exc).__name__)
-            return _Looked(medium, found, references, None, False)
-        return _Looked(medium, found, references, me, True)
+            return _Looked(medium, found, references, told, None, False)
+        return _Looked(medium, found, references, told, me, True)
 
     async def references(self, viewer: str | None, unit: str) -> Read[Page[OwnReference]]:
         """The viewer's own references in `unit`, newest first; somebody off or gone has none."""
@@ -197,28 +197,37 @@ class MarkReads:
         return await answered(_REFERENCES_SOURCE, self._clock(), _work)
 
 
-async def _by_person(references: UnitReferences, unit: str) -> dict[str, list[Reference]]:
-    """The unit's references under each person's canonical id."""
-    # Who may be named now is asked with the names, and for whoever looks; no others are compared.
-    held = await references.held(unit)
-    people = await references.standings(unit, {ref.person_id for ref in held})
-    found: dict[str, list[Reference]] = {}
-    for ref in held:
-        canonical = people[ref.person_id].ids[0]
-        found.setdefault(canonical, []).append(as_reference(ref, canonical))
+async def looked_at(look: OneLook, medium: PostMedium) -> FaceResult | None:
+    """One look, or None when there was none, or when what it saw is turned another way than the
+    picture is shown, so that its places mean nothing."""
+    found = await look.at(medium)
+    if found is None or (medium.width is not None and (
+            medium.width, medium.height) != (found.width, found.height)):
+        return None
     return found
 
 
-def _faces(medium: PostMedium, found: FaceResult) -> list[Face]:
+async def by_person(
+    references: UnitReferences, medium: PostMedium,
+) -> tuple[dict[str, list[Reference]], dict[str, Face]]:
+    """The references of the medium's unit under each person's canonical id, and the face in it
+    that each person who said so said is theirs."""
+    # Who may be named now is asked with the names, and for whoever looks; no others are compared.
+    held = await references.held(medium.unit)
+    people = await references.standings(medium.unit, {ref.person_id for ref in held})
+    found: dict[str, list[Reference]] = {}
+    told: dict[str, Face] = {}
+    for ref in held:
+        canonical = people[ref.person_id].ids[0]
+        own = as_reference(ref, canonical)
+        found.setdefault(canonical, []).append(own)
+        if ref.face.confirmed and ref.face.picture_sha256 == medium.sha256:
+            told[canonical] = own.face
+    return found, told
+
+
+def faces_in(medium: PostMedium, found: FaceResult) -> list[Face]:
     item = HeldItem(network=medium.network, item_id=medium.graph_id, poster=medium.poster,
                     taken_at=medium.shared_at, media=(), copies={})
     return measured(found.faces, item, picture=medium.sha256, matcher=found.fingerprint,
                     poster=medium.poster, truncated=found.truncated)
-
-
-@dataclass(frozen=True)
-class Gallery:
-    """Everything the public door reads of the gallery."""
-
-    reads: GalleryReads
-    marks: MarkReads

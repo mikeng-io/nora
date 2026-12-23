@@ -490,6 +490,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    gallery: Any = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -547,6 +548,8 @@ def public_operations(
         )
     if music is not None:
         routes.append(music_operations_route(music.operations, music.names))
+    if gallery is not None:
+        routes.append(_media().own_face_operations_route(gallery.own))
     return tuple(routes)
 
 
@@ -565,12 +568,13 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings and posts audiences when the member graph is, its music audience when
-    `music` is, and its one listening connection, which opens and closes with the door."""
+    """The change stream, its documents and own-references audiences, its direct-line audience when
+    the direct access is given, its holdings and posts audiences when the member graph is, its music
+    audience when `music` is, and its one listening connection, which lives as the door does."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
-        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms),
+        ChangeFeed.REFERENCES: _media().ReferenceChangeAudience()}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:

@@ -61,7 +61,7 @@ class ChoiceOnConnection(Protocol):
 
 
 class SightingsOnConnection(Protocol):
-    """Memory's sightings, hidden in the transaction that takes the reference away."""
+    """Memory's sightings, read and hidden in the transaction that changes the references."""
 
     async def erase(
         self, conn: Any, person_ids: tuple[str, ...], *, unit: str | None,
@@ -70,6 +70,24 @@ class SightingsOnConnection(Protocol):
     async def erase_reference(
         self, conn: Any, person_ids: tuple[str, ...], picture: str,
     ) -> None: ...
+
+    async def rested_on(
+        self, conn: Any, person_ids: tuple[str, ...], picture: str,
+    ) -> frozenset[tuple[str, str]]:
+        """The unit, and the picture of the nearest reference, of each standing sighting of the
+        person in a post that shows `picture`."""
+        ...
+
+    async def erase_resting(
+        self, conn: Any, person_ids: tuple[str, ...], unit: str, reference: str,
+    ) -> None:
+        """Hide the unit's sightings that came nearest to the reference from one picture."""
+        ...
+
+    async def taken_back(self, conn: Any, person_ids: tuple[str, ...]) -> frozenset[str]:
+        """The pictures of the posts in which the person disputed or forgot a sighting of
+        themselves, unless they said since that one of them shows them."""
+        ...
 
 
 def as_learned(face: Face, *, confirmed: bool = False) -> LearnedFace:

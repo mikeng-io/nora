@@ -50,6 +50,7 @@ class Change:
 
 FilesCollection = Literal["documents", "revisions"]
 PostsCollection = Literal["media"]
+ReferencesCollection = Literal["references"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
@@ -64,6 +65,7 @@ class ChangeFeed(StrEnum):
 
     FILES = ContractName.FILES.value
     POSTS = "files.media"
+    REFERENCES = "files.references"
     LINES = ContractName.GRAPH.value
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
@@ -87,14 +89,16 @@ class ChangeShape:
 
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); posts, a unit; lines, the person whose direct line changed;
-# music, a unit; holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# files (platform, conversation id); posts and music, a unit; references and lines, whose they are;
+# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
     ChangeFeed.POSTS: ChangeShape(
         ContractName.FILES, frozenset(get_args(PostsCollection)), range(1, 2),
         frozenset(ChangeKind)),
+    ChangeFeed.REFERENCES: ChangeShape(
+        ContractName.FILES, frozenset(get_args(ReferencesCollection)), range(1, 2)),
     ChangeFeed.LINES: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
     ChangeFeed.HOLDINGS: ChangeShape(
@@ -123,6 +127,11 @@ def media_changed(unit: str) -> Change:
 def media_lost(unit: str) -> Change:
     """A post or a name that the gallery of `unit` showed may be shown no more."""
     return Change(ContractName.FILES, ("media",), (unit,), ChangeKind.ACCESS_CHANGED)
+
+
+def references_changed(person_id: str) -> Change:
+    """What Nora learned the face of `person_id` from is not what it was."""
+    return Change(ContractName.FILES, ("references",), (person_id,))
 
 
 def encode_change(change: Change) -> str:

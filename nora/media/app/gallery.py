@@ -82,10 +82,17 @@ class Seen(Protocol[T_co]):
     @property
     def complete(self) -> bool: ...
 
+    @property
+    def access(self) -> object: ...
+
 
 class PostAuthority(Protocol):
-    """Memory's answer to whom a unit's posts may be shown and whom they may name; both methods
-    raise when that could not be settled."""
+    """Memory's answer to whom a unit's posts may be shown and whom they may name; every method
+    raises when that could not be settled."""
+
+    async def still(self, viewer: str, access: object) -> bool:
+        """Whether the viewer may read exactly what they could when `read` gave that `access`."""
+        ...
 
     async def nameable(self, unit: str, person_id: str) -> Nameable | None: ...
 

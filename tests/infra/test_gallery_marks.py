@@ -29,6 +29,7 @@ from tests.infra.gallery_world import (
     scopes,
     told,
 )
+from tests.infra.recognition_world import refuse
 from tests.infra.test_gallery_access import ENDS, _other
 from tests.infra.test_gallery_names import _left, _names_down, _off, _standings_down
 from tests.unit.face_fixtures import axis, blended
@@ -179,7 +180,7 @@ async def _refused(world: GalleryWorld) -> None:
     await world.name("dinner", "bea")
     await world.learn("bea", "b" * 64)
     for sha in {*world.blobs.blobs, f"{PEOPLE.index('bea') + 1:064x}"}:
-        await world.world.references.refuse("bea", sha)
+        await refuse(world.world.references, "bea", sha)
 
 
 async def _name_disputed(world: GalleryWorld) -> None:
@@ -279,7 +280,7 @@ async def test_a_possible_match_is_shown_to_that_person_alone(world: GalleryWorl
                  for m in (await world.marks(item["id"]))["payload"]["items"]]
     assert everybody == [{**m, "state": "", "person": None}
                          for m in (await world.marks(item["id"], "ada"))["payload"]["items"]]
-    await world.world.references.refuse("cy", sha)
+    await refuse(world.world.references, "cy", sha)
     assert _said(await world.marks(item["id"])) == [unnamed] * 3, "they said it is not them"
     assert (await world.marks(item["id"]))["payload"]["complete"] is True
 

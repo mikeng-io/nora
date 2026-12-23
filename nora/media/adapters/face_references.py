@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -15,6 +15,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import references_changed
+from nora.infra.sql.changes import publish
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_recognition import FACE_REFERENCE, FACE_REFUSAL
@@ -42,8 +44,18 @@ class FaceReferenceErasure:
         self, conn: AsyncConnection, person_ids: tuple[str, ...], *, unit: str | None,
     ) -> None:
         where = _R.person_id.in_(person_ids)
-        await conn.execute(sa.delete(FACE_REFERENCE).where(
+        gone = await conn.execute(sa.delete(FACE_REFERENCE).where(
             where if unit is None else sa.and_(where, _R.unit == unit)))
+        if gone.rowcount:
+            await publish(conn, references_changed(person_ids[0]))
+
+
+def _row(unit: str, person_id: str, face: LearnedFace) -> dict[str, Any]:
+    return {
+        "id": uuid4(), "unit": unit, "person_id": person_id, "vector": list(face.vector),
+        "matcher": face.matcher, "picture_sha256": face.picture_sha256, "source": face.source,
+        "source_at": face.source_at, "quality": dict(face.quality), "confirmed": face.confirmed,
+    }
 
 
 def _reference(row: Any) -> FaceReference:
@@ -53,6 +65,13 @@ def _reference(row: Any) -> FaceReference:
         quality=dict(row.quality), confirmed=row.confirmed,
     )
     return FaceReference(id=row.id, unit=row.unit, person_id=row.person_id, face=face)
+
+
+@dataclass(frozen=True, slots=True)
+class Removed:
+    """A reference its person removed, and whether it was their last."""
+
+    turned_off: bool
 
 
 class SqlFaceReferences:
@@ -69,6 +88,11 @@ class SqlFaceReferences:
         self._member_units = member_units
         self._sightings = sightings
         self._erasure = FaceReferenceErasure()
+
+    @property
+    def identity_ids(self) -> IdentityIds:
+        """Who reads every id of a person, for whoever locks one before writing here."""
+        return self._identity_ids
 
     async def _family(self, person_id: str) -> tuple[str, ...]:
         ids = await self._identity_ids(person_id)
@@ -96,21 +120,26 @@ class SqlFaceReferences:
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
     ) -> int:
-        """`replace` inside the caller's transaction, under the person's lock."""
+        """`replace` inside the caller's transaction, under the person's lock. A confirmed one is
+        the person's word: it stands as it is now, whatever `faces` was made from."""
         if not await self._holdable(conn, unit, ids):
             return 0
-        refused = set(await conn.scalars(
-            sa.select(_X.picture_sha256).where(_X.person_id.in_(ids))))
-        await self._erasure.erase(conn, ids, unit=unit)
-        kept = [face for face in faces if face.picture_sha256 not in refused]
-        if kept:
-            await conn.execute(sa.insert(FACE_REFERENCE), [{
-                "id": uuid4(), "unit": unit, "person_id": ids[0], "vector": list(face.vector),
-                "matcher": face.matcher, "picture_sha256": face.picture_sha256,
-                "source": face.source, "source_at": face.source_at,
-                "quality": dict(face.quality), "confirmed": face.confirmed,
-            } for face in kept])
-        return len(kept)
+        refused = await self._refused_on(conn, ids)
+        ours = sa.and_(_R.unit == unit, _R.person_id.in_(ids))
+        before = {(row.picture_sha256, row.confirmed) for row in await conn.execute(
+            sa.select(_R.picture_sha256, _R.confirmed).where(ours))}
+        said = {picture for picture, confirmed in before if confirmed} - refused
+        await conn.execute(sa.delete(FACE_REFERENCE).where(
+            ours, ~(_R.confirmed & _R.picture_sha256.in_(said))))
+        new = [face for face in faces
+               if not face.confirmed and face.picture_sha256 not in refused | said]
+        if new:
+            await conn.execute(
+                sa.insert(FACE_REFERENCE), [_row(unit, ids[0], face) for face in new])
+        if before != {(picture, True) for picture in said} | {
+                (face.picture_sha256, False) for face in new}:
+            await publish(conn, references_changed(ids[0]))
+        return len(said) + len(new)
 
     async def standings(
         self, unit: str, person_ids: Collection[str],
@@ -156,10 +185,14 @@ class SqlFaceReferences:
         return tuple(ref for ref in held if people[ref.person_id].standing == "nameable")
 
     async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]:
-        """The pictures a person refused or removed, under any of their ids."""
+        """The pictures a person refused or removed, and those of a post whose sighting of them
+        they took back, under any of their ids."""
         async with self._engine.connect() as conn:
-            return frozenset(await conn.scalars(
-                sa.select(_X.picture_sha256).where(_X.person_id.in_(person_ids))))
+            return await self._refused_on(conn, tuple(person_ids))
+
+    async def _refused_on(self, conn: AsyncConnection, ids: tuple[str, ...]) -> frozenset[str]:
+        own = await conn.scalars(sa.select(_X.picture_sha256).where(_X.person_id.in_(ids)))
+        return frozenset(own) | await self._sightings.taken_back(conn, ids)
 
     async def last_learned(self, unit: str) -> datetime | None:
         """When the unit's newest reference was stored."""
@@ -179,49 +212,75 @@ class SqlFaceReferences:
         if not await self._holdable(conn, unit, ids):
             return None
         i = SOCIAL_ITEM.c
-        refused = sa.exists().where(
-            _X.person_id.in_(ids), i.unit == unit, i.graph_id == item,
-            _X.picture_sha256 == sa.any_(sa.func.string_to_array(i.media_ref, ",")),
-        )
-        rests = sa.exists().where(
-            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference)
-        return ids if await conn.scalar(sa.select(rests & ~refused)) else None
+        shown = await conn.scalar(sa.select(i.media_ref).where(i.unit == unit, i.graph_id == item))
+        rests = await conn.scalar(sa.select(sa.exists().where(
+            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference)))
+        refused = await self._refused_on(conn, ids)
+        return ids if rests and refused.isdisjoint((shown or "").split(",")) else None
 
-    async def remove(self, reference_id: UUID, person_id: str) -> bool:
-        """The person removes one of their own references: its picture is never learned from
-        again, the sightings that rested on it are hidden, and removing their last one anywhere
-        turns them off. False when it is not theirs or not there."""
-        ids = await self._family(person_id)
-        async with self._engine.begin() as conn:
-            await lock_people(conn, ids)
-            picture = await conn.scalar(sa.delete(FACE_REFERENCE).where(
-                _R.id == reference_id, _R.person_id.in_(ids),
-            ).returning(_R.picture_sha256))
-            if picture is None:
-                return False
-            await self._refuse_on(conn, ids, picture)
-            left = await conn.scalar(sa.select(sa.exists().where(_R.person_id.in_(ids))))
-            if not left:
-                await self._choices.record_off(conn, ids[0], set_by=person_id)
-                await self._sightings.erase(conn, ids, unit=None)
+    async def confirm(
+        self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], face: LearnedFace,
+    ) -> bool:
+        """*That's me*: `face` is the person's one reference from its picture in `unit`, and takes
+        their refusal of that picture back. False when nothing may be held of them there."""
+        if not await self._holdable(conn, unit, ids):
+            return False
+        await conn.execute(sa.delete(FACE_REFUSAL).where(
+            _X.person_id.in_(ids), _X.picture_sha256 == face.picture_sha256))
+        await conn.execute(sa.delete(FACE_REFERENCE).where(
+            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == face.picture_sha256))
+        await conn.execute(
+            sa.insert(FACE_REFERENCE).values(_row(unit, ids[0], replace(face, confirmed=True))))
+        await publish(conn, references_changed(ids[0]))
         return True
 
-    async def refuse(self, person_id: str, picture_sha256: str) -> None:
-        """*Not me*: this picture is kept out of the person's learning, and its references go
-        with the sightings that rested on them. It never turns them off."""
-        ids = await self._family(person_id)
-        async with self._engine.begin() as conn:
-            await lock_people(conn, ids)
-            await self._refuse_on(conn, ids, picture_sha256)
+    async def remove(
+        self, conn: AsyncConnection, ids: tuple[str, ...], reference_id: UUID,
+    ) -> Removed | None:
+        """The person removes one of their own references, under their lock: its picture is never
+        learned from again, the sightings that rested on it are hidden, and removing their last
+        one anywhere turns them off. None when it is not theirs or not there."""
+        picture = await conn.scalar(sa.delete(FACE_REFERENCE).where(
+            _R.id == reference_id, _R.person_id.in_(ids),
+        ).returning(_R.picture_sha256))
+        if picture is None:
+            return None
+        await self._refuse(conn, ids, picture)
+        await publish(conn, references_changed(ids[0]))
+        if await conn.scalar(sa.select(sa.exists().where(_R.person_id.in_(ids)))):
+            return Removed(turned_off=False)
+        await self._choices.record_off(conn, ids[0], set_by=ids[0])
+        await self._sightings.erase(conn, ids, unit=None)
+        return Removed(turned_off=True)
 
-    async def _refuse_on(
+    async def refuse(
         self, conn: AsyncConnection, ids: tuple[str, ...], picture_sha256: str,
     ) -> None:
+        """*Not me*, under the person's lock: this picture never names them nor teaches Nora their
+        face. The unconfirmed reference that a sighting in it came nearest to goes too, with what
+        rested on it. It never turns them off."""
+        nearest = await self._sightings.rested_on(conn, ids, picture_sha256)
+        lost = await self._refuse(conn, ids, picture_sha256)
+        for unit, picture in sorted(nearest):
+            gone = await conn.execute(sa.delete(FACE_REFERENCE).where(
+                _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == picture,
+                ~_R.confirmed))
+            if gone.rowcount:
+                lost = True
+                await self._sightings.erase_resting(conn, ids, unit, picture)
+        if lost:
+            await publish(conn, references_changed(ids[0]))
+
+    async def _refuse(
+        self, conn: AsyncConnection, ids: tuple[str, ...], picture_sha256: str,
+    ) -> bool:
+        """Refuse the picture everywhere; whether a reference went with it."""
         await conn.execute(pg_insert(FACE_REFUSAL).values(
             person_id=ids[0], picture_sha256=picture_sha256).on_conflict_do_nothing())
-        await conn.execute(sa.delete(FACE_REFERENCE).where(
+        gone = await conn.execute(sa.delete(FACE_REFERENCE).where(
             _R.person_id.in_(ids), _R.picture_sha256 == picture_sha256))
         await self._sightings.erase_reference(conn, ids, picture_sha256)
+        return bool(gone.rowcount)
 
     async def delete_person(self, person_id: str, *, unit: str | None = None) -> None:
         """Delete a person's references and hide their sightings in `unit`, or in every unit when

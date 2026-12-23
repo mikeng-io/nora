@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.domain.api import Caller, CallerKind, ContractName, Page, Read, ReadRequest
 from nora.media.adapters.gallery_api import MediaCopy, mapped, media_route
-from nora.media.app.marks import Gallery, MarkReads, OwnReference, ShownMark
+from nora.media.app.marks import MarkReads, OwnReference, ShownMark
+from nora.media.app.own_face import Gallery
 from nora.web.v1 import CollectionRoute, PersonRef, SubCollectionRoute
 
 T = TypeVar("T")
@@ -38,8 +39,9 @@ class MediaMark(BaseModel):
     `unnamed` face never says why it has no name. Given to a person's own session only."""
 
     id: str
-    state: Literal["recognised", "maybe_you", "unnamed"] = Field(description=(
-        "`recognised`: Nora is sure of who it is. `maybe_you`: it may be the caller, and nobody "
+    state: Literal["recognised", "confirmed", "maybe_you", "unnamed"] = Field(description=(
+        "`recognised`: Nora is sure of who it is. `confirmed`: the caller said that it is them; "
+        "everybody else is told `recognised`. `maybe_you`: it may be the caller, and nobody "
         "else is told so. Other states may come; show one you do not know as its `person` says."))
     person: PersonRef | None = Field(None, description="Null for `unnamed`.")
     box: MarkBox | None = Field(
@@ -99,7 +101,8 @@ def _page(read: Read[Page[T]], project: Any) -> Read[Page[ItemT]]:
         cast("Any", page), items=tuple(project(row) for row in page.items))))
 
 
-def _own_session(caller: Caller) -> str | None:
+def own_session(caller: Caller) -> str | None:
+    """Who asks in their own session, or None for a client that signed in for them."""
     # A client sign-in carries no session, and no outside client may hold a possible match, or
     # what was learned of a face.
     return caller.person_id if caller.session_id is not None else None
@@ -109,7 +112,7 @@ def _marks_route(marks: MarkReads) -> SubCollectionRoute[MediaMark]:
     async def _list(request: ReadRequest) -> Read[Page[MediaMark]]:
         if request.item_id is None:
             raise TypeError("list_media_marks requires an item id")
-        return _page(await marks.marks(_own_session(request.caller), request.item_id), _to_mark)
+        return _page(await marks.marks(own_session(request.caller), request.item_id), _to_mark)
 
     return SubCollectionRoute(
         name="marks", stable_name="media_marks", item_type=MediaMark, list_handler=_list)
@@ -121,7 +124,7 @@ def _references_route(marks: MarkReads) -> CollectionRoute[FaceReferenceItem]:
         if not isinstance(params, ReferenceListParams):
             raise TypeError("list_references requires ReferenceListParams")
         return _page(
-            await marks.references(_own_session(request.caller), params.unit), _to_reference)
+            await marks.references(own_session(request.caller), params.unit), _to_reference)
 
     return CollectionRoute(
         contract=ContractName.FILES, collection="references", stable_name="references",

@@ -3,6 +3,7 @@ the pinned Ory stack, serving a person with a real Kratos session."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -110,6 +111,35 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
                 assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
 
             assert await own(world) == ("ok", "off")
+        async with engine.connect() as conn:
+            assert await conn.scalar(
+                sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
+    finally:
+        await engine.dispose()
+
+
+async def test_removing_the_last_reference_at_the_door_takes_one_connection_of_its_pool(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = override_config(
+        door_config(example_config, tmp_path, ory, pool_size=1, statement_timeout_seconds=20),
+        {"media.recognition.enabled": True})
+    engine, reference = create_sql_engine(clean_pg_url), uuid.uuid4()
+    try:
+        async with asyncio.timeout(60), door_world(cfg, clean_pg_url) as world:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(FACE_REFERENCE).values(
+                    id=reference, unit=UNIT, person_id=world.person, vector=[0.0] * 128,
+                    matcher="generated", picture_sha256="a" * 64, source="generated",
+                    source_at=sa.func.now(), quality={}, confirmed=False))
+            for subject, came_to in ((uuid.uuid4(), ("rejected", False)),
+                                     (reference, ("complete", True))):
+                async with asyncio.timeout(10), world.http.post(
+                    f"{world.base}/v1/intake/operations", headers=world.headers, json={
+                        "id": str(uuid.uuid4()), "kind": "remove_reference",
+                        "subject": str(subject)}) as resp:
+                    body = await resp.json()
+                assert (body["outcome"], (body["payload"] or {}).get("turned_off")) == came_to
         async with engine.connect() as conn:
             assert await conn.scalar(
                 sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
