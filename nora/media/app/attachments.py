@@ -91,11 +91,13 @@ class ShownFile:
 
 @dataclass(frozen=True)
 class OpenedFile:
-    """Checked bytes, the type their own beginning proves, and the name they are saved under."""
+    """Checked bytes, the type their own beginning proves, and the names they are saved under: a
+    plain one, and the file's own when that may be shown."""
 
     media_type: str
     blob: CheckedBlob
     filename: str
+    name: str | None
 
 
 class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
@@ -246,7 +248,8 @@ class AttachmentReads:
             media_type = served_type(blob.head, found.media_type)
             if media_type is None:
                 raise _NotVisible
-            name = self._name(found.name) or ""
-            return OpenedFile(media_type, blob, safe_file_name(name, name)), True
+            name = self._name(found.name)
+            plain = safe_file_name(name or "", name or "")
+            return OpenedFile(media_type, blob, plain, name), True
 
         return await self._answer(_BLOBS_SOURCE, lambda: self._twice(viewer, _load))

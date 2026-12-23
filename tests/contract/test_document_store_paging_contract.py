@@ -212,6 +212,15 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
     assert [d.id for d in archived_page.items] == [doc_archived]
     assert archived_page.has_more is False
 
+    # One room's documents leave out the person's own of another room.
+    for room, titles in ((ROOM_A, {doc_a, doc_decoy}), (ROOM_B, set())):
+        one_room = await store.page_visible(
+            person_id="person_a", rooms=frozenset({ROOM_A}), limit=10, within=frozenset({room}))
+        assert {d.id for d in one_room.items} == titles
+    own_there = await store.page_visible(
+        person_id="person_b", rooms=frozenset(), limit=10, within=frozenset({ROOM_A}))
+    assert own_there.items == ()
+
     # A cursor from person B's page reveals nothing of person B's to person A.
     b_page = await store.page_visible(
         person_id="person_b", rooms=frozenset({ROOM_B}), limit=1,

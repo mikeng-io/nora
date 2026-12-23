@@ -15,12 +15,6 @@ _MAX_INT = 2**62
 _SHA256_CHARS = 64
 _HEX = frozenset("0123456789abcdef")
 
-#: Endings that name a picture or a video, whatever type its sender's app gave it.
-PICTURE_ENDINGS = (
-    "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "avif", "tif", "tiff",
-    "bmp", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
-    "mp4", "m4v", "mov", "qt", "avi", "mkv", "webm", "3gp", "3g2", "mts", "m2ts", "mpg", "mpeg",
-)
 #: Beginnings of pictures and videos that `sniff_export_head` does not tell.
 _PICTURE_HEADS = (b"II*\x00", b"MM\x00*", b"BM")
 _FILM_BOXES = (b"moov", b"mdat", b"wide", b"free", b"skip")
@@ -139,15 +133,14 @@ class FileScope:
 
 @dataclass(frozen=True, slots=True)
 class SentFile:
-    """One held file as its message recorded it. `room` is None for one from a direct room, and
-    `portal` then says whether that was Nora's own surface. `name` is the sender's own text."""
+    """One held file as its message recorded it. `room` is None for one from a direct room.
+    `name` is the sender's own text."""
 
     key: FileKey
     unit: str
     sent_ms: int
     sender: str | None
     room: Room | None
-    portal: bool
     sha256: str
     media_type: str
     size: int

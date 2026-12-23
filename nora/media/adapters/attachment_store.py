@@ -9,12 +9,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.lineage import PORTAL
+from nora.domain.media import PICTURE_ENDINGS
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_revocations import graph_visible, visible_media
-from nora.infra.sql.schema import BLOB_TOMBSTONE, MESSAGE_DELETE, MESSAGES
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.media.domain.attachments import (
-    PICTURE_ENDINGS,
     FileKey,
     FilePlace,
     FileScope,
@@ -35,7 +34,7 @@ def _carried() -> Any:
 
 
 def _is_a_file(blob: Any) -> sa.ColumnElement[bool]:
-    """Neither a picture nor a video, by its type or its name; an SVG is a drawing's source."""
+    """`nora.domain.media.is_sent_file`, asked of a stored row."""
     essence = sa.func.split_part(sa.func.coalesce(blob.op("->>")("media_type"), ""), ";", 1)
     mime = sa.func.lower(sa.func.btrim(essence))
     name = sa.func.lower(sa.func.btrim(sa.func.coalesce(blob.op("->>")("filename"), "")))
@@ -48,14 +47,13 @@ def _is_a_file(blob: Any) -> sa.ColumnElement[bool]:
 
 def _readable(digest: Any) -> list[sa.ColumnElement[bool]]:
     """What a person's message and its file must be for anybody at all to be shown them."""
-    r, d, t = REGISTRY.c, MESSAGE_DELETE.c, BLOB_TOMBSTONE.c
+    r, d = REGISTRY.c, MESSAGE_DELETE.c
     return [
         _M.is_nora == 0, _M.media_json.is_not(None), _M.hidden_at.is_(None),
         _M.state == "live", _M.exposure == "external", graph_visible(MESSAGES),
         sa.exists().where(r.unit == _M.unit, r.id == _M.graph_id, r.state != "tombstoned"),
         ~sa.exists().where(d.message_id == _M.id, graph_visible(MESSAGE_DELETE, unit=_M.unit)),
         visible_media(digest, unit=_M.unit),
-        ~sa.exists().where(t.sha256 == digest, t.deleted_at > _M.recorded_at),
     ]
 
 
@@ -75,8 +73,8 @@ def _row(row: Any) -> SentFile:
     return SentFile(
         key=FileKey(row.id, row.position), unit=row.unit, sent_ms=row.ts, sender=row.person_id,
         room=Room(row.platform, row.conversation_id, row.unit) if group else None,
-        portal=row.platform == PORTAL, sha256=blob["sha256"],
-        media_type=str(blob.get("media_type") or ""), size=int(blob.get("size") or 0),
+        sha256=blob["sha256"], media_type=str(blob.get("media_type") or ""),
+        size=int(blob.get("size") or 0),
         name=name if isinstance(name, str) else None,
     )
 

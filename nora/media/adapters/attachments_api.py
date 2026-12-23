@@ -21,7 +21,7 @@ from nora.domain.api import (
 )
 from nora.media.app.attachments import AttachmentReads, ShownFile
 from nora.media.domain.attachments import SERVED_TYPES, decode_blob
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -53,32 +53,29 @@ class AttachmentListParams(BaseModel):
         return value
 
 
-class AttachmentSender(BaseModel):
-    """Who sent a file, by Nora's own id."""
-
-    id: str
-    name: str
-
-
-class AttachmentRoom(BaseModel):
-    """A room by Nora's own id, as `GET /v1/management/rooms` gives it."""
-
-    id: str
-    name: str | None = None
-
-
 class RoomSource(BaseModel):
     """The group room a file was sent in."""
 
     kind: Literal["room"]
-    room: AttachmentRoom
+    room: RoomRef
 
 
 class DirectSource(BaseModel):
-    """The caller's own direct room a file was sent in, as `GET /v1/graph/messages` names it."""
+    """A direct room of the caller's own."""
 
     kind: Literal["direct"]
-    room: Literal["portal", "accounts"]
+
+
+class AttachmentBlob(BaseModel):
+    """The file's bytes. They are sent as a download, and as `application/octet-stream` unless
+    their own beginning proves a type a browser never runs. One that turns out to be a picture or
+    a video is not sent."""
+
+    key: str = Field(description="What its bytes are read under. It grants nothing.")
+    hash: str
+    media_type: str = Field(
+        description="What the sender's app called it, which may be wrong; empty when unknown.")
+    size: int
 
 
 class AttachmentItem(BaseModel):
@@ -88,56 +85,24 @@ class AttachmentItem(BaseModel):
     name: str | None = Field(None, description=(
         "As its sender named it. Null when it had no name, or one that holds what nobody is "
         "shown, such as a phone number."))
-    media_type: str = Field(
-        description="What the sender's app called it, which may be wrong; empty when unknown.")
-    size: int
     sent_at: datetime
-    sent_by: AttachmentSender | None = Field(
+    sent_by: PersonRef | None = Field(
         None, description="Null when Nora does not know them, or they can no longer be named.")
     source: Annotated[RoomSource | DirectSource, Field(discriminator="kind")] = Field(description=(
         "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not "
         "know."))
-
-
-class AttachmentBlobRef(BaseModel):
-    """Opaque key and content hash of a file's bytes. They are sent as a download, and as
-    `application/octet-stream` unless their own beginning proves a type a browser never runs. A
-    file that turns out to be a picture or a video is not sent."""
-
-    key: str
-    hash: str
-
-
-class AttachmentDetail(AttachmentItem):
-    """One file with the key its bytes are read under."""
-
-    blob: AttachmentBlobRef
-
-
-def _fields(shown: ShownFile) -> dict[str, Any]:
-    file, room = shown.file, shown.room
-    source = DirectSource(kind="direct", room="portal" if file.portal else "accounts")
-    return {
-        "id": file.key.encode(),
-        "name": shown.name,
-        "media_type": file.media_type,
-        "size": file.size,
-        "sent_at": file.sent_at,
-        "sent_by": AttachmentSender(id=shown.sender.id, name=shown.sender.name)
-        if shown.sender else None,
-        "source": source if room is None else RoomSource(
-            kind="room", room=AttachmentRoom(id=room.id, name=room.name)),
-    }
+    blob: AttachmentBlob
 
 
 def _to_item(shown: ShownFile) -> AttachmentItem:
-    return AttachmentItem(**_fields(shown))
-
-
-def _to_detail(shown: ShownFile) -> AttachmentDetail:
-    sha256 = shown.file.sha256
-    return AttachmentDetail(
-        **_fields(shown), blob=AttachmentBlobRef(key=shown.file.key.blob(sha256), hash=sha256))
+    file, sender, room = shown.file, shown.sender, shown.room
+    return AttachmentItem(
+        id=file.key.encode(), name=shown.name, sent_at=file.sent_at,
+        sent_by=PersonRef(id=sender.id, name=sender.name) if sender is not None else None,
+        source=DirectSource(kind="direct") if room is None
+        else RoomSource(kind="room", room=RoomRef(id=room.id, name=room.name)),
+        blob=AttachmentBlob(key=file.key.blob(file.sha256), hash=file.sha256,
+                            media_type=file.media_type, size=file.size))
 
 
 def _mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
@@ -164,18 +129,17 @@ def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]
         return _mapped(found, lambda page: cast("Page[AttachmentItem]", replace(
             cast("Any", page), items=tuple(_to_item(shown) for shown in page.items))))
 
-    async def _item(request: ReadRequest) -> Read[AttachmentDetail]:
+    async def _item(request: ReadRequest) -> Read[AttachmentItem]:
         if request.item_id is None:
             raise TypeError("get_attachment requires an item id")
         return _mapped(
-            await reads.get_file(_viewer(request.caller), request.item_id), _to_detail)
+            await reads.get_file(_viewer(request.caller), request.item_id), _to_item)
 
     return CollectionRoute(
         contract=ContractName.FILES,
         collection="attachments",
         stable_name="attachments",
         item_type=AttachmentItem,
-        detail_type=AttachmentDetail,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,
         item_handler=_item,
@@ -196,7 +160,7 @@ def attachment_blob_route(reads: AttachmentReads) -> BlobRoute:
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         return _mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(
             media_type=opened.media_type, content=opened.blob, filename=opened.filename,
-            attachment=True))
+            attachment=True, name=opened.name))
 
     return BlobRoute(
         contract=ContractName.FILES,

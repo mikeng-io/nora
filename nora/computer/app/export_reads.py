@@ -32,6 +32,7 @@ from nora.domain.computer_exports import (
     download_name,
     is_artifact_id,
     is_inline,
+    own_file_name,
     sniff_export_head,
     sniff_export_type,
 )
@@ -73,6 +74,7 @@ class ExportFile:
     blob: CheckedBlob
     filename: str
     inline: bool
+    name: str | None = None
 
 
 def _now_utc() -> datetime:
@@ -341,6 +343,7 @@ class ExportReads:
                 return ExportFile(
                     media_type=media_type, blob=blob,
                     filename=download_name(found), inline=is_inline(media_type),
+                    name=own_file_name(found.title, found.path),
                 )
 
             return (await self._opened(viewer, ref, _load))[0]

@@ -21,18 +21,19 @@ from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
 from nora.domain.changes import media_changed
-from nora.domain.media import SOCIAL_MEDIA_SOURCE
+from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaBlob, media_json
 from nora.infra.sql import engine as engine_module
 from nora.infra.sql.changes import LISTENER_NAME, publish
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
-from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from tests.builders import override_config
 from tests.integration.managed_ory import _docker
 from tests.integration.public_door_world import (
     POLICY,
+    ROOM,
     UNIT,
     door_config,
     door_world,
@@ -255,6 +256,38 @@ async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_
     [item] = body["payload"]["items"]
     assert (item["kind"], item["small"], item["people"]) == ("picture", None, [])
     assert made == 0
+
+
+async def test_the_door_shows_a_room_the_files_sent_in_it(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        engine, at = create_sql_engine(clean_pg_url), datetime.now(UTC)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="message:door", unit=UNIT, kind="item"))
+                await conn.execute(sa.insert(MESSAGES).values(
+                    graph_id="message:door", unit=UNIT, platform=ROOM[0], conversation_id=ROOM[1],
+                    conversation_type="group", origin_room=f"{ROOM[0]}:{ROOM[1]}",
+                    sender_id="generated-sender", person_id=world.person,
+                    ts=int(at.timestamp() * 1000), occurred_at=at, asserted_at=at, valid_from=at,
+                    body="[document]", media_json=media_json(
+                        (MediaBlob("d" * 64, "application/pdf", 9, "plan.pdf"),))))
+        finally:
+            await engine.dispose()
+        _, rooms = await world.get("/v1/management/rooms", headers=world.headers)
+        [room] = rooms["payload"]["items"]
+        status, body = await world.get(
+            f"/v1/files/attachments?unit={UNIT}&room={room['id']}", headers=world.headers)
+        for path in ("documents", "exports"):
+            one = await world.get(f"/v1/files/{path}?room={room['id']}", headers=world.headers)
+            assert (one[0], one[1]["outcome"]) == (200, "ok"), one
+    assert (status, body["outcome"]) == (200, "ok"), body
+    [item] = body["payload"]["items"]
+    assert (item["name"], item["sent_by"]) == (
+        "plan.pdf", {"id": world.person, "name": "Door Person"})
+    assert item["source"]["room"] == {"id": room["id"], "name": room["name"]}
 
 
 @pytest.mark.fresh_database

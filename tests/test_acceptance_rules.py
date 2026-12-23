@@ -66,6 +66,7 @@ RULE_TESTS = {
     "R-164": "test_a_copys_bytes_go_with_its_original_by_every_path",
     "R-165": "test_a_name_is_gone_from_the_next_read_and_the_picture_stays",
     "R-166": "test_turning_off_tells_only_the_units_whose_pictures_showed_the_name",
+    "R-167": "test_a_direct_rooms_file_is_its_holders_alone",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

@@ -335,6 +335,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
  # Notices in Nora's own change feed, on the writer's transaction.
+ 'infra/sql/attachment_notices.py': {'tell_files publish': 1},
+ 'infra/sql/computer_exports.py': {'SqlComputerExportStore.record publish': 1},
  'infra/sql/gallery_notices.py': {'tell_media publish': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.

@@ -35,6 +35,7 @@ __all__ = [
     "is_inline",
     "mint_artifact_id",
     "normalise_export",
+    "own_file_name",
     "safe_file_name",
     "sniff_export_head",
     "sniff_export_type",
@@ -275,6 +276,18 @@ def export_ref(export: ComputerExport) -> str:
 def download_name(export: ComputerExport) -> str:
     """`safe_file_name` for `export`: its title, with the workspace file's suffix."""
     return safe_file_name(export.title, export.path)
+
+
+def own_file_name(title: str, path: str) -> str | None:
+    """`title` as a file name in its own script, with the suffix of the file at `path` when it
+    lacks it: no path and nothing unprintable. None when nothing is left of it."""
+    name = "".join(c if c.isprintable() and c not in "/\\" else "_" for c in title).strip()
+    base = path.rsplit("/", 1)[-1]
+    suffix = _UNSAFE_NAME.sub("_", base.rsplit(".", 1)[-1]) if "." in base.lstrip(".") else ""
+    name = name[:_NAME_CHARS]
+    if name and suffix and not name.lower().endswith(f".{suffix.lower()}"):
+        name += f".{suffix[:_SUFFIX_CHARS]}"
+    return name or None
 
 
 def safe_file_name(title: str, path: str) -> str:

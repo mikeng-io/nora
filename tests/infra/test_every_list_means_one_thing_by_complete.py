@@ -13,11 +13,14 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
-from nora.media import GalleryReads
+from nora.media import AttachmentReads, GalleryReads
+from nora.media.app.attachments import Authority
+from nora.media.domain.attachments import FileKey, SentFile
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
+from nora.people import ViewerScopes
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
@@ -218,7 +221,36 @@ async def _media(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _HeldFiles:
+    """Three files of one direct room."""
+
+    async def page(self, _scope: Any, *, after: Any, limit: int) -> tuple[Any, bool]:
+        rows = tuple(SentFile(FileKey(n, 1), UNIT, 9 - n, None, None, "0" * 64, "", 1, None)
+                     for n in (1, 2, 3))
+        left = rows if after is None else rows[after.key.message:]
+        return left[:limit], True
+
+
+async def _attachments(_env: dict[str, Any]) -> list[Page]:
+    async def rooms(_viewer: str) -> ViewerScopes:
+        return ViewerScopes(frozenset({UNIT}), frozenset(), frozenset({UNIT}))
+
+    async def nobody(_ids: Any) -> Any:
+        return {}
+
+    held: Any = _HeldFiles()
+    reads = AttachmentReads(store=held, screen=lambda text: None, authority=Authority(
+        rooms=rooms, ids=nobody, people=nobody, room_id=str.__add__, room_name=str.__add__))
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_files("alice", unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
+    ("files", "attachments"): _attachments,
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
     ("files", "exports"): _exports,

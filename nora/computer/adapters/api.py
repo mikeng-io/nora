@@ -182,7 +182,7 @@ def computer_exports_blob_route(
             result,
             lambda file: BlobPayload(
                 media_type=file.media_type, content=file.blob,
-                filename=file.filename, attachment=not file.inline,
+                filename=file.filename, attachment=not file.inline, name=file.name,
             ),
         )
 

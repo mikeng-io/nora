@@ -10,8 +10,9 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.changes import media_lost
+from nora.domain.changes import ChangeKind, media_lost
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, content_digest, dependent_claims
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
@@ -223,6 +224,8 @@ class SqlMemoryIntake:
         )
         graph_id: str = planes["graph_id"]
         await self._tell_gallery(conn, unit, targets)
+        await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.unit == unit,
+                         MESSAGES.c.graph_id == sa.any_(text_array(targets)))
         await conn.execute(sa.update(CLAIM).where(
             CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
             sa.any_(CLAIM.c.identities) == author,

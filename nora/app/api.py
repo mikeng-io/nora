@@ -583,6 +583,7 @@ def live_changes(
         holdings = HoldingChangeAudience(thread_graph(access), access)
         audiences[ChangeFeed.HOLDINGS] = holdings
         audiences[ChangeFeed.POSTS] = SharedAudience(holdings, posts_view)
+        audiences[ChangeFeed.ATTACHMENTS] = SharedAudience(holdings, _media().attachments_view)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
     hub = ChangeHub(audiences, timings, clock)

@@ -98,6 +98,8 @@ downloaded in the portal, with its name, who sent it and when.
   nobody else. A room is always named with its platform: two platforms may use one id.
 - **It goes with its message.** A message that was removed, forgotten or expired, or a file
   revoked in the unit, has no file.
+- **Who hears that something changed** follows who may see it: a group room's, whoever may view
+  the room; a direct room's, its holder. The notice never holds a direct room's address.
 - **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out.
 - **It leaves only as a download**, typed by its own beginning and never by what its sender said. A
   page or a drawing that could run in a browser has no type at all.

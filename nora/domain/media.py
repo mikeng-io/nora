@@ -238,6 +238,23 @@ def sniff_media_type(data: bytes) -> str:
     return ""
 
 
+#: Endings that name a picture or a video, whatever type its sender's app gave it.
+PICTURE_ENDINGS = (
+    "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "avif", "tif", "tiff",
+    "bmp", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
+    "mp4", "m4v", "mov", "qt", "avi", "mkv", "webm", "3gp", "3g2", "mts", "m2ts", "mpg", "mpeg",
+)
+
+
+def is_sent_file(blob: MediaBlob) -> bool:
+    """Whether what a message carried is a file: neither a picture nor a video, by its type or
+    its name. An SVG is a drawing's source, so it is one."""
+    top, subtype = parse_media_type(blob.media_type)
+    ending = (blob.filename or "").strip().lower().rpartition(".")
+    return (top not in ("image", "video") or subtype == "svg+xml") and not (
+        ending[1] and ending[2] in PICTURE_ENDINGS)
+
+
 def ground_media_type(*, declared: str, data: bytes) -> str:
     """Refine wildcards only with matching top-level byte evidence. Preserve an uncertain
     subtype rather than guessing.

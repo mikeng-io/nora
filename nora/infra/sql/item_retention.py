@@ -11,8 +11,9 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.changes import media_lost
+from nora.domain.changes import ChangeKind, media_lost
 from nora.infra.sql import memory_index
+from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
@@ -75,6 +76,7 @@ async def hide_message_in(
     if exchanges is not None:
         await exchanges.lock_message(conn, message_id)
     await _tell_of_its_pictures(conn, message_id)
+    await tell_files(conn, ChangeKind.ACCESS_CHANGED, c.id == message_id)
     hidden = await conn.scalar(sa.update(MESSAGES).where(
         c.id == message_id, c.hidden_at.is_(None),
     ).values(hidden_at=now_ms).returning(c.id))
@@ -207,6 +209,9 @@ async def tombstone_items(
     if table is SOCIAL_ITEM and rows:
         ids = text_array([row["graph_id"] for row in rows if row["graph_id"]])
         await tell_media(conn, media_lost, SOCIAL_ITEM.c.graph_id == sa.any_(ids))
+    if table is MESSAGES and rows:
+        for group in batched([row["id"] for row in rows], _BATCH):
+            await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id.in_(group))
     primary_key = tuple(table.primary_key)
     removed = []
     expired = []

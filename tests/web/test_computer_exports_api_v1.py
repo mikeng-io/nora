@@ -33,6 +33,7 @@ from tests.web.test_documents_blobs_api_v1 import (
     _HookedBlobStore,
     _rev,
     _setup_world,
+    room_ref,
 )
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -141,6 +142,39 @@ async def test_a_removed_member_gets_nothing_found_on_the_very_next_request(
     await _refused(client, blob)
 
 
+async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_is_none(
+    aiohttp_client: Any,
+) -> None:
+    files, grants = _Files(), FakeGrantStore()
+    await files.add(PDF, title="ours")
+    await files.add(PDF, title="theirs", room=ROOM_B)
+    app, docs, *_ = await _setup_world(
+        blob_store=files.blobs, exports=files.store, grant_store=grants)
+    client = await aiohttp_client(app)
+    for title, by, room in (("ours", "bob", ROOM_A), ("mine elsewhere", "alice", ROOM_B)):
+        await docs.create(document_id=uuid4(), platform=room[0], conversation_id=room[1],
+                          created_by=by, revision=_rev(title))
+    documents = "/v1/files/documents"
+    both = [d["title"] for d in (await _payload(client, documents))["items"]]
+    assert sorted(both) == ["mine elsewhere", "ours"]
+
+    ours, theirs = (room_ref(*room) for room in (ROOM_A, ROOM_B))
+    search = {"collection": "documents", "query": "e", "room": theirs}
+    for path in (LIST, documents):
+        page = await _payload(client, f"{path}?room={ours}")
+        assert [i["title"] for i in page["items"]] == ["ours"]
+        # A room of somebody else's, and one that does not exist, are the same miss: what the
+        # viewer made there themselves is in the whole list only.
+        unknown = await _refused(client, f"{path}?room=room:unknown")
+        assert await _refused(client, f"{path}?room={theirs}") == unknown
+    found = await client.post("/v1/files/queries", json=search, headers=HEADERS_A)
+    assert (await found.json())["outcome"] == "nothing_found"
+
+    grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+    for path in (LIST, documents):
+        await _refused(client, f"{path}?room={ours}")
+
+
 async def test_access_lost_while_the_bytes_load_releases_nothing(aiohttp_client: Any) -> None:
     grants = FakeGrantStore()
 
@@ -177,7 +211,10 @@ async def test_bytes_are_typed_again_and_only_media_displays(
 
     assert response.status == 200 and await response.read() == data
     assert response.content_type == media_type
-    assert response.headers["Content-Disposition"] == f'{disposition}; filename="A_report_2.csv"'
+    # The title itself, in RFC 6266's encoding, beside a plain name.
+    assert response.headers["Content-Disposition"] == (
+        f'{disposition}; filename="A_report_2.csv"; '
+        "filename*=UTF-8''A%20%22report%22_2.csv")
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
     assert response.headers["Cache-Control"] == "private, no-store"

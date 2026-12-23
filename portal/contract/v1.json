@@ -32,33 +32,16 @@
     "title": "AccountItem",
     "type": "object"
    },
-   "AttachmentBlobRef": {
-    "description": "Opaque key and content hash of a file's bytes. They are sent as a download, and as\n`application/octet-stream` unless their own beginning proves a type a browser never runs. A\nfile that turns out to be a picture or a video is not sent.",
+   "AttachmentBlob": {
+    "description": "The file's bytes. They are sent as a download, and as `application/octet-stream` unless\ntheir own beginning proves a type a browser never runs. One that turns out to be a picture or\na video is not sent.",
     "properties": {
      "hash": {
       "title": "Hash",
       "type": "string"
      },
      "key": {
+      "description": "What its bytes are read under. It grants nothing.",
       "title": "Key",
-      "type": "string"
-     }
-    },
-    "required": [
-     "key",
-     "hash"
-    ],
-    "title": "AttachmentBlobRef",
-    "type": "object"
-   },
-   "AttachmentDetail": {
-    "description": "One file with the key its bytes are read under.",
-    "properties": {
-     "blob": {
-      "$ref": "#/components/schemas/AttachmentBlobRef"
-     },
-     "id": {
-      "title": "Id",
       "type": "string"
      },
      "media_type": {
@@ -66,81 +49,28 @@
       "title": "Media Type",
       "type": "string"
      },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "As its sender named it. Null when it had no name, or one that holds what nobody is shown, such as a phone number.",
-      "title": "Name"
-     },
-     "sent_at": {
-      "format": "date-time",
-      "title": "Sent At",
-      "type": "string"
-     },
-     "sent_by": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/AttachmentSender"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "Null when Nora does not know them, or they can no longer be named."
-     },
      "size": {
       "title": "Size",
       "type": "integer"
-     },
-     "source": {
-      "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
-      "discriminator": {
-       "mapping": {
-        "direct": "#/components/schemas/DirectSource",
-        "room": "#/components/schemas/RoomSource"
-       },
-       "propertyName": "kind"
-      },
-      "oneOf": [
-       {
-        "$ref": "#/components/schemas/RoomSource"
-       },
-       {
-        "$ref": "#/components/schemas/DirectSource"
-       }
-      ],
-      "title": "Source"
      }
     },
     "required": [
-     "id",
+     "key",
+     "hash",
      "media_type",
-     "size",
-     "sent_at",
-     "source",
-     "blob"
+     "size"
     ],
-    "title": "AttachmentDetail",
+    "title": "AttachmentBlob",
     "type": "object"
    },
    "AttachmentItem": {
     "description": "One file somebody sent.",
     "properties": {
+     "blob": {
+      "$ref": "#/components/schemas/AttachmentBlob"
+     },
      "id": {
       "title": "Id",
-      "type": "string"
-     },
-     "media_type": {
-      "description": "What the sender's app called it, which may be wrong; empty when unknown.",
-      "title": "Media Type",
       "type": "string"
      },
      "name": {
@@ -164,7 +94,7 @@
      "sent_by": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/AttachmentSender"
+        "$ref": "#/components/schemas/PersonRef"
        },
        {
         "type": "null"
@@ -172,10 +102,6 @@
       ],
       "default": null,
       "description": "Null when Nora does not know them, or they can no longer be named."
-     },
-     "size": {
-      "title": "Size",
-      "type": "integer"
      },
      "source": {
       "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
@@ -199,57 +125,11 @@
     },
     "required": [
      "id",
-     "media_type",
-     "size",
      "sent_at",
-     "source"
+     "source",
+     "blob"
     ],
     "title": "AttachmentItem",
-    "type": "object"
-   },
-   "AttachmentRoom": {
-    "description": "A room by Nora's own id, as `GET /v1/management/rooms` gives it.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Name"
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "title": "AttachmentRoom",
-    "type": "object"
-   },
-   "AttachmentSender": {
-    "description": "Who sent a file, by Nora's own id.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "AttachmentSender",
     "type": "object"
    },
    "ClaimItem": {
@@ -550,25 +430,16 @@
     "type": "object"
    },
    "DirectSource": {
-    "description": "The caller's own direct room a file was sent in, as `GET /v1/graph/messages` names it.",
+    "description": "A direct room of the caller's own.",
     "properties": {
      "kind": {
       "const": "direct",
       "title": "Kind",
       "type": "string"
-     },
-     "room": {
-      "enum": [
-       "portal",
-       "accounts"
-      ],
-      "title": "Room",
-      "type": "string"
      }
     },
     "required": [
-     "kind",
-     "room"
+     "kind"
     ],
     "title": "DirectSource",
     "type": "object"
@@ -3598,6 +3469,32 @@
     "title": "PagePayload[ThreadItem]",
     "type": "object"
    },
+   "PersonRef": {
+    "description": "A person by Nora's own id; `name` is null when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
+    "type": "object"
+   },
    "PlacedStatementItem": {
     "description": "A statement as `statements` shows it, with the id of the resource it stands on.",
     "properties": {
@@ -4118,6 +4015,32 @@
     "title": "RoomItem",
     "type": "object"
    },
+   "RoomRef": {
+    "description": "A room by its id, as `GET /v1/management/rooms` gives it; `name` is null when it cannot be\ntold.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
    "RoomSettingsItem": {
     "description": "A room's settings; none holds a secret or a platform id.",
     "properties": {
@@ -4181,7 +4104,7 @@
       "type": "string"
      },
      "room": {
-      "$ref": "#/components/schemas/AttachmentRoom"
+      "$ref": "#/components/schemas/RoomRef"
      }
     },
     "required": [
@@ -5134,7 +5057,7 @@
      "payload": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/AttachmentDetail"
+        "$ref": "#/components/schemas/AttachmentItem"
        },
        {
         "type": "null"
@@ -5176,7 +5099,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[AttachmentDetail]",
+    "title": "ReadEnvelope[AttachmentItem]",
     "type": "object"
    },
    "attachments.list": {
@@ -5241,7 +5164,9 @@
     "properties": {
      "collection": {
       "enum": [
+       "attachments",
        "documents",
+       "exports",
        "media",
        "revisions"
       ],
@@ -9295,6 +9220,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -9442,6 +9373,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }
@@ -13765,6 +13702,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -13798,6 +13741,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }

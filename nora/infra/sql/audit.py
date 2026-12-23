@@ -15,6 +15,7 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
+from nora.domain.changes import ChangeKind
 from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind
 from nora.domain.models import (
     DeliveryStatus,
@@ -36,6 +37,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
+from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
@@ -403,6 +405,8 @@ class SqlRecordStore:
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
             await publish_portal_line(conn, message, owner)
+            if message.media_blobs:
+                await tell_files(conn, ChangeKind.CONTENT_CHANGED, MESSAGES.c.id == row_id)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)
@@ -802,6 +806,7 @@ class SqlRecordStore:
             raw_json=json.dumps(message.raw),
         ).returning(MESSAGE_DELETE.c.id)
         async with self._engine.begin() as conn:
+            await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
             if self._exchanges is not None:
                 await self._exchanges.lock_message(conn, message_id)
             stmt = stmt.values(**await touch_planes(
