@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from nora.app.bridge_queue import WorkRunner
+from nora.app.bridge_queue import _LANES, WorkRunner
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.graph_observe import GraphObserve
 from nora.app.loop_nudges import LoopNudges
@@ -121,7 +121,8 @@ async def test_a_rooms_work_starts_when_it_is_recorded(engine, held, kind, said)
     async def ended():
         return not await store.nonterminal_work()
 
-    async with _running(held, nudges, runner.run(), loops=4):
+    lanes = sum(workers for *_, workers in _LANES)
+    async with _running(held, nudges, runner.run(), loops=lanes):
         async with engine.begin() as conn:
             await store.enqueue_work(
                 conn, event_id=None, kind=kind, ordinal=1, platform="signal", account_key="a",

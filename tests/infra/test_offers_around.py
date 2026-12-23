@@ -280,9 +280,10 @@ async def test_one_operation_sent_twice_at_once_is_one_pick(offers):
         both = [asyncio.create_task(offers.picks.record(pick, operation_id=operation,
                                                         now=offers.now)) for _ in range(2)]
         async with offers.engine.connect() as watch:
+            # Not pg_stat_activity: it is read once per transaction, maybe before both connect.
             async with asyncio.timeout(10):
                 while await watch.scalar(sa.text(  # noqa: ASYNC110
-                    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) "
+                    "SELECT count(*) FROM pg_locks JOIN pg_database d ON d.oid = database "
                     "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted"
                 )) < 2:
                     await asyncio.sleep(0.02)
