@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
-from nora.agent.whereis import STALE_AFTER_MS
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
 from nora.domain.past_days import EpisodeTarget, PastDayStore, RecordedAudiences
@@ -28,7 +27,6 @@ from nora.location.domain.days import (
     past_days,
     together,
 )
-from nora.location.domain.positions import resolve_person_position
 
 log = logging.getLogger("nora.location.days")
 
@@ -171,8 +169,7 @@ class PastDayReads:
         return await self._answer(source, work)
 
     async def _people(self, viewer: str) -> tuple[dict[str, PastPerson], frozenset[str]]:
-        """Everyone the viewer may see now who shares now, and those of whom that cannot be
-        told. Whoever does not share is in neither: they are on no day."""
+        """Who may be seen and shares now, and of whom that cannot be told."""
         admitted = await self._positions.snapshot_access(viewer)
         names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
         read = await self._store.read_positions(targets) if targets else {}
@@ -180,21 +177,18 @@ class PastDayReads:
         unsure: set[str] = set()
         for target in targets:
             person_id = target.person_id
-            sharing = resolve_person_position(
-                person_id, names[person_id], circles=target.circles, data=read.get(person_id),
-                observed_at=self._clock(), stale_after_ms=STALE_AFTER_MS).sharing
-            if sharing == "unavailable":
-                unsure.add(person_id)
-            if sharing != "sharing":
+            states = {circle: read[person_id].states.get(circle, WireState.UNAVAILABLE)
+                      for circle in target.circles}
+            sharing = frozenset(c for c, state in states.items() if state not in _NOT_SHARED)
+            if not sharing:
+                if WireState.UNAVAILABLE in states.values():
+                    unsure.add(person_id)
                 continue
-            states = read[person_id].states
             rooms = tuple((room, unit) for room in sorted(admitted[person_id].rooms)
                           if (unit := self._location_unit(*room)))
             people[person_id] = PastPerson(
                 person_id=person_id, name=names[person_id], subject_ids=target.identity_ids,
-                circles=frozenset(c for c in target.circles
-                                  if states.get(c, WireState.UNAVAILABLE) not in _NOT_SHARED),
-                rooms=rooms,
+                circles=sharing, rooms=rooms,
                 accounts=frozenset(
                     (account.platform, identifier.value)
                     for account in await self._bindings.accounts_for(person_id)
@@ -222,7 +216,8 @@ class PastDayReads:
             EpisodeTarget(p.person_id, p.subject_ids, g.circle_id, g.unit)
             for p in chosen.values() for g in allowed[p.person_id].grants
         }, key=lambda t: (t.person_id, t.circle_id, t.unit))
-        found = await self._sources.episodes.episodes(targets, lo, hi)
+        found = await self._sources.episodes.episodes(
+            targets, start, min(end, _ms(now)), margin_ms=MARGIN_MS)
         return past_days(chosen, allowed, found, from_ms=start, to_ms=end, now_ms=_ms(now))
 
     async def _asker(self, viewer: str) -> PastPerson:

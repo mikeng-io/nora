@@ -51,6 +51,7 @@ from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_ME
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_days import SqlPastDays as SqlPastDays
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
 from nora.memory.adapters.query_engine_member import MemberAccess
 from nora.memory.adapters.query_engine_rows import _held_media as held_media  # noqa: F401

@@ -1,7 +1,7 @@
 """The audience presence is read through (a room's location setting, its roster, the
 circles), recorded as it changes: settings and circles in `config_revision`, the roster
-in `room_roster`. `audience_at` reads them as of τ; a part with no record is
-unavailable, never today's value."""
+in `room_roster`. `audience_at` reads them as of τ and `audience_over` through an interval; a
+part with no record is unavailable, never today's value."""
 
 from __future__ import annotations
 
@@ -13,21 +13,23 @@ import logging
 import socket
 import tempfile
 import tomllib
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.whereis import circles_from_persons
 from nora.config_identity import IdentityBackendConfig
+from nora.domain.past_days import AudienceSpan, RecordedRoom, RoomKey
 from nora.domain.ports import Roster, RosterSource
 from nora.domain.presence_circles import CircleSharers
 from nora.infra.sql.revisions import SqlRevisionStore
-from nora.infra.sql.room_roster import RosterState, SqlRoomRosterStore, roster_state
+from nora.infra.sql.room_roster import ROOM_ROSTER, RosterState, SqlRoomRosterStore, roster_state
 from nora.infra.sql.schema import CONFIG_REVISION, REVISION_BLOB
 from nora.infra.sql.snapshot_at import InstructionLoad, in_force
 from nora.obs.metrics import Metrics
@@ -38,7 +40,7 @@ log = logging.getLogger("nora.app.audience")
 
 __all__ = [
     "RecordedAudience", "RecordedRosterAt", "RecordingCircles", "RecordingRoster", "audience_at",
-    "record_rosters",
+    "audience_over", "record_rosters",
 ]
 
 T = TypeVar("T")
@@ -212,6 +214,106 @@ async def audience_at(
         return RecordedAudience(status="unavailable", missing=tuple(missing))
     return RecordedAudience(
         status="ok", listed=listed, location=location, roster=roster, circles=circles)
+
+
+_CONFIG = ("config.toml", "policy.toml", "identity.toml", "circles")
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+async def audience_over(
+    engine: AsyncEngine, rooms: Sequence[RoomKey], from_ms: int, to_ms: int,
+) -> tuple[AudienceSpan, ...]:
+    """`audience_at` for several rooms and every moment of `[from_ms, to_ms)`, in two reads
+    however long it is: one span for each stretch in which no record changed."""
+    since, until = (_EPOCH + timedelta(milliseconds=ms) for ms in (from_ms, to_ms))
+    async with engine.connect() as conn:
+        loads = (await conn.execute(_config_loads(since, until))).all()
+        rosters = (await conn.execute(_roster_loads(rooms, since, until))).all() if rooms else []
+    return await asyncio.to_thread(_spans, loads, rosters, tuple(rooms), from_ms, to_ms)
+
+
+def _config_loads(since: datetime, until: datetime) -> sa.Select[Any]:
+    """Per file: the load in force when the interval begins, and each one inside it."""
+    c = CONFIG_REVISION.c
+    before = sa.select(c.id).where(c.file.in_(_CONFIG), c.loaded_at <= since).ext(
+        distinct_on(c.file)).order_by(c.file, c.loaded_at.desc(), c.id.desc())
+    return sa.select(c.file, c.loaded_at, REVISION_BLOB.c.content).select_from(
+        CONFIG_REVISION.outerjoin(REVISION_BLOB, REVISION_BLOB.c.sha256 == c.content_sha256),
+    ).where(c.file.in_(_CONFIG), sa.or_(
+        c.id.in_(before), sa.and_(c.loaded_at > since, c.loaded_at < until),
+    )).order_by(c.loaded_at, c.id)
+
+
+def _roster_loads(rooms: Sequence[RoomKey], since: datetime, until: datetime) -> sa.Select[Any]:
+    r = ROOM_ROSTER.c
+    mine = sa.tuple_(r.platform, r.conversation_id).in_(list(rooms))
+    before = sa.select(r.id).where(mine, r.observed_at <= since).ext(
+        distinct_on(r.platform, r.conversation_id),
+    ).order_by(r.platform, r.conversation_id, r.observed_at.desc(), r.id.desc())
+    return sa.select(r.platform, r.conversation_id, r.observed_at, r.members).where(
+        mine, sa.or_(r.id.in_(before), sa.and_(r.observed_at > since, r.observed_at < until)),
+    ).order_by(r.observed_at, r.id)
+
+
+def _spans(
+    loads: Sequence[Any], rosters: Sequence[Any], rooms: tuple[RoomKey, ...],
+    from_ms: int, to_ms: int,
+) -> tuple[AudienceSpan, ...]:
+    def moment(at: datetime) -> int:
+        # A record counts from the first whole millisecond it stood in full.
+        return max(from_ms, -((_EPOCH - at) // timedelta(milliseconds=1)))
+
+    changes: dict[int, list[Any]] = {from_ms: []}
+    for load in loads:
+        changes.setdefault(moment(load.loaded_at), []).append(load)
+    for seen in rosters:
+        changes.setdefault(moment(seen.observed_at), []).append(seen)
+    policies: dict[str, Policy | None] = {}
+    files: dict[str, str | None] = {}
+    members: dict[RoomKey, frozenset[str] | None] = {}
+    spans: list[AudienceSpan] = []
+    starts = sorted(at for at in changes if at < to_ms)
+    for start, end in itertools.pairwise((*starts, to_ms)):
+        for change in changes[start]:
+            if hasattr(change, "file"):
+                files[change.file] = change.content
+            else:
+                members[(change.platform, change.conversation_id)] = (
+                    None if change.members is None
+                    else frozenset(form for member in change.members for form in member))
+        text = files.get("policy.toml")
+        if text is not None and text not in policies:
+            policies[text] = _load(load_policy, "policy.toml", text)
+        policy = None if text is None else policies[text]
+        spans.append(AudienceSpan(
+            from_ms=start, to_ms=end, circles=_sharers(files),
+            rooms={room: _room_then(policy, room, members.get(room)) for room in rooms}))
+    return tuple(spans)
+
+
+def _room_then(
+    policy: Policy | None, room: RoomKey, members: frozenset[str] | None,
+) -> RecordedRoom | None:
+    if policy is None:
+        return None
+    convo = policy.conversation(*room)
+    if convo is None and policy.registry.in_space(*room):
+        return None
+    shown = convo is not None and convo.location is True
+    return RecordedRoom(unit=(convo.unit or None) if convo and shown else None, members=members)
+
+
+def _sharers(files: Mapping[str, str | None]) -> dict[str, frozenset[str]] | None:
+    """Who shared each circle by the backend that was in force, None where that is not known."""
+    backend = _backend(files.get("config.toml"))
+    if backend == "managed":
+        content = files.get("circles")
+        state = None if content is None else json.loads(content)
+        return None if state is None else {c: frozenset(p) for c, p in state.items()}
+    persons = _load(load_persons, "identity.toml", files.get("identity.toml"))
+    if backend is None or persons is None:
+        return None
+    return {c.circle_id: frozenset(c.person_ids) for c in circles_from_persons(persons)}
 
 
 async def _content(conn: AsyncConnection, load: InstructionLoad | None) -> str | None:

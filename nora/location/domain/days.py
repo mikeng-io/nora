@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from itertools import pairwise
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -118,11 +118,10 @@ class PastDays:
     unread: frozenset[str]
 
 
-def day_bounds(day: date, timezone: str) -> tuple[datetime, datetime]:
-    """The calendar day in the installation's timezone, 23 or 25 hours where a clock changes."""
+def day_start(at: datetime, timezone: str) -> datetime:
+    """When the calendar day of `at` began in the installation's timezone."""
     zone = ZoneInfo(timezone)
-    return (datetime.combine(day, time.min, tzinfo=zone),
-            datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone))
+    return datetime.combine(at.astimezone(zone).date(), time.min, tzinfo=zone)
 
 
 def merged(intervals: Iterable[Interval]) -> tuple[Interval, ...]:
@@ -190,15 +189,12 @@ def _through(row: EpisodeRow, grants: Iterable[Grant]) -> list[Interval]:
 
 
 def _place(rows: Iterable[StayRow]) -> PlaceName | None:
-    """The place as the viewer's own circles know it. A place only another circle saved is not
-    named, by its street either: that it is somebody's place is what must not be said."""
+    """The place as the viewer's own circles know it, by name before street."""
     seen = list(rows)
     for row in seen:
         if row.saved_id is not None and row.saved_name:
             return PlaceName(place_handle(row.circle_id, row.saved_id), row.saved_name,
                              "home" if row.home else "saved")
-    if any(row.elsewhere or row.saved_id is not None for row in seen):
-        return None
     street = next((row.street for row in seen if row.street), None)
     return None if street is None else PlaceName(None, street, None)
 

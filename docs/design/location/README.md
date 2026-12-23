@@ -55,6 +55,23 @@ it returns the newest position the fold [admits](../presence/README.md#episodes-
 and the line of one chosen trip. The fixes stay with the collector; nothing this read
 returns is stored, enters a model's context or goes into an outside query.
 
+It reads [past days](../web/map.md#who-sees-whom) too: stays, trips and times together, with
+places by name. They are the computed episodes, a stay still in progress included.
+
+- **A circle shows what it saw.** A person may share with two circles, and their episodes are
+  computed from both. A viewer gets only the part of a stay that a circle they share received
+  positions for, and a trip only if that circle saw its beginning and its end.
+- **A stay is shown for the time it was allowed**, cut where the recorded audience began or
+  ended. A trip is shown whole or not at all, since half of it would say where the rest led.
+- **A place is named by the viewer's own circles.** One that only another circle saved has no
+  name for them, which is not told apart from a place without one.
+- **Time together is worked out from what the viewer sees**, never read from what was computed
+  for the unit, so that somebody hidden neither appears nor joins two others.
+- **Unread is said.** A time whose audience is not known, that is not computed yet, whose
+  inputs changed, whose circle was not read, or from which positions are no longer kept is
+  unread. A window with nothing in it but such time is unavailable, and one with something is
+  incomplete.
+
 ## Place resolution
 
 A household place is a named landmark, not a person's position. A name resolves

@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
@@ -11,6 +12,7 @@ from nora.infra.sql.presence import PresenceStore
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
+from nora.location.app.days import DaySources
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -110,6 +112,18 @@ def positions_store(cfg, engine, metrics, access) -> SelectedPresenceStore:
     without the collector's circles the read is unavailable, never empty."""
     return SelectedPresenceStore(engine, access=access,
                                  retention_days=cfg.presence.retention_days, metrics=metrics)
+
+
+def past_days(cfg, episodes, audiences) -> DaySources:
+    """What the map's past days are read from: `episodes`, the graph's stays and trips, and
+    `audiences`, the audience as it was recorded."""
+    analytics = cfg.analytics
+    return DaySources(
+        episodes=episodes, audiences=audiences, timezone=cfg.cognition.timezone,
+        kept=timedelta(days=cfg.presence.retention_days),
+        together_radius_m=analytics.colocation_radius_m,
+        together_min_ms=int(analytics.colocation_min_overlap_seconds * 1000),
+    )
 
 
 @dataclass(frozen=True)

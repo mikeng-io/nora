@@ -5,14 +5,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date as calendar_date
 from datetime import datetime
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from nora.domain.api import CallerKind, ContractName, Page, Read, ReadRequest
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    InvalidQueryError,
+    Page,
+    Read,
+    ReadRequest,
+)
 from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import PresencePositionsStore
 from nora.location.adapters.api import Coordinate, _now_utc, _viewer_id
@@ -21,65 +27,45 @@ from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms
 from nora.location.domain.days import (
     MAX_WINDOW,
     PastPerson,
+    PlaceName,
     ShownStay,
     ShownTogether,
     ShownTrip,
-    day_bounds,
+    day_start,
 )
-from nora.location.domain.days import PlaceName as KnownPlace
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
 _WINDOW = (
-    " Ask for one calendar day with `date`, in the installation's timezone, whose offset every "
-    "time in the answer carries, or for a window of at most 31 days with `since` and `until`; "
-    "`person` keeps one person. Only somebody the signed-in person may see now and could see "
-    "then, by the audience recorded for that time, is in it; somebody else, somebody who does "
-    "not share now and nobody at all answer the same. A day that cannot be read is "
-    "`unavailable`, never an empty list: one before the audience was recorded, before positions "
-    "are kept, or not computed yet. A list with something in it whose `complete` is false lacks "
-    "a part that could not be read; ask with `person` to learn whose."
+    " Without a window it is today so far; `since` and `until` ask for another, at most 31 days "
+    "long. A day is one in the installation's timezone, whose offset every time in the answer "
+    "carries. `person` keeps one person. Only somebody the signed-in person may see now and "
+    "could see then, by the audience recorded for that time, is in it; somebody else, somebody "
+    "who does not share now and nobody at all answer the same. A window that cannot be read is "
+    "`unavailable`, never an empty list: one before the audience was recorded, from which "
+    "positions are no longer kept, or that is not computed yet. A list with something in it "
+    "whose `complete` is false lacks a part that could not be read; ask with `person` to learn "
+    "whose."
 )
 
 
 class DayParams(BaseModel):
-    """Either `date`, one day in the installation's timezone, or `since` and `until`, at most
-    31 days apart; `person` keeps one person by id."""
+    """A window of at most 31 days, by default from the start of the day of `until` in the
+    installation's timezone until now; `person` keeps one person by id."""
 
-    date: calendar_date | None = None
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
-    person: str | None = Field(None, min_length=1)
+    person: str | None = Field(None, min_length=1, max_length=128)
 
-    @model_validator(mode="after")
-    def _one_window(self) -> DayParams:
-        if self.date is not None:
-            if (self.since, self.until) != (None, None):
-                raise ValueError("a date takes no window")
-        elif self.since is None or self.until is None or not (
-            self.since < self.until and self.until - self.since <= MAX_WINDOW
-        ):
-            raise ValueError("a date, or a window that ends after it starts within 31 days")
-        return self
-
-    def window(self, timezone: str) -> tuple[datetime, datetime]:
-        if self.date is not None:
-            return day_bounds(self.date, timezone)
-        if self.since is None or self.until is None:
-            raise ValueError("no window")
-        return self.since, self.until
+    def window(self, now: datetime, timezone: str) -> tuple[datetime, datetime]:
+        until = self.until or now
+        since = self.since or day_start(until, timezone)
+        if not since < until or until - since > MAX_WINDOW:
+            raise InvalidQueryError("a window ends after it starts and spans at most 31 days")
+        return since, until
 
 
-class PresencePerson(BaseModel):
-    """Somebody the signed-in person may see on the map."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    name: str
-
-
-class PlaceName(BaseModel):
+class PlaceRef(BaseModel):
     """A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora
     knows only the street."""
 
@@ -96,8 +82,8 @@ class Stay(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    person: PresencePerson
-    place: PlaceName | None = Field(None, description=(
+    person: PersonRef
+    place: PlaceRef | None = Field(None, description=(
         "Null where no name is known, and where the place belongs to a circle that the "
         "signed-in person does not share: the two are not told apart."))
     since: datetime
@@ -111,12 +97,12 @@ class Trip(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    person: PresencePerson
-    from_place: PlaceName | None = None
-    to_place: PlaceName | None = None
+    person: PersonRef
+    from_place: PlaceRef | None = None
+    to_place: PlaceRef | None = None
     since: datetime
     until: datetime
-    how: Literal["driving", "train", "unknown"] = Field(description=(
+    kind: Literal["driving", "train", "unknown"] = Field(description=(
         "How they travelled. Always `unknown` until Nora works it out."))
 
 
@@ -133,18 +119,18 @@ class TimeTogether(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    people: list[PresencePerson]
-    place: PlaceName | None = None
+    people: list[PersonRef]
+    place: PlaceRef | None = None
     since: datetime
     until: datetime
 
 
-def _person(person: PastPerson) -> PresencePerson:
-    return PresencePerson(id=person.person_id, name=person.name)
+def _person(person: PastPerson) -> PersonRef:
+    return PersonRef(id=person.person_id, name=person.name)
 
 
-def _place(place: KnownPlace | None) -> PlaceName | None:
-    return None if place is None else PlaceName(id=place.id, name=place.name, kind=place.kind)
+def _place(place: PlaceName | None) -> PlaceRef | None:
+    return None if place is None else PlaceRef(id=place.id, name=place.name, kind=place.kind)
 
 
 def day_routes(
@@ -176,7 +162,7 @@ def day_routes(
         return {
             "id": shown.id, "person": _person(shown.person),
             "from_place": _place(shown.from_place), "to_place": _place(shown.to_place),
-            "since": at(shown.from_ms), "until": at(shown.to_ms), "how": "unknown",
+            "since": at(shown.from_ms), "until": at(shown.to_ms), "kind": "unknown",
         }
 
     def met(shown: ShownTogether) -> TimeTogether:
@@ -194,7 +180,7 @@ def day_routes(
             params = request.params
             if not isinstance(params, DayParams) or request.limit is None:
                 raise TypeError("a past day is read with DayParams and a page limit")
-            since, until = params.window(sources.timezone)
+            since, until = params.window(clock(), sources.timezone)
             result = await read(_viewer_id(request), since=since, until=until,
                                 person=params.person, cursor=request.cursor, limit=request.limit)
             if result.payload is None:

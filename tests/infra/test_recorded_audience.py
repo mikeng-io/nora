@@ -13,12 +13,19 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
-from nora.app.audience import RecordedRosterAt, RecordingCircles, RecordingRoster, audience_at
+from nora.app.audience import (
+    RecordedRosterAt,
+    RecordingCircles,
+    RecordingRoster,
+    audience_at,
+    audience_over,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.ports import Roster
@@ -251,6 +258,37 @@ async def test_the_audience_at_tau_is_the_one_in_effect_across_a_change(engine: 
     assert after.location is True
     assert after.roster is not None and set(after.roster.members) == {MILES, ADA}
     assert after.circles == (frozenset({"miles"}),)
+
+
+async def test_an_interval_answers_at_every_moment_what_a_single_moment_would(
+    engine: Any,
+) -> None:
+    """One read of the interval agrees with `audience_at` before, between and after changes."""
+    await _record(engine, at=T1, location=False, members=(MILES,))
+    await _record(engine, at=T2, location=True, members=(MILES, ADA))
+    t3 = T2 + timedelta(hours=1)
+    await SqlRoomRosterStore(engine).record(
+        platform="signal", conversation_id=ROOM, roster=Roster(available=False), observed_at=t3)
+    first, last = (int(at.timestamp() * 1000) for at in (
+        T1 - timedelta(hours=1), t3 + timedelta(hours=1)))
+
+    spans = await audience_over(engine, [("signal", ROOM)], first, last)
+
+    assert spans[0].from_ms == first and spans[-1].to_ms == last
+    assert all(a.to_ms == b.from_ms for a, b in pairwise(spans))
+    for at in (T1 - timedelta(minutes=1), T1, T2 - timedelta(seconds=1), T2, t3):
+        ms = int(at.timestamp() * 1000)
+        (span,) = [s for s in spans if s.from_ms <= ms < s.to_ms]
+        one = await audience_at(engine, platform="signal", conversation_id=ROOM, at=at)
+        room = span.rooms[("signal", ROOM)]
+        if one.status == "unavailable":
+            assert room is None and span.circles is None
+            continue
+        assert room is not None and one.roster is not None and span.circles is not None
+        assert (room.unit is not None) is one.location
+        assert room.members == (
+            frozenset().union(*one.roster.members) if one.roster.available else None)
+        assert set(span.circles.values()) == set(one.circles)
 
 
 async def test_before_the_first_record_the_audience_is_unavailable(engine: Any) -> None:

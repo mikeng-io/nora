@@ -30,7 +30,7 @@ from nora.app.api import (
     public_routes,
     recognition,
 )
-from nora.app.audience import RecordingCircles
+from nora.app.audience import RecordingCircles, audience_over
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
@@ -124,6 +124,7 @@ class DoorParts:
     thread_graph: Callable[[Any], Any]
     presence: Any
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
+    past_days: Any
     screen: Callable[[str], str | None]
     transcript: SqlTranscriptHistory
     owed_turns: SqlOwedTurns
@@ -319,6 +320,8 @@ def _parts(
             engine, access, lineage, viewer_access=viewer),
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
         presence_circles=access.current_circles,
+        past_days=wires["location"].past_days(
+            cfg, memory.SqlPastDays(engine), functools.partial(audience_over, engine)),
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
@@ -368,7 +371,7 @@ def public_door(parts: DoorParts) -> web.Application:
         topology=topology, authority=authority,
         room_label=functools.partial(room_label, parts.policy), presence=parts.presence,
         presence_circles=parts.presence_circles,
-        location_unit=functools.partial(location_unit_for, parts.policy),
+        location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,

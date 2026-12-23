@@ -68,8 +68,8 @@ class EpisodeRow:
 
 @dataclass(frozen=True, slots=True)
 class StayRow(EpisodeRow):
-    """`saved_id` and `saved_name` are the place's own only where this circle saved it;
-    `elsewhere` says that another circle did."""
+    """The place it is linked to, as this circle knows it: `saved_id` and `saved_name` where the
+    circle saved it, `street` where no circle did, and none of them where only another did."""
 
     lat: float
     lng: float
@@ -77,7 +77,6 @@ class StayRow(EpisodeRow):
     home: bool = False
     saved_id: str | None = None
     saved_name: str | None = None
-    elsewhere: bool = False
     street: str | None = None
 
 
@@ -99,9 +98,10 @@ class Episodes:
 
 class PastDayStore(Protocol):
     async def episodes(
-        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int,
+        self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, margin_ms: int,
     ) -> Episodes:
-        """Every episode of `targets` that overlaps the window."""
+        """Every episode of `targets` that overlaps the window widened by `margin_ms` on either
+        side; `polled` is of the window alone."""
         ...
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:
