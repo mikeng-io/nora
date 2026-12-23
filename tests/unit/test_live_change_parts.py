@@ -131,10 +131,10 @@ async def test_what_only_its_holder_reads_is_told_while_access_is_away() -> None
     await _open(world)
     world.grants.down = True
     for name in sorted(name for name, told in MANAGEMENT_TOLD.items() if told is Told.HOLDER):
-        world.hub.received(management_notice(name, person="alice"))
-        world.hub.received(management_notice(name, person="bob"))
-        at = world.clock.time() + 1
-        await world.clock.advance_to(at)
-        assert _notices(world, at) == notice_frame(
-            ContractName.MANAGEMENT, name, ChangeKind.CONTENT_CHANGED)
+        own = notice_frame(ContractName.MANAGEMENT, name, ChangeKind.CONTENT_CHANGED)
+        for person, told in (("bob", b""), ("alice", own)):
+            world.hub.received(management_notice(name, person=person))
+            at = world.clock.time() + 1
+            await world.clock.advance_to(at)
+            assert _notices(world, at) == told, (name, person)
     await world.hub.shutdown()
