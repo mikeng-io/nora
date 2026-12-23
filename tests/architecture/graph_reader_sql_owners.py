@@ -141,6 +141,14 @@ ENGINE_SQL_OWNERS = (
 )
 
 
+# The history of one operational table, named in the query itself: no graph row can be in the
+# answer. `test_operational_history_reads_name_their_table` proves it for each of them.
+OPERATIONAL_HISTORY_OWNERS = {
+    # What was given and taken back, for whoever may read the statements that stand there.
+    ("nora.infra.sql.statement_changes", "_held"): "access_statement",
+    ("nora.infra.sql.statement_changes", "changes_of"): "access_statement",
+}
+
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
@@ -296,7 +304,7 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sightings", "SightingErasure._hide"),
     ("nora.memory.adapters.sightings", "SqlSightings.of"),
     ("nora.memory.adapters.sightings", "SqlSightings.people"),
-}
+} | OPERATIONAL_HISTORY_OWNERS.keys()
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.
 UNCHANGED_SIBLING_SITES = frozenset({

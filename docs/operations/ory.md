@@ -87,6 +87,11 @@ NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services
 to Komodo's `ignore_services` if service discovery ever includes them.
 
+## On AWS
+
+The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
+`deploy/ory/`, on the installer's own PostgreSQL.
+
 ## Kratos
 
 Kratos owns the managed identity record, authentication credentials and identity

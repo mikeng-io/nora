@@ -6,7 +6,8 @@ const ROOMS = ["rooms"], CLAIMS = ["claims"];
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
-  "graph/holdings": [["graph"], CLAIMS],
+  // A skill she learned goes with what it was learned from.
+  "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
   "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
   "presence/positions": [["positions"]],

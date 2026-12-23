@@ -51,9 +51,11 @@ export function poseUnder(y: number, width: number, height: number): Pose {
 }
 
 /** From a stamen of her clasp: what she holds, going out across the top of her page. */
-export function poseFromClasp([x, y]: [number, number], { left, width, height }: Box): Pose {
-  // On a phone there is little way to go before the edge, so it goes there almost straight.
-  const narrow = width < 640;
+export function poseFromClasp([x, y]: [number, number], { left, width, height: whole }: Box): Pose {
+  // On a tall window it would sink into the words under her name.
+  const height = Math.min(whole, 960);
+  // Where her name stands under the clasp there is little way to go before the edge, so it goes there almost straight; beside it the way leads under the words.
+  const narrow = width < 604;
   return {
     line: narrow
       ? [[x, y], [x + width * 0.2, y + 64], [left + width * 0.8, y + 40], [left + width * 1.2, y - 60]]

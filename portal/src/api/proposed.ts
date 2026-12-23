@@ -94,17 +94,6 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type Tool = { name: string; description: string };
-export type Skill = {
-  name: string;
-  when: string;
-  kind: "authored" | "learned";
-  learned_at: string | null;
-  rests_on: number;
-  standing: "holding" | "new" | "weakened" | null;
-};
-export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
-
 /** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
 export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
 export type Passkey = { id: string; label: string; added_at: string };
