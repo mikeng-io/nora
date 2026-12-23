@@ -1,80 +1,67 @@
-"""Shrinks a picture with Pillow, or a still ffmpeg cuts from a video, in threads of its own."""
+"""Has each small copy made in a process that is killed at the limit, with whatever it started."""
 
 from __future__ import annotations
 
-from io import BytesIO
+import asyncio
+import contextlib
+import json
+import os
+import signal
+import sys
+import tempfile
+from pathlib import Path
 
-from PIL import Image, ImageOps, UnidentifiedImageError
-
-from nora.infra.blocking import NoThreadFreeError, RunBlocking
-from nora.infra.vision.preprocess import FrameExtractionError, extract_frame, probe_duration
 from nora.media.domain.small_copies import (
     LONG_SIDE,
+    MAKE_SECONDS,
+    MOST_MEMORY,
     MOST_PICTURE_BYTES,
     MOST_PIXELS,
     MOST_VIDEO_BYTES,
     CannotBeMadeError,
     MadeCopy,
-    MakersBusyError,
+    MakingFailedError,
 )
 
-_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
-_QUALITY = 80
-#: Where a video's still is taken, in seconds: the first frames are often black.
-_STILL_AT = 1.0
-_ORIENTATION = 0x0112
-#: The orientations that swap width and height.
-_ON_ITS_SIDE = (5, 6, 7, 8)
+_SCRIPT = str(Path(__file__).with_name("small_copy_process.py"))
 
 
-def shrink(data: bytes, *, seconds: float | None = None) -> MadeCopy:
-    """The small copy of one still: upright, as WebP, with nothing but its pixels."""
-    size: tuple[int, int] | None = None
-    try:
-        with Image.open(BytesIO(data), formats=_FORMATS) as image:
-            # Known from the header, before a pixel is decoded.
-            too_many = image.width * image.height > MOST_PIXELS
-            # A PNG is decoded whole to say how it is turned, so one that large stays unmeasured.
-            if not (too_many and image.format == "PNG"):
-                on_its_side = image.getexif().get(_ORIENTATION) in _ON_ITS_SIDE
-                size = image.size[::-1] if on_its_side else image.size
-            if size is None or too_many:
-                raise CannotBeMadeError(size)
-            mode = "RGBA" if image.has_transparency_data else "RGB"
-            # A JPEG shrinks while it is decoded, but only as the object that was opened.
-            still = image if image.format == "JPEG" else image.convert(mode)
-            still.thumbnail((LONG_SIDE, LONG_SIDE), Image.Resampling.LANCZOS)
-            still = ImageOps.exif_transpose(still)
-            # ponytail: a wide colour profile is dropped, not converted, so its colours look duller.
-            clean = Image.new(mode, still.size)
-            clean.paste(still.convert(mode))
-            out = BytesIO()
-            clean.save(out, format="WEBP", quality=_QUALITY)
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError,
-            SyntaxError) as exc:
-        raise CannotBeMadeError(size) from exc
-    return MadeCopy(out.getvalue(), *clean.size, *size, seconds)
+class SmallCopyProcess:
+    """Satisfies `SmallCopyMaker`, one process for each original."""
 
-
-class SmallCopyThreads:
-    """Satisfies `SmallCopyMaker`; `run` holds the few threads it may use."""
-
-    def __init__(self, run: RunBlocking) -> None:
-        self._run = run
+    def __init__(self, *, memory: int = MOST_MEMORY) -> None:
+        self._memory = memory
 
     async def make(self, data: bytes, *, video: bool) -> MadeCopy:
         if len(data) > (MOST_VIDEO_BYTES if video else MOST_PICTURE_BYTES):
             raise CannotBeMadeError
-        seconds = None
-        if video:
-            seconds = await probe_duration(data)
-            try:
-                data = await extract_frame(data, min(_STILL_AT, (seconds or 0.0) / 2))
-            except FrameExtractionError as exc:
-                if exc.input_fault:
-                    raise CannotBeMadeError from exc
-                raise
-        try:
-            return await self._run(shrink, data, seconds=seconds)
-        except NoThreadFreeError as exc:
-            raise MakersBusyError from exc
+        asked = json.dumps({
+            "video": video, "long_side": LONG_SIDE, "most_pixels": MOST_PIXELS,
+            "memory": self._memory, "seconds": int(MAKE_SECONDS)})
+        with tempfile.TemporaryDirectory(prefix="small-copy-") as folder:
+            answer = await _answer_of(asked, data, folder)
+        head, _, copy = answer.partition(b"\n")
+        told = json.loads(head)
+        if not copy:
+            raise CannotBeMadeError(tuple(told["size"]) if told["size"] else None)
+        (width, height), (upright_width, upright_height) = told["small"], told["size"]
+        return MadeCopy(copy, width, height, upright_width, upright_height, told["seconds"])
+
+
+async def _answer_of(asked: str, data: bytes, folder: str) -> bytes:
+    # Isolated and with no setting of Nora's: what decodes a stranger's file holds no secret.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-I", _SCRIPT, asked, cwd=folder,
+        env={"PATH": os.environ.get("PATH", os.defpath)}, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True)
+    try:
+        answer, _ = await process.communicate(data)
+    finally:
+        # The whole group: a video's decoder is a process of its own.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+        await asyncio.shield(process.wait())
+    if process.returncode != 0 or not answer:
+        raise MakingFailedError
+    return answer

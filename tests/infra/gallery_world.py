@@ -26,10 +26,12 @@ from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.media import media_blob_route, media_route
 from nora.media import wire as media_wire
-from nora.media.adapters.small_copy_maker import SmallCopyThreads
+from nora.media.adapters.small_copy_maker import SmallCopyProcess
+from nora.media.adapters.small_copy_process import RefusedError, shrink
 from nora.media.adapters.small_copy_store import SqlSmallCopies
 from nora.media.app.small_copies import SmallCopies
 from nora.media.domain.face_references import LearnedFace
+from nora.media.domain.small_copies import LONG_SIDE, MOST_PIXELS, CannotBeMadeError, MadeCopy
 from nora.memory import MemberPosts, wire
 from nora.people import ViewerScopes
 from nora.testing.session_authority import FakeSessionAuthority
@@ -58,8 +60,17 @@ def scopes(*units: str) -> ViewerScopes:
                         room_units=MappingProxyType(rooms))
 
 
-async def run_here(work: Any, /, *args: Any, **kwargs: Any) -> Any:
-    return work(*args, **kwargs)
+class SmallCopyHere(SmallCopyProcess):
+    """Pictures shrunk by the same code in this process, which is quick; videos as in Nora."""
+
+    async def make(self, data: bytes, *, video: bool) -> MadeCopy:
+        if video:
+            return await super().make(data, video=video)
+        try:
+            copy, small, size = shrink(data, long_side=LONG_SIDE, most_pixels=MOST_PIXELS)
+        except RefusedError as refused:
+            raise CannotBeMadeError(refused.size) from refused
+        return MadeCopy(copy, *small, *size)
 
 
 class GalleryWorld:
@@ -164,7 +175,7 @@ class GalleryWorld:
         """Nora's own process makes and deletes what is due."""
         loop = SmallCopies(**{
             "store": SqlSmallCopies(self.engine, social_off=self.access.social_off_ids),
-            "maker": SmallCopyThreads(run_here), "blobs": self.blobs,
+            "maker": SmallCopyHere(), "blobs": self.blobs,
             "metrics": self.world.metrics, "making": True, **changes})
         for _ in range(times):
             await loop.tick()

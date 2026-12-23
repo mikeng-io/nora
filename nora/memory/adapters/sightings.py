@@ -3,17 +3,20 @@ a reference. A sighting is hidden, never deleted, as any claim a person withdraw
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import media_changed, media_lost
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.gallery_notices import tell_media
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.schema import SOCIAL_ITEM
+from nora.memory.adapters.sighting_limits import named_by
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionWriteRefusedError
 from nora.memory.domain.sightings import (
@@ -25,8 +28,6 @@ from nora.memory.domain.sightings import (
 )
 
 _C = CLAIM.c
-#: Told which items (unit, graph id) are about to lose a name, on the writer's transaction.
-LosingNames = Callable[[AsyncConnection, Collection[tuple[str, str]]], Awaitable[None]]
 _STANDING = ("live", "awaiting_weighing")
 
 
@@ -66,14 +67,18 @@ async def hold_nameable(
         raise AdmissionWriteRefusedError(Refusal("already_sighted", "citations", item))
     # The `about` edge every claim carries needs the person's own pointer entity.
     await SqlCognitiveGraph.identity_pointer_in(conn, unit, claim["identities"][0])
+    await tell_media(
+        conn, media_changed, SOCIAL_ITEM.c.unit == unit, SOCIAL_ITEM.c.graph_id == item)
+
+
+async def tell_names_lost(conn: AsyncConnection, *which: sa.ColumnElement[bool]) -> None:
+    """Say so before a write that ends the live sightings that `which` selects."""
+    await tell_media(conn, media_lost, named_by(
+        SOCIAL_ITEM.c.unit, SOCIAL_ITEM.c.graph_id, *which))
 
 
 class SightingErasure:
-    """People's erase port for sightings: hides every one of a person, in one unit or all.
-    `losing` is told, in the same transaction, which items (unit, graph id) lose a live name."""
-
-    def __init__(self, losing: LosingNames | None = None) -> None:
-        self._losing = losing
+    """People's erase port for sightings: hides every one of a person, in one unit or all."""
 
     async def erase(
         self, conn: AsyncConnection, person_ids: tuple[str, ...], *, unit: str | None,
@@ -88,18 +93,15 @@ class SightingErasure:
             sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture)
         await self._hide(conn, person_ids, sa.or_(_C.trace == nearest_key(picture), shown))
 
+    @staticmethod
     async def _hide(
-        self, conn: AsyncConnection, person_ids: tuple[str, ...], *which: sa.ColumnElement[bool],
+        conn: AsyncConnection, person_ids: tuple[str, ...], *which: sa.ColumnElement[bool],
     ) -> None:
         held = (_C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
                 _C.state.not_in(("superseded", "tombstoned", "hidden")), *which)
         for unit in sorted(await conn.scalars(sa.select(_C.unit).distinct().where(*held))):
             await lock_claim_unit(conn, unit)
-        if self._losing is not None:
-            cited = await conn.execute(sa.select(EDGE.c.unit, EDGE.c.dst_id).distinct().join_from(
-                CLAIM, EDGE, sa.and_(EDGE.c.unit == _C.unit, EDGE.c.src_id == _C.id,
-                                     EDGE.c.type == "cites")).where(*held, _C.state == "live"))
-            await self._losing(conn, tuple(cited.tuples()))
+        await tell_names_lost(conn, *held)
         await conn.execute(sa.update(CLAIM).where(*held).values(state="hidden"))
 
 

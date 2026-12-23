@@ -39,7 +39,7 @@ from nora.documents import (
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
 from nora.domain.blobs import CheckedBlobs
-from nora.domain.changes import ChangeAudience, ChangeFeed
+from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
@@ -51,11 +51,11 @@ from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
     MemoryOperations,
-    PostChangeAudience,
     SubjectClaimsRead,
     claims_route,
     holdings_route,
     intake_operations_route,
+    posts_view,
     threads_route,
 )
 from nora.music import DoorMusic, music_blob_route, music_operations_route, music_routes
@@ -579,7 +579,7 @@ def live_changes(
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         holdings = HoldingChangeAudience(thread_graph(access), access)
         audiences[ChangeFeed.HOLDINGS] = holdings
-        audiences[ChangeFeed.POSTS] = PostChangeAudience(holdings)
+        audiences[ChangeFeed.POSTS] = SharedAudience(holdings, posts_view)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
     hub = ChangeHub(audiences, timings, clock)

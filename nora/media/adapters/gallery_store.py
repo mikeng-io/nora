@@ -4,7 +4,6 @@ It takes no lock, and asks who turned social reading off before it opens a conne
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -12,9 +11,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media.adapters.held_items import SocialOff, held_media, who_is_off
+from nora.media.adapters.held_items import SocialOff, who_is_off
 from nora.media.domain.gallery import (
     GalleryFilter,
     GalleryPlace,
@@ -36,13 +36,25 @@ def _reading() -> sa.ColumnElement[Any]:
         sa.func.to_jsonb(MEDIA_OBJECTS.table_valued()), type_=JSONB)
 
 
+def _texts(m: sa.Subquery) -> tuple[sa.Label[Any], ...]:
+    """The post's caption and what Nora says the medium shows, as both are stored."""
+    return (
+        sa.select(_I.caption).where(_I.id == m.c.id).scalar_subquery().label("caption"),
+        sa.select(_reading()).where(_M.sha256 == m.c.sha256).scalar_subquery().label("reading"),
+    )
+
+
 def _row(row: Any) -> PostMedium:
+    told = row._mapping
+    reading = told.get("reading") or {}
     return PostMedium(
         key=MediumKey(UUID(row.id), row.position), unit=row.unit, graph_id=row.graph_id,
         network=row.network, poster=row.person, shared_at=row.taken_at, sha256=row.sha256,
         media_type=row.media_type, size=row.size,
         small=SmallCopy(row.small_sha256, row.width, row.height) if row.state == "kept" else None,
         width=row.original_width, height=row.original_height, seconds=row.seconds,
+        caption=told.get("caption") or None,
+        reading=reading.get("description") or reading.get("title") or None,
     )
 
 
@@ -72,11 +84,9 @@ class SqlGallery:
 
     async def page(
         self, unit: str, chosen: GalleryFilter, *, after: GalleryPlace | None, limit: int,
+        texts: bool = False,
     ) -> tuple[tuple[PostMedium, ...], bool]:
-        which: list[sa.ColumnElement[bool]] = [
-            _I.unit == unit,
-            sa.or_(_M.media_type.like("image/%"), _M.media_type.like("video/%")),
-        ]
+        which: list[sa.ColumnElement[bool]] = [_I.unit == unit]
         if chosen.since is not None:
             which.append(_I.taken_at >= chosen.since)
         if chosen.until is not None:
@@ -85,13 +95,8 @@ class SqlGallery:
             which.append(self._names_person(_I.unit, _I.graph_id, sorted(chosen.named)))
         if after is not None:
             which.append(_I.taken_at <= after.shared_at)
-        # What somebody could read of it here: the post's caption, and what Nora says it shows.
-        reading = _reading()
-        said = sa.func.concat_ws(
-            " ", _I.caption, reading.op("->>")("title"), reading.op("->>")("description"))
-        which += [said.icontains(word, autoescape=True) for word in chosen.words]
         off, unknown = await self._off(_I.unit == unit)
-        m = held_media(off | unknown, *which)
+        m = shown_media(off | unknown, *which)
         rows = self._with_copy(m).order_by(m.c.taken_at.desc(), m.c.id, m.c.position).limit(limit)
         if after is not None:
             rows = rows.where(sa.or_(
@@ -100,22 +105,17 @@ class SqlGallery:
                     sa.cast(str(after.medium.post), sa.Uuid(as_uuid=False)),
                     sa.literal(after.medium.position)),
             ))
+        if texts:  # Read for the rows of the page only.
+            m = rows.subquery()
+            rows = sa.select(m, *_texts(m)).order_by(m.c.taken_at.desc(), m.c.id, m.c.position)
         async with self._engine.connect() as conn:
             return tuple(_row(row) for row in await conn.execute(rows)), not unknown
 
     async def medium(self, key: MediumKey) -> PostMedium | None:
         ours = _I.id == str(key.post)
         off, _ = await self._off(ours)
-        m = held_media(off, ours)
-        reading = sa.select(_reading()).where(_M.sha256 == m.c.sha256).scalar_subquery()
-        caption = sa.select(_I.caption).where(_I.id == m.c.id).scalar_subquery()
+        m = shown_media(off, ours)
         async with self._engine.connect() as conn:
-            row = (await conn.execute(self._with_copy(m).add_columns(
-                caption.label("caption"), reading.label("reading"),
-            ).where(m.c.position == key.position,
-                    sa.or_(m.c.media_type.like("image/%"),
-                           m.c.media_type.like("video/%"))))).one_or_none()
-        if row is None:
-            return None
-        said = row.reading["description"] or row.reading["title"]
-        return replace(_row(row), caption=row.caption or None, reading=said or None)
+            row = (await conn.execute(self._with_copy(m).add_columns(*_texts(m)).where(
+                m.c.position == key.position))).one_or_none()
+        return None if row is None else _row(row)

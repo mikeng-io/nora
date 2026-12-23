@@ -46,8 +46,10 @@ class MediaListParams(BaseModel):
     unit: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)]
     person: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
         None, description="Nora's own id of somebody named in the picture.")
-    since: AwareDatetime | None = None
-    until: AwareDatetime | None = None
+    since: AwareDatetime | None = Field(
+        None, description="The earliest time it was posted; that time itself is included.")
+    until: AwareDatetime | None = Field(
+        None, description="The time before which it was posted; that time itself is not included.")
 
     @field_validator("unit", "person")
     @classmethod
@@ -65,7 +67,8 @@ class MediaListParams(BaseModel):
 
 class MediaQueryParams(MediaListParams):
     """Typed search filter for `POST /v1/files/queries` (`collection='media'`): every word is in
-    the post's caption or in what Nora says the picture shows."""
+    the `caption` or the `reading` that the item itself gives. A page looks through a bounded
+    number of pictures, so it may be short or empty and still have a cursor: follow it."""
 
     words: Annotated[str, Field(min_length=1, max_length=_WORDS_MAX_LENGTH)]
 
@@ -140,7 +143,8 @@ class MediaItem(BaseModel):
 class MediaDetail(MediaItem):
     """A picture or video with its own bytes, its post's caption and what Nora says it shows."""
 
-    full: MediaFile
+    full: MediaFile | None = Field(
+        None, description="Null when it is of a type a browser is not sent, such as HEIC.")
     reading: str | None = None
     caption: str | None = None
 
@@ -172,11 +176,12 @@ def _to_item(shown: ShownMedium) -> MediaItem:
 
 def _to_detail(shown: ShownMedium) -> MediaDetail:
     medium = shown.medium
+    full = MediaFile(
+        key=medium.key.blob("full"), hash=medium.sha256, media_type=medium.media_type,
+        size=medium.size, width=medium.width, height=medium.height)
     return MediaDetail(
         **_fields(shown), reading=shown.reading, caption=shown.caption,
-        full=MediaFile(key=medium.key.blob("full"), hash=medium.sha256,
-                       media_type=medium.media_type, size=medium.size, width=medium.width,
-                       height=medium.height))
+        full=full if medium.media_type in SERVED_TYPES else None)
 
 
 def _mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:

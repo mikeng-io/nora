@@ -10,11 +10,13 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.changes import media_changed
 from nora.infra.sql.blob_refs import held_elsewhere
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
+from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media.adapters.gallery_notices import tell_copies_made
-from nora.media.adapters.held_items import SocialOff, held_media, who_is_off
+from nora.media.adapters.held_items import SocialOff, who_is_off
 from nora.media.domain.small_copies import MOST_ATTEMPTS, Leaving, MadeCopy, Original
 
 _S = SMALL_COPY.c
@@ -43,13 +45,12 @@ class SqlSmallCopies:
 
     async def without_copy(self, *, limit: int) -> tuple[Original, ...]:
         off, unknown = await self._posters()
-        m = held_media(off | unknown)
+        m = shown_media(off | unknown)
         settled = sa.exists().where(_S.original_sha256 == m.c.sha256, ~sa.and_(
             _S.state == "failed", _S.attempts < MOST_ATTEMPTS, _long_ago(_REST)))
         async with self._engine.connect() as conn:
             rows = await conn.execute(
                 sa.select(m.c.sha256, m.c.media_type, m.c.size).where(
-                    sa.or_(m.c.media_type.like("image/%"), m.c.media_type.like("video/%")),
                     ~settled,
                 ).group_by(m.c.sha256, m.c.media_type, m.c.size)
                 .order_by(sa.func.max(m.c.taken_at).desc(), m.c.sha256).limit(limit))
@@ -73,7 +74,16 @@ class SqlSmallCopies:
                 sa.tuple_(_S.original_sha256, _S.small_sha256).in_(sorted(copies.items())),
                 _S.state == "going",
             ).values(state="kept", attempts=0).returning(_S.original_sha256))
-            await tell_copies_made(conn, tuple(kept))
+            if made := tuple(kept):
+                await tell_media(conn, media_changed, holds_any(text_array(made)))
+
+    async def rest(self, original: str) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(pg_insert(SMALL_COPY).values(
+                original_sha256=original, state="failed", attempts=0,
+            ).on_conflict_do_update(
+                index_elements=["original_sha256"],
+                set_={"tried_at": sa.func.clock_timestamp()}, where=_S.state != "kept"))
 
     async def failed(
         self, original: str, *, for_good: bool, size: tuple[int, int] | None,
@@ -96,7 +106,7 @@ class SqlSmallCopies:
                 return  # The common case where none are made: ask about no post.
         # A copy goes only when its poster is known to be off, never because nobody could say.
         off, _ = await self._posters()
-        m = held_media(off)
+        m = shown_media(off)
         # A set difference: NOT IN would compare every copy with every original.
         unread = _S.original_sha256.in_(
             sa.except_(sa.select(SMALL_COPY.alias().c.original_sha256), sa.select(m.c.sha256)))

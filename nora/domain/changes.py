@@ -8,7 +8,7 @@ audience decides who is told.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -115,13 +115,13 @@ def line_change(owner: str) -> Change:
     return Change(ContractName.GRAPH, ("messages",), (owner,))
 
 
-def copies_made(unit: str) -> Change:
-    """The change published when small copies of pictures that `unit` shows were made."""
+def media_changed(unit: str) -> Change:
+    """Something the gallery of `unit` shows is new: a post, a name, a reading or small copies."""
     return Change(ContractName.FILES, ("media",), (unit,))
 
 
-def names_lost(unit: str) -> Change:
-    """The change published when a name that a post of `unit` showed may be shown no more."""
+def media_lost(unit: str) -> Change:
+    """A post or a name that the gallery of `unit` showed may be shown no more."""
     return Change(ContractName.FILES, ("media",), (unit,), ChangeKind.ACCESS_CHANGED)
 
 
@@ -177,6 +177,18 @@ class ChangeAudience(Protocol):
     async def reach(self, person_id: str) -> ChangeView | None:
         """The person's reach now, or None when it cannot be answered."""
         ...
+
+
+@dataclass(frozen=True)
+class SharedAudience:
+    """A feed told from another audience's answer: whoever serves both asks `source` once."""
+
+    source: ChangeAudience
+    view: Callable[[Any], ChangeView]
+
+    async def reach(self, person_id: str) -> ChangeView | None:
+        found = await self.source.reach(person_id)
+        return None if found is None else self.view(found)
 
 
 class ChangeReceiver(Protocol):

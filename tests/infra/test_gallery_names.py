@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 
 from nora.app.composition_recognition import recognition_erasers
-from nora.domain.changes import Change, copies_made, names_lost
+from nora.domain.changes import Change, SharedAudience, media_changed, media_lost
 from nora.domain.managed import PersonLifecycle
 from nora.infra.sql.changes import ChangeListener, publish
 from nora.infra.sql.engine import listen_dsn
-from nora.memory import HoldingChangeAudience, PostChangeAudience, wire
+from nora.memory import HoldingChangeAudience, posts_view, wire
 from tests.infra.gallery_world import (
     FAMILY,
     FRIENDS,
@@ -166,7 +166,7 @@ async def heard(clean_pg_url: str) -> AsyncIterator[_Heard]:
 
 async def _published(world: GalleryWorld, heard: _Heard) -> list[Change]:
     """What the gallery's feed published up to now; Postgres keeps commit order."""
-    marker = names_lost("marker")
+    marker = media_lost("marker")
     async with world.engine.begin() as conn:
         await publish(conn, marker)
     seen = []
@@ -182,7 +182,7 @@ async def test_turning_off_tells_only_the_units_whose_pictures_showed_the_name(
     await world.post("home", "ada", shows=["ada"], unit=FAMILY)
     await _published(world, heard)
     await _off(world)
-    assert await _published(world, heard) == [names_lost(FRIENDS)]
+    assert await _published(world, heard) == [media_lost(FRIENDS)]
     await _off(world)
     assert await _published(world, heard) == [], "nothing was left to lose"
     await _off(world, "cy")
@@ -204,20 +204,22 @@ async def test_copies_made_together_are_told_once_to_each_unit_that_shows_them(
 ) -> None:
     for n in range(3):
         await world.post(f"post-{n}", "bea")  # Held in one unit.
+    await _published(world, heard)
     await world.copies()
-    assert await _published(world, heard) == [copies_made(FRIENDS)]
+    assert await _published(world, heard) == [media_changed(FRIENDS)]
     await world.copies()
     assert await _published(world, heard) == [], "nothing new was made"
     await world.post("home", "ada")  # Held in two.
+    await _published(world, heard)
     await world.copies()
-    assert await _published(world, heard) == [copies_made(FAMILY), copies_made(FRIENDS)]
+    assert await _published(world, heard) == [media_changed(FAMILY), media_changed(FRIENDS)]
 
 
 async def test_only_those_who_may_see_the_units_posts_are_told(world: GalleryWorld) -> None:
-    audience = PostChangeAudience(HoldingChangeAudience(world.graph, world.ask))
+    audience = SharedAudience(HoldingChangeAudience(world.graph, world.ask), posts_view)
     for viewer, sees in (("cy", True), ("ada", True), ("dee", False), ("eve", False)):
         view = await audience.reach(viewer)
-        assert view is not None and view.sees(names_lost(FRIENDS)) is sees
+        assert view is not None and view.sees(media_lost(FRIENDS)) is sees
     before = await audience.reach("cy")
     world.scopes["cy"] = scopes()
     after = await audience.reach("cy")

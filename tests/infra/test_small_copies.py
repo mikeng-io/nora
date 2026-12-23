@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import shutil
 import subprocess
+import sys
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from io import BytesIO
 from typing import Any
@@ -14,16 +16,17 @@ import pytest
 import sqlalchemy as sa
 from PIL import Image, PngImagePlugin
 
-from nora.infra.blocking import BlockingPool
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media.adapters import small_copy_maker
-from nora.media.adapters.small_copy_maker import SmallCopyThreads, shrink
-from nora.media.app.small_copies import MADE_A_TICK
+from nora.media.adapters.small_copy_maker import SmallCopyProcess
+from nora.media.adapters.small_copy_process import RefusedError
+from nora.media.adapters.small_copy_process import shrink as shrunk
+from nora.media.app import small_copies
+from nora.media.app.small_copies import MADE_A_TICK, STORE_IS_DOWN
 from nora.media.domain import small_copies as limits
-from nora.media.domain.small_copies import CannotBeMadeError, MakersBusyError
+from nora.media.domain.small_copies import CannotBeMadeError, MadeCopy, MakingFailedError
 from nora.subject import sandbox_as_of
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world, still
 from tests.infra.test_gallery_access import ENDS
@@ -33,6 +36,11 @@ from tests.infra.test_gallery_access import ENDS
 async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[GalleryWorld]:
     async with gallery_world(clean_pg_url, aiohttp_client) as found:
         yield found
+
+
+def shrink(data: bytes, most_pixels: int = limits.MOST_PIXELS) -> MadeCopy:
+    copy, small, size = shrunk(data, long_side=limits.LONG_SIDE, most_pixels=most_pixels)
+    return MadeCopy(copy, *small, *size)
 
 
 def _tagged(width: int, height: int, orientation: int) -> bytes:
@@ -74,45 +82,100 @@ def test_a_see_through_picture_stays_see_through() -> None:
     assert Image.open(BytesIO(shrink(out.getvalue()).data)).convert("RGBA").getpixel((5, 5))[3] == 0
 
 
-def test_too_many_pixels_are_refused_before_they_are_decoded() -> None:
-    side = int(limits.MOST_PIXELS ** 0.5) + 1
+def _claims_to_be(side: int) -> bytes:
+    """A PNG whose header says it is that large, with next to nothing behind it."""
     header = still(8, 8, kind="PNG")
-    size = side.to_bytes(4, "big") * 2
-    chunk = b"IHDR" + size + header[24:29]
-    crc = PngImagePlugin._crc32(chunk).to_bytes(4, "big")
-    with pytest.raises(CannotBeMadeError) as refused:  # Decoding it would fail differently.
-        shrink(header[:12] + chunk + crc + header[33:])
+    chunk = b"IHDR" + side.to_bytes(4, "big") * 2 + header[24:29]
+    return header[:12] + chunk + PngImagePlugin._crc32(chunk).to_bytes(4, "big") + header[33:]
+
+
+def test_too_many_pixels_are_refused_before_they_are_decoded() -> None:
+    with pytest.raises(RefusedError) as refused:
+        shrink(_claims_to_be(int(limits.MOST_PIXELS ** 0.5) + 1))
     assert refused.value.size is None, "how a PNG is turned is not known without decoding it"
 
 
-def test_a_photo_that_cannot_be_shrunk_is_still_measured_upright(monkeypatch: Any) -> None:
+def test_a_photo_that_cannot_be_shrunk_is_still_measured_upright() -> None:
     photo = _tagged(2000, 1000, 6)
     for data, most in ((photo, 1000), (photo[:-200], limits.MOST_PIXELS)):  # Too large; cut short.
-        monkeypatch.setattr(small_copy_maker, "MOST_PIXELS", most)
-        with pytest.raises(CannotBeMadeError) as refused:
-            shrink(data)
+        with pytest.raises(RefusedError) as refused:
+            shrink(data, most)
         assert refused.value.size == (1000, 2000)
 
 
 @pytest.mark.parametrize("data", [b"", b"not a picture", still()[:40], b"<svg/>"])
 def test_what_is_no_picture_is_refused(data: bytes) -> None:
-    with pytest.raises(CannotBeMadeError):
+    with pytest.raises(RefusedError):
         shrink(data)
 
 
-async def test_copies_have_their_own_threads_and_say_when_none_is_free() -> None:
-    pool = BlockingPool("copies-test", threads=1, longest_wait=0.05)
-    release = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    busy = asyncio.create_task(pool.run(
-        lambda: asyncio.run_coroutine_threadsafe(release.wait(), loop).result()))
-    await asyncio.sleep(0)
-    with pytest.raises(MakersBusyError):
-        await SmallCopyThreads(pool.run).make(still(), video=False)
-    release.set()
-    await busy
-    assert (await SmallCopyThreads(pool.run).make(still(), video=False)).width == 90
-    await pool.aclose()
+@pytest.mark.parametrize(("mode", "ink", "shown"), [
+    ("I;16", 0x8000, (128, 128, 128)), ("L", 128, (128, 128, 128)), ("1", 1, (255, 255, 255)),
+    ("LA", (128, 255), (128, 128, 128)), ("P", 0, (0, 0, 0)), ("RGB", (9, 99, 199), (9, 99, 199)),
+])
+def test_every_kind_of_png_keeps_its_brightness(mode: str, ink: Any, shown: Any) -> None:
+    out = BytesIO()
+    Image.new(mode, (40, 40), ink).save(out, format="PNG")
+    seen = Image.open(BytesIO(shrink(out.getvalue()).data)).convert("RGB").getpixel((20, 20))
+    assert all(abs(a - b) <= 6 for a, b in zip(seen, shown, strict=True)), seen
+
+
+# -- a process of its own ----------------------------------------------------------------------
+
+
+def _decoders() -> int:
+    """How many processes that make a copy are running, whoever started them."""
+    listed = subprocess.run(["ps", "-axo", "command"], check=True, capture_output=True, text=True)
+    return sum("small_copy_process" in line and "ps -axo" not in line
+               for line in listed.stdout.splitlines())
+
+
+def _slow_photo() -> bytes:
+    """A progressive photo with one scan said again thousands of times: small, and slow to read."""
+    out = BytesIO()
+    Image.new("L", (5000, 5000), 99).save(out, format="JPEG", progressive=True, quality=30)
+    data = out.getvalue()
+    last = data.rindex(b"\xff\xda")
+    return data[:last] + data[last:-2] * 4000 + data[-2:]
+
+
+async def test_a_copy_is_made_in_a_process_of_its_own() -> None:
+    made = await SmallCopyProcess().make(_tagged(2000, 1000, 6), video=False)
+    assert made == shrink(_tagged(2000, 1000, 6))
+    with pytest.raises(CannotBeMadeError) as refused:
+        await SmallCopyProcess().make(_tagged(2000, 1000, 6)[:-200], video=False)
+    assert refused.value.size == (1000, 2000)
+
+
+async def test_decoding_is_stopped_at_the_time_limit_and_nothing_is_left_running() -> None:
+    slow = _slow_photo()
+    assert len(slow) < limits.MOST_PICTURE_BYTES
+    began = time.monotonic()
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(2):
+            await SmallCopyProcess().make(slow, video=False)
+    assert time.monotonic() - began < 5
+    assert _decoders() == 0
+
+
+async def test_stopping_nora_stops_the_decoding_at_once(world: GalleryWorld) -> None:
+    await world.post("slow", "ada", _slow_photo())
+    tick = asyncio.create_task(world.copies(maker=SmallCopyProcess()))
+    async with asyncio.timeout(20):
+        while not _decoders():  # noqa: ASYNC110 - another process, which sets no event
+            await asyncio.sleep(0.05)
+    tick.cancel()
+    began = time.monotonic()
+    with pytest.raises(asyncio.CancelledError):
+        await tick
+    assert time.monotonic() - began < 3
+    assert _decoders() == 0
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps a limit on memory")
+async def test_decoding_past_the_memory_limit_fails_as_a_try() -> None:
+    with pytest.raises(MakingFailedError):
+        await SmallCopyProcess(memory=150 * 1024 * 1024).make(still(6000, 6000), video=False)
 
 
 async def test_each_held_picture_gets_one_copy_made_once_for_every_unit_and_post(
@@ -176,20 +239,45 @@ async def test_a_picture_that_only_failed_to_shrink_is_shown_with_its_size(
     assert (full["width"], full["height"]) == (1000, 2000)
 
 
-async def test_a_tick_that_fails_still_shows_what_it_made(world: GalleryWorld) -> None:
-    await world.post("new", ago=1)
-    old = await world.post("old", ago=2)
+@pytest.mark.parametrize("step", ["get", "put"])
+async def test_one_picture_the_store_refuses_stops_nothing_older(
+    world: GalleryWorld, step: str,
+) -> None:
+    bad, good = still(colour="red"), still(1280, 640, colour="blue")
+    refused = await world.post("new", "ada", bad, ago=1)
+    await world.post("old", "ada", good, ago=2)
+    works = getattr(world.blobs, step)
+    calls = 0
+
+    async def _refuses(**asked: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # The newest comes first.
+            raise ConnectionError
+        return await works(**asked)
+
+    setattr(world.blobs, step, _refuses)
+    await world.copies(times=2)
+    assert [item["small"] is not None for item in await world.items()] == [False, True]
+    assert (await world.small())[refused].attempts == 0, "it is not the picture's fault"
+    await world.hours_later()
+    await world.copies(times=2)
+    assert all(item["small"] for item in await world.items())
+
+
+async def test_pictures_that_can_never_be_read_let_the_older_past(world: GalleryWorld) -> None:
+    never = {await world.post(f"new-{n}", ago=1) for n in range(STORE_IS_DOWN * 2)}
+    await world.post("old", ago=2)
     get = world.blobs.get
 
-    async def _loses_one(*, key: str) -> Any:
-        if key == old:
+    async def _get(*, key: str) -> Any:
+        if key in never:
             raise ConnectionError
         return await get(key=key)
 
-    world.blobs.get = _loses_one
-    with pytest.raises(ConnectionError):
-        await world.copies()
-    assert [item["small"] is not None for item in await world.items()] == [True, False]
+    world.blobs.get = _get
+    await world.copies(times=3)
+    assert [i["small"] is not None for i in await world.items()] == [False] * len(never) + [True]
 
 
 async def test_an_original_that_fails_for_a_passing_reason_is_tried_a_few_times(
@@ -213,20 +301,50 @@ async def test_an_original_that_fails_for_a_passing_reason_is_tried_a_few_times(
     assert slow.tries == limits.MOST_ATTEMPTS
 
 
-async def test_a_store_that_is_down_counts_against_no_original(world: GalleryWorld) -> None:
-    await world.post("dinner")
-    get = world.blobs.get
+async def test_a_store_that_is_down_ends_the_tick_and_gives_nothing_up(
+    world: GalleryWorld,
+) -> None:
+    for n in range(STORE_IS_DOWN + 2):
+        await world.post(f"post-{n}")
+    asked, get = 0, world.blobs.get
 
     async def _down(*, key: str) -> Any:
+        nonlocal asked
+        asked += 1
         raise ConnectionError
 
     world.blobs.get = _down
-    with pytest.raises(ConnectionError):
-        await world.copies()
-    assert await world.small() == {}
-    world.blobs.get = get
     await world.copies()
-    assert (await world.items())[0]["small"]
+    assert asked == STORE_IS_DOWN
+    assert {row.attempts for row in (await world.small()).values()} == {0}
+    world.blobs.get = get
+    await world.hours_later()
+    await world.copies()
+    assert all(item["small"] for item in await world.items())
+
+
+async def test_a_copy_whose_bytes_will_not_go_lets_the_others_past(
+    world: GalleryWorld, monkeypatch: Any,
+) -> None:
+    monkeypatch.setattr(small_copies, "DELETED_A_TICK", 1)
+    for item in ("one", "two"):
+        await world.post(item, "bea")
+    await world.copies()
+    for item in ("one", "two"):
+        await world.world.store.record_state(network="instagram", item_id=item, state="gone")
+    await world.hours_later()
+    delete, stuck = world.blobs.delete, []
+
+    async def _delete(*, key: str, **grace: Any) -> Any:
+        if key in stuck or not stuck:
+            stuck.append(key)
+            raise ConnectionError
+        return await delete(key=key, **grace)
+
+    world.blobs.delete = _delete
+    await world.copies(times=2)
+    [row] = (await world.small()).values()
+    assert row.small_sha256 == stuck[0]
 
 
 async def test_an_original_over_the_size_bound_is_never_fetched(world: GalleryWorld) -> None:

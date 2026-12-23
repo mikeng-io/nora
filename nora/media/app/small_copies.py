@@ -11,9 +11,9 @@ from collections.abc import Awaitable, Callable
 
 from nora.domain.ports import BlobStore
 from nora.media.domain.small_copies import (
+    MAKE_SECONDS,
     CannotBeMadeError,
     Leaving,
-    MakersBusyError,
     Original,
     SmallCopyMaker,
     SmallCopyStore,
@@ -26,8 +26,9 @@ TICK_SECONDS = 60.0
 #: The most made in one tick, which also bounds the catch-up over what was held before.
 MADE_A_TICK = 20
 DELETED_A_TICK = 200
-#: The most one original may take, in seconds.
-MAKE_SECONDS = 60.0
+#: So many originals in a row whose bytes could not be read or written end the tick: the store is
+#: down. Each rests, so originals that can never be read stop nothing older for long.
+STORE_IS_DOWN = 3
 #: Bytes put this recently are not deleted: a row that names them may still be on its way.
 PUT_GRACE_SECONDS = 3600.0
 
@@ -59,48 +60,63 @@ class SmallCopies:
         await self._store.let_go()
         for copy in await self._store.leaving(limit=DELETED_A_TICK):
             await self._delete(copy)
-        if not self._making:
-            return
+        if self._making:
+            await self._make_due()
+
+    async def _delete(self, copy: Leaving) -> None:
+        """Forget the copy only once its bytes are gone or are another row's to keep; one whose
+        bytes would not go lets the others past."""
+        try:
+            if copy.named_elsewhere or await self._blobs.delete(
+                    key=copy.sha256, idle_seconds=PUT_GRACE_SECONDS) != "kept":
+                await self._store.gone(copy.original)
+                return
+        except Exception as exc:  # noqa: BLE001 - tried again; one never stops the others
+            self._store_failed("deletion", exc)
+        await self._store.rest(copy.original)
+
+    async def _make_due(self) -> None:
         made: dict[str, str] = {}
+        unanswered = 0
         try:
             for original in await self._store.without_copy(limit=MADE_A_TICK):
-                if (sha256 := await self._make(original)) is not None:
+                try:
+                    sha256 = await self._make(original)
+                except Exception as exc:  # noqa: BLE001 - what is stored is at fault, or its store
+                    self._store_failed("read or write", exc)
+                    await self._store.rest(original.sha256)
+                    unanswered += 1
+                    if unanswered == STORE_IS_DOWN:
+                        break
+                    continue
+                unanswered = 0
+                if sha256 is not None:
                     made[original.sha256] = sha256
-        except MakersBusyError:
-            pass
         finally:  # What was made before a failure is shown all the same.
             if made:
                 await self._store.keep(made)
                 self._metrics.inc("nora_small_copies_total", len(made), outcome="made")
 
-    async def _delete(self, copy: Leaving) -> None:
-        """Forget the copy only once its bytes are gone or are another row's to keep."""
-        try:
-            if copy.named_elsewhere or await self._blobs.delete(
-                    key=copy.sha256, idle_seconds=PUT_GRACE_SECONDS) != "kept":
-                await self._store.gone(copy.original)
-        except Exception as exc:  # noqa: BLE001 - tried again; one never stops the others
-            log.error("small copies: a deletion failed: %s", type(exc).__name__)
-            self._metrics.inc("nora_errors_total", stage="small_copies")
+    def _store_failed(self, what: str, exc: Exception) -> None:
+        log.error("small copies: a %s failed: %s", what, type(exc).__name__)
+        self._metrics.inc("nora_errors_total", stage="small_copies")
 
     async def _make(self, original: Original) -> str | None:
-        """The hash of the copy whose bytes were stored, or None when there is none to show."""
+        """The hash of the copy whose bytes were stored, or None when there is none to show.
+        Raises only what the stores raise, which counts against no original."""
         if original.too_large:
             await self._failed(original, for_good=True)
             return None
-        # A store that cannot answer ends the tick and counts against no original.
         data = await self._blobs.get(key=original.sha256)
         try:
             if data is None:
                 raise FileNotFoundError
             async with asyncio.timeout(self._make_seconds):
                 made = await self._maker.make(data, video=original.is_video)
-        except MakersBusyError:
-            raise
         except CannotBeMadeError as exc:
             await self._failed(original, for_good=True, size=exc.size)
             return None
-        except Exception:  # noqa: BLE001 - one original never stops the others
+        except Exception:  # noqa: BLE001 - out of time, of memory or of luck: a try
             await self._failed(original, for_good=False)
             return None
         sha256 = hashlib.sha256(made.data).hexdigest()

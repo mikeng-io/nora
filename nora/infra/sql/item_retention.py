@@ -11,12 +11,14 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import media_lost
 from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
+from nora.infra.sql.schema import MESSAGES, METADATA, SOCIAL_ITEM, SOURCE_HEALTH
 from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
@@ -60,6 +62,12 @@ async def hide_message_in(
             await lock_claim_unit(conn, scope.unit)
     if exchanges is not None:
         await exchanges.lock_message(conn, message_id)
+    # A post that holds the same picture as the message is shown with it no more.
+    carried = tuple(await conn.scalars(sa.select(sa.func.nora_attachment_digests(c.media_json))
+                                       .where(c.id == message_id, c.hidden_at.is_(None))))
+    if carried:
+        await tell_media(conn, media_lost, SOCIAL_ITEM.c.unit == sa.select(c.unit).where(
+            c.id == message_id).scalar_subquery(), holds_any(text_array(carried)))
     hidden = await conn.scalar(sa.update(MESSAGES).where(
         c.id == message_id, c.hidden_at.is_(None),
     ).values(hidden_at=now_ms).returning(c.id))
@@ -189,6 +197,9 @@ async def tombstone_items(
     if table.name in PROTECTED_ITEM_SOURCES:
         raise ValueError(f"protected item source: {table.name}")
     rows = await _lock_candidates(conn, table, where, limit)
+    if table is SOCIAL_ITEM and rows:
+        ids = text_array([row["graph_id"] for row in rows if row["graph_id"]])
+        await tell_media(conn, media_lost, SOCIAL_ITEM.c.graph_id == sa.any_(ids))
     primary_key = tuple(table.primary_key)
     removed = []
     expired = []
