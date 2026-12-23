@@ -13,10 +13,9 @@ import { Waiting } from "../shell/states";
 import { age } from "../time";
 import { Knots } from "./Knots";
 
-/** Nora as a reader may know her: what she is doing, her doctrine, her tools, skills and lessons. */
+/** Nora as a reader may know her: what she is doing, her tools, skills and lessons. */
 export function NoraPage() {
   const { state } = useHer();
-  const doctrine = useQuery(q.doctrine);
   const tools = useQuery(q.tools);
   const skills = useQuery(q.skills);
   const lessons = useQuery(q.lessons);
@@ -34,11 +33,6 @@ export function NoraPage() {
           </button>
         </div>
       </div>
-
-      <section>
-        <h2 className="sr">{t("nora.doctrine")}</h2>
-        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => <div className="creed">{sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</div>}</Held>
-      </section>
 
       <section className="blk rise">
         <h2>{t("nora.tools")}</h2>
@@ -69,18 +63,6 @@ export function NoraPage() {
           <Held read={lessons} what={t("read.lessons")}>{(all) => <ul className="cardsof">{all.map((l) => <Learnt key={l.text} lesson={l} />)}</ul>}</Held>
         </section>
       )}
-    </div>
-  );
-}
-
-/** One part of her doctrine. Its first sentence is the part, so it is the one that is large. */
-function Creed({ title, text }: { title: string; text: string }) {
-  const end = text.search(/[.!?。！？](\s|$)/) + 1 || text.length;
-  return (
-    <div className="rise">
-      <h3>{title}</h3>
-      <p>{text.slice(0, end)}</p>
-      {text.slice(end).trim() && <p className="soft">{text.slice(end).trim()}</p>}
     </div>
   );
 }
