@@ -13,10 +13,10 @@ export function leave() {
 }
 
 /** One kind of thing in a card that holds several. */
-export function Part({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+export function Part({ title, id, note, children }: { title: string; id?: string; note?: string; children: ReactNode }) {
   return (
     <section className="kindof">
-      <h3 tabIndex={-1}>{title}</h3>
+      <h3 id={id} tabIndex={-1}>{title}</h3>
       {note && <p className="small soft">{note}</p>}
       {children}
     </section>

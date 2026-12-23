@@ -8,18 +8,20 @@ vi.mock("glisse", () => ({ SegmentedControl: () => null, Modal: ({ open, childre
 
 const WHEN = "2026-12-01T00:00:00Z", CODE = "7K2M-9QXD-4TBH";
 type Reply = { status?: number; body: object };
-let root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
+let away: Set<string>, ways: object | null, root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  sent = []; replies = [];
+  sent = []; replies = []; away = new Set();
+  ways = { code_platforms: ["signal"], passkey: true, providers: [] };
   held = { accounts: [signal], links: [], proofs: [] };
   const { api } = await import("../api/client");
-  vi.spyOn(api, "GET").mockImplementation((async (path: string) => ({ data: { outcome: "ok", when: WHEN, payload: { items: held[path.split("/").at(-1) as keyof typeof held], complete: true, next_cursor: null, order: "id" } }, response: new Response() })) as never);
-  vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: Record<string, unknown> }) => {
+  vi.spyOn(api, "GET").mockImplementation((async (path: string) => away.has(path.split("/").at(-1)!) ? { error: { outcome: "unavailable", when: WHEN }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: WHEN, payload: { items: held[path.split("/").at(-1) as keyof typeof held], complete: true, next_cursor: null, order: "id" } }, response: new Response() })) as never);
+  vi.spyOn(api, "POST").mockImplementation((async (path: string, { body }: { body: Record<string, unknown> }) => {
+    if (path === "/v1/sign-in/ways") return ways ? { data: ways, response: new Response() } : { error: {}, response: new Response(null, { status: 503 }) };
     sent.push(body);
     const { status = 200, body: said } = replies.shift()!, response = new Response(null, { status });
     return status < 400 ? { data: said, response } : { error: said, response };
@@ -63,8 +65,10 @@ test("a code is shown until it lapses, is there again after a walk through other
   replies = [done({ code: CODE, until: later(1_500) })];
   await draw();
   await press("Link another");
+  button("Show a code")!.focus();
   await press("Show a code");
   await sees(() => expect(box.querySelector(".linkcode")?.textContent).toBe(CODE));
+  await sees(() => expect(document.activeElement?.className).toContain("linkcode"));
   expect(kept()).not.toContain(CODE);
   // Whoever shows one need not enter one, though they may choose to.
   expect([box.querySelector("form"), !!button("Enter one from there instead")]).toEqual([null, true]);
@@ -98,7 +102,7 @@ test("a code that was brought opens a request, which links nothing and says what
   await give(` ${CODE} `);
   await sees(() => expect(document.activeElement?.id).toBe("l-l-1"));
   const said = box.querySelector(".request")!.textContent!;
-  for (const each of ["Link Signal …4821 with WhatsApp …0932?", "You stay who you are to Nora", "Nobody chooses this", "whatever either could", "one private conversation", "The other account is signed out everywhere, and its passkeys", "Unlinking later does not take this apart", "Nothing is linked yet"]) expect(said).toContain(each);
+  for (const each of ["Link Signal …4821 with WhatsApp …0932?", "You stay who you are to Nora", "Nobody chooses this", "whatever either side could", "one private conversation", "The other side is signed out everywhere, and its passkeys", "every other account she knows for the same person", "Agree only if both accounts are your own. If the code came from somebody else, they would share your private conversation", "Unlinking later does not take this apart", "Nothing is linked yet"]) expect(said).toContain(each);
   expect([sent.at(-1), box.querySelector("form"), kept().includes(CODE), box.textContent!.includes("Linked.")]).toEqual([expect.objectContaining({ kind: "link", subject: "a-1", code: CODE }), null, false, false]);
 });
 
@@ -107,7 +111,7 @@ test("whoever does not stay is told that they are signed out here and lose what 
   await draw();
   await sees(() => expect(box.querySelector(".request")).not.toBeNull());
   const said = box.querySelector(".request")!.textContent!;
-  expect([said.includes("Nora goes on with the person she knows as WhatsApp …0932"), said.includes("You are signed out everywhere, here too, and your passkeys and authenticator app end")]).toEqual([true, true]);
+  expect([said.includes("Nora goes on with the person she knows as WhatsApp …0932"), said.includes("You are signed out everywhere, here too, and your passkeys and authenticator app end"), said.includes("Every account she knows as yours becomes theirs, not only this one")]).toEqual([true, true, true]);
 });
 
 test("agreeing names what was looked at, and while the other has not agreed nothing is said to be linked", async () => {
@@ -142,7 +146,7 @@ test("the last yes links: who stays is told so, and who does not is signed out",
   await sees(() => expect(button("Agree")).toBeDefined());
   held.links = [];
   await press("Agree");
-  await sees(() => expect(box.textContent).toContain("Linked. The other account is yours now."));
+  await sees(() => expect(box.textContent).toContain("Linked. WhatsApp …0932 is yours now."));
   expect(session.get().person).toBe("person-you");
   held.links = [link(theirsStays, false, true)];
   await act(async () => void (await client.invalidateQueries({ queryKey: ["links"] })));
@@ -167,7 +171,7 @@ test("unlinking says first that it signs them out everywhere, and only Nora's wo
   await draw();
   await press("Unlink");
   expect([sent, document.activeElement?.textContent]).toEqual([[], "Keep it"]);
-  expect(box.querySelector(".leave")!.textContent).toMatch(/^This signs you out everywhere, here too\..*the only account she knows you by/);
+  expect(box.querySelector(".leave")!.textContent).toMatch(/^This signs you out everywhere, here too\..*What is left may not let you sign in again\./);
   await press("Sign out and unlink");
   await sees(() => expect(alert()).toContain("sign in with it"));
   expect(session.get().person).toBe("person-you");
@@ -175,6 +179,97 @@ test("unlinking says first that it signs them out everywhere, and only Nora's wo
   await press("Sign out and unlink");
   await sees(() => expect(session.get().person).toBeNull());
   expect(sent.map((s) => [s.kind, s.subject])).toEqual([["unlink", "a-1"], ["unlink", "a-1"]]);
+});
+
+const discord = { id: "a-2", platform: "discord", label: "ines.k", can: [], reason: null }, second = { ...signal, id: "a-3", label: "…7788" };
+const passkey = { id: "p-1", kind: "passkey", removable: true, reason: null }, last = { ...passkey, removable: false, reason: "last_proof" };
+test.each([
+  ["it is the only one", {}, true],
+  ["the other one gets a code", { accounts: [signal, second] }, false],
+  ["the other one gets no code", { accounts: [signal, discord] }, true],
+  // This app cannot come back from another platform's own sign-in yet, whatever Nora names.
+  ["the other one's platform is only named", { accounts: [signal, discord], ways: { code_platforms: ["signal"], passkey: true, providers: ["discord"] } }, true],
+  ["there is a passkey, which may go too", { accounts: [signal, discord], proofs: [passkey, { ...passkey, id: "p-2" }] }, true],
+  ["there is a passkey that has to stay", { proofs: [last] }, false],
+  ["what has to stay is an app, which signs nobody in", { proofs: [{ ...last, kind: "second_factor" }] }, true],
+  ["a passkey stays where none signs in", { proofs: [last], ways: { code_platforms: ["signal"], passkey: false, providers: [] } }, true],
+  ["the ways cannot be read", { accounts: [signal, second], ways: null }, true],
+  ["the proofs cannot be read", { proofs: [last], unread: true }, true],
+])("before unlinking it is said that they may not get back in, or not, where %s", async (_, given: { accounts?: object[]; proofs?: object[]; ways?: object | null; unread?: boolean }, warned) => {
+  held.accounts = given.accounts ?? [signal];
+  held.proofs = given.proofs ?? [];
+  if (given.ways !== undefined) ways = given.ways;
+  if (given.unread) away.add("proofs");
+  await draw();
+  await sees(() => expect(client.isFetching()).toBe(0));
+  await press("Unlink");
+  expect(box.querySelector(".leave")!.textContent!.includes("What is left may not let you sign in again.")).toBe(warned);
+});
+
+test("unlinking says that the app goes too, and what no account is known for", async () => {
+  await draw();
+  await press("Unlink");
+  expect(box.querySelector(".leave")!.textContent).toContain("A passkey or authenticator app that was added through it goes too, and so does one that Nora can't trace to an account.");
+});
+
+test.each([
+  ["linked", true, 600_000, "Linked. WhatsApp …0932 is yours now."],
+  ["lapsed", false, -1, "The request to link WhatsApp …0932 lapsed. Nothing was linked."],
+  ["refused", false, 600_000, "The request to link WhatsApp …0932 is no longer open. Nothing was linked."],
+  ["gone while the accounts cannot be read", null, 600_000, "The request to link WhatsApp …0932 is no longer open. Whether it was linked can't be told right now."],
+])("a request that waited and was %s says so", async (_, came, left, words) => {
+  // One on the same platform that was theirs all along tells nothing.
+  const had = [signal, { ...signal, id: "a-8", platform: "whatsapp", label: "…5555" }];
+  held.accounts = had;
+  held.links = [link({ until: later(left) }, true)];
+  await draw();
+  await sees(() => expect(box.querySelector(".request")).not.toBeNull());
+  held.links = [];
+  if (came) held.accounts = [...had, { ...signal, id: "a-9", platform: "whatsapp", label: "…0932" }];
+  if (came === null) away.add("accounts");
+  await act(async () => { void client.invalidateQueries({ queryKey: ["accounts"] }); void client.invalidateQueries({ queryKey: ["links"] }); });
+  await sees(() => expect(box.querySelector(".note:not(.bad)")?.textContent).toBe(words));
+});
+
+test("after no longer wanting it, and after agreeing, the keyboard is where the thing now stands", async () => {
+  held.links = [link()];
+  replies = [done({ state: "waiting" }), done()];
+  await draw();
+  await sees(() => expect(button("Agree")).toBeDefined());
+  button("Agree")!.focus();
+  held.links = [link({}, true)];
+  await press("Agree");
+  await sees(() => expect(document.activeElement?.id).toBe("l-l-1"));
+  button("Don't link after all")!.focus();
+  held.links = [];
+  await press("Don't link after all");
+  await sees(() => expect(document.activeElement?.textContent).toBe("The request to link WhatsApp …0932 is no longer open. Nothing was linked."));
+});
+
+test("an open request leaves a newer code alone, and one that the code brought ends it", async () => {
+  held.links = [link({ id: "l-0", asked: { platform: "signal", label: "…4821", yours: true, approved: false }, brought: { platform: "whatsapp", label: "…0932", yours: false, approved: false } })];
+  replies = [done({ code: CODE, until: later(600_000) })];
+  await draw();
+  await sees(() => expect(box.querySelector(".request")).not.toBeNull());
+  await press("Link another");
+  await press("Show a code");
+  await sees(() => expect(box.innerHTML).toContain(CODE));
+  await act(async () => root.unmount());
+  box.remove();
+  await draw();
+  await sees(() => expect(box.querySelector(".request")).not.toBeNull());
+  await press("Link another");
+  expect(box.innerHTML).toContain(CODE);
+  held.links = [...held.links, { ...(held.links[0] as object), id: "l-2" }];
+  await act(async () => void client.invalidateQueries({ queryKey: ["links"] }));
+  await sees(() => expect(box.innerHTML).not.toContain(CODE));
+});
+
+test("an account that nobody can sign in with here is not said to want a sign-in", async () => {
+  held.accounts = [{ ...discord, reason: "account_not_proved" }];
+  await draw();
+  await sees(() => expect(box.textContent).toContain("Nothing more can be done with it here"));
+  expect(box.textContent).not.toContain("sign in with it here");
 });
 
 test("an account that cannot be linked has no button, and says why; what holds for all of them is said once", async () => {

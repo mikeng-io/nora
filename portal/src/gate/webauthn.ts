@@ -27,19 +27,20 @@ async function asked<T>(window: () => Promise<unknown>, write: (answer: never) =
   }
 }
 
-/** Asks for one of their passkeys. `away`: Nora did not say what to ask for. */
-export async function showPasskey(): Promise<Schemas["sign_in.passkey-session.request"] | Without | "away"> {
+/** Asks for one of their passkeys. `away`: Nora did not say what to ask for. Once `signal` says that nobody waits for it, no window opens and one that is open closes. */
+export async function showPasskey(signal: AbortSignal): Promise<Schemas["sign_in.passkey-session.request"] | Without | "away"> {
   const { data } = await api.POST("/v1/sign-in/passkey", { body: {} }).catch(() => ({ data: undefined }));
   if (!data) return "away";
+  if (signal.aborted) return "left";
   const credential = await asked(
-    () => (sampled ? sampleDevice.get() : navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(data.options as unknown as PublicKeyCredentialRequestOptionsJSON) })),
+    () => (sampled ? sampleDevice.get() : navigator.credentials.get({ signal, publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(data.options as unknown as PublicKeyCredentialRequestOptionsJSON) })),
     (answer: Answered<AuthenticatorAssertionResponse>) => written(answer, ["clientDataJSON", "authenticatorData", "signature", "userHandle"]),
   );
   return typeof credential === "string" ? credential : { ceremony: data.ceremony, credential };
 }
 
 /** Has the device make one, as Nora said in `options`. */
-export const makePasskey = (options: object): Promise<Schemas["PasskeyCreation"] | Without> => asked(
-  () => (sampled ? sampleDevice.create() : navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options as PublicKeyCredentialCreationOptionsJSON) })),
+export const makePasskey = (options: object, signal: AbortSignal): Promise<Schemas["PasskeyCreation"] | Without> => asked(
+  () => (sampled ? sampleDevice.create() : navigator.credentials.create({ signal, publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options as PublicKeyCredentialCreationOptionsJSON) })),
   (answer: Answered<AuthenticatorAttestationResponse>) => written(answer, ["clientDataJSON", "attestationObject"]),
 );

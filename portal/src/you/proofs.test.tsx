@@ -73,9 +73,9 @@ test("a passkey is made of what Nora asked for, sent as bytes in letters, and sh
   proofs = [{ ...phone, label: "My phone" }];
   await submitted();
   await sees(() => expect(box.textContent).toContain("Nora has added it."));
-  expect(made).toHaveBeenCalledWith({ publicKey: { read: { challenge: "x" } } });
+  expect(made).toHaveBeenCalledWith({ signal: expect.any(AbortSignal), publicKey: { read: { challenge: "x" } } });
   expect(asked.at(-1)).toEqual({ path: DO, body: { id: expect.any(String), kind: "add_proof", subject: "c-1", code: null, label: "My phone", credential: { id: "-_8B", rawId: "-_8B", type: "public-key", response: { clientDataJSON: "AQ", attestationObject: "Ag" } } } });
-  expect(box.querySelector(".rows b")!.textContent).toBe("My phone");
+  await sees(() => expect(box.querySelector(".rows b")?.textContent).toBe("My phone"));
 });
 
 test("closing the browser's window is told calmly, sends nothing and can be tried again", async () => {
@@ -89,6 +89,49 @@ test("closing the browser's window is told calmly, sends nothing and can be trie
   await submitted();
   await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBe("This device already has a passkey for Nora."));
   expect(asked).toHaveLength(1);
+});
+
+test("whoever leaves while the browser's window waits has no passkey added, however it ends, and the window is closed", async () => {
+  const begins = async () => {
+    let answer = (_: unknown) => {};
+    made.mockImplementation(() => new Promise((go) => { answer = go; }));
+    await press("Add a passkey");
+    await sees(() => expect(button("Make the passkey")).toBeDefined());
+    await submitted();
+    const { signal } = made.mock.lastCall![0] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    return { signal, answers: () => act(async () => { answer(NEW); await new Promise((go) => setTimeout(go, 30)); }) };
+  };
+  replies = { [OPEN]: [ceremony, ceremony, ceremony] };
+  await draw();
+  await sees(() => expect(button("Add a passkey")).toBeDefined());
+  const left = await begins();
+  button("Don't add it")!.focus();
+  await press("Don't add it");
+  expect([left.signal.aborted, document.activeElement]).toEqual([true, button("Add a passkey")]);
+  await left.answers();
+  const { session } = await import("../shell/session");
+  const changed = await begins();
+  await act(async () => session.set({ ...session.get(), person: "person-other" }));
+  await changed.answers();
+  await press("Don't add it");
+  await act(async () => session.set({ ...session.get(), person: "person-you" }));
+  const page = await begins();
+  await act(async () => root.unmount());
+  expect(page.signal.aborted).toBe(true);
+  await page.answers();
+  expect(asked.filter((a) => a.path === DO)).toEqual([]);
+  root = createRoot(box);
+});
+
+test("after one was added the keyboard is on it", async () => {
+  proofs = [phone];
+  replies = { [OPEN]: [ceremony], [DO]: [complete] };
+  await begun();
+  box.querySelector<HTMLElement>("#k-word")!.focus();
+  proofs = [phone, { ...phone, id: "passkey:new", label: "Laptop" }];
+  await submitted();
+  await sees(() => expect(document.activeElement?.getAttribute("aria-describedby")).toBe("k-passkey:new k-passkey:new-line"));
 });
 
 test("where Nora does not answer, the passkey that was made is sent again as the same operation, and no second one is made", async () => {
@@ -155,6 +198,7 @@ test("the app's secret is on the page while it is set up, and gone once it is ad
   await write("654321");
   await submitted();
   await sees(() => expect(box.textContent).toContain("Nora has added it."));
+  await sees(() => expect(button("Add an authenticator app")).toBeUndefined());
   expect([secret(), button("Add an authenticator app"), asked.at(-1)!.body]).toEqual([[false, false], undefined, expect.objectContaining({ kind: "add_proof", subject: "c-2", code: "654321", credential: null })]);
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state])).not.toMatch(/ABCD|654321/);
 });
