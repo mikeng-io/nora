@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { talk, WIDE } from "./state";
+import { beside, talk } from "./state";
 
 declare module "@tanstack/react-router" {
   /** Set on the step of the browser's history at which the conversation lies over the page. */
@@ -11,14 +11,13 @@ declare module "@tanstack/react-router" {
 export function useStep() {
   const { history } = useRouter();
   useEffect(() => {
-    const beside = matchMedia(WIDE), stepped = () => !!history.location.state.talk, over = () => !beside.matches;
-    // Beside the page there is nothing for Back to close.
-    const widened = () => { if (beside.matches && stepped()) history.back(); };
-    beside.addEventListener("change", widened);
+    const stepped = () => !!history.location.state.talk, over = () => !beside.get();
     let at = history.location.pathname;
     // A step that a reload left behind has nothing to close.
     if (stepped() && !talk.open.get()) history.back();
     const off = [
+      // Beside the page there is nothing for Back to close.
+      beside.subscribe(() => { if (!over() && stepped()) history.back(); }),
       talk.open.subscribe(() => {
         if (talk.open.get() === stepped()) return;
         if (!talk.open.get()) history.back();
@@ -33,6 +32,6 @@ export function useStep() {
         talk.open.set(stepped());
       }),
     ];
-    return () => { beside.removeEventListener("change", widened); off.forEach((stop) => stop()); };
+    return () => off.forEach((stop) => stop());
   }, [history]);
 }

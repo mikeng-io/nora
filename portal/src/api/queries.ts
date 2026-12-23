@@ -30,6 +30,11 @@ export async function own(): Promise<Read<Me>> {
   return { outcome, when, payload: { person: { id: person.id, name: person.name }, operator: sampled } };
 }
 
+/** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */
+const WATCHED = { retryOnMount: false } as const;
+/** A day that is looked at is read again now and then: today goes on, and an older one may be worked out anew. */
+const DAY = { ...WATCHED, refetchInterval: 5 * 60_000 } as const;
+
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
   people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
@@ -37,7 +42,7 @@ export const q = {
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
-  positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
+  positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")), ...WATCHED }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
@@ -65,7 +70,14 @@ export const q = {
 
   /** How those the viewer may see chose to be drawn. */
   looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()) }),
-  week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
+  /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
+  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: () => proposal(proposed.mapPlaces()), ...WATCHED }),
+  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
+  stays: (date: string) => queryOptions({ queryKey: ["map", "stays", date], queryFn: () => proposal(proposed.stays(date)), ...DAY }),
+  trips: (date: string) => queryOptions({ queryKey: ["map", "trips", date], queryFn: () => proposal(proposed.trips(date)), ...DAY }),
+  together: (date: string) => queryOptions({ queryKey: ["map", "together", date], queryFn: () => proposal(proposed.together(date)), ...DAY }),
+  rail: queryOptions({ queryKey: ["map", "rail"], queryFn: () => proposal(proposed.rail()), staleTime: Infinity, ...WATCHED }),
+  guess: queryOptions({ queryKey: ["map", "guess"], queryFn: () => proposal(proposed.guess()), ...WATCHED }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
   /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */

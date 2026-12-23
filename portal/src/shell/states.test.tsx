@@ -125,7 +125,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: HERS.map(() => "There is nothing here yet."), unread: HERS } },
   // The frame says only what helps on every page.
-  { page: "who is where, beside a page", draw: () => <NowMap map={false} />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
+  { page: "who is where, beside a page", draw: () => <NowMap map />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
   {
     page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,

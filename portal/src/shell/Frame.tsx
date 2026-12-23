@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
@@ -10,7 +10,7 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { Wrote } from "../conversation/Wrote";
-import { talk, toTalk, WIDE } from "../conversation/state";
+import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
 import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
@@ -128,7 +128,10 @@ function Inside({ away }: { away: boolean }) {
   const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();
-  const wide = useMedia(WIDE);
+  const wide = useMedia(WIDE), over = !beside.use();
+  const map = useRouterState({ select: (s) => s.location.pathname === "/circle" });
+  // Before it is drawn, or it would lie over the map for a moment.
+  useLayoutEffect(() => besideMap(map), [map]);
   useStep();
   // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
   const navigate = useNavigate(), asked = useRouterState({ select: (s) => "talk" in s.location.search });
@@ -137,29 +140,29 @@ function Inside({ away }: { away: boolean }) {
   }, [asked, navigate]);
   useEffect(() => {
     // A dialog over the conversation is closed by itself.
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.("dialog") && !matchMedia(WIDE).matches && talk.open.set(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.("dialog") && !beside.get() && talk.open.set(false);
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
 
   // Over the page the conversation takes the focus, and gives it back when it closes.
-  const sheet = open && !wide;
-  const convo = useRef<HTMLDivElement>(null);
+  const sheet = open && over;
+  const convo = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!sheet) return;
     const was = document.activeElement as HTMLElement | null;
     convo.current?.focus();
-    return () => was?.focus();
+    // Its own button makes way for it, and is there again once it has closed.
+    return () => { if (was?.isConnected && was !== document.body) was.focus(); else requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
   }, [sheet]);
 
   // Beside the page it takes no focus with it when it goes: that returns to what opens it again.
-  const opener = useRef<HTMLButtonElement>(null);
   const close = () => {
     talk.open.set(false);
     if (wide) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
 
-  const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
+  const cls = ["frame", over ? "over" : "", open ? (over ? "sheet" : "") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
       <Rail inert={sheet} />

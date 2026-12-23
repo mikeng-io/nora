@@ -9,6 +9,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
+import { Unread } from "../circle/Panel";
 import { signal, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
@@ -27,7 +28,7 @@ export function RoomPage({ id }: { id: string }) {
   const inRoom = useQuery(q.roomThreads(id));
   const threadIds = inRoom.data?.payload ?? [];
   const threads = useThreads();
-  const weekRead = useQuery(q.week);
+  const coming = useQuery(q.mapEvents);
   const week = useWeek();
   const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
   const documents = useQuery(q.documents);
@@ -61,7 +62,7 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <NotYet parts={[[people.error, "room.people"], [inRoom.error, "nav.threads"], [weekRead.error, "circle.coming"], [files.error, "read.files"]]} />
+          <NotYet parts={[[people.error, "room.people"], [inRoom.error, "nav.threads"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
           <div className={noPeople ? "cols one" : "cols of-room"}>
             <div>
               {!(inRoom.error instanceof Unserved) && <section className="blk">
@@ -71,7 +72,7 @@ export function RoomPage({ id }: { id: string }) {
                 {inRoom.data && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
                 <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
               </section>}
-              <ReadNotice error={failing(weekRead.error)} what={t("read.map")} />
+              <Unread week={week} days={[]} />
               {week && events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>

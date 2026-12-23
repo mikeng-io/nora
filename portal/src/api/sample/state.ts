@@ -6,8 +6,8 @@ import { demo } from "../demo";
 import type { Answer, Look, MapPlace } from "../proposed";
 
 export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
-/** An event someone added on the map while the page was open. */
-export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; place: string; invited: string[] };
+/** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
+export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; invited: string[] };
 
 export const sampleState = {
   stopped: new Set<string>(),
@@ -16,6 +16,8 @@ export const sampleState = {
   answers: new Map<string, Answer>(),
   events: [] as AddedEvent[],
   places: [] as MapPlace[],
+  renamed: new Map<string, Pick<MapPlace, "name" | "revision">>(),
+  removedPlaces: new Set<string>(),
   /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
   hidden: new Set<string>(),
   /** What became of each such operation, by its id, so that a second try is answered like the first. */

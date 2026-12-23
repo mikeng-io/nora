@@ -72,6 +72,22 @@ test("on another's page a row says what they answered, leaves out what they will
   expect(box.querySelector("[role=group]")).toBeNull();
 });
 
+test("where somebody is comes with its age, on their page and in the list of a room", async () => {
+  for (const [page, id, row] of [["person", "person-theo", ".top p"], ["room", "room-hikers", ".side a[href$=person-theo] .small"]] as const) {
+    await open(page, id);
+    type Positions = { payload: { items: { person: { id: string }; position: { taken_at: string; driving: boolean } | null }[] } };
+    await act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => {
+      const read = structuredClone(was!);
+      const theirs = read.payload.items.find((p) => p.person.id === "person-theo")!.position!;
+      Object.assign(theirs, { driving: true, taken_at: new Date(Date.parse(theirs.taken_at) - 40 * 60_000).toISOString() });
+      return read;
+    }));
+    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · 4[01] min ago$/)]]));
+    await act(async () => root.unmount());
+  }
+  root = createRoot(box);
+});
+
 test("on one's own page the answer is still asked for, the page has one's name and offers to ask nothing about them", async () => {
   await open("person", "person-you");
   await sees(() => expect(box.querySelector("[role=group]")).not.toBeNull());
@@ -187,11 +203,11 @@ test("a file of a room opens at its own page", async () => {
   await sees(() => expect([...section("Documents")!.querySelectorAll(".li")].map((l) => l.getAttribute("href"))).toEqual(["/documents/doc-hill", "/artifacts/file-trail", "/artifacts/file-view", "/artifacts/file-tune"]));
 });
 
-test("a week that cannot be read says so where what is coming would stand, on a room's page and a person's", async () => {
-  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapWeek").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
+test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
+  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapEvents").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
   for (const [page, id] of [["room", "room-hikers"], ["person", "person-theo"]] as const) {
     await open(page, id, { before: unread });
-    await sees(() => expect(all(".note.bad span")).toEqual(["The map can't be read right now."]));
+    await sees(() => expect(all(".note.bad span")).toEqual(["Events can't be read right now."]));
     await act(async () => root.unmount());
     vi.restoreAllMocks();
     vi.resetModules();
