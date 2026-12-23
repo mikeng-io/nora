@@ -125,7 +125,11 @@ test("the menu says who is where from the live positions alone, beside every pag
   await vi.waitFor(() => act(async () => expect([menu().match(/Somebody/g)?.length, words().match(/Somebody/g)?.length]).toEqual([3, 3])), 3_000);
   expect(/Theo|null|person-|\[object/.test(menu() + [...box.querySelectorAll(".panel [data-row^=person-]")].map((row) => row.textContent).join())).toBe(false);
   // Large at the start of a line, and not within one. Where the sample has somebody goes by the hour, so she is put there.
-  await positions((read) => Object.assign(read.items.find((p) => p.person.id === people.mei.id)!, { place: { id: "place-studio", kind: "saved", name: "Mei's studio" }, since: new Date(Date.now() - 60_000).toISOString() }));
+  await positions((read) => {
+    const mei = read.items.find((p) => p.person.id === people.mei.id)!;
+    Object.assign(mei, { place: { id: "place-studio", kind: "saved", name: "Mei's studio" }, since: new Date(Date.now() - 60_000).toISOString() });
+    mei.position!.driving = false;
+  });
   await act(async () => page.moment.pickPlace("place-studio"));
   await says("Here now: somebody");
 });
