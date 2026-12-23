@@ -256,6 +256,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
+        "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # A group's music's list change and its store share these with other stores.
