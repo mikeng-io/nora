@@ -491,7 +491,7 @@ export const hans: Catalogue = {
   "room.showAll": "显示全部{n}人",
   "room.noThreads": "这里没有 Nora 正在跟进的事情。",
   "room.noDocuments": "还没有文档。",
-  "room.documentsUntold": "暂时分不清哪些文档属于这个聊天室。",
+  "room.filesUntold": "暂时分不清哪些文件属于这个聊天室。",
   "room.nextAt": "下一步：{time}",
 
   "nora.state.awake": "醒着",

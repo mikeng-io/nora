@@ -189,7 +189,7 @@ class Door:
 
     async def answer(self, token: str) -> str:
         """Where the answer to the person's one message stands."""
-        mine, = [m for m in await self.portal(token) if m["said_by"] == "person"]
+        mine, = [m for m in await self.portal(token) if m["author"] == "person"]
         return str(mine["answer"]["state"])
 
     @asynccontextmanager

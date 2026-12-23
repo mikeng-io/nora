@@ -3,9 +3,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Line = { id: string; said_by: "person" | "nora"; text: string; said_at: string };
+type Line = { id: string; author: "person" | "nora"; text: string; sent_at: string };
 type Op = { id: string; text: string; reply_to: { message_id: string; part: string | null } | null };
-const said = (n: number, by: Line["said_by"] = "nora"): Line => ({ id: String(n), said_by: by, text: `line ${n}`, said_at: new Date(1_700_000_000_000 + n * 60_000).toISOString() });
+const said = (n: number, by: Line["author"] = "nora"): Line => ({ id: String(n), author: by, text: `line ${n}`, sent_at: new Date(1_700_000_000_000 + n * 60_000).toISOString() });
 
 /** The conversation as a page holds it, with Nora answering from `lines`, two to a page; `takes` is what she does with a message. */
 async function conversation(lines: Line[], takes: (op: Op) => [number, unknown], waits = false) {
@@ -20,7 +20,7 @@ async function conversation(lines: Line[], takes: (op: Op) => [number, unknown],
       return answer(status, body as object);
     }
     const end = Number(url.searchParams.get("cursor") ?? lines.length), start = Math.max(0, end - 2);
-    const items = lines.slice(start, end).reverse().map((l) => ({ ...l, platform: "portal", person_id: null, attachments: [], reply_to: null }));
+    const items = lines.slice(start, end).reverse().map((l) => ({ ...l, platform: "portal", attachments: [], reply_to: null }));
     return answer(200, { outcome: "ok", payload: { items, order: "x", complete: true, next_cursor: start ? String(start) : null } });
   });
   const { useConversation } = await import("./runtime");
@@ -60,7 +60,7 @@ test("where the person went back, new lines do not push the oldest out", async (
 });
 
 test("a refused message stands as refused and lets the next one go", async () => {
-  const c = await conversation([], ({ id, text }) => (text === "no" ? [200, { outcome: "denied", payload: null }] : [200, { outcome: "complete", payload: { id, kind: "message", message_id: "9", recorded_at: "w" } }]));
+  const c = await conversation([], ({ id, text }) => (text === "no" ? [200, { outcome: "denied", payload: null }] : [200, { outcome: "complete", payload: { id, kind: "message", subject: "9", outcome: "complete", recorded_at: "w" } }]));
   await act(async () => { c.say("no", null); c.say("yes", null); });
   await settled(() => expect(c.posts.map((p) => p.text)).toEqual(["no", "yes"]));
   await settled(() => expect(c.unsent.get().waiting).toMatchObject([{ text: "no", refused: "denied" }, { text: "yes", line: "9" }]));
@@ -69,7 +69,7 @@ test("a refused message stands as refused and lets the next one go", async () =>
 
 test("an answer to a line of hers goes with the words picked, read out of her line though it is on no page yet", async () => {
   const lines = [{ ...said(1), text: "Monday at nine, with the form." }, said(2), said(3), said(4)];
-  const c = await conversation(lines, ({ id }) => [200, { outcome: "complete", payload: { id, kind: "message", message_id: "9", recorded_at: "w" } }]);
+  const c = await conversation(lines, ({ id }) => [200, { outcome: "complete", payload: { id, kind: "message", subject: "9", outcome: "complete", recorded_at: "w" } }]);
   await settled(() => expect(c.texts()).toEqual(["line 3", "line 4"]));
   await act(async () => c.say("which form?", null, { line: "1", part: c.partOf(lines[0]!.text, "with the form") }));
   await settled(() => expect(c.posts).toMatchObject([{ text: "which form?", reply_to: { message_id: "1", part: "with the form" } }]));
