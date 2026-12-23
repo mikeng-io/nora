@@ -57,6 +57,8 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # Bridge only. account_key = the stream leg the bridge and publisher both carry
 # (TELEGRAM_BRIDGE_ACCOUNT_KEY); it must be set to an opaque value to enable.
 # account_key = "telegram-acct-1"
+# Only for `nora work-door`: Telegram calls Nora (docs/operations/work-door.md).
+# webhook = false
 
 # [bridges] — the durable inbound handoff (docs/design/platform/README.md). Any
 # platform with mode = "bridge" requires redis_url_env to resolve at boot.

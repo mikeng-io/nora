@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import web
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
 from nora.app.bridge_reader import record_intake_event
@@ -18,6 +19,7 @@ from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.health import serve
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.projection import ProjectionPublisher
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
@@ -33,6 +35,7 @@ class TelegramInside:
     def __init__(self, *, api_base: str = DEFAULT_BASE_URL, port: int = WEBHOOK_PORT) -> None:
         self._api_base, self._port = api_base, port
         self._bridge: TelegramBridge | None = None
+        self._engine: AsyncEngine | None = None
         self._projection: ProjectionPublisher | None = None
         self._identifying: asyncio.Task[bool] | None = None
         self._runners: list[web.AppRunner] = []
@@ -62,16 +65,22 @@ class TelegramInside:
         self._projection = ProjectionPublisher(
             platform="telegram", config_path=Path(), out_dir=kept,
             account_key=settings.account_key, config_loader=lambda _: cfg, ack_emoji=ACK)
-        engine = create_sql_engine(database_url, keep_connections=cfg.store.keep_connections)
-        self._bridge = TelegramBridge(
-            TelegramBridgeConfig(
-                account_key=settings.account_key, api_token=bearer, bot_token=token,
-                api_base=self._api_base, port=address.port, redis_url="",
-                database_url=database_url, journal_path=kept / "unused", projection_dir=kept,
-                correlation_key=bytes.fromhex(key), key_version=1),
-            api=BotApi(token, base_url=self._api_base), redis_client=None,
-            store=SqlBridgeStore(engine),
-            effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
+        self._engine = engine = create_sql_engine(
+            database_url, keep_connections=cfg.store.keep_connections)
+        try:
+            self._bridge = TelegramBridge(
+                TelegramBridgeConfig(
+                    account_key=settings.account_key, api_token=bearer, bot_token=token,
+                    api_base=self._api_base, port=address.port, redis_url="",
+                    database_url=database_url, projection_dir=kept,
+                    correlation_key=bytes.fromhex(key), key_version=1,
+                    # Telegram keeps what is not recorded yet: the journal and its way out rest.
+                    journal_path=kept / "unused", intake=IntakeSettings("", "")),
+                api=BotApi(token, base_url=self._api_base), redis_client=None,
+                store=SqlBridgeStore(engine),
+                effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
+        except ValueError as exc:
+            raise StartupError(f"[platforms.telegram] webhook: {exc}") from exc
         await self._projection.tick()  # a reply's room is looked up there too
         self._identifying = asyncio.create_task(self._bridge.identify())
         self._runners.append(await serve(self._bridge.routes(), address.port, host=HOST))
@@ -86,11 +95,11 @@ class TelegramInside:
     async def close(self) -> None:
         for runner in reversed(self._runners):
             await runner.cleanup()
-        if self._bridge is None or self._projection is None:
-            return
         if self._identifying is not None:
             self._identifying.cancel()
             await asyncio.gather(self._identifying, return_exceptions=True)
-        await self._projection.close()
-        await self._bridge.close()
-        await self._bridge.store._engine.dispose()
+        for part in (self._projection, self._bridge):
+            if part is not None:
+                await part.close()
+        if self._engine is not None:
+            await self._engine.dispose()

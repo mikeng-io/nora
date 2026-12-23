@@ -43,6 +43,53 @@ curl -s http://127.0.0.1:9112/work -H 'Content-Type: application/json' \
 | `sign_in_code` | the challenge | sends the codes that wait |
 | `sweep` | none | every kind once, for work whose nudge was lost, then the [upkeep](#what-it-leaves-out) |
 
+## Let Telegram call her
+
+At home a [bridge](runbook.md#4b-2-telegram-telegram-bridge) asks Telegram for
+messages, and has to run all the time for it. Here Telegram can call Nora
+instead, and no bridge runs. She takes text and answers with text.
+
+1. Make the bot and name its group in `policy.toml`, as in steps 1 to 3 of the
+   [runbook](runbook.md#4b-2-telegram-telegram-bridge).
+2. In `config.toml`:
+
+   ```toml
+   [platforms.telegram]
+   enabled = true
+   webhook = true
+   account_key = "ANY-NAME"               # not "default"; keep it once chosen
+   base_url = "http://127.0.0.1:18094"    # her own bridge, inside this process
+   ```
+
+3. In `secret.toml`: `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET`,
+   `NORA_BRIDGE_CORRELATION_KEY` and `NORA_BRIDGE_TOKEN`, each a value of its own from
+   `openssl rand -hex 32`. The correlation key makes the ids by which a repeated
+   message is known: keep it.
+4. Put a public HTTPS address in front of `127.0.0.1:9113`, and of
+   [nothing else](exposure.md#entry-points-and-who-can-reach-them).
+   `GET /live` there says that she is ready.
+5. Give Telegram the address and the secret, with both values in the shell's
+   environment. Read from standard input, they are not in the list of processes:
+
+   ```bash
+   curl -sS --config - <<EOF
+   url = "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook"
+   data-urlencode = "url=https://YOUR-ADDRESS/telegram"
+   data-urlencode = "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+   data-urlencode = "max_connections=1"
+   data-urlencode = "allowed_updates=[\"message\"]"
+   EOF
+   ```
+
+   `max_connections=1` keeps the messages in order. With `deleteWebhook` for
+   `setWebhook`, and only the `url` line, Telegram stops calling, and a bridge
+   can ask again. With `getWebhookInfo` it says what went wrong last.
+
+She answers Telegram 200 once the message is recorded, or when it is not for
+her to keep, such as one from a room that policy does not name. With 503 she could
+not record it, and Telegram sends it again, for up to a day. The answer itself
+is work for `room`, so something must ask for it: the queue, or a `POST /work`.
+
 ## What it answers
 
 - `{"state": "done"}`: nothing is left under that key.

@@ -1,0 +1,220 @@
+"""Telegram calls Nora: an update posted as Telegram posts it, over real Postgres, with a stand-in
+for the Bot API and a model that says a set reply. Every id, name and token is generated."""
+
+from __future__ import annotations
+
+import asyncio
+import signal
+import sys
+import time
+from typing import Any
+
+import aiohttp
+import pytest
+import sqlalchemy as sa
+
+from nora.app.startup import StartupError
+from nora.app.telegram_inside import TelegramInside
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.engine import create_sql_engine
+from nora.platform.telegram.webhook import SECRET_HEADER
+from nora.testing.telegram_bot_api import FakeBotApi
+from tests.integration.test_work_door import make as make
+from tests.integration.test_work_door_kinds import model as model
+from tests.integration.work_door_world import ACCOUNT, KEY, ROOM, SENDER, World, states
+
+pytestmark = pytest.mark.integration
+
+SECRET = "generated_webhook-secret"  # noqa: S105 — generated
+CHAT = {"id": int(ROOM), "type": "supergroup", "title": "Family"}
+
+
+def update(number: int, text: str, *, chat: dict[str, Any] = CHAT) -> dict[str, Any]:
+    """One update with the fields that the Bot API sends for a member's message in a group."""
+    entities = [{"offset": 0, "length": len("@nora_test_bot"), "type": "mention"}]
+    return {"update_id": 900000000 + number, "message": {
+        "message_id": number, "date": int(time.time()), "chat": chat, "text": text,
+        "from": {"id": int(SENDER), "is_bot": False, "first_name": "Ash", "language_code": "en"},
+        **({"entities": entities} if text.startswith("@nora_test_bot") else {})}}
+
+
+@pytest.fixture
+async def telegram(aiohttp_server):
+    served = FakeBotApi(token="7000000001:GENERATED")  # noqa: S106 — generated
+    served.add_chat(CHAT)
+    served.url = str((await aiohttp_server(served.app())).make_url("")).rstrip("/")
+    return served
+
+
+@pytest.fixture
+def called(make, model, monkeypatch, unused_tcp_port, telegram):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", telegram.token)
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("NORA_BRIDGE_CORRELATION_KEY", "ab" * 32)
+    return make(llm={"base_url": model.url}, platforms={"telegram": {
+        "enabled": True, "webhook": True, "account_key": ACCOUNT,
+        "base_url": f"http://127.0.0.1:{unused_tcp_port}"}})
+
+
+async def _post(port: int, sent: dict[str, Any], secret: str | None = SECRET) -> int:
+    headers = {} if secret is None else {SECRET_HEADER: secret}
+    async with aiohttp.ClientSession() as http, http.post(
+            f"http://127.0.0.1:{port}/telegram", json=sent, headers=headers) as resp:
+        assert await resp.read() == b""
+        return resp.status
+
+
+def _said(telegram: FakeBotApi) -> list[tuple[int, str]]:
+    return [(sent["params"]["chat_id"], sent["params"]["text"]) for sent in telegram.sent]
+
+
+async def test_a_message_to_nora_is_answered_once_and_the_same_update_again_does_nothing(
+    called, telegram,
+):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        said = update(41, "@nora_test_bot are you coming on Sunday?")
+        for _ in range(2):
+            assert await _post(inside.port, said) == 200
+            assert await door.work("room", KEY) == {"state": "done"}
+            assert _said(telegram) == [(int(ROOM), "generated reply")]
+    assert "getUpdates" not in telegram.calls
+
+
+@pytest.mark.parametrize("secret", [None, "", "generated_webhook-secreT", "ünknown"])
+async def test_without_the_right_secret_nothing_is_recorded_and_nothing_is_said(
+    called, telegram, secret,
+):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        assert await _post(inside.port, update(41, "@nora_test_bot hello"), secret) == 401
+        assert await door.work("room", KEY) == {"state": "done"}
+        assert await states(door.deps.bridge_runtime.store) == []
+        assert telegram.sent == []
+
+
+async def test_a_message_that_does_not_call_her_is_recorded_and_not_answered(called, telegram):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        store = door.deps.bridge_runtime.store
+        assert await _post(inside.port, update(41, "see you all on Sunday")) == 200
+        assert await door.work("room", KEY) == {"state": "done"}
+        async with store._engine.connect() as conn:
+            assert (await conn.scalars(sa.text("SELECT body FROM messages"))).all() == [
+                "see you all on Sunday"]
+        assert telegram.sent == []
+
+
+async def test_a_room_policy_does_not_name_leaves_nothing(called, telegram):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        elsewhere = {"id": -1009000000002, "type": "supergroup", "title": "Elsewhere"}
+        sent = update(41, "@nora_test_bot hello", chat=elsewhere)
+        assert await _post(inside.port, sent) == 200
+        assert await states(door.deps.bridge_runtime.store) == []
+
+
+async def test_a_room_taken_out_of_policy_is_refused_from_the_next_update_on(called, telegram):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        store, policy = door.deps.bridge_runtime.store, called.config.with_name("policy.toml")
+        assert await _post(inside.port, update(41, "see you all on Sunday")) == 200
+        recorded = await states(store)
+        policy.write_text(policy.read_text().replace(ROOM, "-1009000000003"))
+        assert await _post(inside.port, update(42, "or on Monday")) == 200
+        assert len(recorded) == 1 and await states(store) == recorded
+
+
+async def test_an_update_that_could_not_be_recorded_is_asked_for_again(
+    called, telegram, monkeypatch,
+):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        store = door.deps.bridge_runtime.store
+        async with store._engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE bridge_event RENAME TO away"))
+        assert await _post(inside.port, update(41, "@nora_test_bot hello")) == 503
+        async with store._engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE away RENAME TO bridge_event"))
+        assert await _post(inside.port, update(41, "@nora_test_bot hello")) == 200
+        assert len(await states(store)) == 1
+
+
+@pytest.mark.parametrize(("change", "said"), [
+    ({"base_url": "http://telegram-bridge:18094"}, "base_url"),
+    ({"webhook_secret_env": "GENERATED_AND_UNSET"}, "GENERATED_AND_UNSET")])
+async def test_a_setting_it_cannot_work_with_stops_the_start(called, make, change, said):
+    config = {"enabled": True, "webhook": True, "account_key": ACCOUNT,
+              "base_url": "http://127.0.0.1:18094", **change}
+    with pytest.raises(StartupError, match=said):
+        async with make(platforms={"telegram": config}).door():
+            pass
+
+
+_SERVE = """
+import asyncio, sys
+from pathlib import Path
+from nora.__main__ import work_door_process
+from nora.app.telegram_inside import TelegramInside
+
+async def main():
+    config, api, port = sys.argv[1:]
+    process = await work_door_process(Path(config), port=0, private_port=0,
+                                      telegram=TelegramInside(api_base=api, port=int(port)))
+    await process.run()
+
+asyncio.run(main())
+"""
+
+
+async def _killed_before_it_recorded(
+    world: World, api: str, port: int, store: SqlBridgeStore, sent: dict[str, Any],
+) -> None:
+    """Post to a process of its own and kill it while the database holds back its record."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", _SERVE, str(world.config), api, str(port),
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        async with asyncio.timeout(40), store._engine.connect() as held:
+            async with aiohttp.ClientSession() as http:
+                while True:
+                    try:
+                        async with http.get(f"http://127.0.0.1:{port}/live"):
+                            break
+                    except aiohttp.ClientError:
+                        assert process.returncode is None
+                        await asyncio.sleep(0.05)  # another process's start is polled state
+            await held.execute(sa.text("LOCK TABLE bridge_event IN EXCLUSIVE MODE"))
+            posted = asyncio.ensure_future(_post(port, sent))
+            waits = sa.text(
+                "SELECT count(*) FROM pg_locks JOIN pg_database d ON d.oid = database"
+                " WHERE NOT granted AND datname = current_database()")
+            while not await held.scalar(waits):
+                assert not posted.done()
+                await asyncio.sleep(0.05)  # what another process waits for is polled state
+            process.send_signal(signal.SIGKILL)
+            with pytest.raises(aiohttp.ClientError):
+                await posted
+            await held.rollback()
+    finally:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+
+
+async def test_an_update_whose_process_was_killed_comes_in_with_telegrams_next_try(
+    called, telegram, unused_tcp_port_factory, clean_pg_url,
+):
+    store = SqlBridgeStore(create_sql_engine(clean_pg_url))
+    said = update(41, "@nora_test_bot are you coming on Sunday?")
+    try:
+        await _killed_before_it_recorded(
+            called, telegram.url, unused_tcp_port_factory(), store, said)
+        assert await states(store) == []
+        inside = TelegramInside(api_base=telegram.url, port=0)
+        async with called.door(telegram=inside) as door:
+            assert await _post(inside.port, said) == 200
+            assert await door.work("room", KEY) == {"state": "done"}
+        assert _said(telegram) == [(int(ROOM), "generated reply")]
+    finally:
+        await store._engine.dispose()

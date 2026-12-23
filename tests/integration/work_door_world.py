@@ -20,6 +20,7 @@ from aiohttp import web
 
 from nora.__main__ import work_door_process
 from nora.app.bridge_reader import record_intake_event
+from nora.app.telegram_inside import TelegramInside
 from nora.app.work_door import WorkDoorProcess
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -182,8 +183,11 @@ class World:
     database_url: str
 
     @asynccontextmanager
-    async def door(self, model: FakeAgentRunner | None = None) -> AsyncIterator[Door]:
-        process = await work_door_process(self.config, port=0, private_port=0)
+    async def door(
+        self, model: FakeAgentRunner | None = None, telegram: TelegramInside | None = None,
+    ) -> AsyncIterator[Door]:
+        process = await work_door_process(
+            self.config, port=0, private_port=0, telegram=telegram)
         await process.start()
         if model is not None:
             process.deps.engagement._runner = model  # the model is the one thing scripted
