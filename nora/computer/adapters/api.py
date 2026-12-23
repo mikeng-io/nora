@@ -13,6 +13,7 @@ from nora.computer.app.export_reads import (
     ExportReads,
     ExportView,
     NamedRooms,
+    PrimaryRoom,
     RoomLabel,
     encode_export_key,
 )
@@ -27,7 +28,7 @@ from nora.domain.api import (
 )
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, ComputerExportStore, export_ref
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, RoomRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -46,7 +47,7 @@ class ExportItem(BaseModel):
     media_type: str
     size: int
     platform: str
-    room: str | None = None
+    room: RoomRef | None = None
     created_at: datetime
     revised: bool
 
@@ -73,7 +74,7 @@ def _item_fields(view: ExportView) -> dict[str, Any]:
         "media_type": export.media_type,
         "size": export.size_bytes,
         "platform": export.platform,
-        "room": view.room,
+        "room": RoomRef(id=view.room.id, name=view.room.name) if view.room else None,
         "created_at": export.created_at,
         "revised": export.revised,
     }
@@ -117,11 +118,13 @@ def computer_exports_route(
     store: ComputerExportStore,
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ExportItem]:
     """Declare the `documents` `exports` collection."""
     reads = ExportReads(
-        store=store, named_rooms=named_rooms, room_label=room_label, clock=clock,
+        store=store, named_rooms=named_rooms, room_label=room_label,
+        primary_room=primary_room, clock=clock,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ExportItem]]:

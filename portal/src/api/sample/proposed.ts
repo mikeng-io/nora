@@ -32,8 +32,8 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
-const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -81,7 +81,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
     const id = `draft-${seq}`;
-    drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
+    drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
@@ -143,7 +143,7 @@ export function sampleLines(cursor: string | null) {
 export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
-  if (had) return { line: own, at: had.said_at };
+  if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
@@ -178,13 +178,14 @@ export const sampleProposed = {
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },
-  /** Sends exactly the words that were read, once. */
+  /** Takes the yes to exactly the words that were read, once. They are sent a moment later. */
   async approveDraft(id: string): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
     const draft = drafts.get(id);
     if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
-    drafts.set(id, { ...draft, state: "sent" });
-    announce("conversation");
+    const stands = (state: Draft["state"]) => (drafts.set(id, { ...draft, state }), announce("conversation"));
+    stands("approved");
+    void pause(1500).then(() => stands("sent"));
     return complete;
   },
 
@@ -194,7 +195,6 @@ export const sampleProposed = {
       thread: id,
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
-      stopped: sampleState.stopped.has(id),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {
@@ -258,6 +258,9 @@ export const sampleProposed = {
   },
   async people(): Promise<Read<Person[]>> {
     return read([you, theo, mei, ravi]);
+  },
+  async person(id: string): Promise<Read<Person>> {
+    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
   },
   async looks(): Promise<Read<{ person: string; look: Look }[]>> {
     return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
@@ -344,18 +347,6 @@ export const sampleProposed = {
   },
   async setSocialReading(on: boolean): Promise<Act> {
     sampleState.socialReading = on;
-    announce("you");
-    return complete;
-  },
-
-  /** Disputing marks the claim; forgetting hides it at once. */
-  async dispute(claim: string): Promise<Act> {
-    sampleState.disputed.add(claim);
-    announce("you");
-    return complete;
-  },
-  async forget(claim: string): Promise<Act> {
-    sampleState.forgotten.add(claim);
     announce("you");
     return complete;
   },

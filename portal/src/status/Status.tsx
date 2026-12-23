@@ -107,9 +107,9 @@ function Seam({ days: all }: { days: Day[] }) {
 
 /** What is recorded of the days before. That nothing was interrupted is said only of a part that works, by an answer that is whole and new. */
 function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; now: number; stale: boolean }) {
-  const quiet = !all.items.length && part.state === "ok" && !stale, measured = part.recorded_since && Date.parse(part.recorded_since), first = Date.parse(all.covers.since), cut = !!measured && measured < first;
+  const quiet = !all.items.length && part.state === "ok" && !stale, measured = part.first_recorded_at && Date.parse(part.first_recorded_at), first = Date.parse(all.covers.since), cut = !!measured && measured < first;
   const span = (gap: Interruption) => {
-    const { from: a, until } = gap, begins = Date.parse(a), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
+    const { since, until } = gap, begins = Date.parse(since), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
     if (fromBefore(part, all, gap)) return ends === null ? t("status.sinceBefore", { from: dayLabel(begins) }) : t("status.spanBefore", { from: dayLabel(begins), until: on(ends) });
     return ends === null ? t("status.sinceThen", { from: on(begins) }) : t("status.span", { from: on(begins), until: dayLabel(ends) === dayLabel(begins) ? hourMinute(ends) : on(ends) });
   };
@@ -118,9 +118,9 @@ function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; n
       {all.items.length > 0 && (
         <ol>
           {all.items.map((gap) => (
-            <li key={gap.from} data-state={gap.state}>
+            <li key={gap.since} data-state={gap.state}>
               <b>{span(gap)}</b>
-              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && !fromBefore(part, all, gap) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.from)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
+              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && !fromBefore(part, all, gap) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.since)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
             </li>
           ))}
         </ol>

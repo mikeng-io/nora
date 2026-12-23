@@ -21,7 +21,7 @@ from nora.domain.api import (
 )
 from nora.media.app.gallery import SERVED_TYPES, GalleryReads, Named, ShownMedium
 from nora.media.domain.gallery import decode_blob
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -82,19 +82,12 @@ class MediaQueryParams(MediaListParams):
         return value
 
 
-class MediaPerson(BaseModel):
-    """Somebody who may be named now, by Nora's own id."""
-
-    id: str
-    name: str
-
-
 class PostSource(BaseModel):
     """The post a picture or video came with."""
 
     kind: Literal["post"]
     network: str
-    poster: MediaPerson | None = Field(
+    posted_by: PersonRef | None = Field(
         None, description="Who posted it; null when they can no longer be named.")
 
 
@@ -136,7 +129,7 @@ class MediaItem(BaseModel):
         None, description="Null while there is none, or when none can be made.")
     seconds: float | None = Field(
         None, description="A video's length; null for a picture or when unknown.")
-    people: list[MediaPerson] = Field(
+    people: list[PersonRef] = Field(
         description="The people Nora is sure are in it and who may be named.")
 
 
@@ -149,8 +142,8 @@ class MediaDetail(MediaItem):
     caption: str | None = None
 
 
-def _person(found: Named) -> MediaPerson:
-    return MediaPerson(id=found.id, name=found.name)
+def _person(found: Named) -> PersonRef:
+    return PersonRef(id=found.id, name=found.name)
 
 
 def _fields(shown: ShownMedium) -> dict[str, Any]:
@@ -162,7 +155,7 @@ def _fields(shown: ShownMedium) -> dict[str, Any]:
         "width": medium.width,
         "height": medium.height,
         "source": PostSource(kind="post", network=medium.network,
-                             poster=_person(shown.poster) if shown.poster else None),
+                             posted_by=_person(shown.poster) if shown.poster else None),
         "small": MediaCopy(key=medium.key.blob("small"), hash=small.sha256, width=small.width,
                            height=small.height) if small else None,
         "seconds": medium.seconds,

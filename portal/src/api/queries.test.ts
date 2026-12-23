@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const person = (id: string) => ({ id, display_name: id.toUpperCase() });
+const person = (id: string) => ({ id, name: id.toUpperCase() });
 /** The portal with Nora herself asked, answering with these people. */
 async function asked(items: ReturnType<typeof person>[] | null) {
   vi.resetModules();

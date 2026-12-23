@@ -17,7 +17,7 @@ const freed: string[] = [];
 let ends: Record<string, { from: number; to: number }> = {};
 
 /** The rest of what each request said, in order, whether it arrived or not. */
-const sent: { id: string; kind: string; playing?: string | null; number?: number }[] = [];
+const sent: { id: string; kind: string; subject?: string; number?: number }[] = [];
 /** While set, the group's music is no longer theirs. */
 let shut = false;
 let begun = "";
@@ -25,21 +25,21 @@ let begun = "";
 /** The list as Nora answers it. */
 const list = (): Music => {
   const { turn, now, next, player } = view(held, Date.now());
-  const entry = ({ track, ...rest }: Song) => ({ ...rest, song: track, picture: "none" });
-  return { unit: "unit", revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
+  const entry = ({ track, by: artist, ...rest }: Song) => ({ ...rest, artist, song: track, picture: "none" });
+  return { unit: "unit", revision: turn, now: now && { song: entry(now.song), played_seconds: now.at, paused: now.paused }, next: next.map(entry), player };
 };
 /** The same request by the rules' own names. */
 const rule = (d: Asked): Do => {
   const device = held.player?.device ?? "";
   switch (d.kind) {
     case "add": throw new Error("not from here");
-    case "go_past": return { do: "past", song: d.entry };
+    case "go_past": return { do: "past", song: d.subject };
     case "pause": case "resume": return { do: d.kind, device: d.playing === begun ? device : "gone" };
-    case "put_next": return { do: "sooner", song: d.entry };
-    case "remove": return { do: "remove", song: d.entry };
-    case "play_on": begun = d.id; return { do: "play_here", device: d.device };
-    case "stop_on": return { do: "stop_here", device: d.device };
-    case "report": return { do: "heard", device: d.playing === begun ? device : "gone", song: d.entry ?? "", at: d.at };
+    case "put_next": return { do: "sooner", song: d.subject };
+    case "remove": return { do: "remove", song: d.subject };
+    case "play_on": begun = d.id; return { do: "play_here", device: d.subject };
+    case "stop_on": return { do: "stop_here", device: d.subject };
+    case "report": return { do: "heard", device: d.subject === begun ? device : "gone", song: d.entry ?? "", at: d.played_seconds };
   }
 };
 
@@ -330,7 +330,7 @@ test("what is told again is the same request, and every report names this playin
   await later();
   await later();
   const reports = sent.filter((d) => d.kind === "report");
-  expect(reports.map((d) => [d.playing, d.number])).toEqual(reports.map((_, i) => [begun, i + 1]));
+  expect(reports.map((d) => [d.subject, d.number])).toEqual(reports.map((_, i) => [begun, i + 1]));
   expect(reports.length).toBeGreaterThan(2);
 });
 
