@@ -259,6 +259,9 @@ export const sampleProposed = {
   async people(): Promise<Read<Person[]>> {
     return read([you, theo, mei, ravi]);
   },
+  async person(id: string): Promise<Read<Person>> {
+    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
+  },
   async looks(): Promise<Read<{ person: string; look: Look }[]>> {
     return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
   },
