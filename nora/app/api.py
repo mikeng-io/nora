@@ -339,8 +339,7 @@ def public_routes(
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
         identities_route(bindings=bindings, recognition=recognition),
-        accounts_route(bindings=bindings),
-        sessions_route(bindings=bindings, sessions=sessions),
+        accounts_route(bindings=bindings), sessions_route(bindings=bindings, sessions=sessions),
     ]
     if documents is not None:
         if topology is None or authority is None:

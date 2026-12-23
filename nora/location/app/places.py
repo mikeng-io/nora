@@ -114,7 +114,7 @@ class PlaceReads:
         names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
         ids = {target.person_id: target.identity_ids for target in targets}
         # Only the provider's places are matched with where people live.
-        homes = await self._store.homes({
+        homes = await self._store.homes_of({
             scope: tuple(Resident(p, ids[p]) for p in sorted(people) if p in ids)
             for scope, people in before.people.items()
             if any(row.scope == scope and row.saved_by is None for row in rows)})

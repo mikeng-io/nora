@@ -129,7 +129,7 @@ class SqlPlaceStore:
         return [(place, _place(place, unit)) for circle, unit in sorted(scopes)
                 for place in await self._held.places_for(circle_id=circle, unit=unit)]
 
-    async def homes(
+    async def homes_of(
         self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
     ) -> Mapping[tuple[PlaceScope, str], frozenset[str]]:
         sharing = await self._sharing(residents)

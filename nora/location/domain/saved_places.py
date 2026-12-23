@@ -183,7 +183,7 @@ class PlaceStore(Protocol):
         """Every live place of `scopes`."""
         ...
 
-    async def homes(
+    async def homes_of(
         self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
     ) -> Mapping[tuple[PlaceScope, str], frozenset[str]]:
         """Which of `residents`, sharing their location now, live at which saved place."""

@@ -163,14 +163,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ("graph_revocations.py", "revokes_native"): _Pin(
         "operator_script", "Eval replay checks the message and quote against current forgets.",
     ),
-    ("observations.py", "resolve_targets"): _Pin(
-        "deferred_consumer",
-        "The port's standalone re-link of a retained observation to its "
-        "target (docs/design/platform/observations.md). Production relinking "
-        "instead commits inside the arriving message row's own transaction — "
-        "`relink_arriving_targets` (nora/app/bridge_queue.py) — so no caller "
-        "outside an ingest commit exists yet.",
-    ),
     ("observations.py", "unresolved_targets"): _Pin(
         "deferred_consumer",
         "The retained-but-unresolved target listing, named for the exposure "
@@ -303,6 +295,11 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `PresenceStore.latest_fix` and `.window` share their names with
         # `SelectedPresenceStore` (nora/location/adapters/selected_presence.py).
         "latest_fix", "window",
+        # `SqlObservationStore.resolve_targets`, the standalone re-link of a retained
+        # observation, has no production caller (`relink_arriving_targets` commits it inside
+        # the arriving message's transaction) and shares its name with
+        # `PositionReads.resolve_targets` (nora/location/app/positions.py).
+        "resolve_targets",
         # `SqlRollupStore.rows` shares the name with `JourneyDriver.rows`
         # (nora/subject/journey.py); `self.rows(...)` calls cannot be
         # attributed, which is why its pin row was retired.
