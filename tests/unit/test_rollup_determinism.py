@@ -12,10 +12,9 @@ presence rollup, and where each fold stands, must be identical across the
 three. Surrogate ids differ between builds by design; rows are compared by
 what they say.
 
-The wall-clock case: an incremental path that decided every tail on the wall
-clock it was handed would disagree with a batch that decides on the next fix;
-`test_a_quiet_phone_at_home_is_one_stay_on_every_schedule` is that case in
-isolation.
+The wall-clock case: an incremental path that decided on the clock it was handed
+would disagree with a batch that decides on the next fix;
+`test_a_silent_phone_folds_alike_on_every_schedule` is that case in isolation.
 """
 
 from __future__ import annotations
@@ -35,12 +34,9 @@ from nora.testing.mobility import FakeMobilityStore, _SeededFix, _SeededPoll
 _HKT = ZoneInfo("Asia/Hong_Kong")
 
 CFG = RollupConfig(
-    tick_seconds=120, safety_lag=600, settled_seconds=900,
-    max_age_seconds=86_400, batch_limit=50, backfill_batch_limit=20_000,
-    backfill_threshold=4_000, grace_seconds=60, stay_radius_m=120,
-    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3,
-    min_nights=3, min_weekdays=3, label_freshness_days=45,
-    corridor_min_samples=2,
+    tick_seconds=120, batch_limit=50, grace_seconds=60, stay_radius_m=120,
+    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3, min_nights=3,
+    min_weekdays=3, label_freshness_days=45, corridor_min_samples=2,
 )
 
 _START = int(datetime(2026, 9, 14, 0, 0, tzinfo=_HKT).timestamp() * 1000)
@@ -243,48 +239,32 @@ async def test_every_schedule_folds_the_record_into_the_same_rollup(seed, shuffl
                 assert snapshots[name][subject][part] == value, (name, subject, part)
 
 
-async def test_a_quiet_phone_at_home_is_one_stay_on_every_schedule():
-    """The wall-clock case, alone: one fix at home, then 40 minutes with no
-    fix at all, then fixes at home again. A path that closed the stay on the
-    wall clock after `DWELL_CAP_MS` would open a second; a batch
-    re-derive sees the next fix and keeps one. On the fold, the close needs a
-    poll proving the time passed, so the answer depends on the Record only:
-    with no poll in the silence it is one stay on every schedule, and with
-    polls in the silence it is two on every schedule."""
-    for polled in (False, True):
-        results = []
-        for schedule in ("each", "once"):
-            store = FakeMobilityStore()
-            base = _START
-            times = [0, 10, 20, 60, 70, 80]  # minutes: 40 quiet after minute 20
-            for i, minute in enumerate(times):
-                await store._seed_fix_for_test(
-                    id=i + 1, person_id="a", ts=base + minute * 60_000,
-                    lat=22.4, lng=114.1, accuracy_m=50.0, wire_state="live",
-                    recorded_at=base + minute * 60_000, address="a Home Road",
-                )
+@pytest.mark.parametrize(("silent_minutes", "stays"), [(40, 1), (11 * 60, 1), (13 * 60, 2)])
+async def test_a_silent_phone_folds_alike_on_every_schedule(silent_minutes, stays):
+    """Home, then no fix at all while the collector goes on polling, then home again, then
+    away. Ticks that pass during the silence must decide nothing a single run would not."""
+    back = 20 + silent_minutes
+    away = back + 60
+    at_home = [0, 10, 20, back, back + 10, back + 20]
+    results = []
+    for ticks in ([*range(0, away, 5), away + 5], [away + 5]):
+        store = FakeMobilityStore()
+        for i, minute in enumerate([*at_home, away, away + 1]):
+            lat, lng = (22.4, 114.1) if minute < away else (22.5, 114.3)
             await store._seed_fix_for_test(
-                id=99, person_id="a", ts=base + 200 * 60_000, lat=22.5, lng=114.3,
-                accuracy_m=50.0, wire_state="live", recorded_at=base + 200 * 60_000,
+                id=i + 1, person_id="a", ts=_START + minute * 60_000, lat=lat, lng=lng,
+                accuracy_m=50.0, wire_state="live", recorded_at=_START + minute * 60_000,
             )
-            await store._seed_fix_for_test(
-                id=100, person_id="a", ts=base + 201 * 60_000, lat=22.5, lng=114.3,
-                accuracy_m=50.0, wire_state="live", recorded_at=base + 201 * 60_000,
+        for minute in range(1, away, 5):
+            await store._seed_poll_for_test(at_ms=_START + minute * 60_000)
+        rollup = MobilityRollup(store=store, config=CFG)
+        for minute in ticks:
+            await rollup.run_once(
+                subject_id="a", person_ids=["a"], circle_id="c1",
+                through_ms=_START + minute * 60_000,
             )
-            if polled:
-                for minute in range(21, 60, 2):
-                    await store._seed_poll_for_test(at_ms=base + minute * 60_000)
-            rollup = MobilityRollup(store=store, config=CFG)
-            ticks = (
-                [base + m * 60_000 for m in range(0, 202)] if schedule == "each"
-                else [base + 202 * 60_000]
-            )
-            for through in ticks:
-                await rollup.run_once(
-                    subject_id="a", person_ids=["a"], circle_id="c1", through_ms=through,
-                )
-            results.append([
-                (s.started_ts, s.ended_ts) for s in await store.stays_for_subject(subject_id="a")
-            ])
-        assert results[0] == results[1]
-        assert len(results[0]) == (2 if polled else 1)
+        results.append([
+            (s.started_ts, s.ended_ts) for s in await store.stays_for_subject(subject_id="a")
+        ])
+    assert results[0] == results[1]
+    assert len(results[0]) == stays

@@ -8,17 +8,16 @@ once on the code you want to compare against and once on the change:
 
     uv run python scripts/replay_presence_corpus.py [--days 15] [--wander 400|none]
 
-The rollup is a fold over the Record — each person's fixes and the collector's successful polls,
-one event at a time, on the Record's own clock — so how the replay is cut
-into ticks cannot change what it computes (`tests/unit/test_rollup_
-determinism.py` is the gate): it folds the corpus in one run. Metrics, all
+The rollup is a fold over the Record, one fix at a time on the Record's own clock, so how
+the replay is cut into ticks cannot change what it computes
+(`tests/unit/test_rollup_determinism.py` is the gate): it folds the corpus in one run. Metrics, all
 proxies because nothing here is labelled:
 
 - `phantom`: trips under 500 m or under 5 km/h — stops misread as movement.
-- `split`: consecutive stays within 300 m and 31.7 min of each other — one
-  visit cut in two.
+- `split`: consecutive stays within 300 m of each other with no trip between
+  them — one visit cut in two.
 - `stay_cov`: share of the replayed span covered by stays.
-- `unproc`: fixes the fold still holds undecided at the end — a stall.
+- `held`: fixes the fold still holds at the end, of the stay or trip in progress.
 
 Output is aggregate counts only; never paste per-subject rows into an issue
 or PR (AGENTS.md).
@@ -44,7 +43,6 @@ import sqlalchemy as sa
 
 from nora.analytics.rollup import MobilityRollup, RollupConfig
 from nora.config import AnalyticsConfig
-from nora.domain.mobility import DWELL_CAP_MS
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import PRESENCE_FIXES, SOURCE_HEALTH
 from nora.infra.sql.source_coverage import collector_readings
@@ -97,11 +95,11 @@ async def _replay(
         "phantom": sum(1 for t in trips if t.distance_m < 500 or t.avg_speed_kmh < 5),
         "split": sum(
             1 for a, b in pairwise(stays)
-            if b.started_ts - a.ended_ts <= DWELL_CAP_MS
+            if not any(a.ended_ts < t.started_ts < b.started_ts for t in trips)
             and _haversine_m(a.lat, a.lng, b.lat, b.lng) <= 300
         ),
         "stay_cov": sum(s.ended_ts - s.started_ts for s in stays) / (end - start),
-        "unproc": sum(1 for r in rows if r.id in held),
+        "held": sum(1 for r in rows if r.id in held),
     }
 
 
@@ -152,20 +150,20 @@ async def main() -> None:
     for r in rows:
         by_person[r.person_id].append(r)
     totals: dict[str, float] = defaultdict(float)
-    print(f"{'subject':<16}{'stays':>6}{'trips':>6}{'phantom':>8}{'split':>6}{'stay_cov':>9}{'unproc':>7}")
+    print(f"{'subject':<16}{'stays':>6}{'trips':>6}{'phantom':>8}{'split':>6}{'stay_cov':>9}{'held':>7}")
     for subject in sorted(by_person):
         m = await _replay(subject, by_person[subject], polls, cfg)
         for k, v in m.items():
             totals[k] += v
         print(
             f"{subject:<16}{m['stays']:>6.0f}{m['trips']:>6.0f}{m['phantom']:>8.0f}"
-            f"{m['split']:>6.0f}{m['stay_cov']:>9.2f}{m['unproc']:>7.0f}"
+            f"{m['split']:>6.0f}{m['stay_cov']:>9.2f}{m['held']:>7.0f}"
         )
     n = max(1, len(by_person))
     print(
         f"{'TOTAL':<16}{totals['stays']:>6.0f}{totals['trips']:>6.0f}"
         f"{totals['phantom']:>8.0f}{totals['split']:>6.0f}"
-        f"{totals['stay_cov'] / n:>9.2f}{totals['unproc']:>7.0f}"
+        f"{totals['stay_cov'] / n:>9.2f}{totals['held']:>7.0f}"
     )
 
 

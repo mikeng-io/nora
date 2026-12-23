@@ -515,6 +515,7 @@ async def mark_unit_window(
             conn, registration, unit=unit, members=unit_rooms.members,
             since_ms=int(since.timestamp() * 1000), until_ms=int(until.timestamp() * 1000),
             gap_ms=int(analytics_cfg.health_max_poll_gap_seconds * 1000),
+            radius_m=analytics_cfg.stay_radius_m,
             min_dwell_ms=int(analytics_cfg.stay_min_dwell_seconds * 1000),
             people=people, until=until,
         )

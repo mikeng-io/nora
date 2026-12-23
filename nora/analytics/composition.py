@@ -197,12 +197,8 @@ def build_rollup(
     # Labelling reads the shared geocode cache and uses the existing pool.
     geocode_cache = SqlGeocodeCacheStore(engine)
     rollup_config = RollupConfig(
-        tick_seconds=analytics.tick_seconds, safety_lag=analytics.safety_lag,
-        settled_seconds=analytics.settled_seconds,
-        max_age_seconds=analytics.max_age_seconds,
+        tick_seconds=analytics.tick_seconds,
         batch_limit=analytics.batch_limit,
-        backfill_batch_limit=analytics.backfill_batch_limit,
-        backfill_threshold=analytics.backfill_threshold,
         grace_seconds=analytics.grace_seconds,
         stay_radius_m=analytics.stay_radius_m,
         stay_min_dwell_seconds=analytics.stay_min_dwell_seconds,
@@ -219,7 +215,6 @@ def build_rollup(
         corridor_min_samples=analytics.corridor_min_samples,
         corridor_cluster_batch_limit=analytics.corridor_cluster_batch_limit,
         min_trip_fixes=analytics.min_trip_fixes,
-        max_trip_duration_seconds=analytics.max_trip_duration_seconds,
     )
     unit_config = UnitConfig(
         colocation_radius_m=analytics.colocation_radius_m,

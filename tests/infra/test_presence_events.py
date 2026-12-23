@@ -1,6 +1,8 @@
 """Presence events: the fold's stay and trip boundaries as items that wake reflection."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pytest
 import sqlalchemy as sa
@@ -11,11 +13,11 @@ from nora.agent.whereis import Circle
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.lineage import LiveRoom
-from nora.domain.mobility import DWELL_CAP_MS
 from nora.infra.life360 import PlacesRead, ReadStatus
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
+    GRAPH_STIMULUS,
     PRESENCE_EVENT,
     REGISTRY,
 )
@@ -23,13 +25,19 @@ from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_COLOCATION
+from nora.infra.sql.schema import (
+    PRESENCE_STAYS,
+    ROLLUP_BUILD,
+    ROLLUP_COLOCATION,
+    ROLLUP_FOLD_STATE,
+)
 from nora.memory import WakeClosed, wire
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.domain.wake import WakeGroup, WakePolicy
 from nora.obs.metrics import Metrics
 from nora.presence.collector import CircleSpec, PresenceCollector
+from nora.subject.window_presence import mark_presence_events
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.unit.test_presence_collector_synthetic import FakeLife360, member, ok
@@ -159,22 +167,24 @@ async def test_a_stale_presence_source_records_the_event_and_raises_no_change(en
     assert await _ready(record) == []
 
 
-@pytest.mark.parametrize("silence", ["sharing_off", "failed_poll_after_fifteen_minutes"])
-async def test_a_departure_the_collector_did_not_see_raises_no_change(engine, silence):
+@pytest.mark.parametrize("fault", ["sharing_off", "failed_poll"])
+async def test_a_departure_the_collector_did_not_see_raises_no_change(engine, fault):
     record = RollupFixture(engine)
     person = record.people[0]
-    await _polls(record, failed_at=50 if silence != "sharing_off" else None)
-    if silence == "sharing_off":
+    await _polls(record, failed_at=45 if fault == "failed_poll" else None)
+    if fault == "sharing_off":
         await _located(record, person, 32, "sharing_off")
+        await _located(record, person, 49)
     await _run(record, -5)
     await _stay(record, person, 0, 30)
     await _run(record, 20)
-    await _run(record, 70)
+    await _stay(record, person, 50, 52, _THERE)
+    await _run(record, 55)
     events = await _events(record)
     ended = events[person, "stay_ended", _T0 + 30 * _MIN]
-    # The stay closed on the clock: the proof runs from the last fix to that close.
+    # They left at some time between the last fix here and the next one, elsewhere.
     assert (ended["source_healthy"], ended["proof_from_ts"], ended["proof_to_ts"]) == (
-        False, _T0 + 30 * _MIN, _T0 + 30 * _MIN + DWELL_CAP_MS,
+        False, _T0 + 30 * _MIN, _T0 + 50 * _MIN,
     )
     assert [s.graph_id for s in await _changes(record)] == [
         events[person, "stay_began", _T0]["graph_id"],
@@ -198,6 +208,7 @@ async def test_a_member_a_restarted_collector_no_longer_sees_is_never_a_healthy_
         store=PresenceStore(engine), circles=[spec], cadence_seconds=60,
     )
     await collector.collect_once(spec, now_ms=_T0 + 35 * _MIN)
+    await _stay(record, person, 50, 52, _THERE)
     await _run(record, 70)
     ended = (await _events(record))[person, "stay_ended", _T0 + 30 * _MIN]
     assert ended["source_healthy"] is False
@@ -210,13 +221,120 @@ async def test_an_inadmissible_fix_never_shortens_a_departure_proof(engine):
     await _polls(record, failed_at=45)
     await _run(record, -5)
     await _stay(record, person, 0, 30)
-    # The fold ignores a fix this inaccurate, so it cannot be what closed the stay.
+    # The fold ignores a fix this inaccurate, so it cannot be what ended the stay.
     await record.fix(person, _T0 + 34 * _MIN, lat=_THERE[0], lng=_THERE[1], accuracy=500.0)
+    await _stay(record, person, 50, 52, _THERE)
     await _run(record, 70)
     ended = (await _events(record))[person, "stay_ended", _T0 + 30 * _MIN]
     assert (ended["source_healthy"], ended["proof_to_ts"]) == (
-        False, _T0 + 30 * _MIN + DWELL_CAP_MS,
+        False, _T0 + 50 * _MIN,
     )
+
+
+async def test_a_silent_phone_raises_no_change_however_long_the_collector_polls(engine):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record)
+    await _run(record, -5)
+    await _stay(record, person, 0, 30)
+    for minute in (20, 70, 175):
+        await _run(record, minute)
+    assert [event for _, event, _ in await _events(record)] == ["stay_began"]
+    assert [s.cues for s in await _changes(record)] == [("stay_began",)]
+
+
+async def _travels(record) -> list[int]:
+    """Two drives between three rests; return the minute of every fix."""
+    person = record.people[0]
+    back = 74 + 13 * 60
+    way = [(m, (_HERE[0] - (m - 41) * 0.01, _HERE[1] + (m - 41) * 0.01)) for m in range(42, 51)]
+    # The first positions scatter: ten minutes in, they fit no circle, and at 12 they do.
+    scatter = {0: 0.0010, 5: -0.0004, 8: -0.0004, 9: -0.0004, 10: 0.0004, 12: 0.0004}
+    # One stray position at 32, and thirteen hours of silence after the second drive.
+    track = [
+        *((m, (_HERE[0] + off, _HERE[1])) for m, off in scatter.items()),
+        *((m, _HERE) for m in range(15, 31, 5)), (32, _THERE), (35, _HERE), (40, _HERE), *way,
+        *((m, _THERE) for m in range(51, 67, 5)),
+        *((m, (_THERE[0] - (m - 67) * 0.01, _THERE[1])) for m in range(68, 75)),
+        *((m, _HERE) for m in range(back, back + 16, 5)),
+    ]
+    await _located(record, person, -40)
+    for minute in (*range(-40, 80), *range(80, back + 20, 10)):
+        await record.health("presence", record.circle, "poll", "ok", _T0 + minute * _MIN)
+    for minute, (lat, lng) in track:
+        await record.fix(person, _T0 + minute * _MIN, lat=lat, lng=lng)
+    return [minute for minute, _ in track]
+
+
+async def test_a_window_replay_finds_each_boundary_at_the_fix_that_showed_it_live(engine):
+    record = RollupFixture(engine)
+    minutes = [-5, *await _travels(record)]
+    back = minutes[-4]
+    seen: dict[str, int] = {}
+    for minute in minutes:
+        await _run(record, minute)
+        for stimulus in await _changes(record):
+            seen.setdefault(stimulus.graph_id, minute)
+    names = {r["graph_id"]: (r["event"], (r["at_ts"] - _T0) // _MIN) for r in (
+        await _events(record)
+    ).values()}
+    # Nothing across the thirteen hours is proved, so nothing across them is a change.
+    assert {names[graph_id]: minute for graph_id, minute in seen.items()} == {
+        ("stay_began", 0): 12, ("stay_ended", 40): 43,
+        ("trip_began", 42): 61, ("trip_ended", 50): 61, ("stay_began", 51): 61,
+        ("stay_ended", 66): 69, ("trip_began", 68): back,
+    }
+    assert set(names.values()) - {names[graph_id] for graph_id in seen} == {
+        ("trip_ended", 74), ("stay_began", back),
+    }
+
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(GRAPH_STIMULUS))
+        await conn.execute(sa.text(
+            "UPDATE presence_member_state SET recorded_at = to_timestamp(at_ms / 1000.0)",
+        ))
+    replayed: dict[str, int] = {}
+    for since, until in pairwise(minutes):
+        async with engine.begin() as conn:
+            await mark_presence_events(
+                conn, record.registration, unit=record.unit, members=record.people,
+                since_ms=_T0 + since * _MIN, until_ms=_T0 + until * _MIN,
+                gap_ms=900_000, radius_m=120, min_dwell_ms=600_000,
+            )
+        for stimulus in await _changes(record):
+            replayed.setdefault(stimulus.graph_id, until)
+    assert replayed == seen
+
+
+async def test_a_build_folded_fix_by_fix_says_what_a_rebuild_says(engine):
+    record = RollupFixture(engine)
+    person = record.people[0]
+
+    async def episodes():
+        stays = await record.mobility.stays_for_subject(subject_id=person)
+        trips = await record.mobility.trips_for_subject(subject_id=person)
+        [fold] = await _fold_rows(record)
+        return (
+            [replace(stay, place_id=None) for stay in stays],
+            [replace(trip, corridor_id=None) for trip in trips], fold,
+        )
+
+    for minute in await _travels(record):
+        await _run(record, minute)
+    ticked = await episodes()
+    await record.runner.rebuild(through_ms=_T0 + minute * _MIN)
+    assert (len(ticked[0]), len(ticked[1])) == (2, 2)
+    assert await episodes() == ticked
+
+
+async def _fold_rows(record):
+    fold = ROLLUP_FOLD_STATE.c
+    async with record.engine.connect() as conn:
+        return (await conn.execute(sa.select(
+            fold.open_stay, fold.window_fix_ids, fold.frontier_ts, fold.late_fixes,
+        ).join(ROLLUP_BUILD, ROLLUP_BUILD.c.id == fold.build_id).where(
+            ROLLUP_BUILD.c.status == "current",
+        ))).all()
 
 
 async def _together(engine, *, location=False):

@@ -275,24 +275,24 @@ async def test_presence_window_mark_raises_at_observation_time_and_cites_episode
     gap_ms = int(AnalyticsConfig().health_max_poll_gap_seconds * 1000)
     t0 = _MS + 600_000
     t1 = t0 + 1_200_000
-    t_open = t1 + DWELL_CAP_MS + 600_000
+    elsewhere = t1 + 1_200_000
+    t_open = t1 + 2_400_000
     await _seed_stay_build(
         engine, reg, started_ms=t0, ended_ms=t1, open_start_ms=t_open, open_dwell_ms=min_dwell_ms,
     )
-    # Arrival is observed at the first dwell fix; departure at the poll crossing DWELL_CAP_MS.
-    for ts in (t0 - 300_000, t0, t0 + min_dwell_ms, t1, t_open, t_open + min_dwell_ms):
+    # An arrival is observed once the dwell has passed, a departure at the second fix elsewhere.
+    for ts in (
+        t0 - 300_000, t0, t0 + min_dwell_ms, t1, elsewhere, t_open, t_open + min_dwell_ms,
+    ):
         await fixes.record_fix(fix=PresenceFix(
             _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
         ))
-    polls: list[int] = []
     poll_ms = t0 - 600_000
     while poll_ms <= t_open + min_dwell_ms + 300_000:
         await health.record(
             source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=poll_ms,
         )
-        polls.append(poll_ms)
         poll_ms += 300_000
-    dep_poll_ms = min(p for p in polls if p >= t1 + DWELL_CAP_MS)
     await _stamp_health_recorded(engine)
     async with engine.begin() as conn:
         await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
@@ -302,12 +302,13 @@ async def test_presence_window_mark_raises_at_observation_time_and_cites_episode
         await mark_presence_events(
             conn, reg, unit=_UNIT, members=(_PERSON,),
             since_ms=_MS, until_ms=t_open + min_dwell_ms + 300_000,
-            gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
+            gap_ms=gap_ms,
+            radius_m=120, min_dwell_ms=min_dwell_ms,
         )
     raised = [s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"]
     assert {(s.cues, int(s.eligible_at.timestamp() * 1000)) for s in raised} == {
         (("stay_began",), t0 + min_dwell_ms),
-        (("stay_ended",), dep_poll_ms),
+        (("stay_ended",), t_open),
         (("stay_began",), t_open + min_dwell_ms),
     }
     async with engine.connect() as conn:
@@ -317,17 +318,18 @@ async def test_presence_window_mark_raises_at_observation_time_and_cites_episode
     assert len(cited) == 2
 
     # Wiping stimuli and re-marking existing presence_event rows still uses observation time,
-    # and an adjacent window starting after `t1` still catches the departure at `dep_poll_ms`.
+    # and an adjacent window starting after `t1` still catches the departure at `t_open`.
     await _clear_stimuli(engine)
     async with engine.begin() as conn:
         await mark_presence_events(
             conn, reg, unit=_UNIT, members=(_PERSON,),
-            since_ms=t1 + 60_000, until_ms=dep_poll_ms + 60_000,
-            gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
+            since_ms=t1 + 60_000, until_ms=t_open + 60_000,
+            gap_ms=gap_ms,
+            radius_m=120, min_dwell_ms=min_dwell_ms,
         )
     adj = [s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"]
     assert [(s.cues, int(s.eligible_at.timestamp() * 1000)) for s in adj] == [
-        (("stay_ended",), dep_poll_ms),
+        (("stay_ended",), t_open),
     ]
 
 
@@ -343,11 +345,13 @@ async def test_open_stay_below_min_dwell_raises_no_presence_stimulus(engine: Asy
     await _seed_stay_build(
         engine, reg, started_ms=t0, ended_ms=t1, open_start_ms=t_open, open_dwell_ms=60_000,
     )
-    for ts in (t0, t0 + min_dwell_ms, t1, t_open, t_open + 60_000):
+    for ts in (
+        t0, t0 + min_dwell_ms, t1, t1 + 300_000, t1 + 360_000, t_open, t_open + 60_000,
+    ):
         await fixes.record_fix(fix=PresenceFix(
             _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
         ))
-    for poll_ms in (t1 + DWELL_CAP_MS, _MS, t_open + 120_000):
+    for poll_ms in (t1 + 360_000, _MS, t_open + 120_000):
         await health.record(
             source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=poll_ms,
         )
@@ -359,7 +363,8 @@ async def test_open_stay_below_min_dwell_raises_no_presence_stimulus(engine: Asy
         ))
         mark = await mark_presence_events(
             conn, reg, unit=_UNIT, members=(_PERSON,),
-            since_ms=_MS, until_ms=t_open + 300_000, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
+            since_ms=_MS, until_ms=t_open + 300_000, gap_ms=gap_ms,
+            radius_m=120, min_dwell_ms=min_dwell_ms,
         )
     assert mark.count == 0 and not mark.not_replayed
     assert [
@@ -378,7 +383,7 @@ async def test_presence_window_marks_pre_collection_not_replayed_and_defers_miss
     t1 = t0 + min_dwell_ms
     until = datetime.fromtimestamp((t1 + 120_000) / 1000, UTC)
     await _seed_stay_build(engine, reg, started_ms=t0, ended_ms=t1)
-    for ts in (t0, t1, t1 + 60_000):
+    for ts in (t0, t1, t1 + 60_000, t1 + 90_000):
         await fixes.record_fix(fix=PresenceFix(
             _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
         ))
@@ -434,70 +439,52 @@ async def test_presence_window_marks_pre_collection_not_replayed_and_defers_miss
     ] == []
 
 
-async def test_presence_window_rejects_future_recorded_poll_and_reads_all_subject_circles(
+async def test_presence_window_leaves_a_departure_until_the_fix_that_shows_it_is_recorded(
     engine: AsyncEngine,
 ) -> None:
     reg = _registration()
     fixes = PresenceStore(engine, registration=reg)
     health = SqlSourceHealthLog(engine, registration=reg)
     min_dwell_ms = 600_000
-    gap_ms = int(AnalyticsConfig().health_max_poll_gap_seconds * 1000)
     t0 = _MS + 600_000
     t1 = t0 + min_dwell_ms
-    dep_at = t1 + DWELL_CAP_MS
-    until_ms = dep_at + 60_000
+    until_ms = t1 + 600_000
+    late_ms = until_ms + 300_000
     await _seed_stay_build(engine, reg, started_ms=t0, ended_ms=t1)
-    for ts in (t0 - 300_000, t0, t1):
+    # The second fix elsewhere describes a time inside the window and is recorded after it.
+    for ts, recorded in (
+        (t0 - 300_000, t0 - 300_000), (t0, t0), (t1, t1),
+        (t1 + 300_000, t1 + 300_000), (t1 + 360_000, late_ms),
+    ):
         await fixes.record_fix(fix=PresenceFix(
-            _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
+            _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, recorded, accuracy_m=10.0,
         ))
-    # Healthy polls up to `t1` recorded on time, PLUS a departure poll recorded AFTER `until_ms`.
-    for poll_ms in (t0 - 600_000, t0 - 300_000, t0, t1):
+    for poll_ms in range(t0 - 600_000, late_ms + 1, 300_000):
         await health.record(
             source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=poll_ms,
         )
     await _stamp_health_recorded(engine)
-    await health.record(
-        source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=dep_at,
-    )
     async with engine.begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE source_health SET recorded_at = to_timestamp(:late / 1000.0) "
-            "WHERE at_ms = :dep",
-        ), {"late": until_ms + 300_000, "dep": dep_at})
         await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
             circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=t0 - 600_000,
             recorded_at=datetime.fromtimestamp((t0 - 600_000) / 1000, UTC),
         ))
-        with pytest.raises(EvidenceError, match="observation time unavailable for departure"):
-            await mark_presence_events(
-                conn, reg, unit=_UNIT, members=(_PERSON,),
-                since_ms=_MS, until_ms=until_ms, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
-            )
 
-    # A timely poll on the subject's second circle observes the departure in `(since, until]`.
-    second_circle = "circle-2"
-    await health.record(
-        source="presence", scope=second_circle, event="poll", outcome="ok", at_ms=dep_at,
-    )
-    async with engine.begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE source_health SET recorded_at = to_timestamp(at_ms / 1000.0) "
-            "WHERE scope = :c",
-        ), {"c": second_circle})
-        people = {_PERSON: PersonScope(subject=_PERSON, circles=(_CIRCLE, second_circle))}
-        await mark_presence_events(
-            conn, reg, unit=_UNIT, members=(_PERSON,),
-            since_ms=_MS, until_ms=until_ms, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
-            people=people,
-        )
-    raised = [s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"]
-    assert any(s.cues == ("stay_began",) for s in raised)
-    async with engine.connect() as conn:
-        dep_rows = (await conn.execute(sa.select(PRESENCE_EVENT.c.event).where(
-            PRESENCE_EVENT.c.event == "stay_ended",
-        ))).scalars().all()
-    assert dep_rows == ["stay_ended"]
+    async def raised(since_ms: int, until_ms: int) -> set[tuple[tuple[str, ...], int]]:
+        await _clear_stimuli(engine)
+        async with engine.begin() as conn:
+            await mark_presence_events(
+                conn, reg, unit=_UNIT, members=(_PERSON,), since_ms=since_ms, until_ms=until_ms,
+                gap_ms=int(AnalyticsConfig().health_max_poll_gap_seconds * 1000),
+                radius_m=120, min_dwell_ms=min_dwell_ms,
+            )
+        return {
+            (s.cues, int(s.eligible_at.timestamp() * 1000))
+            for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"
+        }
+
+    assert await raised(_MS, until_ms) == {(("stay_began",), t1)}
+    assert await raised(until_ms, late_ms) == {(("stay_ended",), late_ms)}
 
 
 async def test_later_removal_and_dependency_do_not_leak_into_earlier_window_stimuli(

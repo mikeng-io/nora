@@ -73,12 +73,7 @@ class RollupFixture:
         unit_config = config or UnitConfig()
         rollup_config = RollupConfig(
             tick_seconds=120,
-            safety_lag=600,
-            settled_seconds=900,
-            max_age_seconds=86_400,
             batch_limit=50,
-            backfill_batch_limit=20_000,
-            backfill_threshold=4_000,
             grace_seconds=60,
             stay_radius_m=120,
             stay_min_dwell_seconds=600,

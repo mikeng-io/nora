@@ -1,13 +1,13 @@
-"""Derive stays, trips and places from ordered fixes. Use capped dwell throughout
-because counting fixes would overweight periods of frequent reporting."""
+"""Derive stays, trips and places from ordered fixes."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from itertools import pairwise
+from itertools import groupby, pairwise
+from statistics import fmean, median
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -20,7 +20,7 @@ __all__ = [
     "LabelResult",
     "PlannedPlace",
     "RawFix",
-    "SegmentationResult",
+    "Segmenter",
     "Stay",
     "TaggedPlace",
     "Trip",
@@ -28,29 +28,21 @@ __all__ = [
     "circular_mean_minute",
     "cluster_places",
     "cluster_trips",
-    "collapse_duplicate_fixes",
-    "derive_speed_kmh",
-    "dwell_ms",
     "dwell_weighted_centroid",
     "edit_distance",
-    "extract_trips",
     "hour_of_week",
     "hour_of_week_bins",
     "label_place",
     "mode_address",
     "plan_places",
     "robust_z_score",
-    "segment_stays",
-    "trailing_fix_is_settled",
 ]
 
-# Life360 can report a resting device only every 1800 s. Allow slack before closing an
-# open stay, since polling more often cannot produce new fixes. Within-stay gaps run p90
-# 1,805 s and p99 1,828 s: re-measure before moving it.
+# The longest a resting phone normally goes between positions: gaps within a stay run p90
+# 1,805 s and p99 1,828 s. A longer silence is remarkable; it never ends a stay.
 DWELL_CAP_MS = 1_900_000
 
-# Split visits at 12 h gaps. The shorter dwell cap limits credit per fix but would
-# fragment all-day stays with sparse resting reports.
+# Past this much silence nothing is known in between, so nothing is joined across it.
 CHUNK_GAP_MS = 12 * 3_600_000
 
 _MINUTES_PER_DAY = 1440.0
@@ -97,25 +89,6 @@ def robust_z_score(
     if mad == 0:
         return None
     return (value - median) / (_MAD_CONSISTENCY_CONSTANT * mad)
-
-
-def dwell_ms(ts: int, next_ts: int | None, cap_ms: int = DWELL_CAP_MS) -> int:
-    """Cap credited milliseconds across gaps. Without a subsequent fix, credit zero
-    to avoid inflating the last position in a batch."""
-    if next_ts is None:
-        return 0
-    return min(next_ts - ts, cap_ms)
-
-
-def derive_speed_kmh(a: RawFix, b: RawFix) -> float | None:
-    """Derive km/h from positions because Life360 often omits speed. Nonpositive
-    elapsed time has no defined speed."""
-    dt_ms = b.ts - a.ts
-    if dt_ms <= 0:
-        return None
-    distance_m = haversine_distance_m(a.lat, a.lng, b.lat, b.lng)
-    dt_hours = dt_ms / 3_600_000.0
-    return distance_m / 1000 / dt_hours
 
 
 def edit_distance(a: tuple[str, ...], b: tuple[str, ...]) -> int:
@@ -165,14 +138,13 @@ class RawFix:
     lng: float
     # Keep the provider's own road label for corridor matching.
     address: str | None = None
-    # Missing driving data requires a quiet interval. Only an explicit stop settles immediately.
     is_driving: bool | None = None
 
 
 @dataclass(frozen=True)
 class Stay:
-    """A closed group within the radius of its running centroid for at least the
-    minimum dwell."""
+    """A time somebody was at one spot for at least the minimum dwell. Its centre is the
+    mean of the fixes within the stay radius."""
 
     subject_id: str
     person_id: str
@@ -183,7 +155,7 @@ class Stay:
     lng: float
     radius_m: float
     fix_count: int
-    # Preserve the most frequent address before the watermark moves past the source fixes.
+    # The most frequent address of its fixes, kept because they are pruned before it is.
     address: str | None = None
     # Link to the derived place only once its geometry is known. None is both «not yet
     # checked» and «outside every place»: a later place may still contain this stay.
@@ -192,7 +164,7 @@ class Stay:
 
 @dataclass(frozen=True)
 class Trip:
-    """A movement span outside qualifying stays."""
+    """The fixes between two stays, however long it took."""
 
     subject_id: str
     person_id: str
@@ -206,115 +178,12 @@ class Trip:
     corridor_id: int | None = None
 
 
-def _trip_from_group(
-    group: list[RawFix], *, subject_id: str, person_id: str, circle_id: str,
-) -> Trip:
-    distance_m = 0.0
-    speeds: list[float] = []
-    for a, b in pairwise(group):
-        distance_m += haversine_distance_m(a.lat, a.lng, b.lat, b.lng)
-        speed = derive_speed_kmh(a, b)
-        if speed is not None:
-            speeds.append(speed)
-    duration_hours = (group[-1].ts - group[0].ts) / 3_600_000.0
-    avg_speed = (
-        distance_m / 1000 / duration_hours if duration_hours > 0
-        else (sum(speeds) / len(speeds) if speeds else 0.0)
-    )
-    corridor: list[str] = []
-    for f in group:
-        if f.address is None:
-            continue
-        if not corridor or corridor[-1] != f.address:
-            corridor.append(f.address)
-    return Trip(
-        subject_id=subject_id, person_id=person_id, circle_id=circle_id,
-        started_ts=group[0].ts, ended_ts=group[-1].ts,
-        distance_m=distance_m, avg_speed_kmh=avg_speed,
-        fix_count=len(group), corridor=tuple(corridor),
-    )
-
-
-def trailing_fix_is_settled(
-    last: RawFix, *, now_ms: int, settled_seconds: float
-) -> bool:
-    """An explicit stop settles immediately. A driving flag keeps the group open.
-    Only an absent flag uses quiet time. Stay qualification also needs a separate
-    dwell check."""
-    if last.is_driving is True:
-        return False
-    if last.is_driving is None:
-        return (now_ms - last.ts) / 1000 >= settled_seconds
-    return True
-
-
-def extract_trips(
-    fixes: list[RawFix], closed_stays: list[Stay], *, subject_id: str,
-    person_id: str, circle_id: str, min_trip_fixes: int,
-    open_stay_started_ts: int | None,
-    now_ms: int | None = None,
-    settled_seconds: float | None = None,
-    max_trip_duration_seconds: float | None = None,
-) -> tuple[list[Trip], list[RawFix]]:
-    """Exclude closed stays and the open stay tail from the same batch. Drop short
-    noise runs and return undecided fixes separately so the watermark cannot skip
-    them. Bound stuck driving by fix span."""
-    if not fixes:
-        return [], []
-    in_stay_ranges = [(s.started_ts, s.ended_ts) for s in closed_stays]
-
-    def _in_a_stay(ts: int) -> bool:
-        return any(start <= ts <= end for start, end in in_stay_ranges)
-
-    trips: list[Trip] = []
-    buffer: list[RawFix] = []
-    for f in fixes:
-        if open_stay_started_ts is not None and f.ts >= open_stay_started_ts:
-            break
-        if _in_a_stay(f.ts):
-            if len(buffer) >= min_trip_fixes:
-                trips.append(_trip_from_group(
-                    buffer, subject_id=subject_id, person_id=person_id,
-                    circle_id=circle_id,
-                ))
-            buffer = []
-            continue
-        buffer.append(f)
-
-    held_back: list[RawFix] = []
-    if buffer:
-        settled = True
-        if open_stay_started_ts is None and now_ms is not None:
-            span_s = (buffer[-1].ts - buffer[0].ts) / 1000
-            forced = (
-                max_trip_duration_seconds is not None
-                and span_s >= max_trip_duration_seconds
-            )
-            if not forced:
-                settled = trailing_fix_is_settled(
-                    buffer[-1], now_ms=now_ms,
-                    # Treating an omitted quiet interval as zero would immediately
-                    # settle an unknown driving state.
-                    settled_seconds=(
-                        settled_seconds if settled_seconds is not None
-                        else float("inf")
-                    ),
-                )
-        if settled:
-            if len(buffer) >= min_trip_fixes:
-                trips.append(_trip_from_group(
-                    buffer, subject_id=subject_id, person_id=person_id,
-                    circle_id=circle_id,
-                ))
-        else:
-            held_back = buffer
-    return trips, held_back
-
-
 def _trip_neighbors(i: int, trips: list[Trip], max_edit_distance: int) -> list[int]:
+    # Lengths this far apart already differ too much; a long drive is costly to compare.
     return [
         j for j in range(len(trips))
-        if j != i and edit_distance(trips[i].corridor, trips[j].corridor) <= max_edit_distance
+        if j != i and abs(len(trips[i].corridor) - len(trips[j].corridor)) <= max_edit_distance
+        and edit_distance(trips[i].corridor, trips[j].corridor) <= max_edit_distance
     ]
 
 
@@ -355,37 +224,6 @@ def cluster_trips(
     return list(clusters.values())
 
 
-@dataclass(frozen=True)
-class SegmentationResult:
-    """Closed stays have a confirmed boundary. Preserve the undecided tail for the
-    next batch."""
-
-    closed: tuple[Stay, ...]
-    open_stay: Stay | None
-
-
-def _dwell_weighted_centroid(
-    fixes: list[RawFix], dwells: list[int]
-) -> tuple[float, float]:
-    # A nonempty list can contain only zero dwells, requiring equal weights.
-    weights = dwells if any(dwells) else [1] * len(fixes)
-    total = sum(weights) or 1
-    # A left fold, not sum(): float sum() is compensated since Python 3.12, and
-    # segment_stays' running sums must reach this value bit-for-bit.
-    lat_sum = 0.0
-    lng_sum = 0.0
-    for f, w in zip(fixes, weights, strict=True):
-        lat_sum += f.lat * w
-        lng_sum += f.lng * w
-    return lat_sum / total, lng_sum / total
-
-
-def _max_radius_m(fixes: list[RawFix], lat: float, lng: float) -> float:
-    if not fixes:
-        return 0.0
-    return max(haversine_distance_m(f.lat, f.lng, lat, lng) for f in fixes)
-
-
 def mode_address(values: Iterable[str | None]) -> str | None:
     """Return the most common available address, preferring the earliest on ties. No
     evidence yields None."""
@@ -400,211 +238,130 @@ def mode_address(values: Iterable[str | None]) -> str | None:
     return max(counts, key=lambda v: counts[v])
 
 
-def _close(
-    group: list[RawFix], dwells: list[int], *,
-    subject_id: str, person_id: str, circle_id: str, min_dwell_ms: int,
-    wander: list[RawFix] | None = None,
-) -> Stay | None:
-    """Require minimum dwell before accepting a closed group as a stay."""
-    if not group:
-        return None
-    wander = wander or []
-    ended_ts = max([group[-1].ts, *(f.ts for f in wander)])
-    # Measured within the group's own fixes, never into the next: a lone fix would clear it.
-    total_dwell = ended_ts - group[0].ts
-    if total_dwell < min_dwell_ms:
-        return None
-    lat, lng = _dwell_weighted_centroid(group, [*dwells, 0])
-    return Stay(
-        subject_id=subject_id, person_id=person_id, circle_id=circle_id,
-        started_ts=group[0].ts, ended_ts=ended_ts,
-        lat=lat, lng=lng, radius_m=_max_radius_m(group, lat, lng),
-        fix_count=len(group) + len(wander),
-        # Save the modal address now because the watermark will exclude these fixes.
-        address=mode_address(f.address for f in group),
-    )
+class Segmenter:
+    """Cuts one person's fixes into stays and the trips between them, one fix at a time.
 
+    Two states. Moving: until every fix of the last `min_dwell_ms` or more lies within
+    `radius_m` of its middle. Staying: until two fixes in a row lie outside. Silence decides
+    nothing by itself; one over `CHUNK_GAP_MS` parts what is before it from what is after.
 
-def collapse_duplicate_fixes(fixes: list[RawFix]) -> list[RawFix]:
-    """Keep the lowest row ID for each timestamp and position, preserving order.
-    Overlapping Life360 circles can report the same fix twice."""
-    kept: dict[tuple[int, float, float], RawFix] = {}
-    for f in fixes:
-        key = (f.ts, f.lat, f.lng)
-        if key not in kept or f.id < kept[key].id:
-            kept[key] = f
-    seen: set[tuple[int, float, float]] = set()
-    out: list[RawFix] = []
-    for f in fixes:
-        key = (f.ts, f.lat, f.lng)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(kept[key])
-    return out
+    `add` takes fixes in strictly rising time. `held` and `open_stay` are all it knows, so a
+    run that ends and resumes from them goes on as if it had not stopped."""
 
+    def __init__(
+        self, *, subject_id: str, person_id: str, circle_id: str, radius_m: float,
+        min_dwell_ms: int, min_trip_fixes: int, wander_radius_m: float | None = None,
+        open_stay: Stay | None = None, held: Iterable[RawFix] = (),
+    ) -> None:
+        self._subject_id, self._person_id, self._circle_id = subject_id, person_id, circle_id
+        self._radius_m = radius_m
+        self._min_dwell_ms = min_dwell_ms
+        self._min_trip_fixes = min_trip_fixes
+        self._wander_radius_m = wander_radius_m
+        self._stay = open_stay
+        #: The fixes since the stay in progress began, or since the last one ended.
+        self.held: list[RawFix] = list(held)
 
-# Fall back to an exact scan within one millimetre of the bound to absorb haversine rounding.
-_FIT_MARGIN_M = 1e-3
-
-
-class _RunningGroup:
-    """Track final dwell weights except for the newest fix, which needs a successor.
-    Use the triangle inequality to avoid rescanning only when it proves every
-    member still fits."""
-
-    __slots__ = (
-        "lat_sum", "lng_sum", "members", "radius_m", "ref", "ref_r", "w_sum",
-        "weighted", "weights",
-    )
-
-    def __init__(self, first: RawFix, *, radius_m: float) -> None:
-        self.members: list[RawFix] = [first]
-        self.weights: list[int] = []
-        self.lat_sum = 0.0
-        self.lng_sum = 0.0
-        self.w_sum = 0
-        #: `any(weights)`: a zero sum is not the same thing when a weight is
-        #: negative (a caller that broke the ts-ascending contract).
-        self.weighted = False
-        self.radius_m = radius_m
-        self.ref: tuple[float, float] | None = None
-        self.ref_r = 0.0
-
-    def centroid(self) -> tuple[float, float]:
-        """`_dwell_weighted_centroid(members, [*weights, 0])`."""
-        if not self.weighted:
-            return _dwell_weighted_centroid(self.members, [*self.weights, 0])
-        last = self.members[-1]
-        total = self.w_sum or 1
-        return (
-            (self.lat_sum + last.lat * 0) / total,
-            (self.lng_sum + last.lng * 0) / total,
+    @property
+    def open_stay(self) -> Stay | None:
+        """The stay in progress, until the last fix inside it."""
+        if self._stay is None:
+            return None
+        end = self._stay.ended_ts
+        return replace(
+            self._stay, address=mode_address(f.address for f in self.held if f.ts <= end),
         )
 
-    def _centroid_with(self, candidate: RawFix, into: int) -> tuple[float, float]:
-        if not self.weighted and into == 0:
-            return _dwell_weighted_centroid(
-                [*self.members, candidate], [*self.weights, into, 0],
+    def add(self, fix: RawFix) -> tuple[list[Stay], list[Trip]]:
+        """Take the next fix; return the stays and trips it completes."""
+        stays: list[Stay] = []
+        trips: list[Trip] = []
+        # Held fixes can be gone by now, forgotten on request; the stay itself says when it was.
+        last = self.held[-1].ts if self.held else self._stay.ended_ts if self._stay else fix.ts
+        if fix.ts - last > CHUNK_GAP_MS:
+            if self._stay is not None:
+                stays.append(self._leave())
+            else:
+                trips.extend(self._trip(self.held))
+            self.held = []
+        self.held.append(fix)
+        if self._stay is not None:
+            if self._extend(self._stay, fix):
+                return stays, trips
+            if len(self.held) < 2 or self.held[-2].ts <= self._stay.ended_ts:
+                return stays, trips  # The first one outside may be a stray reading.
+            stays.append(self._leave())
+            self.held = self.held[-2:]
+        trips.extend(self._arrive())
+        return stays, trips
+
+    def _leave(self) -> Stay:
+        stay = self.open_stay
+        if stay is None:
+            raise RuntimeError("no stay to leave")
+        self._stay = None
+        return stay
+
+    def _extend(self, stay: Stay, fix: RawFix) -> bool:
+        away = haversine_distance_m(fix.lat, fix.lng, stay.lat, stay.lng)
+        count = stay.fix_count + 1
+        if away <= self._radius_m:
+            self._stay = replace(
+                stay, ended_ts=fix.ts, fix_count=count, radius_m=max(stay.radius_m, away),
+                lat=stay.lat + (fix.lat - stay.lat) / count,
+                lng=stay.lng + (fix.lng - stay.lng) / count,
             )
-        last = self.members[-1]
-        total = (self.w_sum + into) or 1
-        lat = (self.lat_sum + last.lat * into) + candidate.lat * 0
-        lng = (self.lng_sum + last.lng * into) + candidate.lng * 0
-        return lat / total, lng / total
-
-    def fits(self, candidate: RawFix, into: int) -> bool:
-        c_lat, c_lng = self._centroid_with(candidate, into)
-        own = haversine_distance_m(candidate.lat, candidate.lng, c_lat, c_lng)
-        if own > self.radius_m:
-            return False
-        if self.ref is not None:
-            shift = haversine_distance_m(self.ref[0], self.ref[1], c_lat, c_lng)
-            if self.ref_r + shift <= self.radius_m - _FIT_MARGIN_M:
-                return True
-        worst = max(haversine_distance_m(f.lat, f.lng, c_lat, c_lng) for f in self.members)
-        self.ref = (c_lat, c_lng)
-        self.ref_r = worst
-        return max(worst, own) <= self.radius_m
-
-    def accept(self, candidate: RawFix, into: int) -> None:
-        last = self.members[-1]
-        self.lat_sum = self.lat_sum + last.lat * into
-        self.lng_sum = self.lng_sum + last.lng * into
-        self.w_sum += into
-        self.weighted = self.weighted or into != 0
-        self.weights.append(into)
-        self.members.append(candidate)
-        if self.ref is not None:
-            self.ref_r = max(
-                self.ref_r,
-                haversine_distance_m(candidate.lat, candidate.lng, self.ref[0], self.ref[1]),
-            )
-
-
-def segment_stays(
-    fixes: list[RawFix], *, subject_id: str, person_id: str, circle_id: str,
-    radius_m: float, min_dwell_ms: int, wander_radius_m: float | None = None,
-) -> SegmentationResult:
-    """Segment ordered fixes by dwell and maximum distance from the running
-    centroid. Leave an unconfirmed departure open until another fix resolves it.
-    Fixes arrive ts-ascending and pre-filtered by the store (accuracy_m <= 100, live)."""
-    if not fixes:
-        return SegmentationResult(closed=(), open_stay=None)
-
-    closed: list[Stay] = []
-    group = _RunningGroup(fixes[0], radius_m=radius_m)
-    wander: list[RawFix] = []
-
-    def _wanders(candidate: RawFix) -> bool:
-        # Require an established non-driving stop before allowing wander so a single
-        # arrival fix cannot anchor a stay.
+            return True
+        # A phone at rest scatters by hundreds of metres. That lengthens a stay and never moves it.
         if (
-            wander_radius_m is None or candidate.is_driving is True
-            or len(group.members) < 2 or group.members[0].is_driving is True
+            self._wander_radius_m is not None and away <= self._wander_radius_m
+            and fix.is_driving is not True
         ):
-            return False
-        c_lat, c_lng = group.centroid()
-        return haversine_distance_m(c_lat, c_lng, candidate.lat, candidate.lng) <= wander_radius_m
+            self._stay = replace(stay, ended_ts=fix.ts, fix_count=count)
+            return True
+        return False
 
-    i = 1
-    while i < len(fixes):
-        candidate = fixes[i]
-        into = dwell_ms(group.members[-1].ts, candidate.ts)
-        if group.fits(candidate, into):
-            group.accept(candidate, into)
-            i += 1
-            continue
-        if _wanders(candidate):
-            wander.append(candidate)
-            i += 1
-            continue
-        # Skip a lone outlier without moving the centroid only if the next fix returns
-        # within the dwell cap. Two outliers or a long gap indicate departure.
-        if i + 1 < len(fixes):
-            after = fixes[i + 1]
-            bridge = dwell_ms(group.members[-1].ts, after.ts)
-            # Each gap is bounded on its own: bounding the two together by one
-            # DWELL_CAP_MS would make the rule dead at any resting cadence
-            # slower than ~16 min, i.e. at rest, exactly where spikes are.
-            if (
-                candidate.ts - fixes[i - 1].ts <= DWELL_CAP_MS
-                and after.ts - candidate.ts <= DWELL_CAP_MS
-                and group.fits(after, bridge)
-            ):
-                group.accept(after, bridge)
-                i += 2
-                continue
-        elif len(group.members) > 1:
-            # A final outlier may still be a spike. Wait for the next fix.
-            break
-        # Start the next group at the breaking fix so neither stay counts it twice.
-        stay = _close(
-            group.members, list(group.weights), subject_id=subject_id,
-            person_id=person_id, circle_id=circle_id, min_dwell_ms=min_dwell_ms,
-            wander=wander,
+    def _arrive(self) -> list[Trip]:
+        """Begin a stay if the last fixes are one; return the trip that led to it."""
+        held = self.held
+        first = len(held) - 1
+        while first >= 0 and held[-1].ts - held[first].ts < self._min_dwell_ms:
+            first -= 1
+        if first < 0:
+            return []
+        lat = median(f.lat for f in held[first:])
+        lng = median(f.lng for f in held[first:])
+
+        def near(f: RawFix) -> bool:
+            return haversine_distance_m(f.lat, f.lng, lat, lng) <= self._radius_m
+
+        if not all(near(f) for f in held[first:]):
+            return []
+        while first > 0 and near(held[first - 1]):
+            first -= 1
+        way, self.held = held[:first], held[first:]
+        lat, lng = fmean(f.lat for f in self.held), fmean(f.lng for f in self.held)
+        self._stay = Stay(
+            subject_id=self._subject_id, person_id=self._person_id, circle_id=self._circle_id,
+            started_ts=self.held[0].ts, ended_ts=self.held[-1].ts,
+            lat=lat, lng=lng, fix_count=len(self.held),
+            radius_m=max(haversine_distance_m(f.lat, f.lng, lat, lng) for f in self.held),
         )
-        if stay is not None:
-            closed.append(stay)
-        group = _RunningGroup(candidate, radius_m=radius_m)
-        wander = []
-        i += 1
+        return self._trip(way)
 
-    # Whatever remains in `group` never saw a breaking fix within this window — it is the open stay,
-    # not a closed one (the rollup's fold decides closeability on its logical clock).
-    members = group.members
-    open_lat, open_lng = _dwell_weighted_centroid(members, [*group.weights, 0])
-    open_stay = Stay(
-        subject_id=subject_id, person_id=person_id, circle_id=circle_id,
-        started_ts=members[0].ts,
-        ended_ts=max([members[-1].ts, *(f.ts for f in wander)]),
-        lat=open_lat, lng=open_lng,
-        radius_m=_max_radius_m(members, open_lat, open_lng),
-        fix_count=len(members) + len(wander),
-        # Preserve the same address choice whether the next fix or the clock closes this stay.
-        address=mode_address(f.address for f in members),
-    )
-    return SegmentationResult(closed=tuple(closed), open_stay=open_stay)
+    def _trip(self, way: list[RawFix]) -> list[Trip]:
+        if len(way) < self._min_trip_fixes:
+            return []
+        distance_m = sum(
+            haversine_distance_m(a.lat, a.lng, b.lat, b.lng) for a, b in pairwise(way)
+        )
+        roads = [address for address, _ in groupby(f.address for f in way if f.address)]
+        return [Trip(
+            subject_id=self._subject_id, person_id=self._person_id, circle_id=self._circle_id,
+            started_ts=way[0].ts, ended_ts=way[-1].ts, distance_m=distance_m,
+            avg_speed_kmh=distance_m / (way[-1].ts - way[0].ts) * 3600,
+            fix_count=len(way), corridor=tuple(roads),
+        )]
 
 
 def _neighbors(i: int, stays: list[Stay], eps_m: float) -> list[int]:

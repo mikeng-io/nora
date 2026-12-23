@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from nora.domain.mobility import DWELL_CAP_MS, Stay, Trip
+from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS, Stay, Trip
 from nora.domain.rollup import HealthRow, polls_healthy
 
 PresenceEventKind = Literal["stay_began", "stay_ended", "trip_began", "trip_ended"]
@@ -70,10 +70,10 @@ def proof_interval(
     kind: PresenceEventKind, at_ts: int, *, previous_fix: int | None, next_fix: int | None,
 ) -> tuple[int, int]:
     """What must have been observed for the boundary to be true: from the last fix
-    before an arrival, or from a departure until the fix or clock that closed it."""
+    before an arrival, or from a departure until the next fix."""
     if kind.endswith("_began"):
-        return max(previous_fix or at_ts - DWELL_CAP_MS, at_ts - DWELL_CAP_MS), at_ts
-    return at_ts, min(next_fix or at_ts + DWELL_CAP_MS, at_ts + DWELL_CAP_MS)
+        return previous_fix or at_ts - DWELL_CAP_MS, at_ts
+    return at_ts, next_fix or at_ts + DWELL_CAP_MS
 
 
 def coverage_healthy(
@@ -81,9 +81,10 @@ def coverage_healthy(
     interval: tuple[int, int], observed_ms: int, gap_ms: int,
 ) -> bool:
     """The circle polled successfully with no gap over `gap_ms` across the whole
-    interval, and the person was locatable at its start and throughout it."""
+    interval, and the person was locatable at its start and throughout it. An interval over
+    `CHUNK_GAP_MS` proves nothing: the fold parted there for want of any fix."""
     low, high = interval
-    if high > observed_ms or high <= low or not polls_healthy(
+    if high > observed_ms or not 0 < high - low <= CHUNK_GAP_MS or not polls_healthy(
         polls, scope=circle, start_ms=low, end_ms=high, max_gap_ms=gap_ms,
         require_preceding=True,
     ):

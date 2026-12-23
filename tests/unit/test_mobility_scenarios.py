@@ -1,6 +1,6 @@
 """The load-bearing test: replays a SYNTHETIC fixture engineered to reproduce
 six qualitative scenarios of a live `presence_fixes` corpus, and asserts the
-derived output against them. Reverting the accuracy gate or the dwell cap must
+derived output against them. Reverting the accuracy gate must
 turn this red — a fixture that stays green either way is decorative
 (CLAUDE.md).
 
@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import pytest
 
-from nora.domain.mobility import RawFix, cluster_places, label_place, segment_stays
+from nora.domain.mobility import RawFix, Segmenter, Stay, cluster_places, label_place
 from nora.domain.presence import haversine_distance_m
 from tests.fixtures.mobility_scenarios import CORPUS_ROWS, CORPUS_ROWS_UNFILTERED
 
@@ -44,15 +44,18 @@ def _fixes_for(person_id: str) -> list[RawFix]:
     return [RawFix(id=i, ts=r[1], lat=r[2], lng=r[3]) for i, r in enumerate(rows)]
 
 
-def _derive(person_id: str, *, now_ms: int):
-    fixes = _fixes_for(person_id)
-    result = segment_stays(
-        fixes, subject_id=person_id, person_id=person_id, circle_id="c1",
-        radius_m=120.0, min_dwell_ms=600_000,
+def _stays(fixes: list[RawFix], person_id: str) -> list[Stay]:
+    """Every stay in the fixes, the one in progress at the end included."""
+    segmenter = Segmenter(
+        subject_id=person_id, person_id=person_id, circle_id="c1",
+        radius_m=120.0, min_dwell_ms=600_000, min_trip_fixes=2,
     )
-    stays = list(result.closed)
-    if result.open_stay is not None:
-        stays.append(result.open_stay)  # treat the trailing group as closed for this replay
+    stays = [stay for fix in fixes for stay in segmenter.add(fix)[0]]
+    return stays if segmenter.open_stay is None else [*stays, segmenter.open_stay]
+
+
+def _derive(person_id: str, *, now_ms: int):
+    stays = _stays(_fixes_for(person_id), person_id)
     clusters = cluster_places(stays, eps_m=100.0, min_samples=3)
     labels = [
         (cluster, label_place(
@@ -151,12 +154,7 @@ def test_synthetic_renamed_subject_merged_across_her_rename_yields_one_work_plac
     after = [r for r in CORPUS_ROWS if r[0] == "synthetic_renamed_after" and r[5] == "live"]
     merged = sorted(before + after, key=lambda r: r[1])
     fixes = [RawFix(id=i, ts=r[1], lat=r[2], lng=r[3]) for i, r in enumerate(merged)]
-    result = segment_stays(
-        fixes, subject_id="synthetic_renamed_after", person_id="synthetic_renamed_after",
-        circle_id="c1", radius_m=120.0, min_dwell_ms=600_000,
-    )
-    stays = list(result.closed) + ([result.open_stay] if result.open_stay else [])
-    clusters = cluster_places(stays, eps_m=100.0, min_samples=3)
+    clusters = cluster_places(_stays(fixes, "synthetic_renamed_after"), eps_m=100.0, min_samples=3)
     work = [
         (c, label_place(c, now_ms=NOW_MS, tz_name="Asia/Hong_Kong",
                          min_nights=3, min_weekdays=3, label_freshness_days=45))
@@ -213,20 +211,14 @@ def test_reverting_the_accuracy_gate_would_change_the_result():
     def to_fixes(rows):
         return [RawFix(id=i, ts=r[1], lat=r[2], lng=r[3]) for i, r in enumerate(rows)]
 
-    gated = segment_stays(
-        to_fixes(filtered_rows), subject_id=person, person_id=person,
-        circle_id="c1", radius_m=120.0, min_dwell_ms=600_000,
-    )
-    reverted = segment_stays(
-        to_fixes(merged_rows), subject_id=person, person_id=person,
-        circle_id="c1", radius_m=120.0, min_dwell_ms=600_000,
-    )
+    gated = _stays(to_fixes(filtered_rows), person)
+    reverted = _stays(to_fixes(merged_rows), person)
 
     # The stay spanning the excluded fix's timestamp starts at 09:00 HKT on
     # 3 Aug 2026 (1785718800000) in both runs (the fix falls inside its span,
     # not at its boundary, so segmentation still finds the same started_ts).
-    gated_stay = next(s for s in gated.closed if s.started_ts == 1785718800000)
-    reverted_stay = next(s for s in reverted.closed if s.started_ts == 1785718800000)
+    gated_stay = next(s for s in gated if s.started_ts == 1785718800000)
+    reverted_stay = next(s for s in reverted if s.started_ts == 1785718800000)
 
     centroid_shift_m = haversine_distance_m(
         gated_stay.lat, gated_stay.lng, reverted_stay.lat, reverted_stay.lng
