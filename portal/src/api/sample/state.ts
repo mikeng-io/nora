@@ -33,7 +33,8 @@ export const sampleState = {
   /** The request that is open between two accounts, once a code was brought or shown. */
   link: null as { id: string; from: "asked" | "brought"; approved: boolean; opened: number } | null,
   socialReading: true,
-  recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
+  /** Not answered, so that the question can be seen. */
+  recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "unanswered"; since: string | null },
   signedInAgain: false,
   looks: new Map<string, components["schemas"]["LookItem"]>(),
   /** What was put away, taken away or brought back while the page was open. */

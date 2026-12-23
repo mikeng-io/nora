@@ -1194,7 +1194,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   @page { margin: 14mm; }
   :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12; }
   html, body { background: none; }
-  :is(.rail, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
+  :is(.rail, .faceask, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
   body:has(.docsheet) :is(.clocks, .back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides) { display: none !important; }
   :is(.frame, .main), body:has(.docsheet) :is(.in, .reading, .reading > div) { display: block !important; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: visible; view-transition-name: none !important; }
   .docsheet { max-width: none; border: 0; border-radius: 0; box-shadow: none; background: none; overflow: visible; print-color-adjust: exact; }
@@ -1342,6 +1342,30 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .request { display: grid; gap: 12px; margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--copper-w); }
 .request h3 { display: flex; gap: 10px; font: 600 15px/1.4 var(--body); }
 .request ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
+
+/* whether Nora may learn a face: over the foot of a page, or in its place under You */
+.faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
+.faceask header { display: flex; align-items: center; gap: 10px; }
+.faceask header > .i { color: var(--soft); }
+.faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }
+.faceask .ib { margin: -8px -10px -8px 0; }
+:is(.faceask, .faceq) p { margin-top: 8px; font-size: 14px; line-height: 1.5; }
+:is(.faceask, .faceq) p.small { font-size: 13px; }
+:is(.faceask, .faceq) p a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.faceq { margin-top: 14px; }
+.pane .faceq h3 { font-weight: 600; }
+.yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.yesno .b { min-height: 44px; }
+@media (max-width: 639px) { .faceask { bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 16px calc(84px + env(safe-area-inset-bottom)); } }
+/* What the keyboard comes to is brought above it. */
+:root:has(.faceask) { scroll-padding-bottom: 340px; }
+@media (max-width: 639px) { :root:has(.faceask) { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
+/* On a short screen, or one drawn very large, it takes the lower half at most and is scrolled in itself. */
+@media (max-height: 600px) {
+  .faceask { bottom: 8px; max-height: 50dvh; margin-bottom: 8px; }
+  :root:has(.faceask) { scroll-padding-bottom: calc(50dvh + 16px); }
+}
+@media (max-height: 600px) and (max-width: 639px) { .faceask { width: auto; margin: 0 88px 8px 8px; padding: 12px 14px 14px; } }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }

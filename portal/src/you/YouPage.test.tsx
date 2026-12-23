@@ -222,6 +222,24 @@ test("where nobody is recognised there is nothing to switch", async () => {
   expect(box.textContent).toContain("This Nora recognises nobody in pictures");
 });
 
+test("whoever has not answered finds the question here, without a switch that would say no for them, and a no wants no proof", async () => {
+  const { sent } = await open({ state: "unanswered", since: null }, [{ status: 403, body: { error: "fresh_proof_required", step: "sign_in" } }]);
+  expect(lever()).toBeNull();
+  expect(box.textContent).toContain("You have not answered yet, which counts as no.");
+  await press(button("No"));
+  await sees(() => expect(sent.map((s) => s.kind)).toEqual(["turn_off_recognition"]));
+  expect(box.querySelector("[role=dialog]")).toBeNull();
+});
+
+test("a yes says that names can take a day, for as long as they can", async () => {
+  await open({ state: "on", since: new Date().toISOString() });
+  expect(box.textContent).toContain("It can take a day");
+  await act(async () => root!.unmount());
+  box.remove();
+  await open({ state: "on", since: "2026-11-01T00:00:00Z" });
+  expect(box.textContent).not.toContain("It can take a day");
+});
+
 const signOuts = () => [...box.querySelectorAll("button")].filter((b) => b.textContent === "Sign it out");
 const refusedAs = (reason: string): Reply => ({ status: 200, body: { outcome: "rejected", payload: { reason } } });
 

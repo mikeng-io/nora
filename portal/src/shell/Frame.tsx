@@ -33,6 +33,7 @@ import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
+import { FacesAsked } from "../you/Faces";
 import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
@@ -204,6 +205,7 @@ function Inside({ away }: { away: boolean }) {
         )}
         <Undone />
         {me ? <Suspense><Outlet /></Suspense> : <Away />}
+        {me && <FacesAsked />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>

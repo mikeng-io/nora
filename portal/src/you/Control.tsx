@@ -12,7 +12,8 @@ import { withProof } from "../shell/proof";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { Accounts } from "./Accounts";
-import { useActHere } from "./keyboard";
+import { FaceAnswers, useRecognition } from "./Faces";
+import { settle, useActHere } from "./keyboard";
 import { Ask, leave, Part, Rows, useEachHere } from "./parts";
 import { Proofs } from "./Proofs";
 import { Rings, RingsUnread } from "./Rings";
@@ -158,31 +159,31 @@ function SocialReading() {
   );
 }
 
-/** Whether Nora names you in pictures. Turning it off deletes the face she keeps under your name, so it is asked once more; turning it on needs proof that it is you. */
+/** A yes shows its first names only after Nora's next look, which may be a day away. */
+const DAY = 24 * 60 * 60_000;
+
+/** Whether Nora names you in pictures: not on here, not answered, yes or no. Turning it off deletes the face she keeps under your name, so it is asked once more. */
 function Recognition() {
-  const recognition = useQuery(q.recognition), client = useQueryClient();
+  const recognition = useQuery(q.recognition);
   const [asked, setAsked] = useState(false);
-  const { act, busy, failure } = useActHere();
+  const { turn: say, busy, failure } = useRecognition();
   // The switch cannot hold the focus while the question stands, so it gets it back after.
   const lever = useRef<HTMLButtonElement>(null), owed = useRef(false);
   useEffect(() => {
     if (asked) owed.current = true;
     else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
   }, [asked, busy]);
-  const turn = async (to: "on" | "off") => {
-    const done = await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to === "on" ? "turn_on_recognition" : "turn_off_recognition" })));
-    setAsked(false);
-    // Nora said it is done, so that stands even when she cannot be read right after.
-    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
-    await client.invalidateQueries({ queryKey: q.recognition.queryKey });
-  };
+  const turn = async (to: "on" | "off") => { await say(to); setAsked(false); };
   return (
     <Held read={recognition} what={t("read.recognition")}>
-      {({ state }) => (
+      {({ state, since }) => (
         <>
-          <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")} line={t(`you.recognition.${state}`)}>
-            {state !== "not_started" && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+          <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")}
+            line={<>{t(`you.recognition.${state}`)}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
+          >
+            {(state === "on" || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
+          {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
           {asked && <Ask note={t("you.recognition.offNote")} yes={t("you.recognition.offConfirm")} no={t("you.recognition.leave")} busy={busy} onYes={() => void turn("off")} onNo={() => setAsked(false)} />}
           {failure}
         </>
