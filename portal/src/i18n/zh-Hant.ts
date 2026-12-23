@@ -35,6 +35,7 @@ export const hant: Catalogue = {
   "join.list": "、",
   "join.parts": "，",
   "join.sentences": "",
+  "time.from": "以{zone}顯示",
   "time.justNow": "剛剛",
   "people.you": "你",
   "platform.signal": "Signal",

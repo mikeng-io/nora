@@ -104,6 +104,8 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */
+  installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),

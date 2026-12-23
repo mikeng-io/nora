@@ -23,6 +23,7 @@ import { Broken } from "./Lost";
 import { doubt, endedItself, onOthers, present, recall, session, useManages, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
+import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
@@ -173,6 +174,7 @@ function Inside({ away }: { away: boolean }) {
             {away && t(offline ? "frame.offline" : "frame.away")}
           </span>
         </div>
+        <Clocks />
         {wide && !open && (
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}

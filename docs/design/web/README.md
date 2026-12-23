@@ -117,6 +117,20 @@ Simplified Chinese. The device's own language decides until somebody chooses ano
 choice belongs to the device. What people and Nora wrote is shown in the language it was written
 in: the portal translates nobody.
 
+## Whose clock it tells
+
+Every hour, date and day in the portal is the group's own: it is told in the zone that
+[the installation](../api/contracts.md) names, wherever the device is, so that a thread, a document
+and a chat never give two times for one dinner. A list is parted, a day of the map or of Status
+begins and an age in days is counted by that same calendar. An hour or a day that somebody
+picks is meant there too.
+
+- **Where the device's own clock shows another time**, one quiet line at the head of every page
+  says whose times these are. Otherwise nothing is said. It is the installation's and no setting.
+- **Until the zone is known**, or when it cannot be read, times are the device's and nothing is
+  claimed. Once it is known the page is corrected where it stands, and the device keeps it, so
+  that the next visit starts right. It says nothing of anybody, and stays when they sign out.
+
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, with

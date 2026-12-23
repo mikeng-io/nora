@@ -35,6 +35,7 @@ export const hans: Catalogue = {
   "join.list": "、",
   "join.parts": "，",
   "join.sentences": "",
+  "time.from": "按{zone}显示",
   "time.justNow": "刚刚",
   "people.you": "你",
   "platform.signal": "Signal",
