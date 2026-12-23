@@ -15,10 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-import aiohttp
-
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
-from nora.infra.ory.http import HttpResult, HttpStatus, request
+from nora.infra.ory.http import HttpResult, HttpStatus, OrySession, request
 from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
 # Kratos answers these faults of what the device sent as its own (500), so only its words tell.
@@ -167,7 +165,7 @@ class KratosProofClient:
     """The login and settings flows on the public listener, and an identity's proofs on the
     admin one."""
 
-    session: aiohttp.ClientSession
+    session: OrySession
     public_url: str
     admin_url: str
     timeout_seconds: float = 5.0

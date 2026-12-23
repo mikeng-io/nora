@@ -15,6 +15,7 @@ from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.people import KratosSessionAuthority, SessionAuthority
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.infra.signed_gateway import reached
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
     _code_person,
@@ -81,14 +82,14 @@ def _fake_world() -> _World:
     return _World(fake, down, admit, sign_in, end, suspend, set_up_second_factor)
 
 
-@pytest.fixture(params=["fake", "kratos"])
+@pytest.fixture(params=["fake", "kratos", "kratos behind a gateway"])
 async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
     if request.param == "fake":
         yield _fake_world()
         return
     public_url, admin_url = request.getfixturevalue("kratos_urls")
-    async with aiohttp.ClientSession() as http:
-        admin = KratosClient(http, admin_url)
+    async with aiohttp.ClientSession() as http, reached(
+            request, http, public_url=public_url, admin_url=admin_url) as (public, admin):
         nowhere = "http://127.0.0.1:1"
 
         async def admit(person: str) -> None:
@@ -113,7 +114,7 @@ async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
             await _enroll_totp(http, public_url=public_url, token=token)
 
         yield _World(
-            KratosSessionAuthority(public=KratosPublicClient(http, public_url), admin=admin),
+            KratosSessionAuthority(public=public, admin=admin),
             KratosSessionAuthority(
                 public=KratosPublicClient(http, nowhere), admin=KratosClient(http, nowhere)),
             admit, sign_in, end, suspend, set_up_second_factor,

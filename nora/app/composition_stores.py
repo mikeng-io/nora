@@ -21,6 +21,7 @@ from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
+from nora.infra.ory import OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore, start_database
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
@@ -312,11 +313,12 @@ def build_otp(
 
 @dataclass(frozen=True)
 class ManagedIdentityWiring:
-    # `services`: the backend's ManagedServices — file reads the TOML pair
-    # and refuses managed mutators; `session`: the owned Ory HTTP session
-    # (managed only), closed at App shutdown.
+    # `services`: the backend's ManagedServices — file reads the TOML pair and refuses managed
+    # mutators. Managed only: `session`, the owned Ory HTTP session, closed at App shutdown, and
+    # `ory`, what Ory's clients call with: that session, or one that signs each call.
     services: Any
     session: Any = None
+    ory: OrySession | None = None
 
 
 @dataclass(frozen=True)
@@ -389,8 +391,9 @@ async def managed_identity(
     if owner is not None:
         owner.own_managed(session)
     try:
+        ory = await _people_wire.ory_session(cfg.identity.managed, session)
         services = _people_wire.managed_services(
-            managed=cfg.identity.managed, session=session,
+            managed=cfg.identity.managed, session=ory,
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
             recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
@@ -402,6 +405,9 @@ async def managed_identity(
     except ValueError:
         await session.close()
         raise StartupError("managed identity credentials are unavailable") from None
+    except OrySignInError as exc:
+        await session.close()
+        raise StartupError(str(exc)) from None
     # Probe through the ports themselves: Kratos answers `unknown_scope`
     # for an absent probe id when it is up; Keto answers a batch check
     # (denied for the probe id) when it is up. `unavailable` either side is refused.
@@ -418,7 +424,7 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
-    return ManagedIdentityWiring(services=services, session=session)
+    return ManagedIdentityWiring(services=services, session=session, ory=ory)
 
 
 def circle_observations(cfg: Any) -> Any:

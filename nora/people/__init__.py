@@ -136,4 +136,5 @@ from nora.people.wire import DoorPeople as DoorPeople
 from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services
+from nora.people.wire import ory_session as ory_session
 from nora.people.wire import sign_in_routes as sign_in_routes

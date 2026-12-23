@@ -6,6 +6,7 @@ Kratos, Keto and PostgreSQL through the same ports.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -33,12 +34,35 @@ class ManagedOryConfig(BaseModel):
     # alone, which is the dev setup's shape.
     kratos_admin_key_env: str = ""
     keto_key_env: str = ""
+    # Set when the addresses are an AWS API Gateway's: each call is signed as this process's role.
+    region: str = Field(default="", pattern=r"^[a-z0-9-]*$")
     timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     # How recent a person's proof must be before an act that needs fresh proof
     # (docs/design/web/sign-in.md#fresh-proof).
     fresh_proof_seconds: float = Field(default=300.0, ge=30, le=900)
     # Platforms whose own sign-in opens the portal. Kratos must hold the client of each.
     sign_in_providers: tuple[Literal["discord"], ...] = ()
+
+    @model_validator(mode="after")
+    def _region_signs_for_its_own_gateway(self) -> ManagedOryConfig:
+        """A signed call carries people's session tokens, so it goes to that gateway alone."""
+        if not self.region:
+            return self
+        for name in ("kratos_admin_key_env", "keto_key_env"):
+            if getattr(self, name):
+                raise ValueError(
+                    f"[identity.managed] region and {name} are two ways to be let in: set one")
+        host = rf"[a-z0-9]+\.execute-api\.{self.region}\.amazonaws\.com"
+        for name in ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url",
+                     "hydra_admin_url"):
+            address = getattr(self, name)
+            if address and not address.startswith("https://"):
+                raise ValueError(f"[identity.managed] {name} must be https when region is set")
+            if address and not re.fullmatch(rf"https://{host}(/[a-z0-9-]+)*", address):
+                raise ValueError(
+                    f"[identity.managed] {name} must be an API Gateway of region {self.region}: "
+                    f"https://ID.execute-api.{self.region}.amazonaws.com/DOOR, and no more")
+        return self
 
 
 class ProvisioningScopeConfig(BaseModel):

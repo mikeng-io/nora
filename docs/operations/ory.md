@@ -91,7 +91,32 @@ to Komodo's `ignore_services` if service discovery ever includes them.
 ## On AWS
 
 The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
-`deploy/ory/`, on the installer's own PostgreSQL.
+`deploy/ory/`, on the installer's own PostgreSQL, behind an API Gateway that lets in only calls
+signed by an AWS role with the right to make them. Its output `SignInToml` holds the settings:
+
+```toml
+[identity.managed]
+region = "ap-southeast-1"
+kratos_admin_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-admin"
+kratos_public_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-public"
+keto_read_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-read"
+keto_write_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-write"
+```
+
+With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos, Keto
+and Hydra carries the AWS signature of the role the process runs as, over its method, path, query,
+body and the headers Nora sets. She finds that role as she does
+[for files in S3](configuration.md#files-in-amazon-s3), and renews its keys before they end.
+
+- **What is refused.** `region` beside `kratos_admin_key_env` or `keto_key_env`, and an address
+  that is not HTTPS or not an API Gateway of that region. A process that finds no role does not
+  start, and says that `region` cannot be used.
+- **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
+  answer is unavailable, never that a person is signed out or unknown.
+- **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
+- **What is missing.** The stack runs no Hydra, so there are no client sign-ins. The commands that
+  [hand people over and make the first admin](../engineering/managed-identity-handoff.md) do not
+  sign their calls, so they cannot reach these services.
 
 ## Kratos
 
