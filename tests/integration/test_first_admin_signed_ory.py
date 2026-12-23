@@ -38,6 +38,10 @@ pytestmark = pytest.mark.integration
 __all__ = ["ory", "region_gateway"]
 
 ADMIN, UNIT = "ada", "family"
+#: Without a Discord server, whose rooms only a running Nora can list before access is published.
+POLICY = FULL_POLICY.replace(
+    'platform = "discord"\nguild = "100000000000000901"', 'platform = "signal"\nid = "work-room"')
+assert "discord" not in POLICY
 MANAGES = ("manage_members", "manage_grants", "delegate")
 
 #: Runs a command with an action, against the addresses of `at`.
@@ -48,7 +52,7 @@ Command = Callable[..., Awaitable[int]]
 def commands(tmp_path: Path, clean_pg_url: str) -> dict[str, Command]:
     identity, policy = tmp_path / "identity.toml", tmp_path / "policy.toml"
     identity.write_text(IDENTITY)
-    policy.write_text(FULL_POLICY)
+    policy.write_text(POLICY)
 
     def _target(at: ManagedOryConfig) -> list[str]:
         return ["--policy", str(policy), "--database-url", clean_pg_url,
