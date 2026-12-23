@@ -457,8 +457,7 @@ async def thread_of(read: MemberRead, row: GraphRow) -> str | None:
 
 
 async def _settled_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozenset[str]:
-    """`_threads_among` without the rows that reach a bound on their own: one busy matter, or
-    many together, are asked by halves, so that each costs only itself."""
+    """`_threads_among` by halves, so that a row past a bound on its own costs only itself."""
     if (found := await _threads_among(read, rows)) is not None:
         return found
     if len(rows) == 1:
@@ -470,8 +469,7 @@ async def _settled_among(read: MemberRead, rows: tuple[GraphRow, ...]) -> frozen
 async def _threads_among(
     read: MemberRead, rows: tuple[GraphRow, ...],
 ) -> frozenset[str] | None:
-    """Which of `rows` anchor a thread, or anchored one when they ended; None when a bound
-    stopped the walk to what they serve, which leaves it unknown and never absent."""
+    """Which of `rows` anchor a thread, or anchored one when they ended; None when a bound cut."""
     shape = _Walk()
     parents, resting = await _shape(read, shape, rows, content=True)
     if not shape.complete:

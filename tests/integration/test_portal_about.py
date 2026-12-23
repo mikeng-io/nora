@@ -586,7 +586,7 @@ async def test_what_the_person_may_not_see_or_is_not_there_is_taken_and_unavaila
     page, prompt = await about.page(), await about.prompt()
 
     assert status == 200 and body["outcome"] == "complete"
-    assert set(body["payload"]) == {"id", "kind", "message_id", "recorded_at"}
+    assert set(body["payload"]) == {"id", "kind", "subject", "outcome", "recorded_at"}
     assert page["payload"]["items"][0]["about"] == {**ref, "name": None}
     assert page["from"]["complete"] and page["from"]["failed"] == []
     why = "has no text" if ref["kind"] in ("person", "place") else GONE
@@ -699,7 +699,7 @@ async def test_a_message_about_nothing_is_recorded_owed_and_shown_as_before(abou
     async with about.world.engine.connect() as conn:
         payload = (await conn.execute(sa.select(BRIDGE_WORK.c.payload))).scalar_one()
         raw = (await conn.execute(sa.select(MESSAGES.c.raw_json).where(
-            MESSAGES.c.id == int(body["payload"]["message_id"])))).scalar_one()
+            MESSAGES.c.id == int(body["payload"]["subject"])))).scalar_one()
     line, = (await about.page())["payload"]["items"]
     prompt = await about.prompt(AboutReads(never, never))
 

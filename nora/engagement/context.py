@@ -366,8 +366,7 @@ class TranscriptInjection:
     async def _asked_about(
         self, msg: NormalizedMessage, ref: PersonRef | None,
     ) -> AskedAbout | None:
-        """What a portal message was asked about, as its person may see it now, or why nothing of
-        it is shown; None when it was asked about nothing."""
+        """What a portal message was asked about now, or why it is not shown; None for nothing."""
         about = msg.about
         if msg.platform != PORTAL or about is None:
             return None
@@ -394,8 +393,7 @@ class TranscriptInjection:
     async def _with_abouts(
         self, rows: tuple[TranscriptRow, ...], msg: NormalizedMessage, ref: PersonRef | None,
     ) -> tuple[TranscriptRow, ...]:
-        """Each earlier portal line that was about something says so: its kind, and its name where
-        the turn's own message could show it. The message itself has a block for it."""
+        """Each earlier portal line with its reference's kind, and its name if the room shows it."""
         refs = {row.id: about for row in rows if msg.platform == PORTAL and not row.is_nora
                 and row.ts != msg.timestamp and (about := read_about(row.raw_json)) is not None}
         if not refs:
