@@ -400,7 +400,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 /* which of their groups a page shows */
 .groups { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .groups a { max-width: 100%; padding: 0 18px; border: 1px solid var(--p7); border-radius: 99px; background: var(--raised); font-weight: 500; line-height: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color .1s var(--in); }
-.groups a:hover { background: var(--p4); }
+.groups a:not([aria-current]):hover { background: var(--p4); }
 .groups [aria-current] { background: var(--ink); border-color: transparent; color: var(--canvas); }
 .ib.seeks { display: none; margin: -6px -10px 0 0; }
 
