@@ -195,8 +195,8 @@ const GAP = "\u0000";
 function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Place[]; stands: Stands }) {
   // The rooms come first, or "all of" would be read as said of each that follows.
   const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => {
-    // What was given has no effect where it is denied for all around it, so nobody is said to be let in by it.
-    const all = stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view"), cut = denied(above(places, place).flatMap((by) => stands(who, by.id)));
+    // What was given has no effect once it is denied for all around it, so nobody is said to be let in by it.
+    const all = stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view"), cut = denied(above(places, place).flatMap((by) => stands(who, by.id)).filter((s) => s.in_force));
     const own = all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action));
     return { place, own, beneath: all.length > 0 && !own.length };
   });

@@ -442,7 +442,7 @@ test("the more that was given around a room is what its line shows, and a deny o
 test("nobody is said to be let in where all around it is shut, and of what is shut only in part the rest is said", async () => {
   await open("people", { statements: only({ "place-friends": both("Jonas", { effect: "deny" }), "room-flat": [...both("Jonas"), ...both("Lin")], "place-crag": [says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
   const told = async (name: string) => { await press(row(name).querySelector("button")); return [...box.querySelectorAll(".sum p")].map((p) => p.textContent); };
-  expect(await told("Jonas")).toEqual(["Given in Flat 12, but shut out of all around it.", "Shut out of all of Friends."]);
+  expect(await told("Jonas")).toEqual(["Given in Flat 12, but shut out of everything around.", "Shut out of all of Friends."]);
   expect(await told("Lin")).toEqual(["Let in to talk and look in Flat 12.", "Let in to look in lifts.", "Shut out of talking in all of Crag club."]);
 });
 
