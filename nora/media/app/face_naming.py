@@ -39,15 +39,15 @@ class Named:
     outage: bool = False
 
 
-def _standing_for(against: Sequence[tuple[FaceReference, PersonStanding]]) -> str:
-    """One value that changes when any face may be compared otherwise; empty for nobody."""
+def _standing_for(against: Sequence[tuple[FaceReference, PersonStanding]], ended: str) -> str:
+    """One value that changes when a comparison may now add a name; empty for nobody."""
     if not against:
         return ""
     everything = sorted(
         (person.ids, sorted(person.refused), stored.face.picture_sha256, stored.face.matcher,
          str(stored.face.quality.get("index")), stored.face.learned)
         for stored, person in against)
-    return hashlib.sha256(repr(everything).encode()).hexdigest()
+    return hashlib.sha256(repr((everything, ended)).encode()).hexdigest()
 
 
 class Turns:
@@ -125,30 +125,35 @@ class FaceNaming:
         return Named(result, seen.outage or not compared)
 
     async def known(self, unit: str) -> str:
-        """What stands for all that a face in `unit` is compared with now."""
-        return _standing_for((await self._against(unit))[0])
+        """What stands for all that a face in `unit` is compared with now, and for the names that
+        were taken from its posts: a post that lost one is to be compared again."""
+        return (await self._against(unit))[2]
 
     async def _against(
         self, unit: str, *posters: str,
-    ) -> tuple[list[tuple[FaceReference, PersonStanding]], Mapping[str, PersonStanding]]:
-        """The references a face may be compared with now, and how everybody stands."""
+    ) -> tuple[list[tuple[FaceReference, PersonStanding]], Mapping[str, PersonStanding], str]:
+        """The references a face may be compared with now, how everybody stands, and `known`."""
+        # Read first, so that a name taken away while this is compared makes the post wait again.
+        ended = await self._sightings.ended(unit)
         held = await self._references.held(unit)
         people = await self._references.standings(
             unit, {*posters, *(stored.person_id for stored in held)})
-        return [(stored, person) for stored in held
-                if (person := people[stored.person_id]).standing == "nameable"], people
+        against = [(stored, person) for stored in held
+                   if (person := people[stored.person_id]).standing == "nameable"]
+        return against, people, _standing_for(against, ended)
 
     async def _in_unit(self, unit: str, graph_id: str, item: HeldItem, seen: Seen) -> bool:
         """Compare with one unit's references and record its sure answers; False on a failure."""
+        # `weighed` with "" keeps a post waiting, behind the others: it, or a service, failed.
         try:
             async with asyncio.timeout(self._write_seconds):
                 if not any(still.faces for still in seen.stills):
-                    if not seen.outage:
-                        await self._items.weighed(
-                            unit, graph_id, None if seen.complete else await self.known(unit))
+                    await self._items.weighed(
+                        unit, graph_id, None if seen.complete else "" if seen.outage
+                        else await self.known(unit))
                     return True
                 # Everybody by their canonical id: a claim reaches all of its person's posts.
-                against, people = await self._against(unit, item.poster)
+                against, people, known = await self._against(unit, item.poster)
                 references = [
                     as_reference(stored, person.ids[0], refused=person.refused)
                     for stored, person in against if stored.face.matcher == seen.fingerprint
@@ -166,11 +171,10 @@ class FaceNaming:
                                  face.medium for face in faces if face.key in answer.faces})))
                     for answer in sure if answer.nearest is not None
                 ])
-                if not seen.outage:
-                    await self._items.weighed(unit, graph_id, _standing_for(against))
+                await self._items.weighed(unit, graph_id, "" if seen.outage else known)
         except Exception as exc:  # noqa: BLE001 - one unit's failure is not another's
             log.warning("recognition: a unit's names were not recorded: %s", type(exc).__name__)
-            with contextlib.suppress(Exception):  # It lets the others go before it.
+            with contextlib.suppress(Exception):
                 await self._items.weighed(unit, graph_id, "")
             return False
         self._metrics.inc("nora_recognition_faces_total", len(sure), answer="sure")

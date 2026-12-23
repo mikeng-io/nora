@@ -271,13 +271,15 @@ class LearningRun:
         known = await self._naming.known(unit)
         if not known:
             return  # There is nobody to compare a face with.
+        in_a_row = 0
         for item in await self._items.waiting(unit, known, limit=self._limits.pictures):
             await self._turns.free()
             if self._clock() >= until:
                 break
             named = await self._naming.name(item, units=(unit,), seen=gathered.seen(item))
-            if named.outage:
-                break
+            in_a_row = in_a_row + 1 if named.outage else 0
+            if in_a_row >= IN_A_ROW:
+                break  # It is not these posts: the face service or the database is down.
             if named.result != "unavailable":
                 await self._items.record_look(item, named.result)
         if waiting := await self._items.count_waiting(unit, await self._naming.known(unit)):

@@ -57,6 +57,8 @@ class SightingStore(Protocol):
 
     async def people(self, unit: str) -> frozenset[str]: ...
 
+    async def ended(self, unit: str) -> str: ...
+
 
 def nearest_key(picture: str) -> str:
     return _NEAREST + picture

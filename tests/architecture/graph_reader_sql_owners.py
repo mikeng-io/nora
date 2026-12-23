@@ -322,6 +322,7 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sightings", "SightingErasure._hide"),
     ("nora.memory.adapters.sightings", "SqlSightings.of"),
     ("nora.memory.adapters.sightings", "SqlSightings.people"),
+    ("nora.memory.adapters.sightings", "SqlSightings.ended"),
 }
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.

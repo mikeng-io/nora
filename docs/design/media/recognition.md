@@ -89,9 +89,12 @@ tags anyone for her to begin. She already holds the evidence:
 - **What she knows now reaches every post still held**, not only what arrives. After learning she
   compares each post that was not compared with what is known of the unit's faces now: first those
   never compared, the newest first, then those compared longest ago. A run that is out of time
-  leaves the rest to the next, and one that finds nothing changed compares nothing. What is known is
-  the unit's references and what their people refused or chose, so one person's change has every
-  post compared again; most need no second look, because the run has just measured their pictures.
+  leaves the rest to the next. A post that cannot be compared goes behind the others and is tried
+  again; only several in a row end a run. Otherwise a run that finds nothing changed compares
+  nothing. What is known is the unit's references, what their people refused or chose, and which
+  sightings were hidden or ended, so that somebody who comes back is named again where they were. One
+  person's change therefore has every post compared again; most need no second look, because the run
+  has just measured their pictures.
   Whoever may not be named on arrival may not be named here: it is the same comparison.
 - **Someone who turned recognition off is still weighed**, in memory and only so that their face
   is not taken for someone else's. A face that fits them best is given to nobody. A person whose

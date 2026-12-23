@@ -47,3 +47,8 @@ class SightingBook(Protocol):
     async def people(self, unit: str) -> frozenset[str]:
         """Everyone a standing sighting of the unit names."""
         ...
+
+    async def ended(self, unit: str) -> str:
+        """One value for which of the unit's sightings stand no more, whoever hid or ended them;
+        it changes with each one more."""
+        ...

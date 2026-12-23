@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.dialects.postgresql import aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import media_changed, media_lost
@@ -182,3 +182,10 @@ class SqlSightings:
         async with self._engine.connect() as conn:
             return frozenset(await conn.scalars(sa.select(_C.identities[1]).distinct().where(
                 _C.unit == unit, _C.part == SIGHTING_PART, _C.state.in_(_STANDING))))
+
+    async def ended(self, unit: str) -> str:
+        """A digest of the ids of the unit's sightings that stand no more."""
+        async with self._engine.connect() as conn:
+            return await conn.scalar(sa.select(sa.func.md5(sa.func.coalesce(
+                sa.func.string_agg(_C.id, aggregate_order_by(sa.literal(","), _C.id)), ""))).where(
+                _C.unit == unit, _C.part == SIGHTING_PART, _C.state.not_in(_STANDING))) or ""

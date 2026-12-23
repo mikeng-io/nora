@@ -50,6 +50,9 @@ class AdmittedSightings:
     async def people(self, unit: str) -> frozenset[str]:
         return await self._store.people(unit)
 
+    async def ended(self, unit: str) -> str:
+        return await self._store.ended(unit)
+
     async def _admit(
         self, unit: str, proposal: Proposal, shown: str, *, matcher: str = "",
     ) -> int:
