@@ -16,6 +16,9 @@ export const rooms = {
 
 export const HOUR = 3_600_000;
 
+/** A room as a row that came from it names it. */
+export const roomRef = ({ id, name }: { id: string; name: string }) => ({ id, name });
+
 /** A time some days from now, at an hour and minute of the local clock. */
 export function at(days: number, hour: number, minute = 0, now = clockNow()): string {
   const d = new Date(now);

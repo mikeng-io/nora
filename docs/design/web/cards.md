@@ -128,6 +128,8 @@ They see which room it is for, by name and network; a room without a name gets n
   not known, and is not tried again.
 - A draft rests on the message that asked for it. Forgetting that message removes a
   draft that still waits. One that has ended is kept for 30 days.
+- The card shows the words as the room hears them, with the asker's name, and what
+  became of them. One that may have arrived is never offered again.
 
 ## Why this shape
 

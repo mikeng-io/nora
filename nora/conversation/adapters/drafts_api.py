@@ -16,6 +16,7 @@ from nora.conversation.app.drafts import (
     ApprovalRejection,
     Approvals,
     DraftReads,
+    PrimaryRoom,
     RoomLabel,
     ShownDraft,
     ViewerAccess,
@@ -91,7 +92,7 @@ def _to_item(shown: ShownDraft) -> DraftItem:
     draft = shown.draft
     return DraftItem(
         id=str(draft.id), text=shown.text, said_as=draft.said_as,
-        room=None if shown.room is None else RoomRef(id=shown.room[0], name=shown.room[1]),
+        room=None if shown.room is None else RoomRef(id=shown.room.id, name=shown.room.name),
         platform=None if shown.room is None else draft.room.platform,
         state=shown.state, reason=shown.reason, made_at=draft.made_at,
         until=draft.open_until, approved_at=draft.approved_at,
@@ -114,11 +115,12 @@ def _person(caller: Any) -> str:
 
 def drafts_route(
     *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess, screen: TextScreen,
-    room_label: RoomLabel | None = None, clock: Callable[[], datetime] = _now_utc,
+    room_label: RoomLabel | None = None, primary_room: PrimaryRoom | None = None,
+    clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[DraftItem]:
     """Declare the `graph` `drafts` collection: the caller's own drafts, paged, and one by id."""
     reads = DraftReads(drafts=drafts, access=access, viewer_access=viewer_access, screen=screen,
-                       room_label=room_label, clock=clock)
+                       room_label=room_label, primary_room=primary_room, clock=clock)
 
     async def _list(request: ReadRequest) -> Read[Page[DraftItem]]:
         result = await reads.list_drafts(

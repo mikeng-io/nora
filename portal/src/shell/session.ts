@@ -4,7 +4,7 @@ import { focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import type { Me } from "../api/proposed";
 import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
-import { talk } from "../conversation/state";
+import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { attempt, store } from "./store";
 
@@ -27,6 +27,9 @@ export const useManages = () => !!useQuery(q.places).data?.payload?.items.length
 const LAST = "nora/last";
 /** Another value each time someone signs out or in, so that it shows even when nobody was here before. */
 const TURN = "nora/turn";
+/** What it begins with where a session ended by itself, so that the other open pages can say so too. */
+const ENDED = "ended ";
+export const endedItself = () => attempt(() => localStorage.getItem(TURN)?.startsWith(ENDED) === true, false);
 const last = () => attempt(() => localStorage.getItem(LAST), null);
 /** What the device says of both now; undefined where it refuses to. Every open page of the device shares it. */
 const said = () => attempt(() => JSON.stringify([LAST, TURN].map((key) => localStorage.getItem(key))), undefined);
@@ -37,9 +40,9 @@ const moved = () => said() !== seen;
 function become(next: Partial<Session> & Pick<Session, "person">) {
   const was = session.get();
   if (next.person !== was.person) {
-    talk.about.set(null);
     view.set(startView);
     writtenBy(next.person);
+    asLeft();
   }
   session.set({ ...was, ...next });
 }
@@ -71,10 +74,13 @@ export function askAgain() {
   become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 }
 
-/** Someone leaves, or is about to come. */
-export function signedOut() {
+/** Whether the last one here never signed out. Where nobody is signed in all the same, their session ended by itself. */
+export const neverLeft = () => last() !== null;
+
+/** Someone leaves, or is about to come. `ended`: nobody asked for it, their session ended by itself. */
+export function signedOut(ended = false) {
   attempt(() => localStorage.removeItem(LAST), undefined);
-  attempt(() => localStorage.setItem(TURN, crypto.randomUUID()), undefined);
+  attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
   askAgain();
 }
 

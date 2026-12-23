@@ -374,6 +374,36 @@
     "guard": "guarded"
   },
   {
+    "module": "nora.conversation.adapters.drafts_store",
+    "symbol": "SqlDrafts._one",
+    "fingerprint": "30765582909b37f4fe85",
+    "count": 1,
+    "owner": "9fb15d807d16e52b82b2",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Reads one of a person's own drafts; a waiting one only while the message that asked for it may be read. Returns the draft, never the message."
+  },
+  {
+    "module": "nora.conversation.adapters.drafts_store",
+    "symbol": "SqlDrafts.page",
+    "fingerprint": "b094bc7126e2fc1a55c9",
+    "count": 1,
+    "owner": "ec3c7678e9edee990336",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Pages a person's own drafts under the same test of each asking message; returns drafts, never a message."
+  },
+  {
+    "module": "nora.conversation.adapters.drafts_store",
+    "symbol": "_stands",
+    "fingerprint": "928aa3ab25dafc15da58",
+    "count": 1,
+    "owner": "0384919fd13b357e5f04",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Tests that the asking message, found by its id, is live, visible and not forgotten; one yes or no inside a draft's own statement."
+  },
+  {
     "module": "nora.infra.sql.act_item_planes",
     "symbol": "executor_item_planes",
     "fingerprint": "277daeea50ccef387bef",

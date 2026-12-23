@@ -265,8 +265,7 @@ class LeakGuard:
 def _verbatim_span(
     candidate: str, haystacks: Iterable[str], min_span: int, *, but: str = "",
 ) -> str | None:
-    """The first `min_span` window of `candidate` that a haystack holds verbatim and `but` not,
-    whatever mark ends or begins the window."""
+    """The first window of `candidate` a haystack holds and `but` not, marks at its ends aside."""
     if len(candidate) < min_span:
         return None
     for start in range(0, len(candidate) - min_span + 1):

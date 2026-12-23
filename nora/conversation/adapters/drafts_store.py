@@ -8,7 +8,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.conversation.domain.drafts import (
@@ -25,7 +24,7 @@ from nora.conversation.domain.drafts import (
 )
 from nora.domain.changes import draft_change
 from nora.infra.sql.changes import publish
-from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_drafts import DRAFTS
@@ -35,13 +34,11 @@ _D = DRAFTS.c
 
 def _stands() -> sa.ColumnElement[bool]:
     """A waiting draft rests on the message that asked for it: without that, it is not there."""
-    request = FORGET_REQUEST.c
-    forgotten = sa.exists().where(
-        request.unit == MESSAGES.c.unit, request.state == "live",
-        request.targets.contains(array([MESSAGES.c.graph_id])))
+    # A message without a graph id is in no unit's memory, so nobody can ask to forget it there.
+    readable = sa.or_(MESSAGES.c.graph_id.is_(None), visible_to_reads(MESSAGES))
     return sa.or_(
         _D.state != "waiting", _D.message_id.is_(None),
-        sa.exists().where(MESSAGES.c.id == _D.message_id, visible_message_parent(), ~forgotten))
+        sa.exists().where(MESSAGES.c.id == _D.message_id, visible_message_parent(), readable))
 
 
 def _draft(row: Any) -> Draft:
