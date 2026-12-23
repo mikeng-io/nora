@@ -65,10 +65,9 @@ class PersonAccountItem(BaseModel):
 
 
 class PersonItem(BaseModel):
-    """Somebody within the asked resource. `ready` is whether they have a passkey or a second
-    factor, which a management action needs. It is told of oneself, and of everyone to a caller
-    who holds `delegate` within the resource; else null, as when `from.failed` has
-    `people.proofs`: it could not be read."""
+    """Somebody within the asked resource. `ready`: whether they have the passkey or second factor
+    a management action needs; told of oneself, and of all to who holds `delegate` within; else
+    null, as when it could not be read and `from.failed` has `people.proofs`."""
 
     id: str
     name: str | None

@@ -3145,7 +3145,7 @@
     "type": "object"
    },
    "PersonItem": {
-    "description": "Somebody within the asked resource. `ready` is whether they have a passkey or a second\nfactor, which a management action needs. It is told of oneself, and of everyone to a caller\nwho holds `delegate` within the resource; else null, as when `from.failed` has\n`people.proofs`: it could not be read.",
+    "description": "Somebody within the asked resource. `ready`: whether they have the passkey or second factor\na management action needs; told of oneself, and of all to who holds `delegate` within; else\nnull, as when it could not be read and `from.failed` has `people.proofs`.",
     "properties": {
      "accounts": {
       "items": {
