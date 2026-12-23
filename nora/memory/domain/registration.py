@@ -181,6 +181,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "geocode_cache": "operational",
     "face_reference": "operational",
     "face_refusal": "operational",
+    "small_copy": "operational",
     "pending_pass_stimulus": "operational",
     "graph_stimulus": "graph kind",
     "graph_replay_receipt": "operational",

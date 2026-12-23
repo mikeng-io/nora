@@ -24,6 +24,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SOUNDS
 
 __all__ = ["BLOB_KEY_COLUMNS", "NOT_BLOB_KEYS", "held_elsewhere"]
@@ -49,6 +50,8 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # A song on a group's list, or one another unit still plays.
     ("music_sounds", "blob_key"),
     ("music_sounds", "sha256"),
+    # Bytes of its own, which go with the original they were made from.
+    ("small_copy", "small_sha256"),
 })
 
 _COVERAGE = "sources, times and a conclusion; no media"
@@ -62,6 +65,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("face_reference", "picture_sha256"): "learned numbers outlive the picture they came from",
     ("face_reference", "quality"): "how clear the face was, in numbers",
     ("face_refusal", "picture_sha256"): "keeps a picture out of learning without holding it",
+    ("small_copy", "original_sha256"): "says what it was made from; the item keeps the original",
     ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
     ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
@@ -318,6 +322,7 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
+        sa.exists().where(SMALL_COPY.c.small_sha256 == k, SMALL_COPY.c.state == "kept"),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
         sa.exists().where(
             MEDIA_OBJECTS.c.sha256 == k, MEDIA_OBJECTS.c.source != SOCIAL_MEDIA_SOURCE,

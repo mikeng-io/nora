@@ -49,6 +49,7 @@ class Change:
 
 
 FilesCollection = Literal["documents", "revisions"]
+PostsCollection = Literal["media"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
@@ -62,6 +63,7 @@ class ChangeFeed(StrEnum):
     contract's first feed is named by the contract."""
 
     FILES = ContractName.FILES.value
+    POSTS = "files.media"
     LINES = ContractName.GRAPH.value
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
@@ -85,11 +87,14 @@ class ChangeShape:
 
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); lines, the person whose direct line changed; music, a unit;
-# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# files (platform, conversation id); posts, a unit; lines, the person whose direct line changed;
+# music, a unit; holdings, a unit and the member rule's inputs of each row (`holding_notices`).
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
+    ChangeFeed.POSTS: ChangeShape(
+        ContractName.FILES, frozenset(get_args(PostsCollection)), range(1, 2),
+        frozenset(ChangeKind)),
     ChangeFeed.LINES: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
     ChangeFeed.HOLDINGS: ChangeShape(
@@ -108,6 +113,16 @@ def feed_of(change: Change) -> ChangeFeed | None:
 def line_change(owner: str) -> Change:
     """The change a new line of `owner`'s portal room publishes; the owner is the scope."""
     return Change(ContractName.GRAPH, ("messages",), (owner,))
+
+
+def copies_made(unit: str) -> Change:
+    """The change published when small copies of pictures that `unit` shows were made."""
+    return Change(ContractName.FILES, ("media",), (unit,))
+
+
+def names_lost(unit: str) -> Change:
+    """The change published when a name that a post of `unit` showed may be shown no more."""
+    return Change(ContractName.FILES, ("media",), (unit,), ChangeKind.ACCESS_CHANGED)
 
 
 def encode_change(change: Change) -> str:

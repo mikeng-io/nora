@@ -285,6 +285,21 @@ WRITE_SQL_OWNERS = {
         "new_since", "units", "withdrawn",
     )
 } | {
+    # The gallery: a unit's readable posts for one person's own screen, and the small copies of
+    # their bytes. Memory's member read decides whom it opens for. No row goes to a model.
+    ("nora.media.adapters.held_items", "readable"),
+    ("nora.media.adapters.held_items", "held_media"),
+    ("nora.media.adapters.gallery_notices", "tell_names_lost"),
+    ("nora.media.adapters.gallery_notices", "tell_copies_made"),
+    ("nora.media.adapters.gallery_notices", "_units"),
+    ("nora.media.adapters.gallery_store", "SqlGallery._off"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.page"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),
+    ("nora.memory.adapters.sighting_limits", "names_person"),
+} | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.memory.adapters.sightings", "_of_item"),
     ("nora.memory.adapters.sightings", "hold_nameable"),

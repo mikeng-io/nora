@@ -412,6 +412,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -776,6 +777,7 @@ ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
 ADD CONSTRAINT self_tension_pkey PRIMARY KEY (id);
+ADD CONSTRAINT small_copy_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT social_item_count_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_state_pkey PRIMARY KEY (id);
@@ -1251,6 +1253,7 @@ ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
 ALTER TABLE ONLY public.self_tension
+ALTER TABLE ONLY public.small_copy
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
@@ -2166,6 +2169,11 @@ CONSTRAINT ck_self_tension_names_its_writer CHECK ((length(btrim(established_by)
 CONSTRAINT ck_self_tension_quotes_the_law CHECK ((length(btrim(doctrine_text)) > 0)),
 CONSTRAINT ck_self_tension_says_what_it_would CHECK ((length(btrim(would_have_said)) > 0)),
 CONSTRAINT ck_self_tension_source CHECK ((source = ANY (ARRAY['lesson'::text, 'skill'::text])))
+CONSTRAINT ck_small_copy_attempts CHECK ((attempts >= 0)),
+CONSTRAINT ck_small_copy_measured CHECK (((small_sha256 IS NULL) OR ((width > 0) AND (height > 0) AND (original_width > 0) AND (original_height > 0)))),
+CONSTRAINT ck_small_copy_names_its_bytes CHECK (((state = 'failed'::text) = (small_sha256 IS NULL))),
+CONSTRAINT ck_small_copy_sha256 CHECK (((original_sha256 ~ '^[0-9a-f]{64}$'::text) AND ((small_sha256 IS NULL) OR (small_sha256 ~ '^[0-9a-f]{64}$'::text)))),
+CONSTRAINT ck_small_copy_state CHECK ((state = ANY (ARRAY['kept'::text, 'going'::text, 'failed'::text])))
 CONSTRAINT ck_social_item_count_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_social_item_count_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_social_item_count_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2675,6 +2683,7 @@ CREATE INDEX idx_room_roster_room_observed ON public.room_roster USING btree (pl
 CREATE INDEX idx_row_history_key ON public.row_history USING btree (table_name, row_key, recorded_at);
 CREATE INDEX idx_row_history_table_recorded ON public.row_history USING btree (table_name, recorded_at);
 CREATE INDEX idx_self_tension_unit ON public.self_tension USING btree (unit, written_at);
+CREATE INDEX idx_small_copy_small ON public.small_copy USING btree (small_sha256);
 CREATE INDEX idx_social_item_count_item ON public.social_item_count USING btree (network, item_id, recorded_at);
 CREATE INDEX idx_social_item_person ON public.social_item USING btree (network, person, taken_at);
 CREATE INDEX idx_social_item_read ON public.social_item USING btree (read_id);
@@ -2879,6 +2888,7 @@ CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
 CREATE TABLE public.self_tension (
+CREATE TABLE public.small_copy (
 CREATE TABLE public.social_item (
 CREATE TABLE public.social_item_count (
 CREATE TABLE public.social_item_state (
@@ -4452,6 +4462,7 @@ attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
+attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 1 NOT NULL,
 attribute text,
 attributes jsonb DEFAULT '{}'::jsonb CONSTRAINT entity_attributes_not_null NOT NULL,
@@ -5176,6 +5187,7 @@ head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
 heard timestamp with time zone,
+height integer,
 hidden_at bigint,
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
 historical boolean DEFAULT false NOT NULL
@@ -6006,6 +6018,9 @@ origin_room text,
 origin_room text,
 origin_room text,
 origin_room text,
+original_height integer,
+original_sha256 text NOT NULL,
+original_width integer,
 outcome text DEFAULT ''::text NOT NULL,
 outcome text DEFAULT 'started'::text NOT NULL,
 outcome text NOT NULL,
@@ -6897,6 +6912,7 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
+seconds double precision,
 seconds integer NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
@@ -6957,6 +6973,7 @@ size_bytes bigint NOT NULL,
 size_bytes bigint NOT NULL,
 skill_versions jsonb DEFAULT '{}'::jsonb NOT NULL,
 slug text NOT NULL,
+small_sha256 text,
 snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
@@ -7093,6 +7110,7 @@ state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
+state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
@@ -7318,6 +7336,7 @@ trace_id text,
 tracked integer DEFAULT 0 NOT NULL,
 transcript jsonb NOT NULL,
 transition text NOT NULL,
+tried_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 trigger jsonb,
 trigger_id text NOT NULL,
 trigger_room text,
@@ -7635,6 +7654,7 @@ warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
 why text NOT NULL,
 why text NOT NULL,
+width integer,
 window_end timestamp with time zone,
 window_fix_ids integer[] DEFAULT '{}'::integer[] NOT NULL,
 wire_state text NOT NULL,

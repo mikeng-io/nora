@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+import logging
+from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime
 from typing import Any
 
@@ -25,6 +26,54 @@ _P = SOCIAL_PERCEPTION.c
 _SETTLED = ("ok", "nothing_found", "failed")
 #: The most of one person's pictures a run reads, so nobody's crowd out the others'.
 _PICTURES_PER_PERSON = 60
+log = logging.getLogger("nora.media.held_items")
+
+#: Who of some posters turned social reading off; raises when that cannot be read.
+SocialOff = Callable[[Collection[str]], Awaitable[Collection[str]]]
+
+
+async def who_is_off(social_off: SocialOff, posters: Collection[str]) -> tuple[set[str], set[str]]:
+    """Which of `posters` turned social reading off, and which nobody can answer for now: one
+    whose choice cannot be read never settles it for the others."""
+    off: set[str] = set()
+    unknown: set[str] = set()
+    for poster in sorted(posters):
+        try:
+            off.update(await social_off((poster,)))
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.warning("held items: a poster's choice was not read: %s", type(exc).__name__)
+            unknown.add(poster)
+    return off, unknown
+
+
+def readable(opted_out: Collection[str]) -> list[sa.ColumnElement[bool]]:
+    """What a unit's copy must be for anyone there to read it."""
+    return [
+        _I.unit.is_not(None), _I.graph_id.is_not(None), _I.state == "live",
+        graph_visible(SOCIAL_ITEM), ~social_item_hidden(_I.network, _I.item_id),
+        _I.person.not_in(sorted(opted_out)),
+    ]
+
+
+def held_media(
+    opted_out: Collection[str], *which: sa.ColumnElement[bool],
+) -> sa.Subquery:
+    """One row per held medium of each readable copy that `which` selects, in the item's own
+    order."""
+    kept = sa.func.unnest(sa.func.string_to_array(_I.media_ref, ",")).table_valued(
+        sa.column("sha256", sa.Text), with_ordinality="position",
+    ).render_derived()
+    t = BLOB_TOMBSTONE.c
+    gone = sa.exists().where(t.sha256 == kept.c.sha256, t.deleted_at > _I.recorded_at)
+    return sa.select(
+        _I.id, _I.network, _I.item_id, _I.person, _I.taken_at, _I.unit, _I.graph_id,
+        _I.recorded_at, kept.c.sha256, kept.c.position, MEDIA_OBJECTS.c.media_type,
+        MEDIA_OBJECTS.c.size,
+    ).select_from(SOCIAL_ITEM.join(kept, sa.true()).join(
+        MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == kept.c.sha256,
+    )).where(
+        *readable(opted_out), *which, ~gone, visible_media(kept.c.sha256, unit=_I.unit),
+    ).subquery()
 
 
 class SqlHeldItems:
@@ -33,25 +82,10 @@ class SqlHeldItems:
         self._opted_out = opted_out
 
     def _readable(self) -> list[sa.ColumnElement[bool]]:
-        return [
-            _I.unit.is_not(None), _I.graph_id.is_not(None), _I.state == "live",
-            graph_visible(SOCIAL_ITEM), ~social_item_hidden(_I.network, _I.item_id),
-            _I.person.not_in(sorted(self._opted_out)),
-        ]
+        return readable(self._opted_out)
 
     def _media(self) -> sa.Subquery:
-        """One row per held medium of each readable copy, in the item's own order."""
-        kept = sa.func.unnest(sa.func.string_to_array(_I.media_ref, ",")).table_valued(
-            sa.column("sha256", sa.Text), with_ordinality="position",
-        ).render_derived()
-        t = BLOB_TOMBSTONE.c
-        gone = sa.exists().where(t.sha256 == kept.c.sha256, t.deleted_at > _I.recorded_at)
-        return sa.select(
-            _I.network, _I.item_id, _I.person, _I.taken_at, _I.unit, _I.graph_id,
-            _I.recorded_at, kept.c.sha256, kept.c.position, MEDIA_OBJECTS.c.media_type,
-        ).select_from(SOCIAL_ITEM.join(kept, sa.true()).join(
-            MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == kept.c.sha256,
-        )).where(*self._readable(), ~gone, visible_media(kept.c.sha256, unit=_I.unit)).subquery()
+        return held_media(self._opted_out)
 
     async def _items(self, statement: Any) -> tuple[HeldItem, ...]:
         """The statement's media rows as items, in the order each item first appears."""

@@ -389,6 +389,14 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
+ # Notices in Nora's own change feed, on the writer's transaction.
+ 'media/adapters/gallery_notices.py': {'tell_copies_made publish': 1,
+                                       'tell_names_lost publish': 1},
+ # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
+ 'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
+                                        'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
+ 'media/app/small_copies.py': {'SmallCopies._delete self._blobs.delete': 1,
+                               'SmallCopies._make self._blobs.put': 1},
  'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},
  'media/adapters/tools/fetch.py': {'_media_fetch__answer c.video_readings.put': 1},
  # A recorded receipt retires the derived ready members it now covers.

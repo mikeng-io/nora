@@ -1110,6 +1110,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         (),
     ),
     _CounterSpec(
+        "nora_small_copies_total",
+        "Small copies of held pictures and videos, by outcome: made; failed (tried again, a "
+        "few times); impossible (the original gives none).",
+        ("outcome",),
+    ),
+    _CounterSpec(
         "nora_social_actions_total",
         "Mutative social actions and account-scoped request reads, by network, "
         "verb, status (ok / nothing_found / ambiguous / refused / unavailable) "

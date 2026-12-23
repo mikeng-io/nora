@@ -125,7 +125,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "rendered_claim",
     "resource_channel_observation", "revision_blob", "rollup_build", "rollup_colocation",
     "rollup_daybook", "rollup_fold_state", "rollup_outing", "rollup_response", "rollup_tie",
-    "room_exchange", "room_lexeme", "room_portrait", "self_tension", "social_item",
+    "room_exchange", "room_lexeme", "room_portrait", "self_tension", "small_copy", "social_item",
     "social_item_count", "social_item_state", "social_perception", "social_poll",
     "source_health", "standing", "standing_commitment", "standing_commitment_revision",
     "standing_decision", "standing_decision_revision", "standing_revision", "standing_thread",

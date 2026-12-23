@@ -38,6 +38,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
@@ -243,6 +244,7 @@ def _production_embedded(world: World) -> EmbeddedFrames | None:
     )
     wired = composition_social.expiry(
         blobs=world.blobs, cfg=cfg, engine=world.engine, metrics=world.metrics,
+        access=SimpleNamespace(social_off_ids=None),
     ).story_expiry
     assert wired is not None
     return wired._embedded
@@ -555,6 +557,10 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     }),
     "music_sounds.blob_key": lambda sha: (MUSIC_SOUNDS, _sound(sha, blob_key=sha)),
     "music_sounds.sha256": lambda sha: (MUSIC_SOUNDS, _sound(sha, sha256=sha)),
+    "small_copy.small_sha256": lambda sha: (SMALL_COPY, {
+        "original_sha256": "0" * 64, "state": "kept", "small_sha256": sha,
+        "width": 1, "height": 1, "original_width": 1, "original_height": 1,
+    }),
 }
 
 

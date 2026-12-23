@@ -264,9 +264,8 @@ class App:
             deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
-            for beside in (deps.social_perception, deps.recognition_loop):
-                if beside is not None:
-                    deps.background.spawn(beside.run())
+            for beside in filter(None, (deps.social_perception, deps.recognition_loop)):
+                deps.background.spawn(beside.run())
         else:
             log.info("social poller disabled ([social.poll] enabled = false)")
         # A story frame's bytes go at their bound even with the poller off.
@@ -274,8 +273,9 @@ class App:
             deps.background.spawn(deps.story_expiry.run())
         else:
             log.info("story media expiry off ([social] story_expiry_enabled = false)")
-        if deps.music_fetching is not None and not self.driven:
-            deps.background.spawn(deps.music_fetching.run())
+        for loop in filter(None, (deps.music_fetching, deps.small_copies)):
+            if not self.driven:
+                deps.background.spawn(loop.run())
         # Composition builds the computer session sweeper only while `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(

@@ -324,3 +324,34 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
         items=items, naming=naming, learning=learning, lock=LearningLock(engine),
         last_learned=references.last_learned, metrics=metrics, turns=turns,
     )
+
+
+def gallery(engine, *, posts, screen, blobs, social_off, names_person) -> Any:
+    """The gallery's reads for the public door, which makes no copy: `posts` is memory's answer
+    to who may see and be named, `names_person` its rule for narrowing a list to one person."""
+    from nora.media.adapters.gallery_store import SqlGallery
+    from nora.media.app.gallery import GalleryReads
+
+    return GalleryReads(
+        store=SqlGallery(engine, social_off=social_off, names_person=names_person),
+        posts=posts, screen=screen, blobs=blobs)
+
+
+#: How many originals are decoded at once, and how long one waits for its turn, in seconds.
+_COPY_THREADS = 2
+_LONGEST_COPY_WAIT = 30.0
+
+
+def small_copies(engine, *, blobs, social_off, metrics) -> Any:
+    """The loop that makes and deletes small copies in Nora's own process; None without bytes."""
+    from nora.infra.blocking import BlockingPool
+    from nora.media.adapters.small_copy_maker import SmallCopyThreads
+    from nora.media.adapters.small_copy_store import SqlSmallCopies
+    from nora.media.app.small_copies import SmallCopies
+
+    if blobs is None:
+        return None
+    pool = BlockingPool("small-copies", threads=_COPY_THREADS, longest_wait=_LONGEST_COPY_WAIT)
+    return SmallCopies(
+        store=SqlSmallCopies(engine, social_off=social_off), maker=SmallCopyThreads(pool.run),
+        blobs=blobs, metrics=metrics)
