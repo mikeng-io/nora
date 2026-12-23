@@ -9,7 +9,7 @@ import { samplePicture } from "../api/sample/pictures";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
-/** The list as a page reads it. `now.at` is where the song is at the moment of the answer, in seconds. */
+/** The list as a page reads it. `now.played_seconds` is where the song is at the moment of the answer. */
 export type Music = Schemas["MusicListItem"];
 /** A song in its place on the list. The same song added twice has two places. */
 export type Entry = Schemas["MusicEntry"];

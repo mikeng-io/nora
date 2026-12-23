@@ -176,7 +176,7 @@ async def working(world: World, *calls: Any, stops: bool = True, down: bool = Fa
 async def answers(door: Door, who: str = PERSON) -> list[tuple[str, str | None]]:
     """Each line of the person's own, oldest first: where its answer stands, and her step."""
     return [(m["answer"]["state"], m["answer"]["step"]) for m in reversed(await door.lines(who))
-            if m["said_by"] == "person"]
+            if m["author"] == "person"]
 
 
 async def newest_turn(world: World) -> int:
@@ -332,7 +332,7 @@ async def test_a_turn_that_ends_without_a_line_tells_its_person_and_shows_no_ste
 
     assert await notices() == [line_change(PERSON)]
     assert await answers(door) == [("ended", None)]
-    assert [m["said_by"] for m in await door.lines()] == ["person"]
+    assert [m["author"] for m in await door.lines()] == ["person"]
 
 
 async def test_somebody_elses_turn_never_says_its_step_to_another(world, door, notices):

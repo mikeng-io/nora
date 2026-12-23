@@ -63,8 +63,8 @@ async def run(world: World, model: Echo) -> None:
 async def states(door: Door) -> list[tuple[str, str]]:
     """The person's portal lines, oldest first, each with its answer's state."""
     lines = await door.lines()
-    assert all(m["answer"] is None for m in lines if m["said_by"] == "nora")
-    return [(m["text"], m["answer"]["state"]) for m in reversed(lines) if m["said_by"] == "person"]
+    assert all(m["answer"] is None for m in lines if m["author"] == "nora")
+    return [(m["text"], m["answer"]["state"]) for m in reversed(lines) if m["author"] == "person"]
 
 
 async def newest_turn(world: World) -> int:
@@ -137,8 +137,8 @@ async def test_silence_a_refusal_a_last_failure_and_a_lost_direct_read_alike_as_
     assert [(r["state"], (r["result"] or {}).get("disposition")) for r in rows] == [
         ("done", "silent"), ("done", "vetoed"), ("failed_retained", "llm_error"),
         ("intentional_skip", None)]
-    assert [m["said_by"] for m in lines] == ["person"] * 4  # no line of hers came
-    alike = [{k: v for k, v in m.items() if k not in ("id", "said_at")} for m in lines]
+    assert [m["author"] for m in lines] == ["person"] * 4  # no line of hers came
+    alike = [{k: v for k, v in m.items() if k not in ("id", "sent_at")} for m in lines]
     assert alike == [alike[0]] * 4 and alike[0]["answer"] == {"state": "ended", "step": None}
 
 
@@ -221,7 +221,7 @@ async def test_another_persons_turn_naming_the_same_row_never_gives_one(world, d
     async with world.engine.begin() as conn:
         await world.bridge.enqueue_work(
             conn, event_id=None, kind="turn", ordinal=0, platform=PORTAL, account_key=PORTAL,
-            conversation_id=OTHER, payload={"message_row_id": int(body["payload"]["message_id"])})
+            conversation_id=OTHER, payload={"message_row_id": int(body["payload"]["subject"])})
         await conn.execute(sa.update(BRIDGE_WORK).where(
             BRIDGE_WORK.c.conversation_id == OTHER).values(state="done"))
 
@@ -241,7 +241,7 @@ async def test_an_answer_is_found_past_the_page_and_one_taken_away_reads_as_an_e
     async def below(place: int) -> list[tuple[str, str]]:
         """The person's lines on the page under a cursor at `place`, each with its state."""
         cursor = encode_cursor({"v": 1, "t": place, "id": hers})
-        return [(m["said_by"], (m["answer"] or {}).get("state")) for m in await door.lines(
+        return [(m["author"], (m["answer"] or {}).get("state")) for m in await door.lines(
             query=f"&cursor={cursor}")]
 
     older = await below(at)
@@ -267,7 +267,7 @@ async def test_a_turn_read_that_fails_keeps_the_lines_unknown_and_the_page_parti
     assert read["outcome"] == "ok"
     assert read["from"] == {"source": "graph.messages", "complete": False,
                             "failed": ["graph.messages.answers"]}
-    assert [(m["said_by"], m["answer"]) for m in read["payload"]["items"]] == [
+    assert [(m["author"], m["answer"]) for m in read["payload"]["items"]] == [
         ("nora", None), ("person", {"state": "unknown", "step": None})]
 
 
@@ -282,7 +282,7 @@ async def test_more_lines_of_hers_than_one_read_returns_is_unknown_never_an_end(
 
     assert read["from"] == {"source": "graph.messages", "complete": False,
                             "failed": ["graph.messages.answers"]}
-    assert [(m["said_by"], m["answer"]) for m in read["payload"]["items"]] == [
+    assert [(m["author"], m["answer"]) for m in read["payload"]["items"]] == [
         ("nora", None), ("nora", None), ("person", {"state": "unknown", "step": None})]
 
 

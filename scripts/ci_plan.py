@@ -37,6 +37,7 @@ JOBS = (
     "portal-static",
     "whatsapp-bridge",
     "go",
+    "aws",
     "dependency-review",
     "codeql-python",
     "codeql-javascript",
@@ -124,6 +125,8 @@ def classify(
             path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
         ):
             plan["go"] = plan["codeql-go"] = True
+        elif path.startswith("deploy/aws/") and suffix != ".md":
+            plan["aws"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
         elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:

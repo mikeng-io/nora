@@ -89,3 +89,17 @@ async def test_a_fault_in_hearing_is_logged_by_its_type_and_never_reaches_the_tu
     assert await provider(fails) == await provider(None)
     assert caplog.text.count("a tool call's beginning was not heard: LookupError") == 1
     assert "generated secret" not in caplog.text
+
+
+async def test_a_turn_that_tells_no_steps_is_given_the_shared_client_itself() -> None:
+    client: Any = factory.connect(address="http://127.0.0.1:9/v1", api_key="generated",
+                                  timeout_seconds=1)
+    model: Any = factory.ModelSource(client=client, spec=factory.ModelSpec(
+        model="m", max_tokens=100, temperature=0)).create()
+
+    async with model._get_client() as unheard:
+        assert unheard is client
+    model.on_tool_begun = [].append
+    async with model._get_client() as heard:
+        assert heard is not client
+    await client.close()

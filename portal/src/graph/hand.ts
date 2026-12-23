@@ -33,7 +33,7 @@ export function hand(el: HTMLElement, scene: Scene, over: (k: Knot | null, aroun
       const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
       if (other) {
         const apart = (q: { x: number; y: number }) => Math.max(20, Math.hypot(q.x - other.x, q.y - other.y));
-        scene.zoom(apart(p) / apart(was), (p.x + other.x) / 2);
+        scene.zoom(apart(p) / apart(was), (p.x + other.x) / 2, 0, (p.y + other.y) / 2);
       } else {
         if (!dragged && Math.hypot(p.x - down.x, p.y - down.y) < 6) return;
         if (!dragged) over(null);
@@ -55,9 +55,11 @@ export function hand(el: HTMLElement, scene: Scene, over: (k: Knot | null, aroun
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
-    const { x } = place(e);
+    const { x, y } = place(e);
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) scene.pull(dayAt(scene.eye, x, 0, 0), x - e.deltaX);
-    else scene.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.011 : 0.0022)), x);
+    else scene.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.011 : 0.0022)), x, 0, y);
+    // The picture moved under a pointer that did not, so what it was on is not said any more.
+    over(null);
   };
   for (const [k, l] of Object.entries(on)) el.addEventListener(k, l as EventListener);
   el.addEventListener("wheel", wheel, { passive: false });

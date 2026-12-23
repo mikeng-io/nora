@@ -28,7 +28,7 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.authentication import PersonSession
-from nora.domain.identity import Identifier
+from nora.domain.identity import Identifier, room_handle
 from nora.domain.lineage import ROW, Lineage, unresolved
 from nora.domain.managed import (
     AccountState,
@@ -415,12 +415,13 @@ async def _assert_claims_visibility_and_shaping(
     ]
     by_id = {item["id"]: item for item in items}
 
-    assert by_id["claim-group"]["room"] == "Group"
+    assert by_id["claim-group"]["room"] == {
+        "id": room_handle(":".join(ROOM_GROUP)), "name": "Group"}
     assert by_id["claim-group"]["from_direct_room"] is False
     # Only Bob's group message appears; Bob's DM citation is dropped and never counted.
     assert len(by_id["claim-group"]["sources"]) == 1
     assert by_id["claim-group"]["sources"][0]["text"] == "Alice bikes to work"
-    assert by_id["claim-group"]["sources"][0]["said_by"] == {"id": "bob", "name": "Bob"}
+    assert by_id["claim-group"]["sources"][0]["sent_by"] == {"id": "bob", "name": "Bob"}
 
     # Own direct-room claim is shown, marked from_direct_room, with no room name and no DM sources.
     assert by_id["claim-own-dm"]["room"] is None
@@ -435,8 +436,9 @@ async def _assert_claims_visibility_and_shaping(
     assert by_id["claim-canary"]["text"] is None
 
     # Open room readable; suspended speaker withheld.
-    assert by_id["claim-open"]["room"] == "Public"
-    assert by_id["claim-open"]["sources"][0]["said_by"] is None
+    assert by_id["claim-open"]["room"] == {
+        "id": room_handle(":".join(ROOM_OPEN)), "name": "Public"}
+    assert by_id["claim-open"]["sources"][0]["sent_by"] is None
 
     # Guess carries its joined verdict; grade and lesson are not items.
     assert by_id["claim-guess"]["verdict"] == "confirmed"

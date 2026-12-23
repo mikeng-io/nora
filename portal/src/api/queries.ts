@@ -27,12 +27,13 @@ export async function own(): Promise<Read<Me>> {
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name }, operator: sampled } };
 }
 
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
   people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
+  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => proposal(proposed.person(id)) }),
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
@@ -40,10 +41,10 @@ export const q = {
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
-  documentSearch: (query: string) =>
+  documentSearch: (words: string) =>
     queryOptions({
-      queryKey: ["documents", "search", query],
-      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+      queryKey: ["documents", "search", words],
+      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor: null, limit: 25, state: "active" } })),
     }),
   document: (id: string) =>
     queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),
@@ -59,7 +60,7 @@ export const q = {
     }),
 
   /** How those the viewer may see chose to be drawn. */
-  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
+  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()) }),
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
