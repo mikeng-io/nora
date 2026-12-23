@@ -20,6 +20,7 @@ from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
+from nora.infra.ory import OrySignInError
 from nora.infra.sql import SqlRecordStore, start_database
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
@@ -387,7 +388,8 @@ async def managed_identity(
         owner.own_managed(session)
     try:
         services = _people_wire.managed_services(
-            managed=cfg.identity.managed, session=session,
+            managed=cfg.identity.managed,
+            session=await _people_wire.ory_session(cfg.identity.managed, session),
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
             recognition_erasers=recognition_erasers(), keeps_rooms=True,
@@ -398,6 +400,9 @@ async def managed_identity(
     except ValueError:
         await session.close()
         raise StartupError("managed identity credentials are unavailable") from None
+    except OrySignInError as exc:
+        await session.close()
+        raise StartupError(str(exc)) from None
     # Probe through the ports themselves: Kratos answers `unknown_scope`
     # for an absent probe id when it is up; Keto answers a batch check
     # (denied for the probe id) when it is up. `unavailable` either side is refused.

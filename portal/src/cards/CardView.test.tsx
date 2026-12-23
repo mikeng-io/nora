@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Unavailable, Unserved } from "../api/client";
 import { proposed } from "../api/proposed";
 import { people } from "../api/sample/common";
 import { announce } from "../api/sample/state";
@@ -13,7 +14,7 @@ let box: HTMLElement, root: Root;
 const compared = (...options: object[]) => ({ blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Compare", props: { offer: "offer-dinner", options } }] } });
 async function open(spec: unknown) {
   const Live = () => { useLiveChanges(); return <CardView spec={spec} blobs={[]} message="m1" />; };
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient()}><Live /></QueryClientProvider>));
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Live /></QueryClientProvider>));
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
 const buttons = () => [...box.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), b.textContent, b.getAttribute("aria-pressed"), b.disabled]);
@@ -71,4 +72,14 @@ test.each([
   await open(draftCard);
   await shows(() => expect(box.textContent).toContain(says));
   expect(box.querySelector("button")).toBeNull();
+});
+
+test("of what no route gives yet a card says nothing, and what could not be read it does say", async () => {
+  const offer = vi.spyOn(proposed, "offer").mockRejectedValue(new Unserved()), card = { blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Offer", props: { id: "offer-dinner" } }] } };
+  await open(card);
+  await shows(() => expect(box.querySelector(".card")!.childNodes).toHaveLength(0));
+  await act(async () => root.unmount());
+  offer.mockRejectedValue(new Unavailable("w"));
+  await open(card);
+  await shows(() => expect(box.querySelector(".card .note")?.textContent).toContain("The options can't be read right now."));
 });

@@ -120,6 +120,8 @@ test("the question can be left at every step", async () => {
   });
   await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  // Whoever is asked here is signed in already.
+  expect(box.textContent).not.toContain("You stay signed in");
   await press("Leave it as it is");
   await sees(() => expect(again.end).toEqual({ outcome: "denied", reason: "left" }));
 });

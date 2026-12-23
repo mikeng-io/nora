@@ -73,6 +73,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
             {byPasskey && <Passkey go="signin.passkey" check={(body) => opened(api.POST("/v1/sign-in/passkey-session", { body }))} done={enter} />}
             {to.length > 0 && <button className="b" onClick={() => setByCode(true)}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>}
             {sampled && <button className="b" onClick={enter}><Brand of="discord" />{t("signin.discord")}</button>}
+            <p className="small soft">{t("signin.stays")}</p>
           </>
         )}
         {byCode && <CodeSteps stays {...(ways.data && { to })} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}

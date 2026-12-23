@@ -443,6 +443,8 @@ class OperationAnswer(Generic[T]):
     scope: Scope
     failed_sources: tuple[str, ...] = ()
     complete: bool = True
+    ended_own_session: bool = False
+    """The session the request came with is over, so the browser is told to drop its cookie."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, OperationOutcome):

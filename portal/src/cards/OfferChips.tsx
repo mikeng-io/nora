@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
+import { Unserved } from "../api/client";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -9,8 +10,9 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 
-/** In place of a record: its shape until it is read, that it cannot be read now, or that the reader may not see it. The rest of its card stands. */
+/** In place of a record: its shape until it is read, that it cannot be read now, or that the reader may not see it. The rest of its card stands, and Nora's words say what no route gives yet. */
 export function Missing({ error, answered, what }: { error: unknown; answered: boolean; what: string }) {
+  if (error instanceof Unserved) return null;
   if (error) return <ReadNotice error={error} what={what} />;
   return answered ? <p className="small soft">{t("card.gone")}</p> : <Waiting what={what} many={1} />;
 }

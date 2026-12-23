@@ -275,7 +275,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
             managed = managed_services(managed=cfg.identity.managed, session=session,
                                        policy=policy, engine=engine, credentials={})
             shared = SharedParts(managed=managed, doctrine=built.doctrine, blobs=None,
-                                 metrics=built.metrics, session=session)
+                                 metrics=built.metrics, session=session, ory=session)
             parts = await open_door_parts(cfg, engine, policy=policy,
                                           database_url=clean_pg_url, shared=shared)
             runner = await serve(public_door(parts), 0, host="127.0.0.1")
