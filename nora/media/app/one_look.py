@@ -33,7 +33,7 @@ class OneLook:
         self._wait = wait_seconds
         self._rest = rest_seconds
         self._turn = asyncio.Lock()
-        #: Held here because a task nothing refers to may be dropped, and its turn never end.
+        #: Held while it runs: a task nothing refers to may be dropped, and its turn never end.
         self._looking: asyncio.Task[FaceResult | None] | None = None
 
     async def at(self, medium: PostMedium) -> FaceResult | None:
@@ -57,6 +57,7 @@ class OneLook:
         except Exception as exc:  # noqa: BLE001 - not looked at; the message may name the picture
             log.warning("files.media: a picture was not looked at: %s", type(exc).__name__)
         finally:
+            self._looking = None  # What was found is forgotten with the request.
             if found is not None and found.reason == "timeout":
                 asyncio.get_running_loop().call_later(self._rest, self._turn.release)
             else:

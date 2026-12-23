@@ -169,6 +169,7 @@ exposure.
 - **What everybody is told of a face depends on nobody who is not named.** The faces in an opened
   picture are compared, for everybody, only with the references of the people its post already
   names. So no answer changes because somebody else is known, only possible, refused or off.
+  Being named there is no evidence for a face: only a sure match puts a name on one.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles

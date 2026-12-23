@@ -194,9 +194,9 @@ async def test_nobody_else_can_tell_why_a_face_has_no_name(
     world: GalleryWorld, why: Callable[[GalleryWorld], Awaitable[None]],
 ) -> None:
     """The whole answer is the one given before Nora knew anything of bea. In the second picture
-    her face is a little like ada's, who is named there: whether bea could be compared must not
-    move ada's mark either."""
-    near_both = world.pictured((MIDDLE, blended({0: 0.42, 1: 0.8})))
+    her face is also like ada's, who is named there: whether bea could be compared must not move
+    ada's mark either."""
+    near_both = world.pictured((MIDDLE, blended({0: 0.5, 1: 0.8})))
     key = await _dinner(world)
     await world.post("lunch", "ada", near_both, ago=2, shows=["ada"])
     other = (await world.items())[-1]["id"]
@@ -212,6 +212,23 @@ async def test_a_name_everybody_may_know_is_on_its_face(world: GalleryWorld) -> 
     expected = [("recognised", "ada"), ("recognised", "bea"), ("unnamed", None)]
     for viewer in ("cy", "bea"):
         assert _said(await world.marks(key, viewer)) == expected
+
+
+async def test_a_name_in_the_post_is_never_put_on_a_face_only_a_little_like_theirs(
+    world: GalleryWorld,
+) -> None:
+    await world.post("dinner", "ada", world.pictured((LEFT, ADA)),
+                     world.pictured((MIDDLE, _like("ada"))), shows=["ada"])
+    await world.post("lunch", "ada", world.pictured((RIGHT, _like("ada"))), ago=2, shows=["ada"])
+    said = {}
+    for item in await world.items():
+        marks = (await world.marks(item["id"]))["payload"]["items"]
+        said[item["shared_at"], decode_cursor(item["id"])["p"]] = [
+            (m["state"], m["box"] is not None) for m in marks]
+    # Alone in its post, the picture still says that she is in it, and on no face.
+    assert [said[key] for key in sorted(said)] == [
+        [("unnamed", True), ("recognised", False)],
+        [("recognised", True)], [("unnamed", True)]]
 
 
 async def test_somebody_named_on_one_face_is_not_offered_another(world: GalleryWorld) -> None:

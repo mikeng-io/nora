@@ -68,6 +68,7 @@ async def test_one_picture_at_a_time_and_none_read_before_its_turn(blobs: Any) -
     assert read == 1
     finder.let_go.set()
     assert all(found is not None for found in await asyncio.gather(*looks))
+    assert look._looking is None, "what was found is not kept"
     assert (finder.most, len(finder.calls)) == (1, 5)
 
 

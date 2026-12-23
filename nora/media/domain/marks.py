@@ -57,14 +57,14 @@ def names_only(key: MediumKey, named: Collection[str]) -> tuple[Mark, ...]:
 
 def _given(
     faces: Sequence[Face], references: Mapping[str, Sequence[Reference]], people: Collection[str],
-    matcher: str,
+    matcher: str, *, only_sure: bool,
 ) -> dict[int, str]:
-    """Which face `decide` gives to which of `people`, sure or possible, by its index."""
+    """Which face `decide` gives to which of `people` by its index; a possible one if asked."""
     held = [ref for person in people for ref in references.get(person, ())]
     return {
         answer.faces[0][1]: answer.nearest.person
         for answer in decide(faces, held, MatcherSettings(matcher=matcher))
-        if answer.nearest is not None
+        if answer.nearest is not None and (answer.verdict == "sure" or not only_sure)
     }
 
 
@@ -81,9 +81,10 @@ def place(
     own = [] if viewer is None or viewer in named else [viewer]
     held = {person: [ref for ref in references.get(person, ()) if ref.face.matcher == matcher]
             for person in (*named, *own)}
-    recognised = _given(faces, held, named, matcher)
+    # Sure only: the post naming somebody does not make a face a little like theirs their own.
+    recognised = _given(faces, held, named, matcher, only_sure=True)
     rest = [face for face in faces if face.index not in recognised]
-    maybe = _given(rest, held, own, matcher)
+    maybe = _given(rest, held, own, matcher, only_sure=False)
     marks = tuple(Mark(
         _id(key, f=index, b=list(face.box)),
         "recognised" if index in recognised else "maybe_you" if index in maybe else "unnamed",
