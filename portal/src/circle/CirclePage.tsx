@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { t } from "../i18n";
 import { CityMap } from "./CityMap";
-import { change, instant, seek, view, type View } from "./moment";
+import { change, instant, seek, useToday, view, type View } from "./moment";
 import { Panel } from "./Panel";
 import { TimeBar } from "./TimeBar";
 
@@ -29,6 +29,9 @@ export function CirclePage({ search }: { search: CircleSearch }) {
     else seek(at);
     change({ who: search.who ?? null, place: search.place ?? null, event: search.event ?? null, adding: null, look: null });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // At midnight the moment looked at stays, and is a day further back.
+  const today = useToday();
+  useEffect(() => { const { live, playing } = view.get(); if (!live) seek(instant(), playing); }, [today]);
   useEffect(() => {
     let timer = 0;
     const write = () => {

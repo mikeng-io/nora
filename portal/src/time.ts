@@ -13,6 +13,8 @@ const hm = inLanguage((l) => new Intl.DateTimeFormat(l, { hour: "2-digit", minut
 const weekday = inLanguage((l) => new Intl.DateTimeFormat(l, { weekday: "short" }));
 const dayMonth = inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "short" }));
 const dayMonthYear = inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { day: "numeric", month: "short", year: "numeric" }));
+/** A day with its year, unless it is this one. */
+const dated = (then: Date, now: Date) => (then.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear)().format(then);
 const relative = inLanguage((l) => new Intl.RelativeTimeFormat(l, { numeric: "auto" }));
 
 /** When something happens or happened, as short as the distance from now allows. */
@@ -21,7 +23,7 @@ export function clock(iso: string, now = clockNow()): string {
   const days = Math.round((startOfDay(then) - startOfDay(now)) / DAY);
   if (days === 0) return hm().format(then);
   if (Math.abs(days) < 7) return `${weekday().format(then)} ${hm().format(then)}`;
-  return dayMonth().format(then);
+  return dated(then, now);
 }
 
 /** How old something is: "5 minutes ago", "3 days ago". */
@@ -54,7 +56,7 @@ export const weekdayOf = (ms: number, long = false) => (long ? dayName : weekday
 /** A day for a heading: its name within a week, its date beyond. */
 export function dayLabel(ms: number, now = clockNow()): string {
   const days = Math.round((startOfDay(new Date(ms)) - startOfDay(now)) / DAY);
-  return Math.abs(days) < 7 ? dayName().format(ms) : dayMonth().format(ms);
+  return Math.abs(days) < 7 ? dayName().format(ms) : dated(new Date(ms), now);
 }
 
 /** A day that a list is parted by: today and yesterday by those words, and with its year when it is not this one. */
