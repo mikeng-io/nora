@@ -73,13 +73,14 @@ export function AnswerChips({ event }: { event: MapEvent }) {
   );
 }
 
-/** An event in a list: beside the map it turns the map there, and `linked` from another page it opens the map. */
-export function EventRow({ week, coming, linked = false }: { week: Week; coming: Coming; linked?: boolean }) {
+/** An event in a list: beside the map it turns the map there, and `linked` from another page it opens the map. On the page of somebody else, `of`, it says what they answered and asks the viewer nothing. */
+export function EventRow({ week, coming, linked = false, of }: { week: Week; coming: Coming; linked?: boolean; of?: string | undefined }) {
   const { event } = coming;
   const { open } = useMine(event);
   // Once answered here they stay, with the answer on them, for as long as the row does.
   const asked = useRef(open);
   asked.current ||= open;
+  const theirs = event.people.find((p) => p.person.id === of);
   const row = (
     <>
       <EventMark event={event} />
@@ -87,6 +88,7 @@ export function EventRow({ week, coming, linked = false }: { week: Week; coming:
         <b>{event.title}</b>
         <div className="small"><span className="will-t">{eventTime(coming)}</span></div>
         <div className="small soft">{where(week, event)}</div>
+        {theirs && <div className="small">{event.by.id === of ? t("event.madeBy", { name: event.by.name }) : t(theirs.answer ? `event.${theirs.answer}` : "event.noAnswer")}</div>}
       </div>
       <Avatars people={event.people.filter((p) => p.answer === "going").map((p) => p.person)} />
     </>
@@ -94,7 +96,7 @@ export function EventRow({ week, coming, linked = false }: { week: Week; coming:
   return (
     <li>
       {linked ? <Link className="li" to="/circle" search={{ event: event.thread }} viewTransition>{row}</Link> : <button className="li" onClick={() => pickEvent(event.thread)}>{row}</button>}
-      {asked.current && <div className="ans"><AnswerChips event={event} /></div>}
+      {asked.current && !of && <div className="ans"><AnswerChips event={event} /></div>}
     </li>
   );
 }

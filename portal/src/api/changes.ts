@@ -13,6 +13,7 @@ const READS: Record<string, string[][]> = {
   "presence/stays": [["map", "stays"]],
   "presence/trips": [["map", "trips"]],
   "presence/times-together": [["map", "together"]],
+  "management/identities": [["people"], ["looks"], ["recognition"], ["rooms"], ["room-people"], ["room-threads"]],
   "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],

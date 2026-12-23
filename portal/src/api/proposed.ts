@@ -17,8 +17,11 @@ export type Person = { id: string; name: string };
 /** What a portal message was asked about, carried as a reference and never as text. */
 export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "row"; id: string; label: string };
 
-/** Words waiting for a person's yes. It lapses when what it says is no longer so, and a guard may refuse it. */
-export type Draft = { id: string; room: string; text: string; state: "waiting" | "sent" | "lapsed" | "refused" };
+/** Words waiting for a person's yes. The room hears `said_as: text`. `text` is null where Nora may not say it, `room` where the person may not see it now; `uncertain` may have arrived. */
+export type Draft = {
+  id: string; room: string | null; said_as: string; text: string | null; open_until: string;
+  state: "waiting" | "approved" | "sent" | "lapsed" | "refused" | "uncertain"; reason: "expired" | "replaced" | "not_allowed" | "guard" | "unreachable" | null;
+};
 
 /** Which step a running pass is at, in plain words; never its content. */
 export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
@@ -81,7 +84,7 @@ export type Offer = {
 
 /** What a thread needs beyond the thread read: an open offer, and whether the viewer may stop it. */
 export type ThreadExtra = {
-  thread: string; offer: string | null; stoppable: boolean; stopped: boolean;
+  thread: string; offer: string | null; stoppable: boolean;
 };
 
 /** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */

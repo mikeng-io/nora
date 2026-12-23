@@ -90,7 +90,7 @@ function useFocus(box: { current: HTMLDivElement | null }, shown: string) {
 
 const failedOf = (week: Week, days: readonly number[]) => week.failed.filter((f) => f.day === undefined || days.includes(f.day));
 /** One notice for all that cannot be read of what is shown, which one press asks for again. */
-function Unread({ week, days }: { week: Week; days: readonly number[] }) {
+export function Unread({ week, days }: { week: Week; days: readonly number[] }) {
   const { people, error } = usePeople();
   const failed = failedOf(week, days);
   const what = [...new Set([...(error && !people ? ["read.whereabouts" as const] : []), ...failed.map((f) => (f.day !== undefined && days.length > 1 ? "read.fewDays" : FAILED[f.what]))])];
