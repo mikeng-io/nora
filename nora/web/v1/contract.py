@@ -26,6 +26,7 @@ from .envelope import (
     UNIDENTIFIED_SCHEMA as _UNIDENTIFIED,
 )
 from .envelope import (
+    CoveredPagePayload,
     PagePayload,
     ReadEnvelope,
 )
@@ -205,7 +206,8 @@ def _add_sub_collection_paths(
     if sub_list_path is None:
         return
     sub_item_type: Any = sub.item_type
-    sub_list_model: Any = ReadEnvelope[PagePayload[sub_item_type]]
+    page: Any = CoveredPagePayload if sub.covers else PagePayload
+    sub_list_model: Any = ReadEnvelope[page[sub_item_type]]
     sub_list_ref = _register_envelope_schema(schemas, f"{sub.stable_name}.list", sub_list_model)
     list_params: list[dict[str, Any]] = [
         {

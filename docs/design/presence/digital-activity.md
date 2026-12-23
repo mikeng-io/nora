@@ -54,10 +54,11 @@ event streams.
 - **Operational storage only.** Raw poll receipts, connection transitions and
   short-lived debounce buffers stay in operational storage outside the graph —
   one canonical record per reading, never multiplied per unit, never given a
-  graph identity, never embedded and never sent directly to a model. Each poll
-  or stream transition feeds operational source coverage (distinct from legacy
-  graph-registered health rows) so a quiet source and a disconnected source
-  remain distinguishable.
+  graph identity, never embedded and never sent directly to a model. A round records
+  once whether its source answered, whatever it said of an account, for the
+  [status read](../web/status.md) alone: that is no source coverage. Each poll or stream transition feeds operational
+  source coverage (distinct from legacy graph-registered health rows) so a quiet
+  source and a disconnected source remain distinguishable.
 - **Operational live head.** An operational per-person, per-source current head
   holds the latest observation, observation time and source health. The shared
   [presence head](../cognition/observation.md#aggregates) composes this

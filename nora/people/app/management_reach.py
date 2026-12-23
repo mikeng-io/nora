@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
+from typing import TypeVar
 from urllib.parse import unquote
 
 from nora.domain.access_contract import (
@@ -48,6 +49,8 @@ from nora.people.app.managed_authority import AuthorityService
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.management_reach")
+
+T = TypeVar("T")
 
 _ASKED = tuple(sorted(MANAGEMENT_ACTIONS, key=lambda action: action.value))
 _ACCESS = frozenset({Action.SPEAK, Action.VIEW})
@@ -278,6 +281,22 @@ async def still_held(reach: Reach, *, authority: AuthorityService) -> bool:
     """Ask the same questions again before release: an action lost meanwhile releases nothing."""
     results = await authority.check_many(reach.questions)
     return tuple(result.verdict for result in results) == reach.verdicts
+
+
+async def read_while_managing(
+    caller: Caller, read: Callable[[], Awaitable[T]], *, topology: TopologySource,
+    authority: AuthorityService,
+) -> tuple[Outcome, T | None]:
+    """What `read` finds, for a caller who holds a management action anywhere: the same for each
+    of them, and asked again before it is released. Complete with None is a caller who holds none,
+    for whom nothing was read."""
+    outcome, reach = await read_reach(caller, topology=topology, authority=authority)
+    if reach is None or not reach.resources:
+        return outcome, None
+    found = await read()
+    if not await still_held(reach, authority=authority):
+        return unavailable("reach-changed"), None
+    return complete(), found
 
 
 _SEEN = frozenset({Action.MANAGE_GRANTS, Action.DELEGATE})

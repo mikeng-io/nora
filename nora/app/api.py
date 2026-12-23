@@ -14,6 +14,7 @@ from aiohttp import web
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
+from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
     computer_exports_blob_route,
     computer_exports_route,
@@ -77,6 +78,7 @@ from nora.people import (
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    read_while_managing,
     register_issuer_hand_offs,
     resource_metadata,
     resources_route,
@@ -329,6 +331,7 @@ def public_routes(
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
+    recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -339,9 +342,7 @@ def public_routes(
     ]
     if documents is not None:
         if topology is None or authority is None:
-            raise ValueError(
-                "documents, topology and authority must be provided together"
-            )
+            raise ValueError("documents, topology and authority must be provided together")
         routes.append(
             documents_route(
                 store=documents,
@@ -423,6 +424,7 @@ def public_routes(
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+        recorded_health=recorded_health,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
@@ -437,8 +439,9 @@ def _management_routes(
     statement_reads: StatementReads | None,
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
+    recorded_health: RecordedHealth | None,
 ) -> list[CollectionRoute[Any]]:
-    """Rooms a person may view, what they manage, its statements and who holds them."""
+    """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
@@ -446,6 +449,12 @@ def _management_routes(
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
+    if recorded_health is not None:
+        if topology is None or authority is None:
+            raise ValueError("recorded_health, topology and authority go together")
+        routes.append(recorded_health_route(
+            health=recorded_health, while_managing=functools.partial(
+                read_while_managing, topology=topology, authority=authority)))
     if statement_reads is not None or statements is not None:
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")
