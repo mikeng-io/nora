@@ -1,0 +1,105 @@
+"""The Telegram bridge inside Nora's own process, for `[platforms.telegram] webhook`: its action
+API, where her replies leave as from any bridge, and the address that Telegram calls."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiohttp import web
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+import nora.memory as memory
+from nora.app.bridge_reader import record_intake_event
+from nora.app.startup import StartupError
+from nora.engagement.stages.indicate import ACK
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.engine import create_sql_engine
+from nora.obs.health import serve
+from nora.platform.bridge.intake import IntakeSettings
+from nora.platform.bridge.projection import ProjectionPublisher
+from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
+from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
+from nora.platform.telegram.webhook import TelegramWebhook
+
+HOST, WEBHOOK_PORT = "127.0.0.1", 9113
+
+
+class TelegramInside:
+    """`open` before Nora is composed, because she asks a bridge who she is; `listen` once she can
+    record. Without the setting both do nothing."""
+
+    def __init__(self, *, api_base: str = DEFAULT_BASE_URL, port: int = WEBHOOK_PORT) -> None:
+        self._api_base, self._port = api_base, port
+        self._bridge: TelegramBridge | None = None
+        self._engine: AsyncEngine | None = None
+        self._projection: ProjectionPublisher | None = None
+        self._identifying: asyncio.Task[bool] | None = None
+        self._runners: list[web.AppRunner] = []
+        self._secret = ""
+
+    @property
+    def port(self) -> int:
+        return int(self._runners[-1].addresses[0][1])
+
+    async def open(self, cfg: Any) -> None:
+        settings = cfg.platforms.telegram
+        if not (settings.enabled and settings.webhook):
+            return
+        address = urlsplit(settings.base_url)
+        if address.hostname != HOST or not address.port:
+            raise StartupError(
+                f"[platforms.telegram] webhook needs base_url = \"http://{HOST}:<port>\", "
+                "where its own bridge answers her")
+        names = (settings.bot_token_env, settings.webhook_secret_env,
+                 settings.correlation_key_env, cfg.bridges.token_env, cfg.store.database_url_env)
+        values = [cfg.credentials.get(name, "") for name in names]
+        if missing := [name for name, value in zip(names, values, strict=True) if not value]:
+            raise StartupError(f"[platforms.telegram] webhook needs {', '.join(missing)}")
+        token, self._secret, key, bearer, database_url = values
+        kept = Path(cfg.store.data_dir) / "bridge-projection"
+        kept.mkdir(parents=True, exist_ok=True)
+        self._projection = ProjectionPublisher(
+            platform="telegram", config_path=Path(), out_dir=kept,
+            account_key=settings.account_key, config_loader=lambda _: cfg, ack_emoji=ACK)
+        self._engine = engine = create_sql_engine(
+            database_url, keep_connections=cfg.store.keep_connections)
+        try:
+            self._bridge = TelegramBridge(
+                TelegramBridgeConfig(
+                    account_key=settings.account_key, api_token=bearer, bot_token=token,
+                    api_base=self._api_base, port=address.port, redis_url="",
+                    database_url=database_url, projection_dir=kept,
+                    correlation_key=bytes.fromhex(key), key_version=1,
+                    # Telegram keeps what is not recorded yet: the journal and its way out rest.
+                    journal_path=kept / "unused", intake=IntakeSettings("", "")),
+                api=BotApi(token, base_url=self._api_base), redis_client=None,
+                store=SqlBridgeStore(engine),
+                effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
+        except ValueError as exc:
+            raise StartupError(f"[platforms.telegram] webhook: {exc}") from exc
+        await self._projection.tick()  # a reply's room is looked up there too
+        self._identifying = asyncio.create_task(self._bridge.identify())
+        self._runners.append(await serve(self._bridge.routes(), address.port, host=HOST))
+
+    async def listen(self, store: SqlBridgeStore) -> None:
+        if self._bridge is None or self._projection is None:
+            return
+        self._runners.append(await serve(TelegramWebhook(
+            self._bridge, secret=self._secret, admit=self._projection.tick,
+            record=functools.partial(record_intake_event, store)).routes(), self._port, host=HOST))
+
+    async def close(self) -> None:
+        for runner in reversed(self._runners):
+            await runner.cleanup()
+        if self._identifying is not None:
+            self._identifying.cancel()
+            await asyncio.gather(self._identifying, return_exceptions=True)
+        for part in (self._projection, self._bridge):
+            if part is not None:
+                await part.close()
+        if self._engine is not None:
+            await self._engine.dispose()

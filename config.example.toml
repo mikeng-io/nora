@@ -54,9 +54,8 @@ base_url = "http://instagram-bridge:18082"  # bridge holds the cookie session; n
 [platforms.telegram]
 enabled = false                  # off by default; needs a bot token and deploy/telegram-bridge/compose.yaml
 base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the app never does
-# Bridge only. account_key = the stream leg the bridge and publisher both carry
-# (TELEGRAM_BRIDGE_ACCOUNT_KEY); it must be set to an opaque value to enable.
-# account_key = "telegram-acct-1"
+# account_key = "telegram-acct-1"  # opaque, and the bridge's own TELEGRAM_BRIDGE_ACCOUNT_KEY
+# webhook = false                  # `nora work-door` only: docs/operations/work-door.md
 
 # [bridges] — the durable inbound handoff (docs/design/platform/README.md). Any
 # platform with mode = "bridge" requires redis_url_env to resolve at boot.
