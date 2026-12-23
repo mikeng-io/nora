@@ -1,0 +1,135 @@
+"""Integration tests: the spans the public door's process sends, read where they would leave, over
+real Postgres and the pinned Ory stack."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from opentelemetry import propagate, trace
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from nora.app.public_door_process import start_tracing
+from nora.config import TracingConfig
+from tests.builders import override_config
+from tests.integration.public_door_world import door_config, door_world, ory
+
+pytestmark = pytest.mark.integration
+
+__all__ = ["ory"]
+
+
+@pytest.fixture
+def silent_collector() -> Iterator[str]:
+    """An address that takes a connection and never answers it."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}/v1/traces"
+
+
+def _traced(cfg: Any, endpoint: str) -> Any:
+    return override_config(cfg, {"obs.tracing": TracingConfig(
+        enabled=True, exporter="otlp_http", endpoint=endpoint)})
+
+
+@pytest.fixture
+def kept_propagator(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(propagate, "_HTTP_TEXT_FORMAT", propagate._HTTP_TEXT_FORMAT)
+
+
+async def test_each_request_has_one_span_that_says_neither_who_nor_what(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, silent_collector: str,
+    registered_trace_providers: list[Any], monkeypatch: pytest.MonkeyPatch, kept_propagator: None,
+) -> None:
+    cfg = _traced(door_config(example_config, tmp_path, ory), silent_collector)
+    start_tracing(cfg)
+    (provider,) = registered_trace_providers
+    left = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(left))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+
+    async with door_world(cfg, clean_pg_url) as world:
+        left.clear()
+        # The caller names a trace of its own and asks not to be recorded.
+        planted = {"User-Agent": "planted-agent", "Host": "planted.example",
+                   "traceparent": f"00-{'ab' * 16}-{'cd' * 8}-00", "tracestate": "own=planted"}
+        told = {**world.headers, **planted}
+        status, found = await world.get(f"/v1/files/documents/{world.document}", headers=told)
+        assert status == 200
+        assert (await world.get("/v1/files/documents?own=planted", headers=told))[0] == 400
+        assert (await world.get("/v1/files/documents", headers=planted))[0] == 401
+        assert (await world.get("/v1/nowhere/planted-path", headers=told))[0] == 404
+        async with world.http.post(f"{world.base}/v1/files/operations", headers=told,
+                                   json={"kind": "planted-kind"}) as refused:
+            assert refused.status == 400
+        for path in ("/live", "/ready"):
+            assert (await world.get(path))[0] == 200
+        async with world.http.get(f"{world.base}/v1/changes", headers=told) as stream:
+            assert stream.status == 200
+    spans = left.get_finished_spans()
+
+    assert [(s.name, s.attributes["http.status_code"]) for s in spans] == [
+        ("GET /v1/files/documents/{id}", 200), ("GET /v1/files/documents", 400),
+        ("GET /v1/files/documents", 401), ("GET", 404), ("POST /v1/files/operations", 400)]
+    assert {s.resource.attributes["service.name"] for s in spans} == {"public-door"}
+    assert all(s.kind is trace.SpanKind.SERVER and s.parent is None for s in spans)
+    assert found["trace"] == f"{spans[0].context.trace_id:032x}"
+    said = "".join(s.to_json() for s in spans)
+    for secret in ("planted", "ab" * 16, world.person, world.token, str(world.document)):
+        assert secret not in said
+
+
+def test_an_exceptions_words_do_not_leave(
+    example_config: Any, silent_collector: str, registered_trace_providers: list[Any],
+    kept_propagator: None,
+) -> None:
+    start_tracing(_traced(example_config, silent_collector))
+    (provider,) = registered_trace_providers
+    left = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(left))
+
+    with provider.get_tracer("test").start_as_current_span("generated") as span:
+        span.record_exception(RuntimeError("planted words"))
+
+    (sent,) = left.get_finished_spans()
+    assert sent.name == "generated" and "planted" not in sent.to_json()
+
+
+def test_a_collector_that_never_answers_holds_neither_a_span_nor_the_stop(
+    example_config: Any, silent_collector: str, registered_trace_providers: list[Any],
+    kept_propagator: None,
+) -> None:
+    start_tracing(_traced(example_config, silent_collector))
+    (provider,) = registered_trace_providers
+    tracer = provider.get_tracer("test")
+    began = time.monotonic()
+    for _ in range(5_000):  # far more than wait
+        with tracer.start_as_current_span("generated"):
+            pass
+    assert time.monotonic() - began < 10
+
+    stop = threading.Thread(target=provider.shutdown, daemon=True)
+    stop.start()
+    stop.join(18)  # three exports of 2 s; the SDK's own limits come to 30 s
+
+    assert not stop.is_alive()
+
+
+@pytest.mark.parametrize("tracing", [
+    {"exporter": "file", "endpoint": "/generated-secret/nowhere/traces"},
+    {"enabled": False, "exporter": "console", "endpoint": ""},
+], ids=["an address that cannot be opened", "switched off"])
+def test_without_a_place_to_send_them_the_door_goes_on_untraced(
+    example_config: Any, registered_trace_providers: list[Any], tracing: dict[str, Any],
+    caplog: pytest.LogCaptureFixture, kept_propagator: None,
+) -> None:
+    start_tracing(override_config(example_config, {
+        "obs.tracing": TracingConfig(**{"enabled": True, **tracing})}))
+
+    assert registered_trace_providers == []
+    assert "generated-secret" not in caplog.text
