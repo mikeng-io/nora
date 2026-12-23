@@ -463,6 +463,26 @@
     "title": "CoversPayload",
     "type": "object"
    },
+   "CreatedPasskey": {
+    "properties": {
+     "attestationObject": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Attestationobject",
+      "type": "string"
+     },
+     "clientDataJSON": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Clientdatajson",
+      "type": "string"
+     }
+    },
+    "required": [
+     "clientDataJSON",
+     "attestationObject"
+    ],
+    "title": "CreatedPasskey",
+    "type": "object"
+   },
    "DocumentBlobRef": {
     "description": "Opaque blob key and content hash for one picture a document revision names.",
     "properties": {
@@ -1473,7 +1493,7 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
+    "description": "The asking person's canonical identity record. `recognition` and `social_reading` are the\nholder's alone: on their own record each is present, null when it could not be read;\nelsewhere it is absent.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1493,6 +1513,18 @@
        }
       ],
       "default": null
+     },
+     "social_reading": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SocialReadingItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when it could not be read just now: neither off nor on. `turn_off_social_reading` is taken all the same, and needs no fresh proof."
      }
     },
     "required": [
@@ -1789,7 +1821,7 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A choice\nhas no subject.",
     "properties": {
      "code": {
       "anyOf": [
@@ -1813,11 +1845,15 @@
        "end_session",
        "turn_off_recognition",
        "turn_on_recognition",
+       "turn_off_social_reading",
+       "turn_on_social_reading",
        "link_code",
        "link",
        "approve_link",
        "refuse_link",
-       "unlink"
+       "unlink",
+       "add_proof",
+       "remove_proof"
       ],
       "title": "Kind",
       "type": "string"
@@ -1862,7 +1898,10 @@
          "stale_revision",
          "linking_not_set_up",
          "link_lapsed",
-         "account_brought_in"
+         "account_brought_in",
+         "no_such_proof",
+         "last_proof",
+         "proof_refused"
         ],
         "type": "string"
        },
@@ -3292,6 +3331,45 @@
     "title": "PagePayload[PositionItem]",
     "type": "object"
    },
+   "PagePayload_ProofItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ProofItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ProofItem]",
+    "type": "object"
+   },
    "PagePayload_RecordedHealthPart_": {
     "properties": {
      "complete": {
@@ -3721,6 +3799,68 @@
     "title": "PagePayload[Trip]",
     "type": "object"
    },
+   "PasskeyAssertion": {
+    "description": "The passkey's answer, from `navigator.credentials.get`.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "rawId": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Rawid",
+      "type": "string"
+     },
+     "response": {
+      "$ref": "#/components/schemas/ShownPasskey"
+     },
+     "type": {
+      "const": "public-key",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "rawId",
+     "type",
+     "response"
+    ],
+    "title": "PasskeyAssertion",
+    "type": "object"
+   },
+   "PasskeyCreation": {
+    "description": "The new passkey, from `navigator.credentials.create`.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "rawId": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Rawid",
+      "type": "string"
+     },
+     "response": {
+      "$ref": "#/components/schemas/CreatedPasskey"
+     },
+     "type": {
+      "const": "public-key",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "rawId",
+     "type",
+     "response"
+    ],
+    "title": "PasskeyCreation",
+    "type": "object"
+   },
    "PersonAccountItem": {
     "description": "An account on a platform the person is seen on there: its label, or without one the last\nfour digits of its phone. Neither is given when it cannot be told which account it is.",
     "properties": {
@@ -4035,6 +4175,153 @@
      "stale"
     ],
     "title": "PositionReading",
+    "type": "object"
+   },
+   "ProofByCode": {
+    "additionalProperties": false,
+    "description": "With a code that the `code` step had sent to an account of the person's own.",
+    "properties": {
+     "challenge_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Challenge Id",
+      "type": "string"
+     },
+     "code": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "code",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "challenge_id",
+     "code"
+    ],
+    "title": "ProofByCode",
+    "type": "object"
+   },
+   "ProofByPasskey": {
+    "additionalProperties": false,
+    "description": "With a passkey of the person's own: its ceremony is one the `passkey` step opened.",
+    "properties": {
+     "ceremony": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "credential": {
+      "$ref": "#/components/schemas/PasskeyAssertion"
+     },
+     "kind": {
+      "const": "passkey",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "ceremony",
+     "credential"
+    ],
+    "title": "ProofByPasskey",
+    "type": "object"
+   },
+   "ProofBySecondFactor": {
+    "additionalProperties": false,
+    "description": "With the code their authenticator app shows. Each counts once.",
+    "properties": {
+     "code": {
+      "pattern": "^[0-9]{6}$",
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "second_factor",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "code"
+    ],
+    "title": "ProofBySecondFactor",
+    "type": "object"
+   },
+   "ProofItem": {
+    "description": "One strong proof of the asking person's own: a passkey, or their second factor.",
+    "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "passkey",
+       "second_factor"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The person's own word for it, given when it was added; else what holds the passkey, where its maker says; else null.",
+      "title": "Label"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "last_proof",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it is not removable: `last_proof`, the last one of somebody who holds a management action.",
+      "title": "Reason"
+     },
+     "removable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether `remove_proof` would take it now; null when that could not be read.",
+      "title": "Removable"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "label",
+     "added_at",
+     "removable",
+     "reason"
+    ],
+    "title": "ProofItem",
     "type": "object"
    },
    "ReadOutcome": {
@@ -4534,6 +4821,70 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "ShownPasskey": {
+    "properties": {
+     "authenticatorData": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Authenticatordata",
+      "type": "string"
+     },
+     "clientDataJSON": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Clientdatajson",
+      "type": "string"
+     },
+     "signature": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Signature",
+      "type": "string"
+     },
+     "userHandle": {
+      "pattern": "^[A-Za-z0-9_-]{1,4096}$",
+      "title": "Userhandle",
+      "type": "string"
+     }
+    },
+    "required": [
+     "clientDataJSON",
+     "authenticatorData",
+     "signature",
+     "userHandle"
+    ],
+    "title": "ShownPasskey",
+    "type": "object"
+   },
+   "SocialReadingItem": {
+    "description": "Whether what the holder posts on their social accounts is read.",
+    "properties": {
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When they last chose. Not recorded yet: always null.",
+      "title": "Since"
+     },
+     "state": {
+      "enum": [
+       "off",
+       "on"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "SocialReadingItem",
     "type": "object"
    },
    "SourceItem": {
@@ -5845,7 +6196,8 @@
      "collection": {
       "enum": [
        "accounts",
-       "links"
+       "links",
+       "proofs"
       ],
       "type": "string"
      },
@@ -7439,6 +7791,73 @@
     "title": "ReadEnvelope[PagePayload[LinkItem]]",
     "type": "object"
    },
+   "management_operations.add_proof": {
+    "additionalProperties": false,
+    "description": "Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`\nsign-in step opened, finished by the new passkey or by a code its app shows. `label` is the\nperson's own word for it.",
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9]{6}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Code"
+     },
+     "credential": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PasskeyCreation"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add_proof",
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Label"
+     },
+     "subject": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "AddProofOperation",
+    "type": "object"
+   },
    "management_operations.approve_link": {
     "additionalProperties": false,
     "description": "Typed request body for `approve_link`: the asking person's own side.",
@@ -7660,6 +8079,35 @@
     "title": "RefuseLinkOperation",
     "type": "object"
    },
+   "management_operations.remove_proof": {
+    "additionalProperties": false,
+    "description": "Typed request body for `remove_proof`: the subject is one of the asking person's proofs.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_proof",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z_]{1,32}:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "RemoveProofOperation",
+    "type": "object"
+   },
    "management_operations.result": {
     "properties": {
      "from": {
@@ -7738,6 +8186,28 @@
     "title": "TurnOffRecognitionOperation",
     "type": "object"
    },
+   "management_operations.turn_off_social_reading": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_social_reading`. It needs no fresh proof, and is taken\neven while the state reads as null.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_social_reading",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOffSocialReadingOperation",
+    "type": "object"
+   },
    "management_operations.turn_on_recognition": {
     "additionalProperties": false,
     "description": "Typed request body for `turn_on_recognition`.",
@@ -7758,6 +8228,28 @@
      "kind"
     ],
     "title": "TurnOnRecognitionOperation",
+    "type": "object"
+   },
+   "management_operations.turn_on_social_reading": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_social_reading`, which needs fresh proof.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_social_reading",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "TurnOnSocialReadingOperation",
     "type": "object"
    },
    "management_operations.unlink": {
@@ -8908,6 +9400,118 @@
     "title": "ReadEnvelope[PagePayload[PositionItem]]",
     "type": "object"
    },
+   "proofs.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProofItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ProofItem]",
+    "type": "object"
+   },
+   "proofs.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ProofItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ProofItem]]",
+    "type": "object"
+   },
    "resources.item": {
     "properties": {
      "from": {
@@ -9284,6 +9888,178 @@
     "title": "SignInCodeResponse",
     "type": "object"
    },
+   "sign_in.new-proof.request": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "enum": [
+       "passkey",
+       "second_factor"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "NewProofRequest",
+    "type": "object"
+   },
+   "sign_in.new-proof.response": {
+    "description": "What the person's device needs. `add_proof` finishes it, naming the ceremony.",
+    "properties": {
+     "ceremony": {
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "options": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "For a passkey: WebAuthn's creation options in its own JSON form, for `PublicKeyCredential.parseCreationOptionsFromJSON`.",
+      "title": "Options"
+     },
+     "qr": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The same as a picture, in a `data:` URL.",
+      "title": "Qr"
+     },
+     "secret": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "For a second factor: what to type into an authenticator app.",
+      "title": "Secret"
+     }
+    },
+    "required": [
+     "ceremony",
+     "options",
+     "secret",
+     "qr"
+    ],
+    "title": "NewProofResponse",
+    "type": "object"
+   },
+   "sign_in.passkey-session.request": {
+    "additionalProperties": false,
+    "properties": {
+     "ceremony": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "credential": {
+      "$ref": "#/components/schemas/PasskeyAssertion"
+     }
+    },
+    "required": [
+     "ceremony",
+     "credential"
+    ],
+    "title": "PasskeySessionRequest",
+    "type": "object"
+   },
+   "sign_in.passkey-session.response": {
+    "description": "Response body for `POST /v1/sign-in/session` (token goes only in the cookie).",
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expires_at"
+    ],
+    "title": "SignInSessionResponse",
+    "type": "object"
+   },
+   "sign_in.passkey.request": {
+    "additionalProperties": false,
+    "description": "Opens a ceremony that any passkey of this portal may answer.",
+    "properties": {},
+    "title": "PasskeyRequest",
+    "type": "object"
+   },
+   "sign_in.passkey.response": {
+    "properties": {
+     "ceremony": {
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "options": {
+      "additionalProperties": true,
+      "description": "WebAuthn's request options in its own JSON form, for `PublicKeyCredential.parseRequestOptionsFromJSON`.",
+      "title": "Options",
+      "type": "object"
+     }
+    },
+    "required": [
+     "ceremony",
+     "options"
+    ],
+    "title": "PasskeyResponse",
+    "type": "object"
+   },
+   "sign_in.proof.request": {
+    "description": "One of the `steps` that a `fresh_proof_required` named.",
+    "discriminator": {
+     "mapping": {
+      "code": "#/components/schemas/ProofByCode",
+      "passkey": "#/components/schemas/ProofByPasskey",
+      "second_factor": "#/components/schemas/ProofBySecondFactor"
+     },
+     "propertyName": "kind"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/ProofByCode"
+     },
+     {
+      "$ref": "#/components/schemas/ProofByPasskey"
+     },
+     {
+      "$ref": "#/components/schemas/ProofBySecondFactor"
+     }
+    ],
+    "title": "ProofRequest"
+   },
+   "sign_in.proof.response": {
+    "description": "The browser's own session holds the proof now: no other is opened, and the cookie stays.",
+    "properties": {
+     "until": {
+      "description": "Until when it is fresh, in this session alone.",
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "until"
+    ],
+    "title": "ProofResponse",
+    "type": "object"
+   },
    "sign_in.provider-session.request": {
     "additionalProperties": false,
     "description": "What the provider sent the browser back with, and the ceremony it began with.",
@@ -9406,6 +10182,46 @@
      "expires_at"
     ],
     "title": "SignInSessionResponse",
+    "type": "object"
+   },
+   "sign_in.ways.request": {
+    "additionalProperties": false,
+    "description": "Asks for nothing in particular: the answer is the same for everybody.",
+    "properties": {},
+    "title": "SignInWaysRequest",
+    "type": "object"
+   },
+   "sign_in.ways.response": {
+    "description": "The ways this installation offers, never whether anybody has set one up.",
+    "properties": {
+     "code_platforms": {
+      "description": "Where a sign-in code can be sent, by platform; empty when no codes are.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Code Platforms",
+      "type": "array"
+     },
+     "passkey": {
+      "description": "Whether a passkey signs in here.",
+      "title": "Passkey",
+      "type": "boolean"
+     },
+     "providers": {
+      "description": "Platforms whose own sign-in opens Nora here; empty when none does.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Providers",
+      "type": "array"
+     }
+    },
+    "required": [
+     "code_platforms",
+     "passkey",
+     "providers"
+    ],
+    "title": "SignInWaysResponse",
     "type": "object"
    },
    "skills.list": {
@@ -11449,12 +12265,31 @@
            ],
            "type": "string"
           },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
           "step": {
            "enum": [
             "second_factor",
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -11464,7 +12299,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -12601,12 +13436,31 @@
            ],
            "type": "string"
           },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
           "step": {
            "enum": [
             "second_factor",
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -12616,7 +13470,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -13548,13 +14402,17 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
           "end_session": "#/components/schemas/management_operations.end_session",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
+          "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
+          "turn_on_social_reading": "#/components/schemas/management_operations.turn_on_social_reading",
           "unlink": "#/components/schemas/management_operations.unlink"
          },
          "propertyName": "kind"
@@ -13570,6 +14428,12 @@
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
          },
          {
+          "$ref": "#/components/schemas/management_operations.turn_off_social_reading"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.turn_on_social_reading"
+         },
+         {
           "$ref": "#/components/schemas/management_operations.link_code"
          },
          {
@@ -13583,6 +14447,12 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.unlink"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.add_proof"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.remove_proof"
          }
         ]
        }
@@ -13650,12 +14520,31 @@
            ],
            "type": "string"
           },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
           "step": {
            "enum": [
             "second_factor",
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -13665,7 +14554,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -13717,11 +14606,14 @@
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
      "turn_on_recognition",
+     "turn_on_social_reading",
      "link_code",
      "link",
      "approve_link",
      "refuse_link",
-     "unlink"
+     "unlink",
+     "add_proof",
+     "remove_proof"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -13729,11 +14621,15 @@
      "end_session",
      "turn_off_recognition",
      "turn_on_recognition",
+     "turn_off_social_reading",
+     "turn_on_social_reading",
      "link_code",
      "link",
      "approve_link",
      "refuse_link",
-     "unlink"
+     "unlink",
+     "add_proof",
+     "remove_proof"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -13964,6 +14860,196 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "people",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/proofs": {
+   "get": {
+    "operationId": "list_proofs",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/proofs.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/proofs.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "proofs",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "proofs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/proofs/{id}": {
+   "get": {
+    "operationId": "get_proofs",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/proofs.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/proofs.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "proofs",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "proofs",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -15452,12 +16538,31 @@
            ],
            "type": "string"
           },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
           "step": {
            "enum": [
             "second_factor",
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -15467,7 +16572,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -16832,6 +17937,552 @@
     "x-nora-step": "code"
    }
   },
+  "/v1/sign-in/new-proof": {
+   "post": {
+    "operationId": "sign_in_new-proof",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.new-proof.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.new-proof.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "refused",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The origin or what was shown was refused, or fresh proof is missing and `steps` names each that would do."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "new-proof"
+   }
+  },
+  "/v1/sign-in/passkey": {
+   "post": {
+    "operationId": "sign_in_passkey",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.passkey.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.passkey.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "passkey"
+   }
+  },
+  "/v1/sign-in/passkey-session": {
+   "post": {
+    "operationId": "sign_in_passkey-session",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.passkey-session.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.passkey-session.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed.",
+      "headers": {
+       "Set-Cookie": {
+        "description": "HttpOnly Secure session cookie.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "passkey-session"
+   }
+  },
+  "/v1/sign-in/proof": {
+   "post": {
+    "operationId": "sign_in_proof",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.proof.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.proof.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "refused",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The origin or what was shown was refused, or fresh proof is missing and `steps` names each that would do."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "proof"
+   }
+  },
   "/v1/sign-in/provider": {
    "post": {
     "operationId": "sign_in_provider",
@@ -17203,6 +18854,125 @@
     },
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "session"
+   }
+  },
+  "/v1/sign-in/ways": {
+   "post": {
+    "operationId": "sign_in_ways",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.ways.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.ways.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "ways"
    }
   },
   "/v1/system/health": {

@@ -21,6 +21,7 @@ DESIGN = ROOT / "docs" / "design" / "api"
 #: `shape Shape` the shape itself, and `id Shape.field` the length of an id inside a body.
 EXCEPTIONS: dict[str, str] = {
     "id About.id": "a thread's address holds its unit and its row: it is as long as a cursor",
+    "id PasskeyCreation.id": "the browser's own id for a passkey: WebAuthn lets it take 1023 bytes",
     "filter graph/holdings open": "the design's one exception: thousands of rows, asked for whole",
     "filter graph/holdings ids": "the design's one exception: rows are named to get their words",
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
@@ -29,6 +30,8 @@ EXCEPTIONS: dict[str, str] = {
     "subject intake/message": "what is said is new: its line gets its id from this operation",
     "subject management/turn_off_recognition": "it is always about the caller",
     "subject management/turn_on_recognition": "it is always about the caller",
+    "subject management/turn_off_social_reading": "it is always about the caller",
+    "subject management/turn_on_social_reading": "it is always about the caller",
     "subject music/pause": "it is about the unit's one list, which `unit` names",
     "subject music/resume": "it is about the unit's one list, which `unit` names",
     "field page_faults.report.kind": "JavaScript's own names of its errors",

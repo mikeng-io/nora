@@ -32,12 +32,14 @@ from nora.memory.wire import SightingErasure
 from nora.people import (
     IdentityItem,
     RecognitionOperations,
+    SocialChoiceOperations,
     SqlRecognitionChoice,
     identities_route,
     management_operations_route,
 )
-from nora.testing.managed import FakeBindingStore
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 
 PERSON = "person-recog-a"
 OTHER = "person-recog-b"
@@ -169,7 +171,8 @@ async def test_off_without_an_eraser_wired_is_unavailable(engine: AsyncEngine) -
 
 async def test_the_route_without_recognition_answers_unavailable() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
     body = route.kinds[1].request_type.model_validate(
         {"id": uuid4(), "kind": "turn_off_recognition"})
 
@@ -242,12 +245,12 @@ async def test_an_on_left_open_is_never_applied_again(engine: AsyncEngine) -> No
 
 async def test_on_needs_fresh_proof_and_off_does_not() -> None:
     route = management_operations_route(
-        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW)
+        bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW)
 
     proof = {spec.kind: spec.fresh_proof for spec in route.kinds}
 
-    assert proof == {"end_session": False, "turn_off_recognition": False,
-                     "turn_on_recognition": True}
+    assert (proof["turn_off_recognition"], proof["turn_on_recognition"]) == (False, True)
 
 
 async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
@@ -271,7 +274,8 @@ async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
 async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -> None:
     bindings = SqlBindingStore(engine)
     route = management_operations_route(
-        bindings=bindings, sessions=FakeSessionAuthority(), fresh_proof_window=_WINDOW,
+        bindings=bindings, sessions=FakeSessionAuthority(),
+        statements=FakeStatementRecord(), fresh_proof_window=_WINDOW,
         recognition=_ops(engine, bindings))
     operation_id = uuid4()
     body = route.kinds[1].request_type.model_validate(
@@ -289,7 +293,13 @@ async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -
 
 async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
                     item: str | None = PERSON) -> Any:
-    route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition)
+    async def _on(_person: str) -> bool:
+        return False
+
+    bindings = SqlBindingStore(engine)
+    social = SocialChoiceOperations(
+        bindings=bindings, registry=FakeIdentityRegistry(), social_off=_on)
+    route = identities_route(bindings=bindings, recognition=recognition, social=social)
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 

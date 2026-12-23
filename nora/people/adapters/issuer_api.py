@@ -78,10 +78,8 @@ def _answer(hand_off: HandOff) -> web.Response:
         }, headers=_NO_STORE)
     if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
         return web.json_response({"redirect_to": hand_off.redirect_to}, headers=_NO_STORE)
-    if hand_off.step is not None:
-        return web.json_response(
-            {"error": "fresh_proof_required", "step": hand_off.step.value}, status=403,
-            headers=_NO_STORE)
+    if hand_off.missing is not None:
+        return web.json_response(hand_off.missing.refusal(), status=403, headers=_NO_STORE)
     if status is OutcomeStatus.DENIED:
         return web.json_response({"error": "refused"}, status=403, headers=_NO_STORE)
     return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)

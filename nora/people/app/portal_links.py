@@ -41,6 +41,7 @@ from nora.people.app.authentication import (
     list_own_sessions,
     session_account,
 )
+from nora.people.app.fresh_proof import proved_again
 from nora.people.app.holder_link import HolderLinkService, HolderProof
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.session_operations import (
@@ -264,7 +265,7 @@ class PortalLinks:
         if listed.status is not OutcomeStatus.COMPLETE or live is None:
             return None
         session = next(item for item in live if item.session_id == session_id)
-        proofs = session.proofs
+        proofs = (*session.proofs, *await proved_again(self._bindings, session_id))
         return _Standing(
             person_id, manages, own,
             account=await session_account(self._bindings, session_id=session_id, own=own),

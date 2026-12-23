@@ -53,7 +53,7 @@ LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
 #: What only its holder reads.
-ManagementCollection = Literal["accounts", "links"]
+ManagementCollection = Literal["accounts", "links", "proofs"]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000

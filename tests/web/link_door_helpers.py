@@ -43,6 +43,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -85,7 +86,7 @@ class LinkWorld:
             self.bindings, self.statements, FakeGrantStore(),
             FakeTopologySource(rooms={}, units={UNIT.id: "synthetic-workspace"},
                                workspaces={"synthetic-workspace"}),
-            self.registry, self.links)
+            self.registry, self.links, proofs=FakeProofAuthority())
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,
             self.services.registration, clock=self.now, code_key=code_key)
@@ -103,8 +104,8 @@ class LinkWorld:
             routes=public_routes(
                 bindings=self.bindings, sessions=self.sessions, links=self.portal),
             operations=public_operations(
-                bindings=self.bindings, sessions=self.sessions, fresh_proof_seconds=300,
-                links=self.portal),
+                bindings=self.bindings, sessions=self.sessions, statements=self.statements,
+                fresh_proof_seconds=300, links=self.portal),
             metrics=self.metrics, bindings=self.bindings, sessions=self.sessions,
             portal_origin="https://portal.example"))
         return self
@@ -137,7 +138,7 @@ class LinkWorld:
             ("passkey",) if passkey else ("code",),
             proofs=(SessionProof(at, second_factor=passkey),)))
         if passkey:
-            self.sessions.second_factors.add(person)
+            self.sessions.strong[person] = frozenset({"passkey"})
         if identifier is not None:
             recorded = await AccountSessions(self.bindings, self.registry).check(
                 AccountAuthentication(

@@ -424,7 +424,7 @@ async def test_only_who_may_delegate_within_it_reads_whether_somebody_else_has_t
     aiohttp_client: Any, tmp_path: Any,
 ) -> None:
     world = await _world(tmp_path)
-    world.sessions.second_factors |= {"dora", "unitadmin"}
+    world.sessions.strong |= dict.fromkeys(("dora", "unitadmin"), frozenset({"passkey"}))
     # Grants for the whole unit, and delegate in one room of it alone.
     await world.person("both", "Both")
     await world.add(_allow("both", Action.MANAGE_GRANTS, FAMILY),
@@ -456,7 +456,7 @@ class _NoProofs(FakeSessionAuthority):
 
     asked = 0
 
-    async def second_factor(self, *, external_id: str) -> Any:
+    async def strong_proofs(self, *, external_id: str) -> Any:
         self.asked += 1
         return unavailable("down"), None
 

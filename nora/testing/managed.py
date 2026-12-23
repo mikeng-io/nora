@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
@@ -63,6 +64,7 @@ class FakeBindingStore(BindingStore):
 
     def __init__(self) -> None:
         self._mutation_lock = asyncio.Lock()
+        self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.identity_holds: set[tuple[str, str]] = set()
         self.people: dict[str, ManagedPerson] = {}
         self.accounts: dict[str, ManagedAccount] = {}
@@ -78,6 +80,10 @@ class FakeBindingStore(BindingStore):
     def mutation(self) -> AbstractAsyncContextManager[None]:
         self._up()
         return self._mutation_lock
+
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        self._up()
+        return self._person_locks[person_id]
 
     def _up(self) -> None:
         if self.down:

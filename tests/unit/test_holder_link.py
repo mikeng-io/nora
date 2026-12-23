@@ -35,6 +35,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -78,7 +79,8 @@ def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     )
     registry = FakeIdentityRegistry()
     links = links if links is not None else FakeLinkRequests()
-    services = ManagedServices(store, statements, grants, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links,
+                               proofs=FakeProofAuthority())
     holder = HolderLinkService(
         store, registry, links, services.publication, services.registration,
         signal_delivery=signal_delivery, clock=clock)

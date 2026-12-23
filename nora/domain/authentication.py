@@ -1,13 +1,15 @@
 """Account-exact authentication evidence, distinct from service authority and consent."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from nora.domain.identity import Identifier
 from nora.domain.managed import Verdict
 
 AuthenticationMethod = Literal["discord_oauth", "telegram_oidc", "signal_code", "whatsapp_code"]
+ProofKind = Literal["passkey", "second_factor"]
 
 
 @dataclass(frozen=True)
@@ -184,3 +186,38 @@ class SessionCodes:
 
     exchange_code: str = field(repr=False)
     return_code: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class HeldProof:
+    """One strong proof a person has set up. `label` is their own word for it, else what holds
+    it where its maker says; `account` is the one it was added through, None when unknown.
+    `holder` is the identity that has it, and `usable` whether that one is active."""
+
+    id: str
+    kind: ProofKind
+    label: str | None
+    added_at: datetime
+    account: str | None = None
+    holder: str = ""
+    usable: bool = True
+
+
+@dataclass(frozen=True)
+class ProofCeremony:
+    """One ceremony waiting for the person's device: WebAuthn's options for a passkey, or the
+    secret to put into an app for a second factor."""
+
+    id: str = field(repr=False)
+    options: Mapping[str, Any] | None = field(default=None, repr=False)
+    secret: str | None = field(default=None, repr=False)
+    qr: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class StrongProofs:
+    """The kinds of strong proof one identity has set up: `passkey`, `second_factor`, or the
+    authority's own name for one no step here takes. An inactive identity signs nobody in."""
+
+    kinds: frozenset[str] = frozenset()
+    active: bool = True

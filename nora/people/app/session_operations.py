@@ -48,6 +48,7 @@ ManagementRejection = Literal[
     "no_such_session", "operation_conflict", "no_such_account", "account_not_linkable",
     "account_not_proved", "second_factor_needed", "no_such_code", "own_code", "no_such_link",
     "stale_revision", "linking_not_set_up", "link_lapsed", "account_brought_in",
+    "no_such_proof", "last_proof", "proof_refused",
 ]
 _REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
     ManagementRejection)}

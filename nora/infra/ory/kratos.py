@@ -39,15 +39,15 @@ SECOND_FACTOR_METHODS = frozenset({"totp", "lookup_secret", "webauthn", "passkey
 @dataclass(frozen=True)
 class KratosIdentity:
     """The parts of a Kratos identity Nora reads: id, correlation key, state, traits, admin
-    metadata, and whether a second factor or passkey is set up. Kratos omits `credentials`
-    when there are none; read `second_factor` from an admin read, never a session's identity."""
+    metadata, and which kinds of second factor or passkey are set up. Kratos omits `credentials`
+    when there are none; read `strong` from an admin read, never a session's identity."""
 
     kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
     metadata_admin: dict[str, Any] | None = None
-    second_factor: bool = False
+    strong: frozenset[str] = frozenset()
 
 
 def _parse_identity(body: Any) -> KratosIdentity | None:
@@ -76,7 +76,7 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
         state=state,
         traits=traits,
         metadata_admin=metadata_admin if isinstance(metadata_admin, dict) else None,
-        second_factor=not SECOND_FACTOR_METHODS.isdisjoint(credentials or {}),
+        strong=SECOND_FACTOR_METHODS & set(credentials or {}),
     )
 
 
@@ -357,18 +357,25 @@ class KratosClient:
         """Patch only the display name to preserve credentials and unrelated traits. Confirm the
         returned name before reporting success.
         """
+        return await self._set_trait(kratos_identity_id, "display_name", display_name,
+                                     mismatch="display-name-readback-mismatch")
+
+    async def set_social(self, *, kratos_identity_id: str, enabled: bool) -> Outcome:
+        """Patch only the holder's `social` choice, and confirm it."""
+        return await self._set_trait(kratos_identity_id, "social", enabled,
+                                     mismatch="social-readback-mismatch")
+
+    async def _set_trait(
+        self, kratos_identity_id: str, trait: str, value: str | bool, *, mismatch: str,
+    ) -> Outcome:
         result = await request(
             self.session,
             "PATCH",
             _path(self.admin_url, "admin", "identities", kratos_identity_id),
             json_body=[
-                {
-                    # `add` covers a never-set display_name as well as a
-                    # rename — RFC 6902 `add` replaces an existing member.
-                    "op": "add",
-                    "path": "/traits/display_name",
-                    "value": display_name,
-                }
+                # `add` covers a trait never set as well as a change: RFC 6902 `add`
+                # replaces an existing member.
+                {"op": "add", "path": f"/traits/{trait}", "value": value}
             ],
             api_key=self.api_key,
             timeout_seconds=self.timeout_seconds,
@@ -377,8 +384,8 @@ class KratosClient:
         if result.status is HttpStatus.OK:
             identity = _parse_identity(result.body)
             if (identity is None or identity.kratos_identity_id != kratos_identity_id
-                    or identity.traits.get("display_name") != display_name):
-                return unavailable("display-name-readback-mismatch")
+                    or identity.traits.get(trait) != value):
+                return unavailable(mismatch)
             return complete()
         if result.status is HttpStatus.ABSENT:
             return denied("absent")

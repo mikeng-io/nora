@@ -31,6 +31,7 @@ from nora.people import FreshProof, register_issuer_hand_offs
 from nora.people.app.client_sign_in import DEVICE_GRANT, approvable
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
 
 COMMAND_LINE = ConsentRequest(
@@ -208,6 +209,7 @@ async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_an
 
     # Nobody has a session here, so whether the proof is fresh is unknown.
     fresh_proof = FreshProof(bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+                             statements=FakeStatementRecord(),
                              window=timedelta(minutes=5))
     app = web.Application(middlewares=[signed_in])
     register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]

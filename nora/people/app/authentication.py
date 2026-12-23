@@ -168,16 +168,17 @@ async def list_own_sessions(
     return complete(), live
 
 
-def _session_record_id(issuer: str, session_id: str) -> str:
-    identity = json.dumps([issuer, session_id])
-    return "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
+def authentication_id(issuer: str, session_id: str) -> str:
+    """Where the account that opened a session is recorded."""
+    raw = json.dumps([issuer, session_id])
+    return "authentication:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 async def _opened_with(
     bindings: BindingStore, issuer: str, session_id: str,
 ) -> Mapping[str, str] | None:
     """The binding recorded when an account opened the session; None for one opened another way."""
-    recorded = await bindings.operation(_session_record_id(issuer, session_id))
+    recorded = await bindings.operation(authentication_id(issuer, session_id))
     if recorded is None or recorded.kind != _SESSION_RECORD:
         return None
     return cast("Mapping[str, str]", recorded.snapshot["binding"])
@@ -245,7 +246,7 @@ class AccountSessions:
     async def _capture(
         self, authentication: AccountAuthentication, binding: SessionBinding,
     ) -> Verdict:
-        operation_id = _session_record_id(authentication.issuer, authentication.session_id)
+        operation_id = authentication_id(authentication.issuer, authentication.session_id)
         evidence = {"issuer": authentication.issuer, "session_id": authentication.session_id,
                     "account": asdict(authentication.account), "method": authentication.method,
                     "proof_issuer": authentication.proof_issuer,

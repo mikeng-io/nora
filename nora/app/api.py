@@ -75,11 +75,12 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
-    OwnChangeAudience,
+    OwnProofs,
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
     SessionAuthority,
+    SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
@@ -91,6 +92,8 @@ from nora.people import (
     manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
+    proof_steps,
+    proofs_route,
     provider_sign_in_steps,
     read_by_management,
     register_issuer_hand_offs,
@@ -196,6 +199,7 @@ def build_public_door(
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
     providers: ProviderSignIn | None = None,
+    proofs: OwnProofs | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -205,11 +209,12 @@ def build_public_door(
     issuer_url: str | None = None,
     resource_url: str | None = None,
     fresh_proof_seconds: float | None = None,
+    statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
-    of `sign_in` (or each unavailable) and `providers` bound to `portal_origin`, and with an
-    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
+    `issuer` adds its tokens for `resource_url`, hand-offs and metadata naming `issuer_url`."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -218,8 +223,9 @@ def build_public_door(
         raise ValueError("issuer_url and resource_url must not be empty")
     if issuer is not None and portal_origin is None:
         raise ValueError("the issuer's hand-offs need a configured portal_origin")
-    if (issuer is None) != (fresh_proof_seconds is None):
-        raise ValueError("issuer and fresh_proof_seconds go together")
+    if (issuer is None) != (fresh_proof_seconds is None) or (
+            issuer is not None and statements is None):
+        raise ValueError("issuer, fresh_proof_seconds and statements go together")
     stream = (changes,) if changes is not None else ()
     for declared in (*routes, *operations, *blobs, *stream, *reports):
         if CallerKind.PERSON not in declared.callers:
@@ -247,6 +253,7 @@ def build_public_door(
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
+    steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
     close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
 
     app = build_door(
@@ -271,11 +278,12 @@ def build_public_door(
 
     app.on_response_prepare.append(_no_store)
     if (issuer is not None and issuer_url and resource_url and portal_origin
-            and fresh_proof_seconds is not None):
+            and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
-            fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
-                                   window=timedelta(seconds=fresh_proof_seconds)))
+            fresh_proof=FreshProof(
+                bindings=bindings, sessions=sessions, statements=statements,
+                window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app
@@ -350,6 +358,8 @@ def public_routes(
     owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
+    proofs: OwnProofs | None = None,
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
@@ -359,7 +369,7 @@ def public_routes(
     links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
-    routes = _own_routes(bindings, sessions, recognition, links)
+    routes = _own_routes(bindings, sessions, recognition, links, social, proofs)
     if documents is not None:
         if topology is None or authority is None:
             raise ValueError("documents, topology and authority must be provided together")
@@ -376,15 +386,11 @@ def public_routes(
     if exports is not None:
         if topology is None or authority is None:
             raise ValueError("exports, topology and authority must be provided together")
-        routes.append(
-            computer_exports_route(
-                store=exports,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-                room_label=room_label, primary_room=primary_room,
-            )
-        )
+        routes.append(computer_exports_route(
+            store=exports, room_label=room_label, primary_room=primary_room,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority),
+        ))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
         if (
             presence is None
@@ -480,13 +486,14 @@ def _member_graph_routes(
 
 def _own_routes(
     bindings: BindingStore, sessions: SessionAuthority, recognition: RecognitionOperations | None,
-    links: PortalLinks | None,
+    links: PortalLinks | None, social: SocialChoiceOperations | None, proofs: OwnProofs | None,
 ) -> list[CollectionRoute[Any]]:
-    """What a person reads of themselves: their identity, accounts, sessions and open links."""
+    """What a person reads of themselves: identity, accounts, sessions, proofs and open links."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition),
+        identities_route(bindings=bindings, recognition=recognition, social=social),
         accounts_route(bindings=bindings, links=links),
         sessions_route(bindings=bindings, sessions=sessions),
+        *(() if proofs is None else (proofs_route(proofs),)),
     ]
     if links is not None:
         routes.append(links_route(links=links))
@@ -549,7 +556,9 @@ def public_operations(
     claims: ClaimActing | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
+    statements: StatementRecord | None = None,
     fresh_proof_seconds: float | None = None,
+    codes: bool = True,
     portal_lines: PortalLines | None = None,
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
@@ -559,18 +568,20 @@ def public_operations(
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
     links: PortalLinks | None = None,
+    social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves, gathered from its owners. People's routes
-    and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
+    `statements` that say who manages and whether the door takes `codes`; a portal message is
+    unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
-        if bindings is None or sessions is None or fresh_proof_seconds is None:
-            raise ValueError("bindings, sessions and fresh_proof_seconds go together")
+        if (bindings is None or sessions is None or statements is None
+                or fresh_proof_seconds is None):
+            raise ValueError("bindings, sessions, statements and fresh_proof_seconds go together")
         routes.append(management_operations_route(
-            bindings=bindings, sessions=sessions,
+            bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
-            links=links,
+            links=links, social=social, proofs=proofs,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
@@ -582,12 +593,14 @@ def public_operations(
         if any(dep is not None for dep in intake):
             if memory_operations is None or claims is None:
                 raise ValueError("memory_operations and claims must be provided together")
-            if bindings is None or sessions is None or fresh_proof_seconds is None:
-                raise ValueError("intake needs bindings, sessions and fresh_proof_seconds")
+            if (bindings is None or sessions is None or statements is None
+                    or fresh_proof_seconds is None):
+                raise ValueError(
+                    "intake needs bindings, sessions, statements and fresh_proof_seconds")
             # Memory does not import people: its forget is handed people's fresh-proof check.
             fresh_proof = FreshProof(
-                bindings=bindings, sessions=sessions,
-                window=timedelta(seconds=fresh_proof_seconds),
+                bindings=bindings, sessions=sessions, statements=statements,
+                window=timedelta(seconds=fresh_proof_seconds), codes=codes,
             )
             routes.append(
                 intake_operations_route(
@@ -628,6 +641,7 @@ def live_changes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
+    people: Mapping[ChangeFeed, ChangeAudience] | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -635,13 +649,12 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream: documents and a person's own accounts, and each other audience whose
-    reads are given: direct lines with the direct access, holdings with the member graph, and
-    `music`. Its one listening connection opens and closes with the door."""
+    """The change stream: documents, and each other audience whose reads are given: direct lines
+    with the direct access, holdings with the member graph, `music` and `people`. Its one
+    listening connection opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
-        ChangeFeed.FILES: DocumentChangeAudience(named_rooms),
-        ChangeFeed.OWN: OwnChangeAudience()}
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
@@ -651,6 +664,7 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    audiences.update(people or {})
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

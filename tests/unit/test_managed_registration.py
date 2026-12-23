@@ -48,6 +48,7 @@ from nora.domain.management import (
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
 from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
@@ -55,6 +56,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
 ROOM = Scope(ScopeKind.ROOM, "signal/conv-1")
@@ -68,7 +70,11 @@ PHONE = Identifier(platform="signal", kind="phone", value="85290000101")
 def _service() -> tuple[FakeBindingStore, FakeIdentityRegistry, RegistrationService]:
     store = FakeBindingStore()
     registry = FakeIdentityRegistry()
-    return store, registry, RegistrationService(store, registry)
+    return store, registry, RegistrationService(store, registry, _no_proofs(store))
+
+
+def _no_proofs(store: FakeBindingStore) -> UnlinkedProofs:
+    return UnlinkedProofs(store, FakeStatementRecord(), FakeProofAuthority())
 
 
 def _register_op(
@@ -391,7 +397,8 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
     authority = AuthorityService(
         store, statements, FakeGrantStore(), FakeTopologySource()
     )
-    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests())
+    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests(),
+                                      _no_proofs(store))
     finished = await recovery.reconcile()
     assert [row.operation_id for row in finished] == [operation.operation_id]
     assert finished[0].state is OperationJournalState.COMPLETE

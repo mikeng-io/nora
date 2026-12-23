@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import aiohttp
 import pytest
 
-from nora.domain.authentication import PersonSession, SessionProof
+from nora.domain.authentication import PersonSession, SessionProof, StrongProofs
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.people import KratosSessionAuthority, SessionAuthority
@@ -73,7 +73,7 @@ def _fake_world() -> _World:
         fake.suspended.add(person)
 
     async def set_up_second_factor(person: str, token: str) -> None:
-        fake.second_factors.add(person)
+        fake.strong[person] = frozenset({"second_factor"})
         session = fake.by_token[token]
         fake.mint(token, replace(session, proofs=(
             *session.proofs, SessionProof(datetime.now(UTC), second_factor=True))))
@@ -184,7 +184,7 @@ async def test_no_sessions_is_empty_and_no_identity_is_absent(world: _World) -> 
     assert outcome.status is OutcomeStatus.COMPLETE and held == ()
     outcome, held = await world.authority.list_sessions(external_id=_person())
     assert outcome.status is OutcomeStatus.DENIED and held is None
-    outcome, second = await world.authority.second_factor(external_id=_person())
+    outcome, second = await world.authority.strong_proofs(external_id=_person())
     assert outcome.status is OutcomeStatus.DENIED and second is None
 
 
@@ -196,6 +196,8 @@ async def test_a_suspended_holder_is_refused(world: _World) -> None:
     await world.suspend(ada)
     outcome, session = await world.authority.whoami(token)
     assert outcome.status is OutcomeStatus.DENIED and session is None
+    _, second = await world.authority.strong_proofs(external_id=ada)
+    assert second == StrongProofs(frozenset(), active=False)
 
 
 async def test_an_authority_out_of_reach_is_unavailable_never_a_refusal(world: _World) -> None:
@@ -205,7 +207,7 @@ async def test_an_authority_out_of_reach_is_unavailable_never_a_refusal(world: _
     assert outcome.status is OutcomeStatus.UNAVAILABLE and held is None
     ended = await world.unreachable.end_session(external_id=_person(), session_id="any-session")
     assert ended.status is OutcomeStatus.UNAVAILABLE
-    outcome, second = await world.unreachable.second_factor(external_id=_person())
+    outcome, second = await world.unreachable.strong_proofs(external_id=_person())
     assert outcome.status is OutcomeStatus.UNAVAILABLE and second is None
 
 
@@ -215,15 +217,16 @@ async def test_a_session_dates_each_proof_and_a_second_factor_shows_once_set_up(
     ada = _person()
     await world.admit(ada)
     token, _ = await world.sign_in(ada)
-    outcome, second = await world.authority.second_factor(external_id=ada)
-    assert outcome.status is OutcomeStatus.COMPLETE and second is False
+    outcome, second = await world.authority.strong_proofs(external_id=ada)
+    assert outcome.status is OutcomeStatus.COMPLETE and second == StrongProofs(frozenset(), True)
     _, session = await world.authority.whoami(token)
     assert session is not None and [p.second_factor for p in session.proofs] == [False]
     assert abs(datetime.now(UTC) - session.proofs[0].completed_at) < timedelta(minutes=1)
 
     await world.set_up_second_factor(ada, token)
-    outcome, second = await world.authority.second_factor(external_id=ada)
-    assert outcome.status is OutcomeStatus.COMPLETE and second is True
+    outcome, second = await world.authority.strong_proofs(external_id=ada)
+    assert outcome.status is OutcomeStatus.COMPLETE and (
+        second == StrongProofs(frozenset({"second_factor"}), True))
     _, held = await world.authority.list_sessions(external_id=ada)
     assert held is not None and [p.second_factor for p in held[0].proofs] == [False, True]
 
@@ -240,7 +243,8 @@ async def test_a_person_signed_in_by_code_on_the_deploy_config_has_no_second_fac
             http, public_url=public_url, admin_url=admin_url, external_id=ada)
         authority = KratosSessionAuthority(
             public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
-        outcome, second = await authority.second_factor(external_id=ada)
-        assert outcome.status is OutcomeStatus.COMPLETE and second is False
+        outcome, second = await authority.strong_proofs(external_id=ada)
+        assert outcome.status is OutcomeStatus.COMPLETE and (
+            second == StrongProofs(frozenset(), True))
         _, session = await authority.whoami(token)
         assert session is not None and [p.second_factor for p in session.proofs] == [False]
