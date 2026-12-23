@@ -46,6 +46,18 @@ def older_than(table: sa.Table, now: datetime, days: int) -> sa.ColumnElement[bo
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at) < now - timedelta(days=days)
 
 
+async def _tell_of_its_pictures(conn: AsyncConnection, message_id: int) -> None:
+    """A post that holds a hidden message's picture is shown with it no more."""
+    c = MESSAGES.c
+    digest = sa.func.nora_attachment_digests(c.media_json).column_valued("digest")
+    carried = sa.select(sa.func.array_agg(digest)).correlate(MESSAGES).scalar_subquery()
+    row = (await conn.execute(sa.select(c.unit, carried.label("carried")).where(
+        c.id == message_id, c.hidden_at.is_(None)))).one_or_none()
+    if row is not None and row.carried:
+        await tell_media(conn, media_lost, SOCIAL_ITEM.c.unit == row.unit,
+                         holds_any(text_array(row.carried)))
+
+
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
     exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
@@ -62,12 +74,7 @@ async def hide_message_in(
             await lock_claim_unit(conn, scope.unit)
     if exchanges is not None:
         await exchanges.lock_message(conn, message_id)
-    # A post that holds the same picture as the message is shown with it no more.
-    carried = tuple(await conn.scalars(sa.select(sa.func.nora_attachment_digests(c.media_json))
-                                       .where(c.id == message_id, c.hidden_at.is_(None))))
-    if carried:
-        await tell_media(conn, media_lost, SOCIAL_ITEM.c.unit == sa.select(c.unit).where(
-            c.id == message_id).scalar_subquery(), holds_any(text_array(carried)))
+    await _tell_of_its_pictures(conn, message_id)
     hidden = await conn.scalar(sa.update(MESSAGES).where(
         c.id == message_id, c.hidden_at.is_(None),
     ).values(hidden_at=now_ms).returning(c.id))

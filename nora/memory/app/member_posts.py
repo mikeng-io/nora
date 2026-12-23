@@ -101,9 +101,8 @@ class MemberPosts:
         posters: Callable[[T], Mapping[str, str]], *, naming: bool = True,
     ) -> SeenPosts[T] | None:
         """`load` once the viewer is found to read `unit`, then say which of the posts it names
-        (graph id to poster) they may see, and with `naming` whom those show. None when the
-        unit's posts are not theirs to see; raises when that could not be settled. Names that
-        cannot be read are left out, and take no post with them."""
+        (graph id to poster) they may see, and with `naming` whom those show, where that can be
+        read. None when the unit's posts are not theirs to see; raises when that is unsettled."""
         async with asyncio.timeout(self._timeout):
             before = await self._viewer_access(viewer)
         if isinstance(before, CheckResult):

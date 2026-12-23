@@ -184,11 +184,11 @@ class SharedAudience:
     """A feed told from another audience's answer: whoever serves both asks `source` once."""
 
     source: ChangeAudience
-    view: Callable[[Any], ChangeView]
+    seen_as: Callable[[Any], ChangeView]
 
     async def reach(self, person_id: str) -> ChangeView | None:
         found = await self.source.reach(person_id)
-        return None if found is None else self.view(found)
+        return None if found is None else self.seen_as(found)
 
 
 class ChangeReceiver(Protocol):

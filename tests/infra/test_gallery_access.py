@@ -11,6 +11,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.managed import check_unavailable
+from nora.media.app import gallery
 from nora.memory import wire
 from tests.infra.gallery_world import (
     CAPTION,
@@ -24,6 +25,8 @@ from tests.infra.gallery_world import (
 )
 
 UNKNOWN = "unknown-unit"
+#: A generated point: fractions, not a place anybody was.
+NORTH, EAST = f"{100 / 7:.5f}", f"{1000 / 9:.5f}"
 
 
 @pytest.fixture
@@ -84,7 +87,8 @@ async def _revoked(world: GalleryWorld) -> None:
     async with world.engine.begin() as conn:
         await conn.execute(sa.text(
             "INSERT INTO graph_media_revocation (unit, sha256, owner_kind, owner_id) "
-            "SELECT unit, media_ref, 'hide', '1' FROM social_item WHERE unit = :unit"),
+            "SELECT unit, media_ref, 'hide', '1' FROM social_item "
+            "WHERE unit = :unit AND item_id = 'dinner'"),
             {"unit": FRIENDS})
 
 
@@ -257,10 +261,129 @@ async def test_a_window_and_words_narrow_the_list(world: GalleryWorld) -> None:
     assert detail["reading"] == "four people around a hotpot 100%"
 
 
+def _set(column: str, value: str) -> Callable[[GalleryWorld], Awaitable[None]]:
+    async def _change(world: GalleryWorld) -> None:
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.text(
+                f"UPDATE social_item SET {column} = {value} WHERE item_id = 'dinner'"))  # noqa: S608
+
+    _change.__name__ = f"{column}={value}"
+    return _change
+
+
+async def _registration_gone(world: GalleryWorld) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE registry SET state = 'tombstoned', tombstoned_at = now(), content_hash = 'x' "
+            "WHERE id IN "
+            "(SELECT graph_id FROM social_item WHERE item_id = 'dinner')"))
+
+
+REFUSED = [
+    *ENDS, _registration_gone, _set("exposure", "'internal'"), _set("exposure", "'location'"),
+    _set("origin_room", "'signal:room-elsewhere'"),
+    _set("lineage", """'[["message", null, "signal:room-elsewhere"]]'"""),
+    _set("lineage", """'[["social", "ada", null]]'"""),
+]
+
+
+@pytest.mark.parametrize("end", REFUSED, ids=lambda end: end.__name__)
+async def test_a_post_refused_by_any_rule_never_hides_what_is_older(
+    world: GalleryWorld, end: Callable[[GalleryWorld], Awaitable[None]],
+) -> None:
+    """The page's own query and memory's member rule must refuse the same posts: a page that ends
+    on a post only one of them lets through has no row its cursor may name."""
+    await world.post("dinner")
+    [old] = [await world.post("lunch", "bea", ago=2)]
+    await world.copies()  # `_expired` ends the one picture that has a copy.
+    if end is _expired:
+        [sha] = [s for s in await world.small() if s != old]
+        await world.world.store.record_tombstone(
+            sha256=sha, reason="hard_limit", deleted_at=await world.world.store.now())
+    else:
+        await end(world)
+    first = await world.list(limit=1)
+    assert (first["outcome"], first["payload"]["next_cursor"]) == ("ok", None), first
+    assert [i["source"]["poster"]["id"] for i in first["payload"]["items"]] == ["bea"]
+
+
+def _said(caption: str, reading: str) -> Any:
+    async def _say(world: GalleryWorld, item: str = "dinner") -> None:
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE social_item SET caption = :said WHERE item_id = :item"),
+                {"said": caption, "item": item})
+            await conn.execute(sa.text(
+                "UPDATE media_objects SET description = :said WHERE sha256 IN (SELECT media_ref "
+                "FROM social_item WHERE item_id = :item)"), {"said": reading, "item": item})
+
+    return _say
+
+
+@pytest.mark.parametrize(("caption", "reading", "found", "secret"), [
+    (f"Lunch at {NORTH}, {EAST} today", "a table", ["lunch", "today", "table"],
+     [NORTH[:5], NORTH, EAST, NORTH[-4:]]),
+    ("a table", f"Map pin {NORTH}, {EAST}", ["table", "pin"], [NORTH, EAST[:6]]),
+    ("unsayable supper", "a table", ["table"], ["unsayable", "supper"]),
+    ("a table", "unsayable supper", ["table"], ["unsayable", "supper"]),
+])
+async def test_a_search_finds_only_what_the_item_shows(
+    world: GalleryWorld, caption: str, reading: str, found: list[str], secret: list[str],
+) -> None:
+    await world.post("dinner")
+    await _said(caption, reading)(world)
+    [item] = await world.items()
+    shown = (await world.one(item["id"]))["payload"]
+    released = f"{shown['caption']} {shown['reading']}".casefold()
+    for word in found:
+        assert word in released
+        assert (await world.search(words=word))["payload"]["items"] == [item]
+    nowhere = told(await world.search(words="zebra"))
+    for word in secret:
+        assert word not in released
+        assert told(await world.search(words=word)) == nowhere, "like a word that is nowhere"
+
+
+async def test_a_search_looks_through_so_much_a_page_and_goes_on_from_its_cursor(
+    world: GalleryWorld, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gallery, "_LOOKED_THROUGH", 2)
+    for n in range(5):
+        await world.post(f"post-{n}", ago=n + 1)
+    await _said("a zebra", "")(world, "post-3")
+    pages, cursor = [], {}
+    while True:
+        page = (await world.search(words="zebra", limit=2, **cursor))["payload"]
+        assert page["complete"] is True
+        pages.append(len(page["items"]))
+        if page["next_cursor"] is None:
+            break
+        cursor = {"cursor": page["next_cursor"]}
+    assert pages == [0, 1, 0]
+
+
+async def test_a_search_stops_at_its_limit_and_misses_none(world: GalleryWorld) -> None:
+    for n in range(4):
+        await world.post(f"post-{n}", ago=n + 1)
+    first = (await world.search(words="generated", limit=2))["payload"]
+    rest = (await world.search(words="generated", limit=2, cursor=first["next_cursor"]))["payload"]
+    assert [*first["items"], *rest["items"]] == await world.items()
+    assert rest["next_cursor"] is None
+
+
+async def test_a_type_no_browser_is_sent_has_no_full_file(world: GalleryWorld) -> None:
+    sha = await world.post("dinner")
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE media_objects SET media_type = 'image/heic' WHERE sha256 = :sha"), {"sha": sha})
+    [item] = await world.items()
+    assert (await world.one(item["id"]))["payload"]["full"] is None
+
+
 async def test_a_text_the_screen_withholds_is_left_out(world: GalleryWorld) -> None:
     sha = await world.post("dinner")
     await world.world.media_objects.comprehend(
-        sha256=sha, title="", description="withheld words", content="", model="generated")
+        sha256=sha, title="", description="unsayable words", content="", model="generated")
     [item] = await world.items()
     detail = (await world.one(item["id"]))["payload"]
     assert detail["reading"] is None and detail["caption"] == CAPTION

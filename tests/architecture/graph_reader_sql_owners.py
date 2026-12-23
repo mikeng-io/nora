@@ -175,7 +175,7 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.media_items", "_raise_stimuli"),
     # Resolves the visible post placements for recording its first reading stimulus.
     ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
-    ("nora.infra.sql.social_item_writes", "social_item_hidden"),
+    ("nora.infra.sql.held_media", "social_item_hidden"),
     # Whether a cited post was ever place-tagged; one boolean limits the citing row.
     ("nora.infra.sql.social_item_writes", "held_place"),
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
@@ -287,18 +287,19 @@ WRITE_SQL_OWNERS = {
 } | {
     # The gallery: a unit's readable posts for one person's own screen, and the small copies of
     # their bytes. Memory's member read decides whom it opens for. No row goes to a model.
-    ("nora.media.adapters.held_items", "readable"),
-    ("nora.media.adapters.held_items", "held_media"),
-    ("nora.media.adapters.gallery_notices", "tell_names_lost"),
-    ("nora.media.adapters.gallery_notices", "tell_copies_made"),
-    ("nora.media.adapters.gallery_notices", "_units"),
+    ("nora.infra.sql.held_media", "readable"),
+    ("nora.infra.sql.held_media", "held_media"),
+    ("nora.infra.sql.held_media", "shown_media"),
+    ("nora.infra.sql.gallery_notices", "tell_media"),
+    ("nora.infra.sql.item_retention", "_tell_of_its_pictures"),
     ("nora.media.adapters.gallery_store", "SqlGallery._off"),
     ("nora.media.adapters.gallery_store", "SqlGallery.page"),
     ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),
-    ("nora.memory.adapters.sighting_limits", "names_person"),
+    ("nora.memory.adapters.sighting_limits", "named_by"),
+    ("nora.media.adapters.gallery_store", "_texts"),
 } | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.memory.adapters.sightings", "_of_item"),

@@ -1,11 +1,8 @@
 """Makes one small copy in a process of its own, run as a script (`small_copy_maker` starts it).
 
-Decoding a file somebody else made can take any time and any memory, and a thread that decodes
-cannot be stopped; this process can. It takes the original on stdin and the limits as one JSON
-argument, and writes a line of JSON, then the copy's bytes. No copy, but an answer, means the
-original gives none, ever; no answer means it ran out of something. It imports nothing of Nora, so
-it starts at once and has nothing of hers in it.
-"""
+A thread that decodes cannot be stopped; this can. It takes the original on stdin and the limits as
+one JSON argument, and writes a line of JSON, then the copy. An answer without a copy means there
+can be none, no answer that it ran out of something. It imports no Nora, to start at once."""
 
 from __future__ import annotations
 

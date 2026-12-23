@@ -336,7 +336,7 @@ class ChangeStream:
             if view is None:
                 return None
             asked[id(source)] = view
-            views[feed] = view if shared is None else shared.view(view)
+            views[feed] = view if shared is None else shared.seen_as(view)
         return views
 
     async def _session_and_views(self) -> Views | None:

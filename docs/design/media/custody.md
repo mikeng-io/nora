@@ -74,8 +74,9 @@ Retention is [storage's](../cognition/storage.md): past an item source's
 horizon the content is deleted and the row becomes a tombstone. Bytes that no
 row names are not kept.
 
-A **small copy** of each picture and video in a recorded post is made in Nora's own process, never
-in the public door, so a list need not send the originals. It is upright, a still for a video, and
+A **small copy** of each picture and video in a recorded post is made for a list, which need not
+send the originals. Nora has each made in a process of its own, which holds nothing of hers and is
+stopped at a limit on time and memory, never by the public door. It is upright, a still for a video, and
 carries nothing the original says about itself, such as where it was taken. It goes with its
 original, whatever ends that: expiry, removal at the source, forgetting or revocation. Whoever may
 see the original may see it, and nobody else.

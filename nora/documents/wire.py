@@ -38,10 +38,15 @@ def context_screen(
 ) -> Callable[[str], str | None]:
     """The autonomous read's screen: the reply scan plus the doctrine canary.
     `doctrine_store` is a getter, because it is built after the screen is bound."""
+    guards: dict[int, tuple[Any, LeakGuard]] = {}
+
     def screen(text: str) -> str | None:
-        return scan_reply(text, content_checks=content_checks) or LeakGuard(
-            doctrine_store().get(applies_to="cognition"), canary
-        ).check(text)
+        doctrine = doctrine_store().get(applies_to="cognition")
+        held = guards.get(id(doctrine))
+        if held is None:  # Reading the doctrine costs far more than checking a text against it.
+            guards.clear()
+            held = guards[id(doctrine)] = (doctrine, LeakGuard(doctrine, canary))
+        return scan_reply(text, content_checks=content_checks) or held[1].check(text)
     return screen
 
 

@@ -25,7 +25,8 @@ log = logging.getLogger("nora.media.small_copies")
 TICK_SECONDS = 60.0
 #: The most made in one tick, which also bounds the catch-up over what was held before.
 MADE_A_TICK = 20
-DELETED_A_TICK = 200
+#: Few: whether other rows name the same bytes reads every message that holds a file, each time.
+DELETED_A_TICK = 10
 #: So many originals in a row whose bytes could not be read or written end the tick: the store is
 #: down. Each rests, so originals that can never be read stop nothing older for long.
 STORE_IS_DOWN = 3
@@ -64,8 +65,7 @@ class SmallCopies:
             await self._make_due()
 
     async def _delete(self, copy: Leaving) -> None:
-        """Forget the copy only once its bytes are gone or are another row's to keep; one whose
-        bytes would not go lets the others past."""
+        """Forget the copy once its bytes are gone or another row's; else let the others past."""
         try:
             if copy.named_elsewhere or await self._blobs.delete(
                     key=copy.sha256, idle_seconds=PUT_GRACE_SECONDS) != "kept":
@@ -102,8 +102,7 @@ class SmallCopies:
         self._metrics.inc("nora_errors_total", stage="small_copies")
 
     async def _make(self, original: Original) -> str | None:
-        """The hash of the copy whose bytes were stored, or None when there is none to show.
-        Raises only what the stores raise, which counts against no original."""
+        """The hash of the copy whose bytes were stored, or None; raises what a store raises."""
         if original.too_large:
             await self._failed(original, for_good=True)
             return None

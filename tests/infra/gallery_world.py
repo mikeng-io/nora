@@ -120,7 +120,7 @@ class GalleryWorld:
             self.engine, self.access, lineage, viewer_access=self.ask)
         reads = media_wire.gallery(
             self.engine, blobs=self.blobs, social_off=self.access.social_off_ids,
-            screen=lambda text: "withheld" if "withheld" in text else None,
+            screen=lambda text: "refused" if "unsayable" in text else None,
             names_person=wire.names_person,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.bindings,

@@ -42,7 +42,7 @@ _ORDER = "shared_at desc,id"
 SERVED_TYPES = ("image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4")
 
 #: How many media one page of a search looks through, and how many before others get their turn.
-_LOOKED_THROUGH = 500
+_LOOKED_THROUGH = 300
 _AT_ONCE = 25
 
 
@@ -157,10 +157,11 @@ class GalleryReads:
         person: str | None = None, since: datetime | None = None,
         until: datetime | None = None, words: str = "",
     ) -> Read[Page[ShownMedium]]:
-        """The unit's media, newest first. `person` keeps those that name them now; somebody who
-        is off takes the same path as somebody who is in none, so an outage tells neither apart.
-        `words` keeps those whose released texts hold every one: a page then looks through so many
-        media and may be short, or empty, with a cursor to go on from."""
+        """The unit's media, newest first. `person` keeps those that name them now, and `words`
+        those whose released texts hold every one: such a page looks through a bounded number and
+        may be short, or empty, with a cursor."""
+        # Somebody who is off takes the same path as somebody in no picture, so that neither an
+        # outage nor the time it takes tells them apart.
         after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
         wanted = tuple(word.casefold() for word in words.split())
         most = _LOOKED_THROUGH if wanted else limit
@@ -169,7 +170,7 @@ class GalleryReads:
         passed: PostMedium | None = None  # Looked at last and not found.
 
         async def _rows() -> tuple[PostMedium, ...]:
-            """What may go on the page, and last the row that the next page follows."""
+            """What may go on the page; the next page follows the last."""
             nonlocal named, every, more, passed
             if person is not None:
                 named = await self._posts.nameable_ids(unit, person)
@@ -213,8 +214,7 @@ class GalleryReads:
         return await self._answer(_MEDIA_SOURCE, _work)
 
     def _says(self, row: PostMedium, words: Collection[str]) -> bool:
-        """Whether every word is in the texts as `get_medium` releases them, so that a search
-        never finds what a read would not show."""
+        """Whether every word is in the texts exactly as `get_medium` releases them."""
         said = " ".join(filter(None, map(self._text, (row.caption, row.reading)))).casefold()
         return all(word in said for word in words)
 
