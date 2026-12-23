@@ -1,11 +1,9 @@
 """Fresh proof: a proof of control made moments ago, asked before an act a borrowed device
 must not perform (`docs/design/web/sign-in.md#fresh-proof`).
 
-A person who has set up a second factor or a passkey proves themselves again with it; one
-who has not signs in again. Kratos records when each proof in a session was made, so a
-first way in made moments ago never stands in for a second factor made long ago; Nora
-records beside them when somebody proved themselves again within the session.
-"""
+Whoever has set up a second factor or a passkey proves themselves with it, others with a code.
+Kratos dates each proof a session began with and Nora each one given again within it, so a
+code from a moment ago never stands in for a second factor used long ago."""
 
 from __future__ import annotations
 

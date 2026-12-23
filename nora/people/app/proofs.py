@@ -372,8 +372,8 @@ class OwnProofs:
     async def _keeps_last(
         self, person_id: str, held: tuple[HeldProof, ...],
     ) -> bool | None:
-        """Whether `held` is one proof that must stay, because the record allows any id of theirs
-        a management action; None when unread."""
+        """Whether `held` is one proof that must stay; None when that cannot be read."""
+        # It must while the record allows any id of theirs a management action.
         if len(held) != 1:
             return False
         # One denied elsewhere or not published yet counts: it may be in force the moment after.
