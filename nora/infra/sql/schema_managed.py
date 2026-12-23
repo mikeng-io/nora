@@ -170,6 +170,9 @@ MANAGED_OPERATION = sa.Table(
               server_default=sa.func.now()),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    # The person who asked, NULL for a service or where nobody recorded it. No foreign key: the
+    # operator at the host may be nobody Nora knows.
+    sa.Column("actor", sa.Text, nullable=True),
     sa.CheckConstraint(
         "state IN ('pending','incomplete','complete','blocked')",
         name="ck_managed_operation_state"),

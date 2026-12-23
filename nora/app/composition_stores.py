@@ -350,7 +350,8 @@ async def identity_backend(
         # Rosters' rule: only a process booted with a config records, and never on a past clock.
         record_circles=RecordingCircles(
             SqlRevisionStore(stores_database.engine), metrics=metrics,
-        ) if record and semantic_clock is None else None)
+        ) if record and semantic_clock is None else None,
+        keeps_rooms=record)
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
     if not access.is_file_backend:
@@ -370,10 +371,11 @@ async def identity_backend(
 
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
-    record_circles: CircleRecord | None = None,
+    record_circles: CircleRecord | None = None, keeps_rooms: bool = False,
 ) -> ManagedIdentityWiring:
-    """Choose one backend at boot so file and managed grants cannot mix. Require both managed
-    listeners before startup because file fallback could silently serve stale permissions."""
+    """Choose one backend at boot so file and managed grants cannot mix. Both managed listeners
+    must answer: a file fallback could silently serve stale permissions. Only Nora herself
+    `keeps_rooms`; a command-line tool has seen none."""
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
@@ -392,7 +394,7 @@ async def managed_identity(
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
             recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
-            keeps_rooms=True,
+            keeps_rooms=keeps_rooms,
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),

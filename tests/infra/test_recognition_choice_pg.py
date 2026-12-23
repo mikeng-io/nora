@@ -252,7 +252,9 @@ async def test_on_needs_fresh_proof_and_off_does_not() -> None:
     proof = {spec.kind: spec.fresh_proof for spec in route.kinds}
 
     assert proof == {"end_session": False, "turn_off_recognition": False,
-                     "turn_on_recognition": True, "profile": False}
+                     "turn_on_recognition": True, "profile": False, "link_code": True,
+                     "link": True, "approve_link": True, "refuse_link": True, "unlink": True,
+                     "grant": True, "retract": True}
 
 
 async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(

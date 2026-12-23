@@ -139,7 +139,8 @@ need it. A management operation asked for in a chat is proved by its own message
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
 Fresh proof is a proof made moments ago. A person who has set up a second factor or a
 passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
-waived because the check could not be made.
+waived because the check could not be made. Whoever wants to change somebody's access and has
+neither a passkey nor a second factor is told so before any proof is asked for.
 
 Every way of proving it opens a session, which may be somebody else's. So the page goes on only once
 Nora says that it is still the same person. When she names another, or keeps silent, the page is

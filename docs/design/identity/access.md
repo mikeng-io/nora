@@ -248,11 +248,30 @@ store on its own.
   instruction from its author.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
-  earlier interpretation, and a revocation invalidates cached decisions.
+  earlier interpretation, and a revocation invalidates cached decisions. One that a person
+  asks for keeps who asked.
+- **A signed-in person's change names what they saw**: the revision of everything they may read
+  that stands for that subject on that resource. Another one there now refuses it. It tells
+  them nothing of a statement they may not read. Every earlier change is in the record first.
+- **Whoever is out of the caller's sight is nobody.** They can name somebody who is a member of a
+  resource within their reach or holds a statement there that they may read. Anyone else
+  gets the answer that an unknown id gets, and a resource beyond their reach the one
+  that an unknown resource gets.
 - A signed-in person's actor is who their [session](../web/sign-in.md) or
   [client sign-in](../api/callers.md#client-sign-in) proves, resolved
   by Nora for that request. Authentication supplies neither consent nor installation
   authority, and each data path still checks its own unit audience.
+
+### Nobody is locked out
+
+- **A unit keeps somebody who may delegate there.** A signed-in person's grant or retraction that
+  would leave a unit without an active identity allowed `delegate` is refused, whether or not that
+  identity has a passkey or a second factor. Nothing else is held to it: a change in the old
+  dashboard, a suspension, a link or its undoing, the host or an edited policy may still leave a
+  unit with nobody.
+- **One's own last management action on a resource is given up only by saying so again.**
+- **Nobody writes a management action for themselves**, neither an allow nor a deny, nor lifts a
+  deny of one. They may take back their own.
 
 ### Outcomes
 

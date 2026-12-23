@@ -75,6 +75,7 @@ from nora.people import (
     AccountSessions,
     CodeSignIn,
     DoorPeople,
+    GrantOperations,
     KratosSessionAuthority,
     KratosSessionOpener,
     PortalLinks,
@@ -438,7 +439,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
-        links=parts.links,
+        links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

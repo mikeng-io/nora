@@ -281,6 +281,11 @@ class OperationRecord:
     outcome: str = ""
     detail: str = ""
     snapshot: MappingProxyType[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    #: The person who asked, None for a service or where nobody recorded it. Never compared
+    #: with a replay's: it is no part of the effect.
+    actor: str | None = None
+    #: When the store first recorded it; None on a record not read from one.
+    recorded_at: datetime | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _nonblank("operation_id", self.operation_id)

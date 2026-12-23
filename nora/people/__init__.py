@@ -73,6 +73,7 @@ from nora.people.app.fresh_proof import FreshProof as FreshProof
 from nora.people.app.fresh_proof import (
     FreshProofUnavailableError as FreshProofUnavailableError,
 )
+from nora.people.app.grant_operations import GrantOperations as GrantOperations
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )

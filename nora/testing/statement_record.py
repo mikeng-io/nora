@@ -10,11 +10,13 @@ from nora.domain.access_contract import (
     ANYONE_ACTIONS,
     Action,
     Effect,
+    ResourceAddress,
     ResourceKind,
     Statement,
     Subject,
     statement_row,
 )
+from nora.domain.changes import Change, management_notice
 from nora.domain.managed import Outcome, complete, denied
 
 
@@ -37,6 +39,11 @@ def _check_statement(statement: Statement) -> bool:
     return True
 
 
+def _told(resource: ResourceAddress, actions: Iterable[Action]) -> Change:
+    return management_notice(
+        "people", "statements", "subjects", resource=resource, actions=actions)
+
+
 class FakeStatementRecord:
     """Contract-bound in-memory `StatementRecord` with switchable outages."""
 
@@ -46,6 +53,8 @@ class FakeStatementRecord:
         self.down: bool = False
         #: Each change with its own time, a second after the one before: the database's history.
         self.log: list[tuple[datetime, frozenset[Statement], frozenset[Statement]]] = []
+        #: Every notice sent, in order, as the change stream would hear it.
+        self.told: list[Change] = []
 
     def _up(self) -> None:
         if self.down:
@@ -68,14 +77,23 @@ class FakeStatementRecord:
         for statement in to_add:
             if not _check_statement(statement):
                 return denied("invalid-statement")
-        released = frozenset(release)
+        released, before = frozenset(release), set(self.statements)
         at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=len(self.log))
         self.log.append((at, released, frozenset(to_add)))
         self.statements.difference_update(released)
         self.statements.update(to_add)
-        for subject in narrow:
+        changed: dict[ResourceAddress, set[Action]] = {}
+        for statement in before ^ self.statements:
+            changed.setdefault(statement.resource, set()).add(statement.action)
+        self.told += [_told(place, actions) for place, actions in changed.items()]
+        for subject in {statement.subject for statement in before ^ self.statements}.intersection(
+                narrow):
             self.blocks.setdefault(subject, operation_id)
         return complete()
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        self._up()
+        self.told.append(_told(resource, actions))
 
     async def blocked_subjects(self) -> frozenset[Subject]:
         self._up()

@@ -57,6 +57,9 @@ from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
 
+#: When every operation here was recorded.
+RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
 
 class FakeBindingStore(BindingStore):
     """In-memory bindings with switchable outages."""
@@ -532,7 +535,7 @@ class FakeBindingStore(BindingStore):
         self._up()
         existing = self.operations.get(record.operation_id)
         if existing is None:
-            self.operations[record.operation_id] = record
+            self.operations[record.operation_id] = replace(record, recorded_at=RECORDED_AT)
             return complete()
         if existing.kind != record.kind or existing.snapshot != record.snapshot:
             raise OperationConflictError(
@@ -548,7 +551,10 @@ class FakeBindingStore(BindingStore):
         self._up()
         if record.operation_id not in self.operations:
             return denied("absent")
-        self.operations[record.operation_id] = record
+        # As the table does: who asked, and when, are written once.
+        held = self.operations[record.operation_id]
+        self.operations[record.operation_id] = replace(
+            record, actor=held.actor, recorded_at=held.recorded_at)
         return complete()
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:

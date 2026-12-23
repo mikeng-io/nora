@@ -1920,7 +1920,7 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice and a profile have no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition\nchoice and a profile have no subject. An incomplete change of access is finished by Nora,\nnever sent again; one refused as `no_second_factor` is not recorded, so its id may be.",
     "properties": {
      "code": {
       "anyOf": [
@@ -1949,7 +1949,9 @@
        "link",
        "approve_link",
        "refuse_link",
-       "unlink"
+       "unlink",
+       "grant",
+       "retract"
       ],
       "title": "Kind",
       "type": "string"
@@ -1970,6 +1972,7 @@
      "outcome": {
       "enum": [
        "complete",
+       "denied",
        "rejected",
        "incomplete",
        "unavailable",
@@ -1994,7 +1997,15 @@
          "stale_revision",
          "linking_not_set_up",
          "link_lapsed",
-         "account_brought_in"
+         "account_brought_in",
+         "not_allowed",
+         "no_second_factor",
+         "own_management",
+         "no_such_subject",
+         "invalid_statement",
+         "subject_without_second_factor",
+         "last_administrator",
+         "own_last_management_action"
         ],
         "type": "string"
        },
@@ -2004,6 +2015,31 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
      },
      "state": {
       "anyOf": [
@@ -2021,6 +2057,29 @@
       "default": null,
       "description": "`approve_link`: `waiting` for the other side, or `linked`.",
       "title": "State"
+     },
+     "still": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "speak",
+          "view",
+          "direct",
+          "manage_members",
+          "manage_grants",
+          "delegate"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Still"
      },
      "subject": {
       "anyOf": [
@@ -4188,6 +4247,10 @@
       "title": "Resource",
       "type": "string"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -4207,7 +4270,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "PlacedStatementItem",
     "type": "object"
@@ -4871,6 +4935,10 @@
       "title": "In Force",
       "type": "boolean"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -4902,7 +4970,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "StatementItem",
     "type": "object"
@@ -7790,6 +7859,80 @@
     "title": "EndSessionOperation",
     "type": "object"
    },
+   "management_operations.grant": {
+    "additionalProperties": false,
+    "description": "Writes a statement that allows or denies. Only a subject with a passkey or a second\nfactor is given a management action.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "grant",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "GrantOperation",
+    "type": "object"
+   },
    "management_operations.link": {
     "additionalProperties": false,
     "description": "Typed request body for `link`: opens a link request between `subject` and\nthe account the code was made for. It approves nothing. `account_brought_in`: another link\nbrought `subject` in and its identity would end, so an account held before must bring it.",
@@ -8035,6 +8178,85 @@
      "from"
     ],
     "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "type": "object"
+   },
+   "management_operations.retract": {
+    "additionalProperties": false,
+    "description": "Takes back what somebody wrote. What a member list holds stays, and `still` names each\nasked action that something allows even so, not what or where. `confirmed` says again that\nthe caller gives up their own last management action there.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "confirmed": {
+      "default": false,
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "retract",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "RetractOperation",
     "type": "object"
    },
    "management_operations.turn_off_recognition": {
@@ -14368,12 +14590,14 @@
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "approve_link": "#/components/schemas/management_operations.approve_link",
           "end_session": "#/components/schemas/management_operations.end_session",
+          "grant": "#/components/schemas/management_operations.grant",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
+          "retract": "#/components/schemas/management_operations.retract",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
           "unlink": "#/components/schemas/management_operations.unlink"
@@ -14407,6 +14631,12 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.unlink"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.grant"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.retract"
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
@@ -14555,6 +14785,8 @@
      "approve_link",
      "refuse_link",
      "unlink",
+     "grant",
+     "retract",
      "add_notified_device"
     ],
     "x-nora-kind": "operation",
@@ -14569,6 +14801,8 @@
      "approve_link",
      "refuse_link",
      "unlink",
+     "grant",
+     "retract",
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device"

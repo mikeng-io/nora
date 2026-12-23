@@ -22,7 +22,9 @@ from nora.domain.access_contract import (
     derived_from,
     statement_row,
 )
+from nora.domain.changes import Change, management_notice
 from nora.domain.managed import Outcome, complete, denied
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
 
 _COLUMNS = ("subject_id", "resource_kind", "resource_key", "action", "effect", "source")
@@ -36,6 +38,12 @@ def _values(statement: Statement) -> dict[str, str | None]:
 
 def _subject(subject_id: str | None) -> Subject:
     return ANYONE if subject_id is None else Identity(subject_id)
+
+
+def _told(resource: ResourceAddress, actions: Iterable[Action]) -> Change:
+    """The change of statements of `actions` on `resource`; whose they are never travels."""
+    return management_notice(
+        "people", "statements", "subjects", resource=resource, actions=actions)
 
 
 class SqlStatementRecord:
@@ -67,28 +75,42 @@ class SqlStatementRecord:
         narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
+        changed: dict[ResourceAddress, set[Action]] = {}
+        of: set[Subject] = set()
         try:
             async with self._engine.begin() as conn:
                 for statement in release:
-                    await conn.execute(sa.delete(ACCESS_STATEMENT).where(*(
+                    gone = await conn.execute(sa.delete(ACCESS_STATEMENT).where(*(
                         ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
                         for column, value in _values(statement).items()
                     )))
+                    if gone.rowcount:
+                        of.add(statement.subject)
+                        changed.setdefault(statement.resource, set()).add(statement.action)
                 for statement in add:
-                    await conn.execute(
+                    new = await conn.execute(
                         pg_insert(ACCESS_STATEMENT)
                         .values(**_values(statement), operation_id=operation_id)
                         .on_conflict_do_nothing(constraint="uq_access_statement"))
-                for subject in narrow:
+                    if new.rowcount:
+                        of.add(statement.subject)
+                        changed.setdefault(statement.resource, set()).add(statement.action)
+                for subject in of.intersection(narrow):
                     await conn.execute(
                         pg_insert(MANAGED_AUTHORITY_BLOCK)
                         .values(
                             subject_id=subject.id if isinstance(subject, Identity) else None,
                             operation_id=operation_id)
                         .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
+                for resource, actions in changed.items():
+                    await publish(conn, _told(resource, actions))
         except IntegrityError:
             return denied("invalid-statement")
         return complete()
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        async with self._engine.begin() as conn:
+            await publish(conn, _told(resource, actions))
 
     async def blocked_subjects(self) -> frozenset[Subject]:
         async with self._engine.connect() as conn:

@@ -36,7 +36,6 @@ EXCEPTIONS: dict[str, str] = {
     "field page_faults.report.kind": "JavaScript's own names of its errors",
     "field page_faults.report.language": "the web app's languages, by their standard tags",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
-    "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
 }
 
@@ -63,9 +62,8 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
     "kind intake/roster_observation", "kind intake/stop", "kind intake/woken_utterance",
-    "kind management/grant",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
-    "kind management/rename_room", "kind management/retract", "kind management/suspend",
+    "kind management/rename_room", "kind management/suspend",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
 })

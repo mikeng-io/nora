@@ -160,7 +160,8 @@ async def server_world(
     and may view it, with a document and an errand in the hall and a document in the vault."""
     cfg = door_config(example_config, tmp_path, ory)
     cfg.policy_file.write_text(SERVER_POLICY, encoding="utf-8")
-    async with door_world(cfg, database_url) as world, running_nora(cfg, database_url) as nora:
+    async with door_world(cfg, database_url, publishes=False) as world, running_nora(
+            cfg, database_url) as nora:
         await nora.change(world.person, HALL, allow=True)
         await nora.change(world.person, HALL, allow=True, action=Action.MANAGE_GRANTS)
         await nora.managed.bindings.set_membership(
@@ -248,7 +249,7 @@ async def test_without_a_fresh_whole_listing_every_read_that_needs_rooms_is_unav
 
         assert await _asked(world, *paths) == dict.fromkeys(paths, (503, "unavailable"))
         async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
-            assert stream.status == 503
+            assert stream.status == 200  # it goes on for what the caller alone reads
         assert await _said(world, "/v1/graph/messages?room=accounts", "text") == [
             "hello back", "hello nora"]
 

@@ -1,5 +1,6 @@
 """Route declaration for the `management` operations on Nora's API: «end a session», turning
-recognition off or on, one's own «profile», and linking and unlinking the caller's own accounts.
+recognition off or on, one's own «profile», linking and unlinking the caller's own accounts, and
+granting and retracting access.
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
 turning their own recognition off, which only take away, and their own look, which gives nothing."""
@@ -21,11 +22,20 @@ from nora.domain.api import (
     OperationOutcome,
     OperationRequest,
     Read,
+    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.adapters.grants_api import (
+    GRANT_MODELS,
+    GrantOperation,
+    RetractOperation,
+    statement_asked,
+)
 from nora.people.adapters.management_api import LookItem
+from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
@@ -56,7 +66,8 @@ from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 ManagementOperationOutcome = Literal[
-    "complete", "rejected", "incomplete", "unavailable", "uncertain"]
+    "complete", "denied", "rejected", "incomplete", "unavailable", "uncertain",
+]
 
 
 class EndSessionOperation(BaseModel):
@@ -158,12 +169,14 @@ class RefuseLinkOperation(_SeenLink):
 ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "profile",
     "link_code", "link", "approve_link", "refuse_link", "unlink",
+    "grant", "retract",
 ]
 
 
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason only. A
-    recognition choice and a profile have no subject."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition
+    choice and a profile have no subject. An incomplete change of access is finished by Nora,
+    never sent again; one refused as `no_second_factor` is not recorded, so its id may be."""
 
     id: str
     kind: ManagementKind
@@ -179,6 +192,14 @@ class ManagementOperationItem(BaseModel):
         "was used, and none when the operation is read back."))] = None
     until: Annotated[datetime | None, Field(
         description="When `code` lapses; with the code only.")] = None
+    #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
+    recorded_at: datetime | None = None
+    #: Once an allow was taken back: the asked actions something allows even so, not what or
+    #: where. Null when none was, before it is in force, and in a record read back.
+    still: list[_ActionName] | None = None
+    #: What stands for the subject there now, for the next change. Null in a record read back,
+    #: before it is in force, and after changing what the caller manages themselves.
+    revision: str | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -192,6 +213,9 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "state": record.state,
         "code": record.code,
         "until": record.until,
+        "recorded_at": record.recorded_at,
+        "still": None if record.still is None else list(record.still),
+        "revision": record.revision,
     })
 
 
@@ -200,6 +224,14 @@ def _command(body: BaseModel) -> LinkCommand | None:
     if not isinstance(body, (_OwnAccount, _SeenLink)):
         return None
     return LinkCommand(**body.model_dump(exclude={"id"}))
+
+
+def _answered(
+    answer: OperationAnswer[ManagementOperation],
+) -> OperationAnswer[ManagementOperationItem]:
+    payload = _to_item(answer.payload) if answer.payload is not None else None
+    return cast("OperationAnswer[ManagementOperationItem]",
+                replace(cast("Any", answer), payload=payload))
 
 
 def _now_utc() -> datetime:
@@ -218,6 +250,7 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
     (UNLINK, UnlinkOperation),
+    *GRANT_MODELS,
 )
 _ALL_KINDS = frozenset({END_SESSION, PROFILE}) | RECOGNITION_KINDS | LINK_KINDS
 
@@ -230,11 +263,12 @@ def management_operations_route(
     recognition: RecognitionOperations | None = None,
     looks: LookOperations | None = None,
     links: PortalLinks | None = None,
+    grants: GrantOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition` or `links` their kinds answer unavailable, and `profile` without
-    `looks`."""
+    Without `recognition`, `links` or `grants` their kinds answer unavailable, and `profile`
+    without `looks`."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
@@ -261,11 +295,21 @@ def management_operations_route(
                 answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
             else:
                 answer = await links.submit(request.caller, operation_id=body.id, command=command)
+        elif isinstance(body, (GrantOperation, RetractOperation)):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
+                      else await grants.submit(request.caller, statement_asked(body)))
         else:
             raise TypeError("unexpected management operation payload")
-        payload = _to_item(answer.payload) if answer.payload is not None else None
-        return cast("OperationAnswer[ManagementOperationItem]",
-                    replace(cast("Any", answer), payload=payload))
+        return _answered(answer)
+
+    async def _refused_first(
+        request: OperationRequest,
+    ) -> OperationAnswer[ManagementOperationItem] | None:
+        body = request.payload
+        if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
+            return None
+        refused = await grants.refused_first(request.caller, statement_asked(body))
+        return None if refused is None else _answered(refused)
 
     async def _get(request: ReadRequest) -> Read[ManagementOperationItem]:
         if request.item_id is None:
@@ -273,6 +317,9 @@ def management_operations_route(
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
         if links is not None:
             read = await links.settled_read(request.caller, read)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
+            # The same journal: an id is held by one kind, whichever reads it.
+            read = await grants.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 
@@ -281,7 +328,8 @@ def management_operations_route(
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
         kinds=tuple(
-            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF)
+            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF,
+                              refused_first=_refused_first)
             for kind, model in _KINDS
         ),
         result_type=ManagementOperationItem,

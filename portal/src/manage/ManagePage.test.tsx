@@ -202,7 +202,7 @@ test("a change that stops half way says that part of it was done", async () => {
 
 /** One person's statement as Nora gives it. */
 const says = (name: string, action: Action, more: Partial<StatementItem> = {}): StatementItem =>
-  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T00:00:00Z", in_force: true, ...more });
+  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T00:00:00Z", in_force: true, revision: "one", ...more });
 const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
 /** Nothing but these statements, by the place they stand on. */
 const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];

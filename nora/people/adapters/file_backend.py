@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.access_contract import (
+    Action,
     Question,
     ResourceAddress,
     ResourceRegistry,
@@ -398,6 +399,9 @@ class FileStatementRecord(StatementRecord):
         operation_id: str,
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        """Nothing is written here, so nothing comes in force."""
 
     async def blocked_subjects(self) -> frozenset[Subject]:
         return frozenset()

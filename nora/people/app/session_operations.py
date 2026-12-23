@@ -9,8 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal, get_args
@@ -44,13 +44,16 @@ _SOURCE = "people.operations"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _STEP = "kratos"
 
+#: Why an operation was refused; `docs/design/web/manage.md` says what the grant ones stand for.
 ManagementRejection = Literal[
     "no_such_session", "operation_conflict", "no_such_account", "account_not_linkable",
     "account_not_proved", "second_factor_needed", "no_such_code", "own_code", "no_such_link",
     "stale_revision", "linking_not_set_up", "link_lapsed", "account_brought_in",
+    "not_allowed", "no_second_factor", "own_management", "no_such_subject", "invalid_statement",
+    "subject_without_second_factor", "last_administrator", "own_last_management_action",
 ]
-_REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
-    ManagementRejection)}
+REASONS: Mapping[str, ManagementRejection] = MappingProxyType(
+    {reason: reason for reason in get_args(ManagementRejection)})
 
 LinkStanding = Literal["waiting", "linked"]
 _STANDING: dict[str, LinkStanding] = {"waiting": "waiting", "linked": "linked"}
@@ -71,6 +74,12 @@ class ManagementOperation:
     #: A link code and when it lapses, in its operation's answers and never in the record.
     code: str | None = field(default=None, repr=False)
     until: datetime | None = None
+    #: Which of the asked actions still stand, told once: None when no allow was taken back.
+    still: tuple[str, ...] | None = None
+    #: What stands for the subject on the resource now, as `statements` names it.
+    revision: str | None = None
+    #: None where nothing was recorded for this request.
+    recorded_at: datetime | None = None
 
 
 def _now_utc() -> datetime:
@@ -100,11 +109,12 @@ def from_record(record: OperationRecord) -> ManagementOperation:
         kind=record.kind,
         subject=record.snapshot.get("subject"),
         outcome=OperationOutcome.UNCERTAIN if pending else OperationOutcome(record.outcome),
-        reason=_REASONS.get(record.detail),
+        reason=REASONS.get(record.detail),
         link=(link_id(record.operation_id)
               if record.kind == LINK and record.outcome == OperationOutcome.COMPLETE.value
               else None),
         state=_STANDING.get(record.detail),
+        recorded_at=record.recorded_at,
     )
 
 
@@ -113,10 +123,9 @@ def final_record(
 ) -> OperationRecord:
     """`record` closed with `outcome`: its one step done, or skipped when nothing applied."""
     done = "done" if outcome is OperationOutcome.COMPLETE else "skipped"
-    return OperationRecord(
-        record.operation_id, record.kind, OperationJournalState.COMPLETE,
-        MappingProxyType({step: done}), outcome=outcome.value, detail=detail,
-        snapshot=record.snapshot,
+    return replace(
+        record, state=OperationJournalState.COMPLETE, steps=MappingProxyType({step: done}),
+        outcome=outcome.value, detail=detail,
     )
 
 
@@ -133,6 +142,17 @@ def answer(
         scope=_SELF_SCOPE,
         failed_sources=(_SOURCE,) if failed else (),
         complete=not failed,
+    )
+
+
+def operation_read(
+    outcome: ReadOutcome, payload: ManagementOperation | None, observed_at: datetime,
+) -> Read[ManagementOperation]:
+    """The read-back of a `management` operation."""
+    failed = outcome is ReadOutcome.UNAVAILABLE
+    return Read(
+        outcome=outcome, payload=payload, observed_at=observed_at, source=_SOURCE,
+        scope=_SELF_SCOPE, failed_sources=(_SOURCE,) if failed else (), complete=not failed,
     )
 
 
@@ -223,7 +243,7 @@ class SessionOperations:
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         if intended is not pending or stored.state is not OperationJournalState.PENDING:
             return self._replay(stored, pending, operation_id, session_id, observed_at)
-        return await self._end_and_read_back(pending, actor, session_id, observed_at)
+        return await self._end_and_read_back(stored, actor, session_id, observed_at)
 
     async def _end_and_read_back(
         self, pending: OperationRecord, actor: str, session_id: str, observed_at: datetime,
@@ -248,29 +268,18 @@ class SessionOperations:
         """Read back one of the caller's own `management` operations of `kinds`: they share one
         journal, keyed per actor."""
         observed_at = self._clock()
-
-        def _read(
-            outcome: ReadOutcome, payload: ManagementOperation | None = None,
-        ) -> Read[ManagementOperation]:
-            failed = outcome is ReadOutcome.UNAVAILABLE
-            return Read(
-                outcome=outcome, payload=payload, observed_at=observed_at, source=_SOURCE,
-                scope=_SELF_SCOPE, failed_sources=(_SOURCE,) if failed else (),
-                complete=not failed,
-            )
-
         if caller.kind is not CallerKind.PERSON or caller.person_id is None:
-            return _read(ReadOutcome.UNAVAILABLE)
+            return operation_read(ReadOutcome.UNAVAILABLE, None, observed_at)
         try:
             parsed = UUID(operation_id)
         except ValueError:
-            return _read(ReadOutcome.NOTHING_FOUND)
+            return operation_read(ReadOutcome.NOTHING_FOUND, None, observed_at)
         try:
             record = await self._bindings.operation(journal_id(caller.person_id, parsed))
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
             log.error("management operation read failed: error=%s", type(exc).__name__)
-            return _read(ReadOutcome.UNAVAILABLE)
+            return operation_read(ReadOutcome.UNAVAILABLE, None, observed_at)
         if (record is None or record.kind not in kinds
                 or record.snapshot.get("actor") != caller.person_id):
-            return _read(ReadOutcome.NOTHING_FOUND)
-        return _read(ReadOutcome.OK, from_record(record))
+            return operation_read(ReadOutcome.NOTHING_FOUND, None, observed_at)
+        return operation_read(ReadOutcome.OK, from_record(record), observed_at)
