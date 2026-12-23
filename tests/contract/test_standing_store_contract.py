@@ -26,17 +26,14 @@ cost lands on an unrelated wall-clock test in another directory rather than here
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from typing import Any, Protocol
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.standing import STANDING_BODY_CEILING_CHARS, Standing, WorkingSetItem
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.standing import SqlStandingStore
 from nora.testing import InMemoryStandingStore
 
@@ -60,29 +57,8 @@ class _StandingStore(Protocol):
 
 
 @pytest.fixture(scope="module")
-def _standing_db(pg_admin: Any) -> Iterator[str]:
-    """ONE database and ONE migration run for this whole file — see the module docstring, and
-    `tests/contract/test_note_store_contract.py::_notes_db` for the house rule."""
-    dbname = "t_standing_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}"')
-    url = (
-        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-        f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-    )
-    run_migrations(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()",
-                (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _standing_db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture(params=["memory", "sql"])

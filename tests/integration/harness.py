@@ -38,7 +38,6 @@ from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.obs.metrics import Metrics
@@ -342,7 +341,6 @@ async def build_handler(
     )
 
     database_url = os.environ[cfg.store.database_url_env]
-    run_migrations(database_url)
     # ONE engine shared by `store` and `tag_trace_store`, mirroring
     # `nora.app.composition.build_dependencies`'s own "one engine, one pool"
     # convention — `store.aclose()` below disposes it for both.

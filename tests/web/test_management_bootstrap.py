@@ -107,7 +107,7 @@ def request():
 
 
 async def test_persisted_publication_hold_blocks_resolution_retry_and_permission_reads(
-    configuration, aiohttp_client, sql_services, pg_module_url,
+    configuration, aiohttp_client, sql_services, clean_pg_url,
 ):
     managed = sql_services
     app = web.Application()
@@ -128,7 +128,7 @@ async def test_persisted_publication_hold_blocks_resolution_retry_and_permission
         person_id="generated-person", operation_id="generated-publication",
     )
     assert held.status is OutcomeStatus.COMPLETE
-    engine = create_sql_engine(pg_module_url)
+    engine = create_sql_engine(clean_pg_url)
     try:
         assert await SqlBindingStore(engine).identity_held("generated-person")
     finally:
@@ -280,7 +280,7 @@ async def test_a_declared_ory_secret_cannot_silently_be_omitted(configuration, m
 
 
 async def test_ory_boot_probes_receive_resolved_private_credentials(
-    configuration, example_config_path, monkeypatch, aiohttp_server, pg_module_url,
+    configuration, example_config_path, monkeypatch, aiohttp_server, clean_pg_url,
 ):
     monkeypatch.delenv("NORA_TEST_KETO_ADMIN_KEY", raising=False)
     monkeypatch.delenv("NORA_TEST_KRATOS_ADMIN_KEY", raising=False)
@@ -313,7 +313,7 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
     private.write_text(private.read_text() + '\n'
                        'NORA_TEST_KETO_ADMIN_KEY = "generated-keto-key"\n'
                        'NORA_TEST_KRATOS_ADMIN_KEY = "generated-kratos-key"\n')
-    engine = create_sql_engine(pg_module_url)
+    engine = create_sql_engine(clean_pg_url)
     wiring = None
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
@@ -343,7 +343,7 @@ def test_malformed_source_scope_or_secret_reference_is_not_a_valid_configuration
 @pytest.mark.parametrize("failed_service", ["kratos", "keto"])
 @pytest.mark.parametrize("status", [401, 503])
 async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_file_authority(
-    configuration, aiohttp_server, pg_module_url, failed_service, status,
+    configuration, aiohttp_server, clean_pg_url, failed_service, status,
 ):
     failed = False
     calls = []
@@ -366,7 +366,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url)
     cfg = configuration(settings)
-    engine = create_sql_engine(pg_module_url)
+    engine = create_sql_engine(clean_pg_url)
     wiring = None
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)

@@ -274,7 +274,6 @@ async def test_an_injected_failure_after_the_registry_insert_leaves_neither_row(
             )).scalar_one() == 0
 
 
-@pytest.mark.fresh_database
 async def test_an_injected_failure_mid_tombstone_leaves_both_rows_unchanged(
     pg_url,
 ) -> None:

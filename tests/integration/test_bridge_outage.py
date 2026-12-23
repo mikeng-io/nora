@@ -38,7 +38,7 @@ from tests.integration.test_bridge_queue import (
 )
 from tests.integration.test_bridge_queue import bridge as bridge
 
-pytestmark = [pytest.mark.integration, pytest.mark.fresh_database]
+pytestmark = [pytest.mark.integration]
 
 WAITING = "nora_bridge_queue_waiting_entries"
 

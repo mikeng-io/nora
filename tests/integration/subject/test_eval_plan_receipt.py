@@ -57,7 +57,7 @@ from tests.integration.subject.eval_runner_support import (
 )
 from tests.integration.subject.test_eval_journey_runner import _REPLAY_TEXT, _source_message
 
-pytestmark = pytest.mark.fresh_database
+pytestmark = pytest.mark.own_postgres  # compares the server's list of eval databases
 
 
 @pytest.fixture(autouse=True)

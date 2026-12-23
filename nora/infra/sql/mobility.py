@@ -22,14 +22,10 @@ from nora.domain.mobility import (
     hour_of_week_bins,
 )
 from nora.domain.rollup import (
-    FIX_RANK,
-    POLL_RANK,
-    Event,
     EventPosition,
     FixEvent,
     FoldState,
     NoRollupBuildError,
-    PollEvent,
     StoredCorridor,
     stay_from_json,
 )
@@ -60,11 +56,6 @@ _MAX_ANALYTICS_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
 _MAX_ANALYTICS_POINTS = 5_000
 _MAX_ANALYTICS_PLACES = 100
 _ANALYTICS_TZ_NAME = "Asia/Hong_Kong"
-
-#: Use the bounded delay between poll and health write only to narrow the index scan. Event time
-#: still determines eligibility.
-_POLL_WRITE_LAG_BOUND_MS = 10 * 60 * 1000
-
 
 def current_build_id() -> sa.ScalarSelect[Any]:
     """The pointer: the one `current` build's id (NULL when there is none,
@@ -100,7 +91,7 @@ def _place_from_row(r: Any) -> DerivedPlace:
 
 def _state_from_row(r: Any) -> FoldState:
     return FoldState(
-        position=EventPosition(r.pos_recorded_ms, r.pos_rank, r.pos_id),
+        position=EventPosition(r.pos_recorded_ms, r.pos_id),
         logical_now_ms=r.logical_now_ms, frontier_ts=r.frontier_ts,
         window_ids=tuple(r.window_fix_ids or ()), tags_sha256=r.tags_sha256,
         open_stay=stay_from_json(r.open_stay), late_fixes=r.late_fixes,
@@ -110,17 +101,6 @@ def _state_from_row(r: Any) -> FoldState:
 def _ms(column: Any) -> Any:
     """A timestamptz as epoch milliseconds (floor), the fold's position unit."""
     return sa.cast(sa.func.floor(sa.extract("epoch", column) * 1000), sa.BigInteger)
-
-
-def _after(recorded: Any, rank: int, row_id: Any, after: EventPosition) -> Any:
-    """`(recorded, rank, id) > after` for a source whose rank is constant."""
-    later = recorded > after.recorded_ms
-    same = recorded == after.recorded_ms
-    if rank > after.rank:
-        return sa.or_(later, same)
-    if rank < after.rank:
-        return later
-    return sa.or_(later, sa.and_(same, row_id > after.id))
 
 
 class SqlMobilityStore(MobilityWrites):
@@ -587,77 +567,59 @@ class SqlMobilityStore(MobilityWrites):
             r = (await conn.execute(stmt)).first()
         return None if r is None else _state_from_row(r)
 
-    async def events_since(
-        self, *, person_ids: Sequence[str], circle_ids: Sequence[str],
-        after: EventPosition, through_ms: int, limit: int,
-    ) -> list[Event]:
-        """Read each event stream to the same bound before merging and limiting so the first
-        combined page cannot miss an earlier event.
-        """
+    async def fixes_since(
+        self, *, person_ids: Sequence[str], after: EventPosition, through_ms: int, limit: int,
+    ) -> list[FixEvent]:
+        """The admitted fixes recorded after `after`, in order; units' copies of one count once."""
         fix = PRESENCE_FIXES.c
-        fix_recorded = fix.recorded_at
         first_fix = PRESENCE_FIXES.alias("original_fix").c
         copied_fix = sa.exists().where(
             first_fix.circle_id == fix.circle_id, first_fix.person_id == fix.person_id,
             first_fix.ts == fix.ts, first_fix.id < fix.id,
         )
-        fixes_stmt = (
+        stmt = (
             sa.select(
-                PRESENCE_FIXES.c.id, PRESENCE_FIXES.c.ts,
-                PRESENCE_FIXES.c.lat, PRESENCE_FIXES.c.lng,
-                PRESENCE_FIXES.c.address, PRESENCE_FIXES.c.is_driving,
-                fix_recorded.label("recorded_ms"),
+                fix.id, fix.ts, fix.lat, fix.lng, fix.address, fix.is_driving, fix.recorded_at,
             )
             .where(
-                PRESENCE_FIXES.c.person_id.in_(list(person_ids)), admitted_fix(),
-                fix_recorded <= through_ms, ~copied_fix,
-                graph_visible(PRESENCE_FIXES),
-                _after(fix_recorded, FIX_RANK, PRESENCE_FIXES.c.id, after),
+                fix.person_id.in_(list(person_ids)), admitted_fix(),
+                fix.recorded_at <= through_ms, ~copied_fix, graph_visible(PRESENCE_FIXES),
+                sa.tuple_(fix.recorded_at, fix.id) > sa.tuple_(after.recorded_ms, after.id),
             )
-            .order_by(fix_recorded.asc(), PRESENCE_FIXES.c.id.asc())
-            .limit(limit)
-        )
-        poll = SOURCE_HEALTH.c
-        poll_recorded = _ms(poll.recorded_at)
-        polls_stmt = (
-            sa.select(
-                SOURCE_HEALTH.c.id, SOURCE_HEALTH.c.at_ms,
-                poll_recorded.label("recorded_ms"),
-            )
-            .where(
-                SOURCE_HEALTH.c.source == "presence",
-                SOURCE_HEALTH.c.event == "poll",
-                SOURCE_HEALTH.c.outcome == "ok",
-                SOURCE_HEALTH.c.scope.in_(list(circle_ids)),
-                SOURCE_HEALTH.c.at_ms >= after.recorded_ms - _POLL_WRITE_LAG_BOUND_MS,
-                poll_recorded <= through_ms, collector_readings(),
-                _after(poll_recorded, POLL_RANK, SOURCE_HEALTH.c.id, after),
-            )
-            .order_by(poll_recorded.asc(), SOURCE_HEALTH.c.id.asc())
+            .order_by(fix.recorded_at, fix.id)
             .limit(limit)
         )
         async with self._engine.connect() as conn:
-            fixes = (await conn.execute(fixes_stmt)).all()
-            polls = (await conn.execute(polls_stmt)).all()
-        events: list[Event] = [
+            rows = (await conn.execute(stmt)).all()
+        return [
             FixEvent(
-                position=EventPosition(int(r.recorded_ms), FIX_RANK, int(r.id)),
+                position=EventPosition(int(r.recorded_at), int(r.id)),
                 fix=RawFix(
                     id=r.id, ts=r.ts, lat=r.lat, lng=r.lng, address=r.address,
                     is_driving=bool(r.is_driving) if r.is_driving is not None else None,
                 ),
             )
-            for r in fixes
+            for r in rows
         ]
-        events.extend(
-            PollEvent(
-                position=EventPosition(int(r.recorded_ms), POLL_RANK, int(r.id)),
-                at_ms=int(r.at_ms),
-            )
-            for r in polls
-        )
-        events.sort(key=lambda e: e.position)
-        return events[:limit]
+
+    async def latest_poll_ms(
+        self, *, circle_ids: Sequence[str], through_ms: int,
+    ) -> int | None:
+        """When one of these circles was last read with success, as recorded by `through_ms`."""
+        poll = SOURCE_HEALTH.c
+        newest: list[int] = []
+        async with self._engine.connect() as conn:
+            for circle in circle_ids:
+                at = await conn.scalar(
+                    sa.select(poll.at_ms).where(
+                        poll.source == "presence", poll.scope == circle, poll.event == "poll",
+                        poll.outcome == "ok", _ms(poll.recorded_at) <= through_ms,
+                        collector_readings(),
+                    ).order_by(poll.at_ms.desc(), poll.id.desc()).limit(1),
+                )
+                if at is not None:
+                    newest.append(int(at))
+        return max(newest, default=None)
 
     async def fixes_by_id(self, *, ids: Sequence[int]) -> list[RawFix]:
         """The fixes a fold holds undecided, in the order it holds them. A

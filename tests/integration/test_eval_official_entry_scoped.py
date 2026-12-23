@@ -30,6 +30,7 @@ from pathlib import Path
 
 import httpx
 import psycopg
+import pytest
 import sqlalchemy as sa
 
 import evals.__main__ as cli
@@ -37,6 +38,8 @@ from nora.agent import factory
 from tests.integration.test_grading_contract import eval_contract_flags
 from tests.integration.test_spike_visibility import configured_sink, exported_spans
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
+
+pytestmark = pytest.mark.own_postgres  # creates databases of fixed names
 
 #: The corpus `room_a` snapshot names a PSEUDONYM; the eval translates it
 #: through `NORA_EVAL_PSEUDONYM_MAP`, which this test generates: the

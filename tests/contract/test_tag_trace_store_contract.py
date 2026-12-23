@@ -11,7 +11,6 @@ import pytest
 
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.testing.tag_traces import FakeTagTraceStore
 
@@ -20,7 +19,6 @@ from nora.testing.tag_traces import FakeTagTraceStore
 async def store(_pg_engine_scope, request):
     if request.param == "sql":
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s = SqlTagTraceStore(create_sql_engine(clean_pg_url))
         yield s
         await s._engine.dispose()

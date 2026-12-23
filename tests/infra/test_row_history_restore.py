@@ -23,15 +23,14 @@ history intact.
 from __future__ import annotations
 
 import subprocess
-import uuid
 from collections.abc import Iterator
 from typing import Any
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql import create_sql_engine
+from tests.conftest import _pg_database
 
 
 def _dump_data_only(pg_admin: Any, dbname: str, table: str) -> str:
@@ -58,27 +57,10 @@ def second_db(pg_admin: Any, pg_template: str) -> Iterator[str]:
     """A second database cloned from the SAME migrated template as `clean_pg_url`
     -- the restore target: identical schema (tables, `nora_row_history()`,
     its triggers), no rows of its own to confuse the read-back with."""
-    dbname = "t_" + uuid.uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = %s AND pid <> pg_backend_pid()", (pg_template,),
-        )
-        conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    try:
-        yield dbname
-    finally:
-        with psycopg.connect(
-            pg_admin.dsn(pg_admin.maintenance_db), autocommit=True
-        ) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+    with _pg_database(pg_admin, pg_template) as url:
+        yield url.rsplit('/', 1)[1]
 
 
-@pytest.mark.fresh_database
 @pytest.mark.asyncio
 async def test_a_data_only_dump_restores_into_a_freshly_migrated_database(
     clean_pg_url: str, pg_admin: Any, second_db: str,

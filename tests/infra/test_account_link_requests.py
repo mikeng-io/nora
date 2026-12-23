@@ -104,6 +104,7 @@ async def test_waiting_approval_reads_the_snapshot_after_the_previous_writer_com
                         blocked = await observer.scalar(sa.text(
                             "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
                             "WHERE application_name = :name AND wait_event_type = 'Lock' "
+                            "AND datname = current_database() "
                             "AND query LIKE '%managed_link_request%')"
                         ), {"name": "synthetic-link-decision-writer"})
                     if blocked:

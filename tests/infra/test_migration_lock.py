@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import threading
 import time
-import uuid
 
 import psycopg
 import pytest
@@ -51,7 +50,7 @@ def _fresh_empty_database(pg_admin) -> tuple[str, str]:
     would make every `run_migrations` call here a cheap no-op before either
     the lock or the real DDL is ever exercised. Returns `(async_url, dbname)`;
     `dbname` is for building a raw `psycopg` connection via `pg_admin.dsn`."""
-    dbname = "t_" + uuid.uuid4().hex
+    dbname = pg_admin.database_name()
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')
     url = (
