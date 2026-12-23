@@ -399,6 +399,7 @@ export const hant: Catalogue = {
   "circle.later": "較後的日子",
   "circle.mapName": "城市地圖。地圖上的一切，旁邊的列表裏都有。",
   "circle.mapPin": "用方向鍵移動圖釘。",
+  "circle.mapCredit": "地圖資料來源",
   "circle.nothingAhead": "暫時沒有定好時間和地點的安排。",
   "circle.noStreets": "這張地圖上，這裏暫時沒有街道",
   "ground.label": "地圖的樣式",

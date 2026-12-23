@@ -3,6 +3,7 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import type { LngLat } from "../api/proposed";
 import type { Ground } from "../circle/ground";
+import { t } from "../i18n";
 import { cameraFor, lngLat, merc, type Camera, type Insets } from "./frame";
 import { hex } from "./gl";
 import { middleOf } from "./extent";
@@ -48,7 +49,7 @@ export class City {
       style: cityStyle({ dark, words: true, reach }),
       center: centre, zoom: this.camera.zoom, pitch: this.camera.pitch, bearing: this.camera.bearing,
       maxPitch: 68, minZoom: 1.5, maxZoom: 18.5,
-      locale: { "Map.Title": named }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
+      locale: { "Map.Title": named, "AttributionControl.ToggleAttribution": t("circle.mapCredit") }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
       canvasContextAttributes: { antialias: true },
     });
     this.map.addControl(new AttributionControl({ compact: true }), "top-right");
@@ -64,7 +65,7 @@ export class City {
       onHands();
     };
     // What a wheel begins does not say that it was a hand.
-    for (const kind of ["wheel", "dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
+    for (const kind of ["wheel", "movestart", "zoomstart", "rotatestart", "pitchstart"] as const) this.map.on(kind, hands);
     this.map.once("style.load", () => {
       this.map.addLayer(this.shade, "lanes");
       this.map.addLayer(this.routes, "street-names");

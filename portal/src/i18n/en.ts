@@ -401,6 +401,7 @@ export const en = {
   "circle.later": "Later days",
   "circle.mapName": "Map of the city. Everything on it is in the list beside it.",
   "circle.mapPin": "Move the pin with the arrow keys.",
+  "circle.mapCredit": "Who made the map",
   "circle.nothingAhead": "Nothing with a time and a place is planned yet.",
   "circle.noStreets": "No streets here on this map yet",
   "ground.label": "How the map is drawn",

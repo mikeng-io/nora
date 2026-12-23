@@ -8,13 +8,13 @@ import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
-import { useInstant } from "../circle/moment";
 import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
 import { knownUntil, signal, usePeople, whereNow } from "../circle/signal";
 import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
+import { useNow } from "../now";
 import { Avatar, hue, nameOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
@@ -132,19 +132,19 @@ export function PersonPage({ id }: { id: string }) {
 }
 
 function Whereabouts({ week, track }: { week: Week; track: Track }) {
-  const now = useInstant();
+  const now = useNow();
   signal.use();
   const w = whereabouts(week, track, now, true);
   return <p className="soft swap" key={w.line}>{told(w)}</p>;
 }
 
 function NotOnMap({ id }: { id: string }) {
-  return <p className="soft">{useWhereNow()(id, useInstant())}</p>;
+  return <p className="soft">{useWhereNow()(id, useNow())}</p>;
 }
 
 /** Where they are, and today so far; each part opens the map at that moment. */
 function Today({ week, track }: { week: Week; track: Track }) {
-  const now = useInstant();
+  const now = useNow();
   signal.use();
   const id = track.person.id;
   const until = knownUntil(id);

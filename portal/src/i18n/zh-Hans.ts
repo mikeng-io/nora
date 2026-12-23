@@ -399,6 +399,7 @@ export const hans: Catalogue = {
   "circle.later": "更晚的日子",
   "circle.mapName": "城市地图。地图上的一切，旁边的列表里都有。",
   "circle.mapPin": "用方向键移动图钉。",
+  "circle.mapCredit": "地图数据来源",
   "circle.nothingAhead": "暂时没有定好时间和地点的安排。",
   "circle.noStreets": "这张地图上，这里暂时没有街道",
   "ground.label": "地图的样式",
