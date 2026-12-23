@@ -21,6 +21,7 @@ from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.lineage import LiveRoom
 from nora.domain.models import PersonRef
 from nora.domain.ports import VoiceChannelRef
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.activity_schema import COPLAY, EVENT, HEAD, SESSION
@@ -39,7 +40,12 @@ from nora.testing import FakeRosterSource
 from nora.testing.activity import FakeActivitySource
 from nora.testing.context_blocks import compose_fixture
 from nora.testing.online import FakeVoicePresenceSource
-from tests.contract.test_steam_presence_contract import _PLAYERS, _SteamAdapter
+from tests.contract.test_steam_presence_contract import (
+    _PLAYERS,
+    OTHER,
+    PUBLIC,
+    _SteamAdapter,
+)
 
 BASE = datetime(2026, 2, 1, tzinfo=UTC)
 GAME = Activity("playing", "Generated Game")
@@ -149,7 +155,7 @@ async def test_flapping_and_mutable_status_stay_operational(world):
             for i in range(80)
         )
     )
-    receipts = await world.rows(SOURCE_HEALTH)
+    receipts = await world.rows(SOURCE_HEALTH, SOURCE_HEALTH.c.scope != STATUS_SCOPE)
     assert len(receipts) == 80 and receipts[0].units == ["north", "south"]
     assert (await world.rows(HEAD))[0].activities[0]["title"] == "79"
     await world.feed(observation("a", 80, GAME))
@@ -315,13 +321,14 @@ async def test_routine_solo_start_is_recorded_only_and_history_is_ordered(world)
 async def test_two_accounts_keep_independent_sessions(world, monkeypatch, offset):
     server = _SteamAdapter()
     monkeypatch.setitem(
-        _PLAYERS, "alt", dict(_PLAYERS["111"], steamid="alt", gameextrainfo="Generated Alternate")
+        _PLAYERS, OTHER, dict(_PLAYERS[PUBLIC], steamid=OTHER, gameextrainfo="Generated Alternate")
     )
-    world.persons.index.update({("steam", key): "b" for key in ("111", "alt")})
+    world.persons.index.update({("steam", key): "b" for key in (PUBLIC, OTHER)})
     await server.start()
     try:
         source = server.provider
-        batch = [o async for o in source.observations(frozenset({"111", "alt"}))]
+        batch = [o async for o in source.observations(frozenset({PUBLIC, OTHER}))
+                 if isinstance(o, ActivityObservation)]
         assert len(batch) == 2 and batch[0].observed_at == batch[1].observed_at
         world.service.sources = (source,)
         for second in range(0, 601, 60):
@@ -342,11 +349,11 @@ async def test_two_accounts_keep_independent_sessions(world, monkeypatch, offset
 
 
 async def test_same_start_and_game_close_only_one_account(world):
-    world.persons.index["ea", "alt"] = "b"
+    world.persons.index["ea", OTHER] = "b"
     for second in range(0, 421, 60):
         await world.feed(
             observation("b", second, GAME),
-            observation("alt", second, *((GAME,) if second < 120 else ())),
+            observation(OTHER, second, *((GAME,) if second < 120 else ())),
         )
     sessions = await world.rows(SESSION)
     assert len(sessions) == 2 and {s.valid_to for s in sessions} == {None, at(120)}
@@ -468,7 +475,7 @@ async def test_voice_name_never_crosses_units(world):
         ),
     )
     world.service.sources = (source,)
-    (item,) = [o async for o in source.observations(frozenset({"a"}))]
+    (_, item) = [o async for o in source.observations(frozenset({"a"}))]
     for second in (0, 60):
         world.now = at(second)
         await world.store.record(replace(item, observed_at=world.now))

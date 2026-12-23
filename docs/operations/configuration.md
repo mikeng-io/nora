@@ -134,6 +134,63 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+## The database connection
+
+An installation that says nothing migrates at every start, keeps connections in a
+pool and does not check who the server is. Three settings change that.
+
+| setting | default | meaning |
+|---|---|---|
+| `[store] migrate_at_start` | `true` | `false`: no process migrates; each only reads the schema's revision when it starts |
+| `[store] keep_connections` | `true` | `false`: a connection closes after use, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
+| `?sslmode=verify-full` at the end of the database address | absent | the server must prove its certificate and its name, or Nora does not connect |
+
+The two `[store]` settings hold for Nora, presence, analytics, the Discord
+bridge and, for its pools, the public door, which never migrates. Where
+connections are kept, one that the server dropped fails the next use, and the use
+after that opens a new one. Asking before every use would hide that failure and
+cost every use a round trip, so Nora does not ask; closing after use avoids both
+the failure and the question, at the cost of opening a connection. The Signal and
+Telegram bridges read no `config.toml`: set `NORA_STORE_MIGRATE_AT_START` and
+`NORA_STORE_KEEP_CONNECTIONS` to `true` or `false` in their environment.
+
+**Migrations as a step of the deploy.** Run `nora migrate` with a role that may
+change the schema, before the new processes start. It brings the schema to this
+build's revision and ends; two at once wait for each other. A process whose
+schema is behind refuses to start and names the command. One whose schema is
+**ahead** starts and logs a warning, because a deploy migrates first and old
+processes may still start until they are replaced. A migration must therefore
+keep what the previous build reads and writes. The public door never migrates, and
+applies the same rule to being ready: ready with one warning on a schema that is
+ahead, not ready on one that is behind. Replace it in the same deploy as Nora: until
+then it writes, and forgets, as the previous build does.
+
+**The server's certificate.** The check is part of the address, so every process
+that is given the address makes it, the WhatsApp and Instagram bridges included:
+
+```
+postgresql+asyncpg://nora:<password>@db.example.com/nora?sslmode=verify-full
+```
+
+It uses the system's certificate authorities; the WhatsApp bridge uses the list
+that Node carries. To trust only one authority, add
+`&sslrootcert=/path/to/authority.pem`, a file that process can read. Nora, its
+commands and the Python bridges refuse an address with any other `sslmode`, and
+one that says `ssl=`. The WhatsApp and Instagram bridges do not: their drivers
+accept a weaker one, so give them the same address. Leave out
+`sslrootcert=system`, which the WhatsApp bridge reads as a file's name. That
+bridge does not start with `NODE_TLS_REJECT_UNAUTHORIZED=0` beside an `sslmode`.
+
+In the user name, the password, the database name and the parameters, write `@` as
+`%40` and `#` as `%23`; in the password also `/` as `%2F` and `?` as `%3F`, which the
+drivers of the WhatsApp and Instagram bridges read as its end. Nora refuses an address she cannot read, without repeating any of it.
+
+**What stays open with `keep_connections = false`.** The public door's change
+stream listens on one connection. A platform that hands events over through
+Redis has one reader, which holds a lock on one connection. The WhatsApp bridge
+closes an idle connection after 10 s. The Instagram bridge keeps one for
+30 minutes unless its own address also says `&pool_max_conn_idle_time=10s`.
+
 ## The public API door
 
 `[api.public]` configures `nora public-door`, a process that serves Nora's public
@@ -154,7 +211,7 @@ refusal names the setting.
 It holds at most `pool_size + 7` database connections: the requests' pool, four
 for recording that a sign-in code was asked for, and one each for the change
 stream's listener, readiness and the lock an account change holds. It runs no migration: it
-is ready only while its database is at the schema head of its image, and Kratos
+is ready only while its database's schema is not behind its image, and Kratos
 (admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
 anyone at its root and name nothing; while it is not ready, every other request is
 unavailable. Policy and identity reload as they do in Nora. It records the circle
@@ -213,6 +270,26 @@ Run exactly one of these processes. Locks on an operation's identity and the
 count of grant writes are kept in one process, so with a second door, or a Nora
 writing beside it, the same operation id can be taken twice across the two, and a
 change of access made in Nora can show here up to a minute late.
+
+### What the status read shows
+
+`GET /v1/system/health` tells of the parts this file switches on: each enabled
+`[platforms]` entry, `[presence]`, and online activity where Discord or `[online]` is on. Social
+reading is not among them yet. The door must be given the same file as Nora, or it tells of
+other parts than she runs. It reads only the `source_health` rows: the list looks one day back,
+so a state older than that has `since: null`, and a part's interruptions go back 90 days.
+
+After four missed readings a part that was well reads `unknown`, at the earliest after five
+minutes. The pace is the one set now (`[presence] cadence_*`), so changing it also changes which
+gaps of the past are told as `unknown`.
+
+`[memory.retention] horizon_days.source_health` also shortens what that read can tell:
+
+| `horizon_days.source_health` | the status read |
+|---|---|
+| unset | rows are never removed; it tells of up to 90 days |
+| 90 or more | the same 90 days, and the table stops growing |
+| fewer than 90 | each sweep moves a part's `recorded_since` up; nothing is said of the days before it, neither that a part worked nor that it did not |
 
 ## Model endpoints
 

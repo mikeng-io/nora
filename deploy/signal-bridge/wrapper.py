@@ -21,7 +21,6 @@ from typing import Any
 import aiohttp
 import redis.asyncio as aioredis
 from aiohttp import web
-from sqlalchemy.ext.asyncio import create_async_engine
 
 import nora.memory as memory
 from nora.domain.actions import ActionOwner
@@ -35,7 +34,8 @@ from nora.domain.ports import (
     TextStyle,
 )
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import database_use_from_env, start_database
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
@@ -280,7 +280,7 @@ class Bridge:
         self.redis = None if cfg.intake else redis_client or aioredis.from_url(cfg.redis_url)
         self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake
                          else StreamProducer(self.redis, cfg.stream))
-        self.store = store or SqlBridgeStore(create_async_engine(cfg.database_url))
+        self.store = store or SqlBridgeStore(create_sql_engine(cfg.database_url))
         self.journal = Journal(cfg.journal_path)
         # `dm_recipients=None`: the identity.toml DM check lives app-side in
         # `send_via_bridge` — the bridge holds no policy file to re-check
@@ -780,8 +780,7 @@ async def supervise() -> None:
     # Preflight BEFORE the child may receive a byte — every restart, not once.
     journal.probe()
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-    run_migrations(cfg.database_url)
-    engine = create_async_engine(cfg.database_url)
+    engine = start_database(cfg.database_url, **database_use_from_env(os.environ))
     bridge = Bridge(
         cfg, metrics=Metrics(), store=SqlBridgeStore(engine),
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)),

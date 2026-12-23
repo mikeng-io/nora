@@ -16,8 +16,7 @@ from aiohttp import web
 
 import nora.memory as memory
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.migrations_runner import database_use_from_env, start_database
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
@@ -52,9 +51,8 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
     )
 
 
-async def run(cfg: TelegramBridgeConfig) -> None:
-    run_migrations(cfg.database_url)
-    engine = create_sql_engine(cfg.database_url)
+async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
+    engine = start_database(cfg.database_url, **database_use_from_env(env))
     bridge = TelegramBridge(
         cfg, api=BotApi(cfg.bot_token, base_url=cfg.api_base),
         redis_client=None if cfg.intake else aioredis.from_url(cfg.redis_url),
@@ -82,7 +80,7 @@ def main() -> None:
                                          "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY")]
     setup_logging(level=env.get("NORA_LOG_LEVEL", "INFO"), format="json",
                   secrets=[s for s in secrets if s])
-    asyncio.run(run(config_from_env(env)))
+    asyncio.run(run(config_from_env(env), env))
     sys.exit(1)
 
 

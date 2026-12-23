@@ -306,7 +306,8 @@ async def test_effect_reads_do_not_rescan_old_unrelated_revisions(clean_pg_url):
 @pytest.mark.fresh_database
 async def test_effect_indexes_refuse_an_unowned_or_closed_database(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    foreign = create_sql_engine(engine.url.set(database="another-generated-database"))
+    foreign = create_sql_engine(
+        engine.url.set(database="another-generated-database").render_as_string(hide_password=False))
     try:
         async with IsolatedServices(database_url=clean_pg_url, applications={}) as environment:
             with pytest.raises(ValueError, match="active case-owned database"):

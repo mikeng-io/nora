@@ -89,7 +89,7 @@ from .parser import (
 )
 from .poll_action import create_poll
 from .react import DiscordReactor
-from .roster import held_member_rows, held_roster
+from .roster import held_member_rows, held_roster, live_client
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
@@ -283,13 +283,17 @@ class CaptureSink(Protocol):
 
 class _ClientHolder:
     """The `adapter`-shaped shim the existing read/control implementations
-    take — each one only ever calls `adapter.current_client()`."""
+    take — each one only ever calls `adapter.current_client()` or `live_client()`."""
 
-    def __init__(self, getter: Callable[[], Any]) -> None:
+    def __init__(self, getter: Callable[[], Any], live: Callable[[], Any]) -> None:
         self._getter = getter
+        self._live = live
 
     def current_client(self) -> Any:
         return self._getter()
+
+    def live_client(self) -> Any:
+        return self._live()
 
 
 class DiscordBridge:
@@ -373,7 +377,8 @@ class DiscordBridge:
 
         # The read surfaces — the SAME implementations the app used, driven
         # off this bridge's client getter (see _ClientHolder).
-        self._holder = _ClientHolder(self.current_client)
+        self._holder = _ClientHolder(
+            self.current_client, lambda: live_client(self.current_client(), self._listener))
         self._channels = ClientChannelDirectory(self.current_client)
         # The bridge's cache readers and music tools only use this shim's live client getter.
         shim = cast(DiscordAdapter, self._holder)

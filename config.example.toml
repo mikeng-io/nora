@@ -115,7 +115,12 @@ timeout_seconds = 6.0      # bounds the whole pick, download included
 max_tokens = 200
 
 [store]
+# The variable holding the PostgreSQL address. An address that ends in ?sslmode=verify-full makes the
+# server prove its certificate and name, against the system's authorities or the file that a further
+# &sslrootcert=/path names. No weaker sslmode is accepted; without one the server is not checked.
 database_url_env = "DATABASE_URL"
+# migrate_at_start = true    # false: a start only checks the schema; run `nora migrate` in the deploy
+# keep_connections = true    # false: a connection closes after use, so none stays open while idle
 data_dir = "~/workspace/nora/data"
 max_per_conversation = 500   # rows kept per conversation by the retention sweep
 context_window = 40          # rows read per conversation; `transcript_search` searches this depth
