@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   document.body.append((box = document.createElement("div")));
 });
@@ -33,6 +34,24 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   await act(async () => void (await router.navigate({ to: "/nora" })));
   await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
 }, 60_000);
+
+test("what a page does not take from its address never reaches it", async () => {
+  for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"]] as const) {
+    const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));
+    expect([to, (matches.at(-1)!.search as Record<string, unknown>)[name]]).toEqual([to, undefined]);
+  }
+});
+
+test("the side of You that is open is in its address, and one that does not exist is what she believes", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=radio][aria-checked=true]")?.textContent];
+  for (const [view, side] of [["control", "Yours to control"], ["else", "What she believes"]]) {
+    await act(async () => void (await router.navigate({ to: "/you", search: { view } as never })));
+    await vi.waitFor(() => act(async () => expect(at()).toEqual([`?view=${view}`, side])));
+  }
+  await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=radio]")].find((r) => r.textContent === "Yours to control")!.click());
+  await vi.waitFor(() => act(async () => expect(at()).toEqual(["?view=control", "Yours to control"])));
+});
 
 // Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
 test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
