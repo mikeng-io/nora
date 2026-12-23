@@ -201,6 +201,8 @@ async def test_a_conversation_goes_on_when_the_database_went_at_its_speaking_loc
         async def refused_once(key: tuple[str, str]) -> bool:
             if not met.is_set():
                 await database.refuse()
+                # Its next connection is then refused: a dead pooled one fails later, on use.
+                await store._engine.dispose()
                 met.set()
             return await acquire(key)
 
