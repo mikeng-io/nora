@@ -8,7 +8,7 @@ import { api } from "../api/client";
 import { people } from "../api/sample/common";
 import { t } from "../i18n";
 import { ProofAsked } from "../shell/proof";
-import { askAgain, present, signedOut } from "../shell/session";
+import { askAgain, facesAsked, present, signedOut } from "../shell/session";
 import { FacesAsked } from "./Faces";
 
 vi.mock("glisse", () => ({
@@ -74,6 +74,12 @@ test("closing it is no answer: nothing is sent, and a page loaded anew does not 
   present({ person: people.you, operator: false });
   await open();
   expect(card()).not.toBeNull();
+});
+
+test("whoever was asked before the page was loaded is not asked again", async () => {
+  facesAsked.keep(facesAsked.stay(people.you.id));
+  await open();
+  expect(card()).toBeNull();
 });
 
 test("a no is sent at once, and asks for no proof even where Nora would want one", async () => {
