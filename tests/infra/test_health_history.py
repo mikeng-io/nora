@@ -3,6 +3,7 @@ stretches of the last days (docs/design/web/status.md)."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -356,3 +357,21 @@ async def test_the_interruptions_take_one_statement_whatever_the_part(record: Re
     for part in (BRIDGE, POSITIONS, ACTIVITY):
         await record.past(part)
     assert len(said) == 3
+
+
+async def test_a_reading_that_cannot_be_written_is_logged_without_its_detail(
+    record: Record, caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with record.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE source_health ADD CONSTRAINT refuse CHECK (event <> 'poll') NOT VALID"))
+    try:
+        with caplog.at_level(logging.DEBUG, logger="nora"):
+            assert not await SqlSourceHealthLog(record.engine).record(
+                source="signal", scope="", event="poll", outcome="down", at_ms=NOW,
+                detail="generated words of a service")
+    finally:
+        async with record.engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE source_health DROP CONSTRAINT refuse"))
+    said = "\n".join(caplog.handler.format(line) for line in caplog.records)
+    assert "source health row not written" in said and "generated words" not in said
