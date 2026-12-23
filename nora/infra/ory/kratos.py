@@ -39,15 +39,15 @@ SECOND_FACTOR_METHODS = frozenset({"totp", "lookup_secret", "webauthn", "passkey
 @dataclass(frozen=True)
 class KratosIdentity:
     """The parts of a Kratos identity Nora reads: id, correlation key, state, traits, admin
-    metadata, and whether a second factor or passkey is set up. Kratos omits `credentials`
-    when there are none; read `second_factor` from an admin read, never a session's identity."""
+    metadata, and which kinds of second factor or passkey are set up. Kratos omits `credentials`
+    when there are none; read `strong` from an admin read, never a session's identity."""
 
     kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
     metadata_admin: dict[str, Any] | None = None
-    second_factor: bool = False
+    strong: frozenset[str] = frozenset()
 
 
 def _parse_identity(body: Any) -> KratosIdentity | None:
@@ -76,7 +76,7 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
         state=state,
         traits=traits,
         metadata_admin=metadata_admin if isinstance(metadata_admin, dict) else None,
-        second_factor=not SECOND_FACTOR_METHODS.isdisjoint(credentials or {}),
+        strong=SECOND_FACTOR_METHODS & set(credentials or {}),
     )
 
 

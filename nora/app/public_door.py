@@ -38,6 +38,7 @@ from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.domain.changes import ChangeFeed
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -62,6 +63,7 @@ from nora.people import (
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
+    OwnChangeAudience,
     OwnProofs,
     RecognitionOperations,
     SocialChoiceOperations,
@@ -344,7 +346,7 @@ def _parts(
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
             shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
-            admin_key=admin_key, codes=sign_in is not None),
+            admin_key=admin_key, codes=sign_in is not None, engine=engine),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
@@ -403,6 +405,7 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,
+                           people={ChangeFeed.OWN: OwnChangeAudience()},
                            music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,

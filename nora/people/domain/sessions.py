@@ -31,9 +31,12 @@ class SessionAuthority(Protocol):
         does not check ownership: Kratos ends a session by id whoever holds it."""
         ...
 
-    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
-        """Whether the person identified by `external_id` has set up a second factor or a
-        passkey; an identity nobody holds is denied."""
+    async def strong_proofs(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, frozenset[str] | None]:
+        """The kinds of strong proof the person identified by `external_id` has set up:
+        `passkey`, `second_factor`, or the authority's own name for one no step here takes. An
+        identity nobody holds is denied."""
         ...
 
 

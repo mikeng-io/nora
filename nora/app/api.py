@@ -235,7 +235,7 @@ def build_public_door(
 
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
-    steps += () if proofs is None else proof_steps(proofs)
+    steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
@@ -567,6 +567,7 @@ def live_changes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
+    people: Mapping[ChangeFeed, ChangeAudience] | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -574,9 +575,9 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    """The change stream: documents, and each other audience whose reads are given: direct lines
+    with the direct access, holdings with the member graph, `music` and `people`. Its one
+    listening connection opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -589,6 +590,7 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    audiences.update(people or {})
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

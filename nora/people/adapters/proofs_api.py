@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from nora.domain.api import (
     Caller,
@@ -23,9 +23,10 @@ from nora.domain.api import (
 )
 from nora.domain.authentication import OpenedSession
 from nora.domain.managed import Outcome, OutcomeStatus
-from nora.people.adapters.sign_in_api import SignInSessionResponse
-from nora.people.app.proofs import OwnProofs
-from nora.people.domain.proofs import HeldProof, ProofKind
+from nora.people.adapters.sign_in_api import ChallengeId, SentCode, SignInSessionResponse
+from nora.people.app.proofs import OwnProof, OwnProofs
+from nora.people.app.sign_in import CodeSignIn
+from nora.people.domain.proofs import ProofKind
 from nora.web.v1 import CollectionRoute, SignInStep, SignInStepResult
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
@@ -84,8 +85,14 @@ class ProofItem(BaseModel):
     id: str
     kind: ProofKind
     label: str | None = Field(
-        description="What holds the passkey, where its maker says; null when it does not.")
+        description="The person's own word for it, given when it was added; else what holds the "
+        "passkey, where its maker says; else null.")
     added_at: datetime
+    removable: bool | None = Field(
+        description="Whether `remove_proof` would take it now; null when that could not be read.")
+    reason: Literal["last_proof"] | None = Field(
+        description="Why it is not removable: it is the last one of somebody who holds a "
+        "management action.")
 
 
 class SignInWaysRequest(_Closed):
@@ -118,8 +125,38 @@ class PasskeySessionRequest(_Closed):
     credential: PasskeyAssertion
 
 
-class SecondFactorRequest(_Closed):
+class ProofByCode(_Closed):
+    """With a code that the `code` step had sent to an account of the person's own."""
+
+    kind: Literal["code"]
+    challenge_id: ChallengeId
+    code: SentCode
+
+
+class ProofByPasskey(_Closed):
+    """With a passkey of the person's own: its ceremony is one the `passkey` step opened."""
+
+    kind: Literal["passkey"]
+    ceremony: Ceremony
+    credential: PasskeyAssertion
+
+
+class ProofBySecondFactor(_Closed):
+    """With the code their authenticator app shows. Each counts once."""
+
+    kind: Literal["second_factor"]
     code: AppCode
+
+
+class ProofRequest(RootModel[Annotated[
+    ProofByCode | ProofByPasskey | ProofBySecondFactor, Field(discriminator="kind")]]):
+    """One of the `steps` that a `fresh_proof_required` named."""
+
+
+class ProofResponse(BaseModel):
+    """The browser's own session holds the proof now: no other is opened, and the cookie stays."""
+
+    until: datetime = Field(description="Until when it is fresh, in this session alone.")
 
 
 class NewProofRequest(_Closed):
@@ -142,8 +179,10 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _item(proof: HeldProof) -> ProofItem:
-    return ProofItem(id=proof.id, kind=proof.kind, label=proof.label, added_at=proof.added_at)
+def _item(own: OwnProof) -> ProofItem:
+    proof = own.proof
+    return ProofItem(id=proof.id, kind=proof.kind, label=proof.label, added_at=proof.added_at,
+                     removable=own.removable, reason=own.reason)
 
 
 def proofs_route(
@@ -186,18 +225,18 @@ def proofs_route(
     )
 
 
-def _session(
-    found: tuple[Outcome, OpenedSession | None], *, refused: Literal[401, 403],
-) -> SignInStepResult:
+def _session(found: tuple[Outcome, OpenedSession | None]) -> SignInStepResult:
     outcome, opened = found
     if opened is not None and outcome.status is OutcomeStatus.COMPLETE:
         return SignInStepResult(
             status=200, payload=SignInSessionResponse(expires_at=opened.session.expires_at),
             session_token=opened.token, session_expires_at=opened.session.expires_at)
-    return SignInStepResult(status=refused if outcome.status is OutcomeStatus.DENIED else 503)
+    return SignInStepResult(status=401 if outcome.status is OutcomeStatus.DENIED else 503)
 
 
-def proof_steps(proofs: OwnProofs) -> tuple[SignInStep[Any, Any], ...]:
+def proof_steps(
+    proofs: OwnProofs, *, codes: CodeSignIn | None = None,
+) -> tuple[SignInStep[Any, Any], ...]:
     """Declare the steps that show a proof. The last two are of a person already signed in, in
     the browser that is: a wrong answer there is refused, never «not signed in»."""
 
@@ -218,16 +257,30 @@ def proof_steps(proofs: OwnProofs) -> tuple[SignInStep[Any, Any], ...]:
 
     async def _passkey_session(req: PasskeySessionRequest) -> SignInStepResult:
         return _session(await proofs.sign_in(
-            ceremony=req.ceremony, assertion=req.credential.model_dump()), refused=401)
+            ceremony=req.ceremony, assertion=req.credential.model_dump()))
 
-    async def _second_factor(req: SecondFactorRequest, caller: Caller) -> SignInStepResult:
-        return _session(await proofs.prove_second_factor(caller, code=req.code), refused=403)
+    async def _proof(req: ProofRequest, caller: Caller) -> SignInStepResult:
+        shown = req.root
+        if isinstance(shown, ProofByPasskey):
+            proved = await proofs.prove_by_passkey(
+                caller, ceremony=shown.ceremony, assertion=shown.credential.model_dump())
+        elif isinstance(shown, ProofBySecondFactor):
+            proved = await proofs.prove_by_second_factor(caller, code=shown.code)
+        elif codes is None:
+            return SignInStepResult(status=503)
+        else:
+            proved = await proofs.prove_by_code(
+                caller, challenge_id=shown.challenge_id, code=shown.code, codes=codes)
+        if proved.until is None:
+            refused = proved.outcome.status is OutcomeStatus.DENIED
+            return SignInStepResult(status=403 if refused else 503, needs=proved.missing)
+        return SignInStepResult(status=200, payload=ProofResponse(until=proved.until))
 
     async def _new_proof(req: NewProofRequest, caller: Caller) -> SignInStepResult:
         opened = await proofs.open_new(caller, kind=req.kind)
         if opened.ceremony is None:
             refused = opened.outcome.status is OutcomeStatus.DENIED
-            return SignInStepResult(status=403 if refused else 503, needs=opened.step)
+            return SignInStepResult(status=403 if refused else 503, needs=opened.missing)
         made = opened.ceremony
         return SignInStepResult(status=200, payload=NewProofResponse(
             ceremony=made.id, options=None if made.options is None else dict(made.options),
@@ -238,8 +291,8 @@ def proof_steps(proofs: OwnProofs) -> tuple[SignInStep[Any, Any], ...]:
         SignInStep(SignInStepName.PASSKEY, PasskeyRequest, PasskeyResponse, 200, _passkey),
         SignInStep(SignInStepName.PASSKEY_SESSION, PasskeySessionRequest, SignInSessionResponse,
                    200, _passkey_session, sets_session_cookie=True),
-        SignInStep(SignInStepName.SECOND_FACTOR, SecondFactorRequest, SignInSessionResponse,
-                   200, _second_factor, sets_session_cookie=True, needs_session=True),
+        SignInStep(SignInStepName.PROOF, ProofRequest, ProofResponse, 200, _proof,
+                   needs_session=True),
         SignInStep(SignInStepName.NEW_PROOF, NewProofRequest, NewProofResponse, 200, _new_proof,
                    needs_session=True),
     )

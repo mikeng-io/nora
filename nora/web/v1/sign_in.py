@@ -71,8 +71,7 @@ def make_sign_in_view(
         if result.status == 401:
             return _unauthorized(no_store=True)
         if result.status == 403:
-            refused = ({"error": "refused"} if result.needs is None else
-                       {"error": "fresh_proof_required", "step": result.needs.value})
+            refused = {"error": "refused"} if result.needs is None else result.needs.refusal()
             return web.json_response(refused, status=403, headers=_NO_STORE)
         if result.status == 503:
             return _unavailable_auth(no_store=True)

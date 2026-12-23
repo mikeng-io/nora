@@ -21,7 +21,8 @@ _FLAGS_AT, _OWNER_CHECKED = 32, 0x04
 
 @dataclass(frozen=True)
 class HeldProof:
-    """One strong proof a person has set up. `label` is what holds it, where that is known."""
+    """One strong proof a person has set up. `label` is their own word for it, else what holds
+    it where its maker says."""
 
     id: str
     kind: ProofKind
@@ -70,12 +71,14 @@ class ProofAuthority(Protocol):
         """Finish a ceremony with what a device created, or with a code its app shows."""
         ...
 
+    async def name(self, person_id: str, proof_id: str, label: str) -> Outcome:
+        """Keep the person's own word for a proof they hold, for as long as they hold it."""
+        ...
+
     async def remove(self, person_id: str, proof_id: str) -> Outcome: ...
 
-    async def prove_second_factor(
-        self, person_id: str, code: str,
-    ) -> tuple[Outcome, OpenedSession | None]:
-        """Open a session of the person's that carries the second factor, proved now."""
+    async def prove_second_factor(self, person_id: str, code: str) -> Outcome:
+        """Whether `code` is one the person's app shows now. It opens nothing that stays."""
         ...
 
     async def end_session(self, session_token: str) -> Outcome: ...

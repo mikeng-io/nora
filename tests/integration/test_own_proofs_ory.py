@@ -30,6 +30,7 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.changes import Change, own_change
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -49,6 +50,10 @@ NOWHERE = "http://127.0.0.1:9"
 UNIT = ResourceAddress(ResourceKind.UNIT, "family")
 
 Answer = tuple[int, dict[str, Any]]
+
+
+def needs(*steps: str) -> dict[str, Any]:
+    return {"error": "fresh_proof_required", "step": "second_factor", "steps": list(steps)}
 
 
 @pytest.fixture(scope="module")
@@ -100,6 +105,7 @@ class _World:
     authority: KratosSessionAuthority
     bindings: FakeBindingStore
     statements: FakeStatementRecord
+    told: list[Change]
 
     async def person(self) -> tuple[str, _Browser]:
         """Somebody Nora knows, signed in by code a moment ago, and their browser."""
@@ -137,6 +143,7 @@ async def _served(
         authority = KratosSessionAuthority(public=public, admin=admin)
         opener = KratosSessionOpener(public=public, admin=admin)
         bindings, statements = FakeBindingStore(), FakeStatementRecord()
+        told: list[Change] = []
         at = proofs_at or (public_url, admin_url)
         cfg = SimpleNamespace(
             identity=SimpleNamespace(managed=SimpleNamespace(
@@ -151,6 +158,11 @@ async def _served(
             bindings=bindings, statements=statements, registry=KratosIdentityRegistry(admin))
         proofs = wire.own_proofs(services, cfg=cfg, session=http, sessions=authority,
                                  opener=opener, admin_key=None, codes=True)
+
+        async def _tell(change: Change) -> None:
+            told.append(change)
+
+        proofs._tell = _tell
         door = build_public_door(
             routes=public_routes(bindings=bindings, sessions=authority, proofs=proofs),
             operations=public_operations(bindings=bindings, sessions=authority, proofs=proofs,
@@ -161,7 +173,7 @@ async def _served(
         runner = await serve(door, 0, host="127.0.0.1")
         try:
             yield _World(http, f"http://127.0.0.1:{runner.addresses[0][1]}", admin, opener,
-                         authority, bindings, statements)
+                         authority, bindings, statements, told)
         finally:
             await runner.cleanup()
 
@@ -172,12 +184,13 @@ async def world(kratos_urls: tuple[str, str]) -> AsyncIterator[_World]:
         yield made
 
 
-async def _add_passkey(browser: _Browser) -> PasskeyDevice:
+async def _add_passkey(browser: _Browser, **named: Any) -> PasskeyDevice:
     status, opened = await browser.step("new-proof", kind="passkey")
     assert status == 200, opened
     device = PasskeyDevice(ORIGIN)
     status, body = await browser.do(
-        "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]))
+        "add_proof", subject=opened["ceremony"], credential=device.create(opened["options"]),
+        **named)
     assert (status, body["outcome"]) == (200, "complete"), body
     return device
 
@@ -189,12 +202,19 @@ async def _sign_in(browser: _Browser, device: PasskeyDevice) -> Answer:
                               credential=device.get(opened["options"]))
 
 
-async def _add_second_factor(browser: _Browser) -> str:
+async def _prove(browser: _Browser, device: PasskeyDevice) -> Answer:
+    _, opened = await browser.step("passkey")
+    return await browser.step("proof", kind="passkey", ceremony=opened["ceremony"],
+                              credential=device.get(opened["options"]))
+
+
+async def _add_second_factor(browser: _Browser, **named: Any) -> str:
     status, opened = await browser.step("new-proof", kind="second_factor")
     assert status == 200 and opened["qr"].startswith("data:image/png;base64,"), status
     secret = str(opened["secret"])
     status, body = await browser.do(
-        "add_proof", subject=opened["ceremony"], code=_totp_code(secret, time.time()))
+        "add_proof", subject=opened["ceremony"], code=_totp_code(secret, time.time()),
+        **named)
     assert (status, body["outcome"]) == (200, "complete"), body
     return secret
 
@@ -205,8 +225,8 @@ async def test_a_passkey_is_added_shown_to_its_holder_and_signs_them_in(world: _
     before = await world.sessions(name)
     device = await _add_passkey(browser)
     (shown,) = await browser.proofs()
-    assert set(shown) == {"id", "kind", "label", "added_at"}
-    assert (shown["kind"], shown["label"]) == ("passkey", None)
+    assert set(shown) == {"id", "kind", "label", "added_at", "removable", "reason"}
+    assert (shown["kind"], shown["label"], shown["removable"]) == ("passkey", None, True)
     assert await world.sessions(name) == before  # Nora's own sessions for it are ended
 
     elsewhere = world.stranger()
@@ -216,7 +236,7 @@ async def test_a_passkey_is_added_shown_to_its_holder_and_signs_them_in(world: _
     assert me["payload"]["items"][0]["id"] == name
     # The passkey is this session's fresh proof too; the code the first one began with is not.
     assert (await browser.step("new-proof", kind="passkey")) == (
-        403, {"error": "fresh_proof_required", "step": "second_factor"})
+        403, needs("passkey"))
     assert (await elsewhere.step("new-proof", kind="passkey"))[0] == 200
 
 
@@ -290,10 +310,70 @@ async def test_a_new_passkey_from_another_site_or_for_another_person_is_refused(
     assert len(await browser.proofs()) == 1
 
 
+async def test_a_passkey_renews_the_session_it_is_shown_in_and_opens_no_other(
+    world: _World,
+) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser)
+    other = await world.by_code(name)
+    kept, before = browser.token, await world.sessions(name)
+    sent = {"id": str(uuid.uuid4()), "kind": "turn_on_recognition"}
+    assert await browser.ask("POST", OPERATIONS, sent) == (403, needs("passkey"))
+    _, read = await browser.ask("GET", f"{OPERATIONS}/{sent['id']}")
+    assert read["outcome"] == "nothing_found"
+
+    status, body = await _prove(browser, device)
+    assert (status, set(body)) == (200, {"until"})
+    assert browser.token == kept and await world.sessions(name) == before
+    assert (await browser.step("new-proof", kind="passkey"))[0] == 200
+    assert (await other.step("new-proof", kind="passkey")) == (403, needs("passkey"))
+
+
+async def test_a_proof_of_somebody_else_or_one_used_before_renews_nothing(world: _World) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser)
+    somebody, other = await world.person()
+    theirs = await _add_passkey(other)
+    refused = (403, {"error": "refused"})
+    before = await world.sessions(name), await world.sessions(somebody)
+    assert await _prove(browser, theirs) == refused
+    _, opened = await browser.step("passkey")
+    shown = {"kind": "passkey", "ceremony": opened["ceremony"]}
+    untouched = PasskeyDevice(ORIGIN, verifies=False, key=device.key,
+                              credential=device.credential, user_handle=device.user_handle)
+    assert await browser.step(
+        "proof", **shown, credential=untouched.get(opened["options"])) == refused
+    assert (await browser.step("new-proof", kind="passkey"))[0] == 403
+    shown["credential"] = device.get(opened["options"])
+    assert (await world.stranger().step("proof", **shown))[0] == 401
+    assert (await browser.step("proof", **shown))[0] == 200
+    assert await browser.step("proof", **shown) == refused
+    assert (await world.sessions(name), await world.sessions(somebody)) == before
+
+
+async def test_a_proof_keeps_its_holders_word_for_as_long_as_it_is_held(world: _World) -> None:
+    name, browser = await world.person()
+    device = await _add_passkey(browser, label="  the blue phone ")
+    await _prove(browser, device)
+    await _add_second_factor(browser, label="\u624b\u6a5f")
+    await _prove(browser, device)
+    await _add_passkey(browser)
+    words = {proof["label"]: proof["id"] for proof in await browser.proofs()}
+    assert set(words) == {"the blue phone", "\u624b\u6a5f", None}
+    _, body = await browser.do("remove_proof", subject=words["the blue phone"])
+    assert body["outcome"] == "complete"
+    assert {proof["label"] for proof in await browser.proofs()} == {"\u624b\u6a5f", None}
+    _, identity = await world.admin.get_by_external_id(name)
+    assert identity is not None and "the blue phone" not in str(identity.metadata_admin)
+    for unfit in ("", "   ", "x" * 65, "two\nlines"):
+        assert (await browser.do("add_proof", subject=str(uuid.uuid4()), code="123456",
+                                 label=unfit))[0] == 400
+
+
 async def test_another_persons_proof_reads_and_is_removed_like_one_that_does_not_exist(
     world: _World,
 ) -> None:
-    _, holder = await world.person()
+    name, holder = await world.person()
     await _add_passkey(holder)
     (theirs,) = await holder.proofs()
     _, asking = await world.person()
@@ -307,6 +387,7 @@ async def test_another_persons_proof_reads_and_is_removed_like_one_that_does_not
     assert answers[0][0] == ("nothing_found", None)
     assert answers[0][1][1]["reason"] == "no_such_proof"
     assert await holder.proofs() == [theirs]
+    assert world.told and set(world.told) == {own_change(name, "proofs")}
 
 
 async def test_whoever_holds_a_management_action_keeps_their_last_proof(world: _World) -> None:
@@ -316,12 +397,14 @@ async def test_whoever_holds_a_management_action_keeps_their_last_proof(world: _
     await _add_passkey(browser)
     await world.allow(name)
     one, two = await browser.proofs()
+    assert (one["removable"], two["removable"]) == (True, True)
     # Both at once: one of them goes, and the one left stays.
     answers = await asyncio.gather(*(
         browser.do("remove_proof", subject=proof["id"]) for proof in (one, two)))
     outcomes = sorted((body["outcome"], body["payload"]["reason"]) for _, body in answers)
     assert outcomes == [("complete", None), ("rejected", "last_proof")]
-    assert len(await browser.proofs()) == 1
+    (left,) = await browser.proofs()
+    assert (left["removable"], left["reason"]) == (False, "last_proof")
 
 
 async def test_somebody_who_manages_nothing_may_remove_their_last_proof(world: _World) -> None:
@@ -345,7 +428,8 @@ async def test_the_last_proof_stays_when_the_statements_cannot_be_read(
 
     monkeypatch.setattr(world.statements, "all_statements", _down)
     _, body = await browser.do("remove_proof", subject=held["id"])
-    assert body["outcome"] == "unavailable" and await browser.proofs() == [held]
+    assert body["outcome"] == "unavailable"
+    assert await browser.proofs() == [{**held, "removable": None}]
 
 
 async def test_a_second_factor_is_set_up_proves_again_once_per_code_and_goes(
@@ -358,14 +442,17 @@ async def test_a_second_factor_is_set_up_proves_again_once_per_code_and_goes(
     remove = {"subject": held["id"]}
     fresh = await world.by_code(name)
     assert await fresh.do("remove_proof", **remove) == (
-        403, {"error": "fresh_proof_required", "step": "second_factor"})
+        403, needs("second_factor"))
     refused = (403, {"error": "refused"})
     code = _totp_code(secret, time.time())
-    assert await fresh.step("second-factor", code=f"{(int(code) + 1) % 10**6:06d}") == refused
-    kept = fresh.token
-    status, body = await fresh.step("second-factor", code=code)
-    assert (status, set(body)) == (200, {"expires_at"}) and fresh.token != kept
-    assert await fresh.step("second-factor", code=code) == refused  # a code counts once
+    proof = {"kind": "second_factor", "code": code}
+    wrong = f"{(int(code) + 1) % 10**6:06d}"
+    assert await fresh.step("proof", **{**proof, "code": wrong}) == refused
+    kept, before = fresh.token, await world.sessions(name)
+    status, body = await fresh.step("proof", **proof)
+    assert (status, set(body)) == (200, {"until"}) and fresh.token == kept
+    assert await world.sessions(name) == before  # this session holds the proof, no other does
+    assert await fresh.step("proof", **proof) == refused  # a code counts once
     assert await fresh.step("new-proof", kind="second_factor") == refused  # one at a time
     _, body = await fresh.do("remove_proof", **remove)
     assert body["outcome"] == "complete" and await fresh.proofs() == []
@@ -378,8 +465,8 @@ async def test_guessing_a_second_factor_ends_even_with_the_right_code(world: _Wo
     asking = await world.by_code(name)
     for guess in range(5):
         wrong = f"{(int(right) + 1 + guess) % 10**6:06d}"
-        assert (await asking.step("second-factor", code=wrong))[0] == 403
-    assert (await asking.step("second-factor", code=right))[0] == 403
+        assert (await asking.step("proof", kind="second_factor", code=wrong))[0] == 403
+    assert (await asking.step("proof", kind="second_factor", code=right))[0] == 403
 
 
 async def test_a_step_of_the_signed_in_takes_only_the_browsers_own_session(
@@ -436,11 +523,13 @@ async def test_with_kratos_away_nothing_is_offered_refused_or_shown_as_none(
         assert await world.stranger().step("ways") == unavailable
         assert await world.stranger().step("passkey") == unavailable
         assert await browser.step("new-proof", kind="passkey") == unavailable
-        assert await browser.step("second-factor", code="123456") == unavailable
+        assert await browser.step(
+            "proof", kind="second_factor", code="123456") == unavailable
         options = {"challenge": "bm9uZQ", "rpId": "localhost"}
         shown = PasskeyDevice(ORIGIN, user_handle="bm9ib2R5").get(options)
-        assert await world.stranger().step(
-            "passkey-session", ceremony=str(uuid.uuid4()), credential=shown) == unavailable
+        given = {"ceremony": str(uuid.uuid4()), "credential": shown}
+        assert await world.stranger().step("passkey-session", **given) == unavailable
+        assert await browser.step("proof", kind="passkey", **given) == unavailable
         status, body = await browser.ask("GET", "/v1/management/proofs")
         assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
         _, body = await browser.do("remove_proof", subject="passkey:000000000000")

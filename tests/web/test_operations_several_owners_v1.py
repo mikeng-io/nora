@@ -20,9 +20,11 @@ from nora.domain.api import (
     CallerKind,
     ContractName,
     FreshProofStep,
+    MissingProof,
     OperationAnswer,
     OperationOutcome,
     OperationRequest,
+    ProofWay,
     Read,
     ReadOutcome,
     ReadRequest,
@@ -35,6 +37,7 @@ from nora.web.v1.operations import IDENTITY_LOCKS, IdentityLocks
 
 PATH = "/v1/intake/operations"
 _SELF = Scope(kind=ScopeKind.SELF)
+NEEDS = MissingProof(FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY,))
 _KINDS = frozenset({"intake.note", "intake.seal"})
 _CALLERS = {
     "Bearer ada": Caller(CallerKind.PERSON, person_id="ada", session_id="s-ada"),
@@ -134,9 +137,9 @@ class Owner:
         return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=now,
                     source=self.name, scope=_SELF)
 
-    async def proof(self, caller: Caller) -> FreshProofStep | None:
+    async def proof(self, caller: Caller) -> MissingProof | None:
         self.proof_asked.append(caller)
-        return FreshProofStep.SECOND_FACTOR if self.fault == "no_proof" else None
+        return NEEDS if self.fault == "no_proof" else None
 
 
 def route(owner: Owner, kind: OperationKindSpec, **overrides: Any) -> OperationRoute:
@@ -378,7 +381,7 @@ async def test_fresh_proof_is_asked_for_its_own_kind_and_a_refusal_asks_no_owner
     notes, seals, routes = owners(seals="no_proof")
     client = await door(aiohttp_client, routes)
     status, body = await submit(client, "seal", str(uuid4()))
-    assert status == 403 and body == {"error": "fresh_proof_required", "step": "second_factor"}
+    assert status == 403 and body == NEEDS.refusal()
     assert len(seals.proof_asked) == 1 and notes.asked == [] and seals.applied == []
     assert (await submit(client, "note", str(uuid4())))[0] == 200
     assert len(seals.proof_asked) == 1

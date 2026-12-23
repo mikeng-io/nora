@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from nora.domain.api import (
     Caller,
@@ -84,25 +84,30 @@ class TurnOnRecognitionOperation(_OwnChoice):
 
 
 class TurnOffSocialReadingOperation(_OwnChoice):
-    """Typed request body for `turn_off_social_reading`."""
+    """Typed request body for `turn_off_social_reading`. It needs no fresh proof, and is taken
+    even while the state reads as null."""
 
     kind: Literal["turn_off_social_reading"]
 
 
 class TurnOnSocialReadingOperation(_OwnChoice):
-    """Typed request body for `turn_on_social_reading`."""
+    """Typed request body for `turn_on_social_reading`, which needs fresh proof."""
 
     kind: Literal["turn_on_social_reading"]
 
 
 class AddProofOperation(_OwnChoice):
     """Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`
-    sign-in step opened, finished by the new passkey or by a code its app shows."""
+    sign-in step opened, finished by the new passkey or by a code its app shows. `label` is the
+    person's own word for it."""
 
     kind: Literal["add_proof"]
     subject: Ceremony
     credential: PasskeyCreation | None = None
     code: AppCode | None = None
+    label: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$",
+    )] | None = None
 
     @model_validator(mode="after")
     def _one_answer(self) -> AddProofOperation:
@@ -188,7 +193,8 @@ def management_operations_route(
         if proofs is not None and isinstance(body, AddProofOperation):
             shown = body.code if body.credential is None else body.credential.model_dump()
             return await proofs.add(
-                caller, operation_id=body.id, ceremony=body.subject, answer=shown or "")
+                caller, operation_id=body.id, ceremony=body.subject, answer=shown or "",
+                label=body.label)
         if proofs is not None and isinstance(body, RemoveProofOperation):
             return await proofs.remove(caller, operation_id=body.id, proof_id=body.subject)
         return unwired(OperationOutcome.UNAVAILABLE, None, clock())

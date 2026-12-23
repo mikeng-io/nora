@@ -12,7 +12,6 @@ from nora.domain.api import (
     MAX_PAGE_LIMIT,
     READ_OUTCOMES,
     ContractName,
-    FreshProofStep,
 )
 
 from .blobs import BlobRoute, add_blob_paths
@@ -38,6 +37,7 @@ from .envelope import (
     register_schema_defs as _register_defs,
 )
 from .operations import OperationRoute, add_operation_paths
+from .responses import FRESH_PROOF_PROPERTIES
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
 
 _STEP_REFUSED: dict[str, Any] = {
@@ -46,7 +46,7 @@ _STEP_REFUSED: dict[str, Any] = {
         "error": {
             "type": "string", "enum": ["forbidden", "refused", "fresh_proof_required"],
         },
-        "step": {"type": "string", "enum": [step.value for step in FreshProofStep]},
+        **FRESH_PROOF_PROPERTIES,
     },
     "required": ["error"],
 }
@@ -194,7 +194,7 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         } if not step.needs_session else {
             "description": "The origin or what was shown was refused, or fresh proof is "
-            "missing and `step` says which to give.",
+            "missing and `steps` names each that would do.",
             "content": {"application/json": {"schema": _STEP_REFUSED}},
         },
         "413": {

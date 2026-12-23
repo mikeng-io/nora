@@ -262,7 +262,8 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
 
                 await asyncio.sleep(WINDOW.total_seconds() + 1)
                 assert await send("forget", "claim-1") == (
-                    403, {"error": "fresh_proof_required", "step": "sign_in"})
+                    403, {"error": "fresh_proof_required", "step": "sign_in",
+                          "steps": ["code"]})
                 assert await _count(engine, MEMORY_OPERATION) == 0
                 assert await _count(engine, FORGET_REQUEST) == 0
 

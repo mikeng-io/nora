@@ -2,7 +2,23 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from aiohttp import web
+
+from nora.domain.api import FreshProofStep, ProofWay
+
+#: What a refusal for want of fresh proof says beside its `error`.
+FRESH_PROOF_PROPERTIES: dict[str, Any] = {
+    "step": {"type": "string", "enum": [step.value for step in FreshProofStep]},
+    "steps": {
+        "type": "array",
+        "items": {"type": "string", "enum": [way.value for way in ProofWay]},
+        "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` "
+        "that would do for this person. Nothing was recorded, so the same request, its id "
+        "included, is sent again after it.",
+    },
+}
 
 NO_STORE = {"Cache-Control": "no-store"}
 

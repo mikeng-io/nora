@@ -79,11 +79,14 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
 - **Only the person it was opened for can finish a ceremony that adds a proof.** Kratos
   changes a credential only within a session of its holder. The door never passes the
   browser's session on, so Nora opens one for that change and ends it with it.
-- **Proving again opens a new session** in that browser, which carries the proof.
+- **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code,
+  checks what was shown, and Nora records the time beside that one session: another browser of
+  the same person has proved nothing.
 - **A second factor's codes count once, and tries end.** Six digits can be guessed, so after
   a few wrong ones none is checked for a while, and the right one is refused like a wrong one.
-- A person sees their own proofs: what kind, what holds it where that is known, and when it
-  was added. Nobody else reads them.
+- A person sees their own proofs: what kind, their own word for it, or what holds it where they
+  gave none, when it was added, and whether it can be removed. Nobody else reads them. Kratos
+  keeps the word beside the proof, and it goes when the proof does.
 
 ## What people can reach of it
 
@@ -95,7 +98,7 @@ whether somebody has set one up.
 
 The portal exposes only the steps it uses: signing in, proving again, the OAuth requests a
 client signs in with, and the issuer's hand-offs to Nora. Three need the browser's session and
-answer for its person only: the second factor, the opening of a ceremony that adds a proof, and
+answer for its person only: proving again, the opening of a ceremony that adds a proof, and
 the hand-offs. Adding and removing a proof are `management` operations, with
 [fresh proof](#fresh-proof). Signing out, and ending a session or a client
 sign-in from You, is not a step: it is the `management` operation
@@ -125,8 +128,10 @@ Approving a client sign-in, forgetting, unlinking, and adding or removing a stro
 need it. A management operation asked for in a chat is proved by its own message instead, and
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
 Fresh proof is a proof made moments ago. A person who has set up a second factor or a
-passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
-waived because the check could not be made.
+passkey proves themselves again with it; for one who has not, a
+[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
+that would do for this person; it is never waived because the check could not be made. What was
+asked is not recorded until then, so the same request is sent again after the proof.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
 the phone receives it.

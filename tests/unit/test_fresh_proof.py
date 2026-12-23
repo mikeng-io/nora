@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nora.domain.api import Caller, CallerKind, FreshProofStep
+from nora.domain.api import Caller, CallerKind, FreshProofStep, MissingProof, ProofWay
 from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
@@ -19,6 +19,8 @@ NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 WINDOW = timedelta(minutes=5)
 RECENT = NOW - timedelta(minutes=1)
 OLD = NOW - timedelta(minutes=30)
+BY_CODE = MissingProof(FreshProofStep.SIGN_IN, (ProofWay.CODE,))
+BY_SECOND_FACTOR = MissingProof(FreshProofStep.SECOND_FACTOR, (ProofWay.SECOND_FACTOR,))
 
 
 async def _world(
@@ -36,7 +38,7 @@ async def _world(
     sessions.mint("token-ada", PersonSession(
         "sess-ada", "ada", OLD, NOW + timedelta(hours=1), ("code",), proofs=proofs))
     if second_factor:
-        sessions.second_factors.add("ada")
+        sessions.strong["ada"] = frozenset({"second_factor"})
     check = FreshProof(bindings=bindings, sessions=sessions, window=WINDOW, clock=lambda: NOW)
     return check, sessions, Caller(CallerKind.PERSON, person_id="ada", session_id="sess-ada")
 
@@ -47,7 +49,7 @@ async def test_without_a_second_factor_a_recent_sign_in_is_fresh_and_an_old_one_
     assert await check.missing_step(caller) is None
 
     check, _, caller = await _world(SessionProof(OLD, second_factor=False))
-    assert await check.missing_step(caller) is FreshProofStep.SIGN_IN
+    assert await check.missing_step(caller) == BY_CODE
 
 
 async def test_a_session_whose_proofs_are_unlisted_is_unavailable_not_stale() -> None:
@@ -62,13 +64,42 @@ async def test_with_a_second_factor_only_a_recent_use_of_it_is_fresh() -> None:
         SessionProof(OLD, second_factor=True), SessionProof(RECENT, second_factor=False),
         second_factor=True,
     )
-    assert await check.missing_step(caller) is FreshProofStep.SECOND_FACTOR
+    assert await check.missing_step(caller) == BY_SECOND_FACTOR
 
     check, _, caller = await _world(
         SessionProof(OLD, second_factor=False), SessionProof(RECENT, second_factor=True),
         second_factor=True,
     )
     assert await check.missing_step(caller) is None
+
+
+async def test_every_kind_of_strong_proof_held_is_named_and_never_a_code() -> None:
+    check, sessions, caller = await _world(SessionProof(OLD, second_factor=False))
+    sessions.strong["ada"] = frozenset({"second_factor", "passkey"})
+    missing = await check.missing_step(caller)
+    assert missing is not None and missing.steps == (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR)
+    # A kind no step here takes still rules a code out.
+    sessions.strong["ada"] = frozenset({"webauthn"})
+    assert await check.missing_step(caller) == MissingProof(FreshProofStep.SECOND_FACTOR, ())
+
+
+async def test_a_proof_given_again_is_fresh_in_its_own_session_until_its_window_ends() -> None:
+    old = SessionProof(OLD, second_factor=False)
+    check, sessions, caller = await _world(old)
+    sessions.mint("token-two", PersonSession(
+        "sess-two", "ada", OLD, NOW + timedelta(hours=1), ("code",), proofs=(old,)))
+    until = await check.renew(caller, strong=False, proved_at=RECENT)
+    assert RECENT < until < RECENT + WINDOW
+    assert await check.missing_step(caller) is None
+    elsewhere = Caller(CallerKind.PERSON, person_id="ada", session_id="sess-two")
+    assert await check.missing_step(elsewhere) == BY_CODE
+
+    sessions.strong["ada"] = frozenset({"second_factor"})  # a code never stands in for it
+    assert await check.missing_step(caller) == BY_SECOND_FACTOR
+    await check.renew(caller, strong=True, proved_at=RECENT)
+    assert await check.missing_step(caller) is None
+    await check.renew(caller, strong=True, proved_at=OLD)
+    assert await check.missing_step(caller) == BY_SECOND_FACTOR
 
 
 async def test_a_proof_dated_in_the_future_is_not_believed() -> None:
@@ -85,13 +116,13 @@ async def test_clock_skew_never_lengthens_the_window() -> None:
     # Dated inside the window by Kratos, but within the skew Kratos's clock may be ahead by.
     check, _, caller = await _world(
         SessionProof(NOW - WINDOW + timedelta(seconds=2), second_factor=False))
-    assert await check.missing_step(caller) is FreshProofStep.SIGN_IN
+    assert await check.missing_step(caller) == BY_CODE
 
 
 async def test_a_caller_without_a_session_has_no_proof_and_is_told_its_step() -> None:
     check, _, _ = await _world(SessionProof(RECENT, second_factor=True), second_factor=True)
     sessionless = Caller(CallerKind.PERSON, person_id="ada")
-    assert await check.missing_step(sessionless) is FreshProofStep.SECOND_FACTOR
+    assert await check.missing_step(sessionless) == BY_SECOND_FACTOR
 
 
 async def test_an_authority_out_of_reach_or_an_ended_session_is_never_waived() -> None:

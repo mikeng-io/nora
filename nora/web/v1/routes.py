@@ -16,7 +16,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
-    FreshProofStep,
+    MissingProof,
     Page,
     Read,
     ReadRequest,
@@ -63,7 +63,7 @@ class SignInStepResult:
     payload: BaseModel | None = None
     session_token: str | None = field(default=None, repr=False)
     session_expires_at: datetime | None = None
-    needs: FreshProofStep | None = None
+    needs: MissingProof | None = None
 
     def __post_init__(self) -> None:
         if self.needs is not None and self.status != 403:

@@ -66,7 +66,9 @@ class IdentityItem(BaseModel):
     id: str
     display_name: str
     recognition: RecognitionItem | None = None
-    social_reading: SocialReadingItem | None = None
+    social_reading: SocialReadingItem | None = Field(
+        default=None, description="Null when it could not be read just now: neither off nor on. "
+        "`turn_off_social_reading` is taken all the same, and needs no fresh proof.")
 
     @model_serializer(mode="wrap")
     def _holder_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:

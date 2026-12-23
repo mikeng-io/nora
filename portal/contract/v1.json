@@ -1457,7 +1457,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "description": "Null when it could not be read just now: neither off nor on. `turn_off_social_reading` is taken all the same, and needs no fresh proof."
      }
     },
     "required": [
@@ -3226,6 +3227,84 @@
     "title": "PositionReading",
     "type": "object"
    },
+   "ProofByCode": {
+    "additionalProperties": false,
+    "description": "With a code that the `code` step had sent to an account of the person's own.",
+    "properties": {
+     "challenge_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Challenge Id",
+      "type": "string"
+     },
+     "code": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "code",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "challenge_id",
+     "code"
+    ],
+    "title": "ProofByCode",
+    "type": "object"
+   },
+   "ProofByPasskey": {
+    "additionalProperties": false,
+    "description": "With a passkey of the person's own: its ceremony is one the `passkey` step opened.",
+    "properties": {
+     "ceremony": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "credential": {
+      "$ref": "#/components/schemas/PasskeyAssertion"
+     },
+     "kind": {
+      "const": "passkey",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "ceremony",
+     "credential"
+    ],
+    "title": "ProofByPasskey",
+    "type": "object"
+   },
+   "ProofBySecondFactor": {
+    "additionalProperties": false,
+    "description": "With the code their authenticator app shows. Each counts once.",
+    "properties": {
+     "code": {
+      "pattern": "^[0-9]{6}$",
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "second_factor",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "code"
+    ],
+    "title": "ProofBySecondFactor",
+    "type": "object"
+   },
    "ProofItem": {
     "description": "One strong proof of the asking person's own: a passkey, or their second factor.",
     "properties": {
@@ -3255,15 +3334,42 @@
         "type": "null"
        }
       ],
-      "description": "What holds the passkey, where its maker says; null when it does not.",
+      "description": "The person's own word for it, given when it was added; else what holds the passkey, where its maker says; else null.",
       "title": "Label"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "last_proof",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it is not removable: it is the last one of somebody who holds a management action.",
+      "title": "Reason"
+     },
+     "removable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether `remove_proof` would take it now; null when that could not be read.",
+      "title": "Removable"
      }
     },
     "required": [
      "id",
      "kind",
      "label",
-     "added_at"
+     "added_at",
+     "removable",
+     "reason"
     ],
     "title": "ProofItem",
     "type": "object"
@@ -4729,6 +4835,35 @@
     ],
     "type": "object"
    },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "proofs"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
    "changes.music_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `music` changed.",
@@ -6134,7 +6269,7 @@
    },
    "management_operations.add_proof": {
     "additionalProperties": false,
-    "description": "Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`\nsign-in step opened, finished by the new passkey or by a code its app shows.",
+    "description": "Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`\nsign-in step opened, finished by the new passkey or by a code its app shows. `label` is the\nperson's own word for it.",
     "properties": {
      "code": {
       "anyOf": [
@@ -6169,6 +6304,21 @@
       "const": "add_proof",
       "title": "Kind",
       "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Label"
      },
      "subject": {
       "pattern": "^[A-Za-z0-9-]{1,64}$",
@@ -6376,7 +6526,7 @@
    },
    "management_operations.turn_off_social_reading": {
     "additionalProperties": false,
-    "description": "Typed request body for `turn_off_social_reading`.",
+    "description": "Typed request body for `turn_off_social_reading`. It needs no fresh proof, and is taken\neven while the state reads as null.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6420,7 +6570,7 @@
    },
    "management_operations.turn_on_social_reading": {
     "additionalProperties": false,
-    "description": "Typed request body for `turn_on_social_reading`.",
+    "description": "Typed request body for `turn_on_social_reading`, which needs fresh proof.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -7952,34 +8102,43 @@
     "title": "PasskeyResponse",
     "type": "object"
    },
-   "sign_in.second-factor.request": {
-    "additionalProperties": false,
-    "properties": {
-     "code": {
-      "pattern": "^[0-9]{6}$",
-      "title": "Code",
-      "type": "string"
-     }
+   "sign_in.proof.request": {
+    "description": "One of the `steps` that a `fresh_proof_required` named.",
+    "discriminator": {
+     "mapping": {
+      "code": "#/components/schemas/ProofByCode",
+      "passkey": "#/components/schemas/ProofByPasskey",
+      "second_factor": "#/components/schemas/ProofBySecondFactor"
+     },
+     "propertyName": "kind"
     },
-    "required": [
-     "code"
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/ProofByCode"
+     },
+     {
+      "$ref": "#/components/schemas/ProofByPasskey"
+     },
+     {
+      "$ref": "#/components/schemas/ProofBySecondFactor"
+     }
     ],
-    "title": "SecondFactorRequest",
-    "type": "object"
+    "title": "ProofRequest"
    },
-   "sign_in.second-factor.response": {
-    "description": "Response body for `POST /v1/sign-in/session` (token goes only in the cookie).",
+   "sign_in.proof.response": {
+    "description": "The browser's own session holds the proof now: no other is opened, and the cookie stays.",
     "properties": {
-     "expires_at": {
+     "until": {
+      "description": "Until when it is fresh, in this session alone.",
       "format": "date-time",
-      "title": "Expires At",
+      "title": "Until",
       "type": "string"
      }
     },
     "required": [
-     "expires_at"
+     "until"
     ],
-    "title": "SignInSessionResponse",
+    "title": "ProofResponse",
     "type": "object"
    },
    "sign_in.session.request": {
@@ -8385,6 +8544,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }
@@ -9769,6 +9931,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -9778,7 +9952,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -10921,6 +11095,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -10930,7 +11116,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -11607,6 +11793,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -11616,7 +11814,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -13450,6 +13648,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -13459,7 +13669,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -14248,6 +14458,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -14257,7 +14479,7 @@
         }
        }
       },
-      "description": "The origin or what was shown was refused, or fresh proof is missing and `step` says which to give."
+      "description": "The origin or what was shown was refused, or fresh proof is missing and `steps` names each that would do."
      },
      "413": {
       "content": {
@@ -14546,14 +14768,14 @@
     "x-nora-step": "passkey-session"
    }
   },
-  "/v1/sign-in/second-factor": {
+  "/v1/sign-in/proof": {
    "post": {
-    "operationId": "sign_in_second-factor",
+    "operationId": "sign_in_proof",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/sign_in.second-factor.request"
+        "$ref": "#/components/schemas/sign_in.proof.request"
        }
       }
      },
@@ -14564,19 +14786,11 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/sign_in.second-factor.response"
+         "$ref": "#/components/schemas/sign_in.proof.response"
         }
        }
       },
-      "description": "Sign-in step completed.",
-      "headers": {
-       "Set-Cookie": {
-        "description": "HttpOnly Secure session cookie.",
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
+      "description": "Sign-in step completed."
      },
      "400": {
       "content": {
@@ -14633,6 +14847,18 @@
             "sign_in"
            ],
            "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
           }
          },
          "required": [
@@ -14642,7 +14868,7 @@
         }
        }
       },
-      "description": "The origin or what was shown was refused, or fresh proof is missing and `step` says which to give."
+      "description": "The origin or what was shown was refused, or fresh proof is missing and `steps` names each that would do."
      },
      "413": {
       "content": {
@@ -14682,7 +14908,7 @@
      }
     },
     "x-nora-kind": "sign_in_step",
-    "x-nora-step": "second-factor"
+    "x-nora-step": "proof"
    }
   },
   "/v1/sign-in/session": {

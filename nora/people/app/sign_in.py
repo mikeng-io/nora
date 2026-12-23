@@ -21,7 +21,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.otp import OtpUnavailableError
-from nora.domain.otp_account import CODE_ISSUER
+from nora.domain.otp_account import CODE_ISSUER, VerifiedAccountCode
 from nora.people.app.authentication import AccountSessions
 from nora.people.domain.sessions import SessionOpener, SignInCodes
 
@@ -124,11 +124,10 @@ class CodeSignIn:
         except Exception as exc:  # noqa: BLE001 — never leak token
             log.error("ending unrecorded session raised: %s", type(exc).__name__)
 
-    async def redeem(
+    async def check(
         self, *, challenge_id: str, code: str,
-    ) -> tuple[Outcome, OpenedSession | None]:
-        """Verify the code, open a session, and record the account under lock.
-        If recording fails or denies, end the session just opened before answering."""
+    ) -> tuple[Outcome, VerifiedAccountCode | None]:
+        """Whose account answered with the code, which this uses up. It opens nothing."""
         try:
             verified = await self._codes.verify_account(
                 challenge_id=challenge_id,
@@ -141,8 +140,16 @@ class CodeSignIn:
             log.error("sign-in code check failed: %s", type(exc).__name__)
             return unavailable("code-check-unavailable"), None
 
+        return (denied("invalid-code"), None) if verified is None else (complete(), verified)
+
+    async def redeem(
+        self, *, challenge_id: str, code: str,
+    ) -> tuple[Outcome, OpenedSession | None]:
+        """Verify the code, open a session, and record the account under lock.
+        If recording fails or denies, end the session just opened before answering."""
+        checked, verified = await self.check(challenge_id=challenge_id, code=code)
         if verified is None:
-            return denied("invalid-code"), None
+            return checked, None
 
         method = _PLATFORM_METHODS.get(verified.account.platform)
         if method is None:

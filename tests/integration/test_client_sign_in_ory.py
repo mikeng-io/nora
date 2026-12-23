@@ -239,7 +239,7 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
         assert (await alpha.post("decision", decision, origin="https://evil.example"))[0] == 403
         assert (await alpha.post("decision", {**decision, "client_id": "another"}))[0] == 403
         assert await world.stale.post("decision", decision) == (
-            403, {"error": "fresh_proof_required", "step": "sign_in"})
+            403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
         status, approved = await alpha.post("decision", decision)
         assert status == 200, approved
         async with world.http.get(approved["redirect_to"], allow_redirects=False) as done:
@@ -327,7 +327,8 @@ async def test_an_old_session_with_a_second_factor_is_asked_for_that_factor(
         decision = {"challenge": consent, "client_id": client["client_id"], "approve": True}
         await asyncio.sleep(0.2)  # a container's clock may run some milliseconds ahead
         assert await world.stale.post("decision", decision) == (
-            403, {"error": "fresh_proof_required", "step": "second_factor"})
+            403, {"error": "fresh_proof_required", "step": "second_factor",
+                  "steps": ["second_factor"]})
         waiting = await world.poll(client["client_id"], flow["device_code"])
         assert waiting["error"] == "authorization_pending"
         # The factor was used moments ago, so the ordinary door takes it as fresh.

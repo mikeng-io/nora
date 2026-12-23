@@ -38,13 +38,15 @@ def _held(found: KratosProofs) -> dict[str, tuple[HeldProof, str | None]]:
     for passkey in found.passkeys:
         proof_id = object_handle("passkey", passkey.credential, account_key=owner)
         held[proof_id] = (
-            HeldProof(proof_id, "passkey", passkey.label, passkey.added_at), passkey.credential)
+            HeldProof(proof_id, "passkey", found.labels.get(proof_id) or passkey.label,
+                      passkey.added_at), passkey.credential)
     if found.totp_added_at is not None:
         # The time tells one set up again from the one before it.
         proof_id = object_handle("second_factor", found.totp_added_at.isoformat(),
                                  account_key=owner)
         held[proof_id] = (
-            HeldProof(proof_id, "second_factor", None, found.totp_added_at), None)
+            HeldProof(proof_id, "second_factor", found.labels.get(proof_id),
+                      found.totp_added_at), None)
     return held
 
 
@@ -130,10 +132,29 @@ class KratosProofAuthority(ProofAuthority):
                 return _unsure(await self.client.add_totp(token, ceremony, answer))
             return _unsure(await self.client.add_passkey(token, ceremony, json.dumps(answer)))
 
+    async def name(self, person_id: str, proof_id: str, label: str) -> Outcome:
+        outcome, found = await self.client.proofs(person_id)
+        if found is None:
+            return outcome
+        held = _held(found)
+        if proof_id not in held:
+            return denied("absent")
+        kept = {key: word for key, word in found.labels.items() if key in held}
+        return await self.client.set_labels(found, {**kept, proof_id: label})
+
     async def remove(self, person_id: str, proof_id: str) -> Outcome:
         outcome, found = await self.client.proofs(person_id)
         if found is None:
             return outcome
+        removed = await self._remove(person_id, proof_id, found)
+        if removed.status is OutcomeStatus.COMPLETE and proof_id in found.labels:
+            kept = {key: word for key, word in found.labels.items() if key != proof_id}
+            unnamed = await self.client.set_labels(found, kept)
+            if unnamed.status is not OutcomeStatus.COMPLETE:
+                log.error("the word for a removed proof stays: %s", unnamed.status.value)
+        return removed
+
+    async def _remove(self, person_id: str, proof_id: str, found: KratosProofs) -> Outcome:
         named = _held(found).get(proof_id)
         if named is None:
             return denied("absent")
@@ -148,21 +169,9 @@ class KratosProofAuthority(ProofAuthority):
                 return begun
             return _unsure(await self.client.remove_passkey(token, flow.flow_id, credential))
 
-    async def prove_second_factor(
-        self, person_id: str, code: str,
-    ) -> tuple[Outcome, OpenedSession | None]:
-        outcome, opened = await self.opener.open_session(external_id=person_id)
-        if opened is None:
-            return outcome, None
-        proved = False
-        try:
-            outcome = await self.client.prove_totp(opened.token, code)
-            proved = outcome.status is OutcomeStatus.COMPLETE
-        finally:
-            if not proved:  # a cancelled request included
-                await self._end_quietly(opened.token)
-        # Read again: the session as it stands now carries the proof just made.
-        return await self._opened(opened.token) if proved else (outcome, None)
+    async def prove_second_factor(self, person_id: str, code: str) -> Outcome:
+        async with self._briefly(person_id) as (outcome, token):
+            return outcome if token is None else await self.client.prove_totp(token, code)
 
     async def end_session(self, session_token: str) -> Outcome:
         return await self.opener.end_session(session_token)

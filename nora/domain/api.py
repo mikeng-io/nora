@@ -103,7 +103,7 @@ class SignInStepName(StrEnum):
     WAYS = "ways"
     PASSKEY = "passkey"
     PASSKEY_SESSION = "passkey-session"
-    SECOND_FACTOR = "second-factor"
+    PROOF = "proof"
     NEW_PROOF = "new-proof"
 
 
@@ -113,6 +113,29 @@ class FreshProofStep(StrEnum):
 
     SECOND_FACTOR = "second_factor"
     SIGN_IN = "sign_in"
+
+
+class ProofWay(StrEnum):
+    """Closed set of ways to prove oneself again within a session, as the `proof` sign-in step
+    takes them."""
+
+    CODE = "code"
+    PASSKEY = "passkey"
+    SECOND_FACTOR = "second_factor"
+
+
+@dataclass(frozen=True)
+class MissingProof:
+    """The fresh proof an act still needs: every way that would do for this person is in
+    `steps`; `step` says only whether it must be one they set up."""
+
+    step: FreshProofStep
+    steps: tuple[ProofWay, ...]
+
+    def refusal(self) -> dict[str, Any]:
+        """The body every refusal for want of fresh proof has."""
+        return {"error": "fresh_proof_required", "step": self.step.value,
+                "steps": [way.value for way in self.steps]}
 
 
 class ReadOutcome(StrEnum):

@@ -94,8 +94,9 @@ in private `secret.toml` as shown in the example.
 
 `[identity.managed] fresh_proof_seconds` (default 300, from 30 to 900) is how
 recent a person's [fresh proof](../design/web/sign-in.md#fresh-proof) must be before
-a management act. Kratos records when each proof in a session was made; a person
-with a second factor or a passkey must have used it within that window.
+a management act. Kratos records when each proof in a session was made, and Nora when one was
+given again within it; a person with a second factor or a passkey must have used it within that
+window.
 
 Before rolling back to a release that predates this key, set it to false, apply
 with the current wrapper to remove the Ory containers and network, and then

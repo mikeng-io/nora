@@ -11,12 +11,20 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Effect, Identity
-from nora.domain.api import Caller, CallerKind, FreshProofStep, OperationAnswer, OperationOutcome
+from nora.domain.api import (
+    Caller,
+    CallerKind,
+    FreshProofStep,
+    MissingProof,
+    OperationAnswer,
+    OperationOutcome,
+)
 from nora.domain.authentication import OpenedSession
+from nora.domain.changes import Change, own_change
 from nora.domain.managed import (
     OperationConflictError,
     OperationJournalState,
@@ -30,8 +38,10 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import active_canonical_person
+from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.session_operations import ManagementOperation
+from nora.people.app.sign_in import CodeSignIn
 from nora.people.domain.proofs import (
     HeldProof,
     ProofAuthority,
@@ -64,7 +74,25 @@ class OpenedCeremony:
 
     outcome: Outcome
     ceremony: ProofCeremony | None = None
-    step: FreshProofStep | None = None
+    missing: MissingProof | None = None
+
+
+@dataclass(frozen=True)
+class ProvedAgain:
+    """Until when the proof just given is fresh, or what would do instead of it."""
+
+    outcome: Outcome
+    until: datetime | None = None
+    missing: MissingProof | None = None
+
+
+@dataclass(frozen=True)
+class OwnProof:
+    """One of the caller's proofs, and whether they may remove it: None when that is unread."""
+
+    proof: HeldProof
+    removable: bool | None = True
+    reason: Literal["last_proof"] | None = None
 
 
 class OwnProofs:
@@ -72,15 +100,17 @@ class OwnProofs:
 
     def __init__(
         self, *, bindings: BindingStore, proofs: ProofAuthority, statements: StatementRecord,
-        missing_step: Callable[[Caller], Awaitable[FreshProofStep | None]], portal_origin: str,
-        code_platforms: tuple[str, ...] = (), clock: Callable[[], datetime] = _now_utc,
+        fresh_proof: FreshProof, portal_origin: str, code_platforms: tuple[str, ...] = (),
+        tell: Callable[[Change], Awaitable[None]] | None = None,
+        clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._bindings = bindings
         self._proofs = proofs
         self._statements = statements
-        self._missing_step = missing_step
+        self._fresh_proof = fresh_proof
         self._origin = portal_origin
         self.code_platforms = code_platforms
+        self._tell = tell
         self._clock = clock
 
     # ------------------------------------------------------------------ signing in
@@ -129,29 +159,78 @@ class OwnProofs:
             return complete(), opened
         finally:
             if not kept:  # a cancelled request included
-                ended = await self._proofs.end_session(opened.token)
-                if ended.status is not OutcomeStatus.COMPLETE:
-                    log.error("ending a refused session failed: %s", ended.status.value)
+                await self._end(opened)
+
+    async def _end(self, opened: OpenedSession) -> None:
+        ended = await self._proofs.end_session(opened.token)
+        if ended.status is not OutcomeStatus.COMPLETE:
+            log.error("ending a session nobody keeps failed: %s", ended.status.value)
 
     # ------------------------------------------------------------------ proving again
 
-    async def prove_second_factor(
-        self, caller: Caller, *, code: str,
-    ) -> tuple[Outcome, OpenedSession | None]:
-        """Open a session of the caller's that carries their second factor, proved now. A code
-        counts once, and tries end; both are refused as a wrong code is."""
+    async def _proved(
+        self, caller: Caller, *, strong: bool, check: Callable[[str], Awaitable[Outcome]],
+    ) -> ProvedAgain:
+        """Renew the caller's own session once `check` holds for them; no other is opened."""
+        person_id, proved_at = _person(caller), self._clock()
+        if person_id is None or caller.session_id is None:
+            return ProvedAgain(denied("refused"))
+        outcome = await check(person_id)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return ProvedAgain(outcome)
+        until = await self._fresh_proof.renew(caller, strong=strong, proved_at=proved_at)
+        return ProvedAgain(complete(), until)
+
+    async def prove_by_code(
+        self, caller: Caller, *, challenge_id: str, code: str, codes: CodeSignIn,
+    ) -> ProvedAgain:
+        """Prove again with a code sent to an account of the caller's own. Whoever has set up a
+        strong proof is told to give that, and the code is not used up."""
         person_id = _person(caller)
         if person_id is None:
-            return denied("refused"), None
-        outcome, held = await self._proofs.held(person_id)
-        if held is None:
-            return outcome, None
-        if all(proof.kind != "second_factor" for proof in held):
-            return denied("refused"), None
-        if not await self._may_try(person_id, code):
-            return denied("refused"), None
-        return await self._kept(await self._proofs.prove_second_factor(person_id, code),
-                                person_id=person_id)
+            return ProvedAgain(denied("refused"))
+        needed = await self._fresh_proof.needed(person_id)
+        if needed.step is not FreshProofStep.SIGN_IN:
+            return ProvedAgain(denied("fresh-proof-required"), missing=needed)
+
+        async def _check(owner: str) -> Outcome:
+            outcome, verified = await codes.check(challenge_id=challenge_id, code=code)
+            if verified is None:
+                return outcome
+            return complete() if verified.person_id == owner else denied("refused")
+
+        return await self._proved(caller, strong=False, check=_check)
+
+    async def prove_by_passkey(
+        self, caller: Caller, *, ceremony: str, assertion: Mapping[str, Any],
+    ) -> ProvedAgain:
+        """Prove again with a passkey of the caller's own; somebody else's is refused."""
+        if not owner_checked(assertion["response"]["authenticatorData"]):
+            return ProvedAgain(denied("refused"))
+
+        async def _check(owner: str) -> Outcome:
+            outcome, opened = await self._kept(
+                await self._proofs.sign_in(ceremony, assertion), person_id=owner)
+            if opened is not None:  # Kratos opens one to say whose passkey it is
+                await self._end(opened)
+            return outcome
+
+        return await self._proved(caller, strong=True, check=_check)
+
+    async def prove_by_second_factor(self, caller: Caller, *, code: str) -> ProvedAgain:
+        """Prove again with the caller's second factor. A code counts once, and tries end; both
+        are refused as a wrong code is."""
+        async def _check(owner: str) -> Outcome:
+            outcome, held = await self._proofs.held(owner)
+            if held is None:
+                return outcome
+            if all(proof.kind != "second_factor" for proof in held):
+                return denied("refused")
+            if not await self._may_try(owner, code):
+                return denied("refused")
+            return await self._proofs.prove_second_factor(owner, code)
+
+        return await self._proved(caller, strong=True, check=_check)
 
     async def _may_try(self, person_id: str, code: str) -> bool:
         now = int(self._clock().timestamp())
@@ -181,18 +260,22 @@ class OwnProofs:
 
     # ------------------------------------------------------------------ holding them
 
-    async def own(self, caller: Caller) -> tuple[Outcome, tuple[HeldProof, ...] | None]:
-        """The caller's strong proofs, released only while they are still who they were."""
+    async def own(self, caller: Caller) -> tuple[Outcome, tuple[OwnProof, ...] | None]:
+        """The caller's strong proofs, each with whether it may go, released only while they are
+        still who they were."""
         person_id = _person(caller)
         if person_id is None:
             return unavailable("non-person-caller"), None
         outcome, held = await self._proofs.held(person_id)
         if outcome.status is not OutcomeStatus.COMPLETE or held is None:
             return unavailable(outcome.detail or "proofs-unread"), None
+        kept = await self._keeps_last(person_id, held)
         verdict, _ = await active_canonical_person(self._bindings, person_id)
         if verdict is not Verdict.ALLOWED:
             return unavailable("caller-changed"), None
-        return complete(), held
+        return complete(), tuple(OwnProof(
+            proof, None if kept is None else not kept, "last_proof" if kept else None,
+        ) for proof in held)
 
     async def open_new(self, caller: Caller, *, kind: ProofKind) -> OpenedCeremony:
         """A ceremony that adds a proof of `kind`. It is asked for with fresh proof already, so
@@ -200,8 +283,8 @@ class OwnProofs:
         person_id = _person(caller)
         if person_id is None:
             return OpenedCeremony(denied("refused"))
-        if (step := await self._missing_step(caller)) is not None:
-            return OpenedCeremony(denied("fresh-proof-required"), step=step)
+        if (missing := await self._fresh_proof.missing_step(caller)) is not None:
+            return OpenedCeremony(denied("fresh-proof-required"), missing=missing)
         if kind == "second_factor":
             outcome, held = await self._proofs.held(person_id)
             if held is None:
@@ -218,9 +301,10 @@ class OwnProofs:
 
     async def add(
         self, caller: Caller, *, operation_id: UUID, ceremony: str,
-        answer: Mapping[str, Any] | str,
+        answer: Mapping[str, Any] | str, label: str | None = None,
     ) -> OperationAnswer[ManagementOperation]:
-        """Finish a ceremony; `complete` only once the new proof reads back."""
+        """Finish a ceremony; `complete` only once the new proof reads back. It stands even if
+        the person's word for it could not be kept."""
         async def _apply(person_id: str) -> Applied:
             _, before = await self._proofs.held(person_id)
             if before is None:
@@ -231,13 +315,18 @@ class OwnProofs:
             if added.status is OutcomeStatus.UNAVAILABLE:
                 return OperationOutcome.UNAVAILABLE, None
             _, after = await self._proofs.held(person_id)
-            if after is None or not {p.id for p in after} - {p.id for p in before}:
+            new = {p.id for p in after or ()} - {p.id for p in before}
+            if not new:
                 return OperationOutcome.UNCERTAIN, None
+            if label is not None:
+                named = await self._proofs.name(person_id, new.pop(), label)
+                if named.status is not OutcomeStatus.COMPLETE:
+                    log.error("the word for a new proof was not kept: %s", named.status.value)
             return OperationOutcome.COMPLETE, None
 
-        return await submit_own(
+        return await self._told(caller, await submit_own(
             caller, kind=ADD_PROOF, operation_id=operation_id, subject=ceremony, apply=_apply,
-            bindings=self._bindings, observed_at=self._clock())
+            bindings=self._bindings, observed_at=self._clock()))
 
     async def remove(
         self, caller: Caller, *, operation_id: UUID, proof_id: str,
@@ -250,12 +339,11 @@ class OwnProofs:
                 return OperationOutcome.UNAVAILABLE, None
             if all(proof.id != proof_id for proof in held):
                 return OperationOutcome.REJECTED, "no_such_proof"
-            if len(held) == 1:
-                manages = await self._manages(person_id)
-                if manages is None:
-                    return OperationOutcome.UNAVAILABLE, None
-                if manages:
-                    return OperationOutcome.REJECTED, "last_proof"
+            kept = await self._keeps_last(person_id, held)
+            if kept is None:
+                return OperationOutcome.UNAVAILABLE, None
+            if kept:
+                return OperationOutcome.REJECTED, "last_proof"
             removed = await self._proofs.remove(person_id, proof_id)
             _, after = await self._proofs.held(person_id)
             if after is not None and all(proof.id != proof_id for proof in after):
@@ -265,12 +353,29 @@ class OwnProofs:
                 return OperationOutcome.UNAVAILABLE, None
             return OperationOutcome.UNCERTAIN, None
 
-        return await submit_own(
+        return await self._told(caller, await submit_own(
             caller, kind=REMOVE_PROOF, operation_id=operation_id, subject=proof_id,
-            apply=_apply, bindings=self._bindings, observed_at=self._clock())
+            apply=_apply, bindings=self._bindings, observed_at=self._clock()))
 
-    async def _manages(self, person_id: str) -> bool | None:
-        """Whether the record allows any id of theirs a management action; None when unread."""
+    async def _told(
+        self, caller: Caller, answer: OperationAnswer[ManagementOperation],
+    ) -> OperationAnswer[ManagementOperation]:
+        """Tell the person's open pages of what changed, or may have."""
+        if self._tell is not None and caller.person_id is not None and answer.outcome in (
+                OperationOutcome.COMPLETE, OperationOutcome.UNCERTAIN):
+            try:
+                await self._tell(own_change(caller.person_id, "proofs"))
+            except Exception as exc:  # noqa: BLE001 — the change stands; a page reads it later
+                log.error("a change of proofs was not told: error=%s", type(exc).__name__)
+        return answer
+
+    async def _keeps_last(
+        self, person_id: str, held: tuple[HeldProof, ...],
+    ) -> bool | None:
+        """Whether `held` is one proof that must stay, because the record allows any id of theirs
+        a management action; None when unread."""
+        if len(held) != 1:
+            return False
         # One denied elsewhere or not published yet counts: it may be in force the moment after.
         try:
             ids = await self._bindings.identity_ids(person_id)

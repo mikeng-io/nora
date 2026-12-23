@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -224,11 +225,12 @@ def own_choices(services: ManagedServices) -> SocialChoiceOperations:
 
 def own_proofs(
     services: ManagedServices, *, cfg: Any, session: ClientSession, sessions: SessionAuthority,
-    opener: SessionOpener, admin_key: str | None, codes: bool,
+    opener: SessionOpener, admin_key: str | None, codes: bool, engine: AsyncEngine | None = None,
 ) -> OwnProofs:
     """A person's own passkeys and second factor, held by this configuration's Kratos. `codes`
-    is whether the door can take a sign-in code's request."""
+    is whether the door can take a sign-in code's request; open pages hear through `engine`."""
     from nora.infra.ory import KratosProofClient
+    from nora.infra.sql.changes import publish_alone
     from nora.people.adapters.kratos_proofs import KratosProofAuthority
     from nora.people.app.fresh_proof import FreshProof
     from nora.people.app.proofs import OwnProofs
@@ -244,7 +246,8 @@ def own_proofs(
                 session, ory.kratos_public_url, ory.kratos_admin_url,
                 timeout_seconds=ory.timeout_seconds, api_key=admin_key),
             sessions=sessions, opener=opener),
-        missing_step=fresh_proof.missing_step, portal_origin=cfg.api.public.portal_origin,
+        fresh_proof=fresh_proof, portal_origin=cfg.api.public.portal_origin,
+        tell=None if engine is None else functools.partial(publish_alone, engine),
         code_platforms=tuple(
             name for name, platform in cfg.platforms
             if platform.enabled and name in DIRECT_PLATFORMS) if codes else (),
