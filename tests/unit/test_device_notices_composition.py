@@ -18,9 +18,9 @@ from nora.obs.metrics import Metrics
 from tests.builders import override_config
 
 NAME = "FIXTURE_NOTIFICATIONS_KEY"
-MANAGED = SimpleNamespace(services=SimpleNamespace(bindings=None), session=object())
+MANAGED = SimpleNamespace(services=SimpleNamespace(bindings=None), ory=object())
 
-FILE_BACKED = SimpleNamespace(services=object(), session=None)
+FILE_BACKED = SimpleNamespace(services=object(), ory=None)
 
 
 def _kinds(loops: tuple[Any, ...]) -> list[type]:
