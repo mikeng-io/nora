@@ -110,7 +110,7 @@ describe("what is written and not sent", () => {
     p.type("hello");
     p.say("hello", null);
     p.ownStorage.setItem("ticks", "[1]");
-    expect(p.unsent.get()).toEqual({ who: null, draft: "", about: null, answers: null, waiting: [] });
+    expect(p.unsent.get()).toEqual({ who: null, draft: "", about: null, answers: null, files: [], waiting: [] });
     expect(device()).toBe("");
   });
 

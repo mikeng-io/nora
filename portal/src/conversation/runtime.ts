@@ -14,6 +14,7 @@ import { t, type MessageKey } from "../i18n";
 import { askAgain } from "../shell/session";
 import { dayHeading, hourMinute } from "../time";
 import { stir } from "../thread/mood";
+import { sentAlong, useAllHeld, withWords } from "./files";
 import { answered, answering, shown } from "./lines";
 import { talk } from "./state";
 import { drop, mark, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
@@ -24,7 +25,7 @@ type Entry = { line: PortalLine | Waiting; beside: Beside; quote: { text: string
 
 const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
   // What the portal says of files is no word of whoever sent them, so it is neither copied nor quoted with theirs.
-  const files = "files" in line && line.files ? [{ type: "data" as const, name: "files", data: line.files }] : [];
+  const files = line.files?.length ? [{ type: "data" as const, name: "from" in line ? "files" : "going", data: line.files }] : [];
   const card = "card" in line && line.card ? [{ type: "data" as const, name: "card", data: line.card }] : [];
   return {
     id: line.id,
@@ -42,13 +43,14 @@ const answersOf = (quote: Quote | undefined, lines: PortalLine[]): Answering | n
 const take = async (message: AppendMessage, lines: PortalLine[]) => {
   const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
   if (!text) return;
-  say(text, talk.about.get(), answersOf(message.metadata.custom.quote as Quote | undefined, lines));
+  say(text, talk.about.get(), answersOf(message.metadata.custom.quote as Quote | undefined, lines), withWords());
+  sentAlong();
   talk.about.set(null);
 };
 
 /** How it goes with a message that no read has shown yet. */
-function going({ refused, sent, tried, unanswered }: Waiting, waits: boolean, stuck: boolean): MessageKey {
-  if (refused) return refused === "denied" ? "talk.denied" : "talk.refused";
+function going({ refused, sent, tried, unanswered, files }: Waiting, waits: boolean, stuck: boolean): MessageKey {
+  if (refused) return refused === "denied" ? "talk.denied" : files ? "talk.refusedFiles" : "talk.refused";
   if (sent) return "talk.sending";
   if (waits) return tried ? "talk.waitingTried" : "talk.waiting";
   if (unanswered) return tried ? "talk.unanswered" : "talk.trying";
@@ -106,9 +108,9 @@ export function useConversation(waits: boolean) {
         const opens = day !== last;
         last = day;
         const ended = line.answer === "ended";
-        // Asked again it must be the same, and picked words of hers can only be found where her line was read.
+        // Asked again it must be the same. Its files went once and for all, and picked words of hers can only be found where her line was read.
         const same = !line.answers?.part || ids.has(line.answers.line);
-        const again = ended && line.text && same && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
+        const again = ended && line.text && !line.files.length && same && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
         return { line, quote: quote(line), beside: { ended, again, day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({
@@ -118,9 +120,9 @@ export function useConversation(waits: boolean) {
   }, [recorded, written, waits, arrived]);
 
   // Counted as Nora counts them: by character, without the space around them.
-  const over = [...unsent.use().draft.trim()].length - LONGEST;
+  const over = [...unsent.use().draft.trim()].length - LONGEST, ready = useAllHeld();
   const runtime = useExternalStoreRuntime<Entry>({
-    isSendDisabled: over > 0,
+    isSendDisabled: over > 0 || !ready,
     messages: entries,
     convertMessage: asMessage,
     onNew: (message) => take(message, recorded),

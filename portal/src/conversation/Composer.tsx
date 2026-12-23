@@ -2,7 +2,7 @@ import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPop
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
@@ -14,11 +14,13 @@ import { Spool } from "../shell/icons";
 import { matching, useNamed } from "../shell/records";
 import { useMe } from "../shell/session";
 import { Waiting } from "../shell/states";
+import { bringFiles, sentAlong, useAllHeld, withWords } from "./files";
+import { Clip, Speak, Speaking, Tray, useLimits } from "./Tray";
 import { Wrote } from "./Wrote";
 import { threadQuery } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { talk } from "./state";
-import { unsent } from "./unsent";
+import { point as answer, say, unsent } from "./unsent";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -69,16 +71,32 @@ function point() {
   document.execCommand("insertText", false, !before || /\s$/.test(before) ? "@" : " @");
 }
 
-export function Composer() {
+/** Files that were copied go with the message. Words that were copied with a picture of them are pasted as words. */
+function pasted(e: ClipboardEvent, take: (files: File[]) => void) {
+  const { files, types } = e.clipboardData;
+  if (!files.length || types.includes("text/plain")) return;
+  e.preventDefault();
+  take([...files]);
+}
+
+export function Composer({ over }: { /** The words are longer than Nora takes. */ over: boolean }) {
   const about = talk.about.use(), wrote = talk.wrote.use();
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
   // Before anything was said the conversation has examples of its own.
   const empty = useAuiState((s) => s.thread.isEmpty);
   const idle = useRef<(() => void) | null>(null);
+  const limits = useLimits(), { files, draft } = unsent.use(), ready = useAllHeld(), words = !!draft.trim();
+  /** Files alone are a message too, which the box itself would not send. */
+  const alone = () => {
+    if (!ready) return;
+    say("", talk.about.get(), unsent.get().answers, withWords());
+    sentAlong();
+    answer({ about: null, answers: null });
+  };
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
-      <ComposerPrimitive.Root className="comp">
+      <ComposerPrimitive.Root className="comp" onSubmit={(e) => { if (!words && files.length) { e.preventDefault(); alone(); } }}>
         <ThreadPrimitive.ScrollToBottom className="ib toend" aria-label={t(wrote ? "talk.toNew" : "talk.toEnd")}>
           <ArrowDown className="i" aria-hidden="true" />
           <Wrote />
@@ -104,16 +122,20 @@ export function Composer() {
             </button>
           </div>
         )}
+        <Tray />
+        <Speaking />
         <div className="say">
           <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t(sampled ? "talk.pointHint" : "talk.pointHintFew")}>
             <AtSign className="i" aria-hidden="true" />
           </button>
+          {limits && <Clip limits={limits} />}
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
-          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onKeyDown={(e) => { toAgain(e); if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
+          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onPaste={(e) => { if (limits) pasted(e, (all) => bringFiles(all, limits)); }} onKeyDown={(e) => { toAgain(e); if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
+          {limits && <Speak limits={limits} />}
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
-          <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")} onPointerDown={(e) => e.preventDefault()}>
+          <button type="submit" className="b pri" aria-label={t("talk.send")} disabled={!ready || over || !(words || files.length)} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />
-          </ComposerPrimitive.Send>
+          </button>
         </div>
       </ComposerPrimitive.Root>
     </ComposerPrimitive.TriggerPopoverRoot>
