@@ -38,13 +38,14 @@ const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
   items: reads.flatMap((r) => r.data?.payload?.items ?? []),
   error: reads.find((r) => r.error)?.error ?? null,
   all: reads.every((r) => r.data),
+  partly: reads.some((r) => r.data?.payload?.complete === false),
 });
 
-/** Every open thread the viewer may see. `all` says whether each of their units has answered. */
-export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean } {
+/** Every open thread the viewer may see. `all` says whether each of their units has answered, `partly` that some could not be read. */
+export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean } {
   const rooms = useQuery(q.rooms);
-  const { items, error, all } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
-  return { items, error: rooms.error ?? error, all: !!rooms.data && all };
+  const { items, error, all, partly } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
+  return { items, error: rooms.error ?? error, all: !!rooms.data && all, partly };
 }
 
 export const threadQuery = (id: string) =>
