@@ -36,7 +36,7 @@ of its own: a person can stop only what they can find.
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
-| **what comes next** | the child intentions that serve it, and when the next delivery is due |
+| **what comes next** | the child intentions that serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
 | **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
@@ -127,6 +127,8 @@ to be left alone. What is owed to several people is not one person's to end; the
 ask to change it. Anything that needs meaning, such as *a bit later* or *only if
 Theo comes*, is said to Nora. The portal shows it as asked, never as done, until
 she has revised the intention.
+
+Stopping cannot be undone, so the page says what it does and asks once more.
 
 ## Why this shape
 

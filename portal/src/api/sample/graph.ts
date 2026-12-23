@@ -4,9 +4,9 @@ import { now as clockNow } from "../../now";
 import { LINES, type HoldingLine, type Holdings, type HoldingsAsked, type HoldingWhole } from "../holdings";
 import type { Person } from "../proposed";
 import { HOUR, people, rooms, UNIT } from "./common";
-import { claims, documents } from "./merged";
+import { documents, held as believed } from "./merged";
 import { CHATTER, LASTING, PLOTS, type Line, type Plot } from "./plots";
-import { onAnnounce } from "./state";
+import { onAnnounce, sampleState } from "./state";
 import { sampleThreads, threadRoom } from "./threads";
 
 const DAY = 24 * HOUR;
@@ -161,17 +161,17 @@ function tell(now: Date): HoldingWhole[] {
 
   /* What she believes about whoever is signed in, as the page You lists it. A private talk is there without its words. */
   const mine = new Map<string, HoldingWhole>();
-  for (const c of claims(now).payload!.items) {
+  for (const c of believed(now)) {
     const room = c.from_direct_room ? null : roomOf(c.room);
     const from = c.sources.map((s, i) => add(
       { id: `${c.id}-from-${i + 1}`, text: room ? s.text : null, room, ...(s.said_by ? { kind: "item", form: "message", by: you.id } : { kind: "aggregate", form: "count", people: [you] }) },
       Date.parse(s.said_at) - 60_000,
     ));
     // What was said stays; what she made of it is gone at once when the one it is about says it is wrong.
-    if (c.state === "disputed") continue;
+    if (sampleState.hidden.has(c.id)) continue;
     mine.set(c.id, add({
       id: c.id, kind: "claim", form: c.part, text: c.text ?? null, people: [you], room, reasoning: c.reasoning ?? null, confidence: c.part === "guess" ? "low" : c.reasoning === "told" ? "high" : "medium",
-      state: "current", lines: line("cites", ...from),
+      state: c.state === "disputed" ? "disputed" : "current", lines: line("cites", ...from),
     }, Date.parse(c.asserted_at)));
   }
   for (let day = 3; day < WEEKS * 7 - 2; day += between(1, 5)) {
@@ -227,7 +227,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const since = Math.max(Date.parse(th.asserted_at ?? th.changed_at), ...from) + 60_000;
     const means = th.kind === "intention";
     const anchor = add({
-      id: th.id, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
+      id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
       reasoning: means ? null : "told", confidence: means ? null : "high",
       state: !means ? "current" : th.state === "open" ? "open" : "ended", due_at: th.next_delivery_at ?? null, ended_at: th.ended_at ?? null, ending: th.ending ?? null, thread: th.id,
       lines: means ? [...line("rests_on", ...beliefs, counted || undefined, ...told), ...line("draws_on", more?.draws ? mine.get(more.draws) : undefined)] : line("cites", ...by(since), counted || undefined, read || undefined),
