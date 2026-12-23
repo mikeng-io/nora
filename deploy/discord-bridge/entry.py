@@ -54,8 +54,7 @@ from nora import config
 from nora.app.voice_events import VoiceEventConsumer
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.migrations_runner import start_database
 from nora.infra.sql.music_queue import SqlMusicQueueStore
 from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.voice.http_controller import VoiceControllerClient
@@ -197,8 +196,8 @@ def _voice_graph(
 
 async def main() -> None:
     cfg = config.load(Path(_parse_args().config), require_secrets=False)
-    run_migrations(DATABASE_URL)
-    engine = create_sql_engine(DATABASE_URL)
+    engine = start_database(DATABASE_URL, migrate_at_start=cfg.store.migrate_at_start,
+                            keep_connections=cfg.store.keep_connections)
     envelope = memory.wire.bridge_act_envelope(engine)
     effects = memory.EffectRecorder(envelope)
 

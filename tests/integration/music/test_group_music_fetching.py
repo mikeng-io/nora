@@ -14,7 +14,7 @@ import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
 
 from nora.domain.changes import CHANGES_CHANNEL
-from nora.infra.sql.changes import listen_dsn
+from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.schema import STICKER_INDEX
 from nora.infra.sql.schema_group_music import MUSIC_LISTS, MUSIC_SONGS, MUSIC_WORK
 from nora.music.app.fetching import MOST_ATTEMPTS

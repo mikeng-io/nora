@@ -1,7 +1,10 @@
-"""`nora persons recognise`: turn a person's face recognition on again at the host, where identities
-come from files and nobody can sign in to do it themselves."""
+"""The `nora persons` commands, and what `recognise` does: turn a person's face recognition on again
+at the host, where identities come from files and nobody can sign in to do it themselves."""
 
 from __future__ import annotations
+
+import argparse
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -11,10 +14,38 @@ from nora.people import SqlRecognitionChoice
 from nora.persons import Persons
 
 OPERATOR = "operator"
+Command = Callable[[argparse.Namespace], Awaitable[int]]
 
 
 class RecognitionCliError(Exception):
     """Recognition could not be turned on for the person."""
+
+
+def add_persons_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+    *, pending: Command, recognise: Command, scan_limit: int,
+) -> None:
+    """Register `nora persons`."""
+    persons = subparsers.add_parser(
+        "persons", parents=[parent], help="identity mapping helpers",
+    )
+    persons_sub = persons.add_subparsers(dest="persons_command", required=True)
+    listing = persons_sub.add_parser(
+        "pending", parents=[parent],
+        help="senders in the audit DB that map to nobody, with a paste-ready stanza",
+    )
+    listing.add_argument(
+        "--limit", type=int, default=scan_limit,
+        help=f"unattributed audit rows to scan (default {scan_limit})",
+    )
+    listing.set_defaults(func=pending)
+    again = persons_sub.add_parser(
+        "recognise", parents=[parent],
+        help="turn face recognition on again for someone who turned it off and asked for it back",
+    )
+    again.add_argument("person_id", help="their id in identity.toml")
+    again.set_defaults(func=recognise)
 
 
 async def turn_on_again(cfg: Config, url: str, persons: Persons, person_id: str) -> str:

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.app.recognition_cli import RecognitionCliError, turn_on_again
+from nora.app.persons_cli import RecognitionCliError, turn_on_again
 from nora.domain.models import PersonRef
 from nora.infra.sql.engine import create_sql_engine
 from nora.people import SqlRecognitionChoice

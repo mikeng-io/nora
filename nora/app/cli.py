@@ -11,18 +11,15 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
-
 from nora.app import config_cli, lessons_cli, report
 from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
+from nora.app.persons_cli import RecognitionCliError, add_persons_subcommand, turn_on_again
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
-from nora.app.recognition_cli import RecognitionCliError, turn_on_again
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
@@ -37,11 +34,15 @@ from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
+    DatabaseRefusedError,
     SqlRecordStore,
     create_readonly_sql_engine,
     create_sql_engine,
+    head_revision,
+    run_migrations,
     snapshot_at,
 )
+from nora.infra.sql.engine import database_address
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 from nora.infra.sql.tension import SqlTensionStore
 from nora.people import operator_token
@@ -78,7 +79,10 @@ def add_subcommands(
     )
     groups.set_defaults(func=cmd_groups)
 
-    _add_persons_subcommand(subparsers, parent)
+    add_persons_subcommand(
+        subparsers, parent, pending=cmd_pending, recognise=cmd_recognise,
+        scan_limit=DEFAULT_SCAN_LIMIT,
+    )
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -227,32 +231,6 @@ def add_subcommands(
     codex_login.set_defaults(func=cmd_openai_codex_login)
 
 
-def _add_persons_subcommand(
-    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
-    parent: argparse.ArgumentParser,
-) -> None:
-    """Register `nora persons`."""
-    persons = subparsers.add_parser(
-        "persons", parents=[parent], help="identity mapping helpers",
-    )
-    persons_sub = persons.add_subparsers(dest="persons_command", required=True)
-    pending = persons_sub.add_parser(
-        "pending", parents=[parent],
-        help="senders in the audit DB that map to nobody, with a paste-ready stanza",
-    )
-    pending.add_argument(
-        "--limit", type=int, default=DEFAULT_SCAN_LIMIT,
-        help=f"unattributed audit rows to scan (default {DEFAULT_SCAN_LIMIT})",
-    )
-    pending.set_defaults(func=cmd_pending)
-    recognise = persons_sub.add_parser(
-        "recognise", parents=[parent],
-        help="turn face recognition on again for someone who turned it off and asked for it back",
-    )
-    recognise.add_argument("person_id", help="their id in identity.toml")
-    recognise.set_defaults(func=cmd_recognise)
-
-
 def _add_get_subcommand(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
@@ -275,6 +253,29 @@ def _add_get_subcommand(
     get_cmd.set_defaults(func=cmd_get)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
     add_auth_subcommand(subparsers, parent)
+
+
+def add_migrate_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+) -> None:
+    """Register `nora migrate`."""
+    migrate = subparsers.add_parser(
+        "migrate", parents=[parent],
+        help="bring the database schema to this build's revision, then end",
+    )
+    migrate.set_defaults(func=cmd_migrate)
+
+
+async def cmd_migrate(args: argparse.Namespace) -> int:
+    """Run the migrations a start would run, under the same lock."""
+    url = _database_url(_config(args))
+    try:
+        await asyncio.to_thread(run_migrations, url)
+    except Exception as exc:  # a message, never a traceback
+        raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
+    print(f"schema at {head_revision()}")
+    return 0
 
 
 async def cmd_login(args: argparse.Namespace) -> int:
@@ -324,7 +325,7 @@ async def execute(args: argparse.Namespace) -> int:
     """Map CLI errors to messages and exit codes outside the event loop runner."""
     try:
         return int(await args.func(args))
-    except CliError as exc:
+    except (CliError, DatabaseRefusedError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -770,8 +771,8 @@ def _database_url(cfg: Config) -> str:
 def _redacted(url: str) -> str:
     """Exclude passwords because this connection label appears in reports."""
     try:
-        u = make_url(url)
-    except ArgumentError:
+        u = database_address(url)
+    except DatabaseRefusedError:
         return "the PostgreSQL record store"
     where = "/".join(filter(None, [f"{u.host or ''}:{u.port}" if u.host else "", u.database]))
     return f"{u.username}@{where}" if u.username else where or "the PostgreSQL record store"
