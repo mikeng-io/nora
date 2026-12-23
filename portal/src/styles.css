@@ -1832,7 +1832,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .kinds-to-come > li:not(.tie)::before { left: 19px; right: auto; top: 12px; bottom: -38px; width: 2px; height: auto; } .kinds-to-come > li:nth-child(2)::before { bottom: -18px; } .kinds-to-come > li:nth-child(3)::before { top: 32px; bottom: -40px; }
   .kinds-to-come p { max-width: none; } .kinds-to-come > .tie { left: 19px; right: auto; top: auto; bottom: 0; }
 }
-.mus > .begins { grid-column: 1 / -1; }
+.mus > :is(.begins, .mus-top + p) { grid-column: 1 / -1; }
+.believed > p.small { margin: 8px 0 24px; }
 .believed:has(.begins) ~ .more .b { background: var(--canvas); }
 /* Circle and the conversation have less room: a small drawing over the words. */
 .nothing > svg.pinned { width: 150px; height: 64px; } .nothing > .pinned circle { fill: var(--copper); }

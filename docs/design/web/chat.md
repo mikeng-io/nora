@@ -77,9 +77,11 @@ fetches nothing from it, and does not tell it where the reader came from.
 
 ## Before anything was said
 
-An empty conversation says that what is said in it does not appear in the person's other
-chats, and shows a few things to begin with. They name nobody. One that is chosen goes into
-the message box and no further, and never takes the place of what somebody has typed.
+An empty conversation says that its messages are not copied to the person's other chats, and
+that Nora still remembers what she is told: what she comes to believe goes where
+[boundaries](../cognition/boundaries.md#scope) lets it. It shows a few things to begin with.
+They name nobody. One that is chosen goes into the message box and no further, and never
+takes the place of what somebody has typed.
 
 ## Asking about what is on screen
 

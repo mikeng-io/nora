@@ -11,7 +11,7 @@ import { closed, OfferChips } from "../cards/OfferChips";
 import { toTalk } from "../conversation/state";
 import { listed, t } from "../i18n";
 import { useNow } from "../now";
-import { First } from "../shell/First";
+import { First, NoRooms } from "../shell/First";
 import { Avatars, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
@@ -24,7 +24,7 @@ import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
-  const { units, again, answered, error } = useUnits();
+  const { units, again, answered, complete, error } = useUnits();
   const unit = units.find((u) => u.id === chosen) ?? units[0];
   return (
     <div className="in wide">
@@ -37,7 +37,7 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
       <ReadNotice error={error} what={t("read.rooms")} />
       {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {answered && units.length === 0 && <First of="rooms" title="threads.noRooms"><p className="soft">{t("threads.noRoomsBrings")}</p></First>}
+      {answered && units.length === 0 && <NoRooms complete={complete} />}
     </div>
   );
 }

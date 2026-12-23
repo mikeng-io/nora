@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useUnits } from "../threads/data";
-import { First } from "../shell/First";
+import { NoRooms } from "../shell/First";
 import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
@@ -23,7 +23,7 @@ import { before, here, local, passing, playHere, position, press as pressHere, r
 const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.player.quiet;
 
 export default function MusicPage({ unit: chosen }: { unit?: string }) {
-  const { units, again, answered, error } = useUnits();
+  const { units, again, answered, complete, error } = useUnits();
   // The music that plays here is what they come back to. Read on every turn, chosen or not.
   const playsHere = here.use();
   const wanted = chosen ?? playsHere;
@@ -36,7 +36,7 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
         <ReadNotice error={error} what={t("read.rooms")} />
         {!answered && !again && !error && <Waiting what={t("read.music")} like="page" many={4} />}
       </div>
-      {answered && !unit && <First of="rooms" title="threads.noRooms"><p className="soft">{t("threads.noRoomsBrings")}</p></First>}
+      {answered && !unit && <NoRooms complete={complete} />}
       {unit && <Group key={unit.id} unit={unit.id} />}
     </div></div>
   );
