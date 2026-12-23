@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Lesson, Look, MapWeek,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -308,14 +308,6 @@ export const sampleProposed = {
     return read([
       { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "three plans that settled after nine at night", times_borne_out: 3 },
       { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "answers to five reminders", times_borne_out: 5 },
-    ]);
-  },
-
-  async files(): Promise<Read<FileItem[]>> {
-    return read([
-      { id: "file-trail", name: "peak-trail.pdf", kind: "export", size: 182_000, room: rooms.hikers.name, at: ago(20), document: "doc-hill" },
-      { id: "file-boiler", name: "boiler-invoice.jpg", kind: "attachment", size: 640_000, room: rooms.flat.name, at: ago(26), document: "doc-boiler" },
-      { id: "file-kyoto", name: "kyoto-days.csv", kind: "export", size: 4_100, room: null, at: ago(24 * 2), document: "doc-kyoto" },
     ]);
   },
 

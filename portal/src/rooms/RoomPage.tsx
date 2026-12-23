@@ -23,7 +23,6 @@ import { clock } from "../time";
 /** A room as Nora works in it: what is going on, what is planned, what she wrote, and who is where. */
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
-  const rooms = useQuery(q.rooms);
   const people = useQuery(q.roomPeople(id));
   const inRoom = useQuery(q.roomThreads(id));
   const threadIds = inRoom.data?.payload ?? [];
@@ -37,10 +36,8 @@ export function RoomPage({ id }: { id: string }) {
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
   const members = people.data?.payload ?? [];
-  // A file says its room by name only, which tells one room from another only where no other bears it.
-  const told = !!r?.name && rooms.data?.payload?.items.every((o) => o.id === r.id || o.name !== r.name);
   const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
-  const roomFiles = told ? files.data?.payload?.filter((f) => f.room === r!.name) ?? [] : [];
+  const roomFiles = (r && files.data?.payload?.items.filter((f) => f.room?.id === r.id)) ?? [];
   const noPeople = people.error instanceof Unserved;
   return (
     <div className="in wide">
@@ -85,11 +82,8 @@ export function RoomPage({ id }: { id: string }) {
                 <h2>{t("nav.documents")}</h2>
                 <ReadNotice error={documents.error} what={t("read.documents")} />
                 <ReadNotice error={failing(files.error)} what={t("read.files")} />
-                <ReadNotice error={rooms.error} what={t("read.rooms")} />
-                {(documents.isPending || files.isPending || (rooms.isPending && !!r.name)) && <Waiting what={t("read.documents")} many={2} />}
-                {documents.data && (files.data || files.error instanceof Unserved) && rooms.data && (
-                  files.data && !told ? <p className="soft">{t("room.filesUntold")}</p> : docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>
-                )}
+                {(documents.isPending || files.isPending) && <Waiting what={t("read.documents")} many={2} />}
+                {documents.data && (files.data || files.error instanceof Unserved) && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
                 <ul className="list">
                   {docs.map((d) => (
                     <li key={d.id}>
@@ -102,23 +96,17 @@ export function RoomPage({ id }: { id: string }) {
                       </Link>
                     </li>
                   ))}
-                  {roomFiles.map((f) => {
-                    const row = (
-                      <>
+                  {roomFiles.map((f) => (
+                    <li key={f.id}>
+                      <Link className="li" to="/artifacts/$id" params={{ id: f.id }} viewTransition>
                         <Paperclip className="i" aria-hidden="true" />
                         <div>
-                          <b>{f.name}</b>
-                          <div className="small soft">{clock(f.at)}</div>
+                          <b>{f.title}</b>
+                          <div className="small soft">{clock(f.created_at)}</div>
                         </div>
-                      </>
-                    );
-                    // No route gives the file itself yet, so a row leads only to the document it came from.
-                    return (
-                      <li key={f.id}>
-                        {f.document ? <Link className="li" to="/documents/$id" params={{ id: f.document }} viewTransition>{row}</Link> : <div className="li">{row}</div>}
-                      </li>
-                    );
-                  })}
+                      </Link>
+                    </li>
+                  ))}
                 </ul>
               </section>
             </div>

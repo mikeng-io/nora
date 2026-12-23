@@ -49,7 +49,15 @@ what a person does in it is that person's own recorded act. Its look is
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
-to them are already in people's chats. The privacy and terms pages are fixed text that anyone
+to them are already in people's chats. Nora's links name a document by its
+[handle](../documents/lifecycle.md#links-and-reads); the page goes on to the one address every list
+uses, so what a reader ticks is kept once.
+
+**A file has a page of its own** in the frame: its name, what it is, how old it is, and a way to keep
+it. A picture, a sound and a film are shown there. What a browser could run is only ever given as a
+download, a PDF among it, because one may hold a script. One that expired, was taken away or is not for this person says so in the same words.
+
+The privacy and terms pages are fixed text that anyone
 can read without signing in.
 
 The [conversation](chat.md) with Nora is not a place. It opens over any of them

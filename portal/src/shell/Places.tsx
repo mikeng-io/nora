@@ -17,7 +17,7 @@ export const PLACES: Place[] = [
   { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
   { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
   { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
-  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
+  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/artifacts/"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
   { to: "/status", label: "nav.status", icon: <Reaching />, under: [] },
@@ -27,7 +27,7 @@ export const PLACES: Place[] = [
 export const isAt = (p: Place, path: string) => path === p.to || p.under.some((u) => path.startsWith(u));
 
 /** The menu acts as the finger lifts and is gone; the browser's own click would then press whatever lay under it. */
-const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
+export const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
 
 /** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
 export function Places({ path, manages }: { path: string; manages: boolean }) {

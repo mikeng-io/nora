@@ -41,17 +41,21 @@ export const q = {
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
-  documentSearch: (words: string) =>
-    queryOptions({
-      queryKey: ["documents", "search", words],
-      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor: null, limit: 25, state: "active" } })),
+  /** Those that were put away, which no other list holds. */
+  archived: queryOptions({ queryKey: ["documents", "list", "archived"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { state: "archived", ...(cursor && { cursor }) } } }))) }),
+  documentSearch: (words: string, state: "active" | "archived") =>
+    infiniteQueryOptions({
+      queryKey: ["documents", "search", state, words],
+      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor, limit: 25, state } })),
+      initialPageParam: null as string | null,
+      getNextPageParam: (last) => last.payload?.next_cursor ?? null,
     }),
   document: (id: string) =>
     queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),
   revisions: (id: string) =>
     queryOptions({
       queryKey: ["documents", id, "revisions"],
-      queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id } } })),
+      queryFn: () => every((cursor) => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id }, query: cursor ? { cursor } : {} } }))),
     }),
   revision: (id: string, n: number) =>
     queryOptions({
@@ -82,7 +86,9 @@ export const q = {
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
   skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
   lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
-  files: queryOptions({ queryKey: ["files"], queryFn: () => proposal(proposed.files()) }),
+  /** What Nora made and sent, newest first. */
+  files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
+  file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),

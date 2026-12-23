@@ -1,16 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronLeft, History, MessageCircle, Paperclip, Presentation, Printer } from "lucide-react";
-import { lazy, Suspense, useMemo, useRef, type CSSProperties } from "react";
+import { Archive, ChevronLeft, History, MessageCircle, Presentation, Printer } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { Schemas } from "../api/client";
 import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
-import { t } from "../i18n";
+import { parts, t } from "../i18n";
 import { NotThere, Waiting } from "../shell/states";
 import { useOwnName } from "../shell/tab";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import type { Reading } from "./address";
+import { Actions, Restore } from "./Change";
 import { Contents, contentsOf } from "./Contents";
 import { preparing, print, usePaper } from "./paper";
 import { Past } from "../blocks/shared";
@@ -20,16 +22,24 @@ import { slidesOf } from "./slides";
 
 const Deck = lazy(() => import("./Deck"));
 
+/** The short form of a document's id, as Nora's links have it. */
+const SHORT = /^[0-9a-f]{12}$/;
+
 export default function DocumentPage({ id, version, slide }: { id: string } & Reading) {
   const doc = useQuery(q.document(id));
-  const revisions = useQuery(q.revisions(id));
-  const files = useQuery(q.files);
-  const d = doc.data?.payload;
-  const old = version !== undefined && version !== d?.revision;
+  const latest = doc.data?.payload;
+  // By the short form that Nora's links give, it is only found out which document that is.
+  const short = SHORT.test(id);
+  const revisions = useQuery({ ...q.revisions(id), enabled: !short });
+  const old = !short && version !== undefined && version !== latest?.revision;
   const past = useQuery({ ...q.revision(id, version ?? 0), enabled: old });
   const read = old ? past : doc;
-  const shown = read.data?.payload;
-  const own = files.data?.payload?.filter((f) => f.document === id) ?? [];
+  // What is being read stays as it is until the reader asks for what it has become, and goes at once when it is not there for them any more.
+  const [held, setHeld] = useState<Schemas["DocumentDetail"]>(), hold = old ? undefined : latest;
+  if (hold ? !held : held) setHeld(hold ?? undefined);
+  const moved = !!hold && !!held && held.revision !== hold.revision;
+  const d = moved ? held : latest;
+  const shown = old ? past.data?.payload : short ? undefined : d;
 
   const root = useMemo(() => (shown ? readDocument(shown.spec) : null), [shown]);
   const slides = useMemo(() => (root ? slidesOf(root) : []), [root]);
@@ -39,6 +49,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   // The name of the tab is also what a saved print is called.
   useOwnName(shown?.title);
 
+  const client = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
   const opened = useRef(false);
@@ -46,6 +57,14 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   const present = () => { opened.current = true; at(1, false); };
   // Opened from here, the slides leave no second copy of the page behind them.
   const leave = () => { if (opened.current) router.history.back(); else at(undefined, true); opened.current = false; };
+
+  // One document has one address, so that what is ticked or read in it is the same from wherever it is opened.
+  const whole = short ? latest?.id : undefined;
+  useEffect(() => {
+    if (!whole || whole === id) return;
+    client.setQueryData(q.document(whole).queryKey, doc.data);
+    void navigate({ to: "/documents/$id", params: { id: whole }, search: (now) => now, replace: true, viewTransition: false });
+  }, [whole]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const since = old && past.data?.payload ? t("document.old", { version: version, time: clock(past.data.payload.recorded_at) }) : undefined;
   return (
@@ -56,7 +75,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
       </Link>
       <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
       {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
-      {read.isPending && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
+      {(read.isPending || (short && latest)) && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
       {shown && (
         <>
           <div className="meta tools">
@@ -68,45 +87,35 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
               <span className="sr" role="status">{busy && t("document.preparing")}</span>
               {refers && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
             </span>
+            {!old && d && <Actions of={{ ...d, state: latest!.state }} />}
           </div>
           <Past value={old}>
           <div className={long ? "reading long" : "reading"}>
             {root && <Contents root={root} sheet={sheet} />}
             <div>
               {since && (
-                <p className="note old" role="status"><History className="i" aria-hidden="true" /><span>{since}</span><Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></p>
+                <div className="note old" role="status"><History className="i" aria-hidden="true" /><span>{since}</span><Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link>{latest?.state === "active" && <Restore of={latest} version={version} done={() => void navigate({ to: "/documents/$id", params: { id }, viewTransition: false })} />}</div>
+              )}
+              {!old && latest?.state === "archived" && (
+                <div className="note old" role="status"><Archive className="i" aria-hidden="true" /><span>{t("document.archived")}</span><Restore of={{ ...d!, state: "archived" }} /></div>
               )}
               <div ref={sheet} className={old ? "docsheet past" : "docsheet"} data-paper={paper || undefined} style={{ viewTransitionName: sheetName(id) }}><DocumentView id={id} root={root} blobs={shown.blobs} /></div>
+              {moved && <p className="renewed" role="status"><span>{t("document.moved")}</span><button type="button" className="b sm pri" onClick={() => setHeld(hold)}>{t("document.showIt")}</button></p>}
             </div>
             <div className="side">
-              {own.length > 0 && (
-                <section className="blk">
-                  <h2>{t("files.tab")}</h2>
-                  <ul className="list">
-                    {own.map((f) => (
-                      <li key={f.id}>
-                        <div className="li">
-                          <Paperclip className="i" aria-hidden="true" />
-                          <div><b>{f.name}</b><div className="small soft">{clock(f.at)}</div></div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
               <section className="blk">
                 <h2>{t("document.versions")}</h2>
                 <ReadNotice error={revisions.error} what={t("document.versions")} />
                 {revisions.isPending && <Waiting what={t("document.versions")} />}
                 <ol className="line">
                   {revisions.data?.payload?.items.map((r) => {
-                    const today = r.revision === d?.revision;
+                    const today = r.revision === latest?.revision;
                     return (
                       <li key={r.revision} style={{ "--k": "18px" } as CSSProperties}>
-                        <Link className="ev" to="/documents/$id" params={{ id }} search={today ? {} : { version: r.revision }} aria-current={(old ? r.revision === version : today) || undefined}>
+                        <Link className="ev" to="/documents/$id" params={{ id }} search={today ? {} : { version: r.revision }} aria-current={r.revision === (old ? version : d?.revision) || undefined}>
                           <div>
-                            <div>{t(r.author === "nora" ? "document.byNora" : "document.byPerson")}</div>
-                            <div className="small soft">{clock(r.recorded_at)}</div>
+                            <div>{t("document.version", { version: r.revision })}</div>
+                            <div className="small soft">{parts([t(r.author === "nora" ? "document.byNora" : "document.byPerson"), clock(r.recorded_at)])}</div>
                           </div>
                           {today && <span className="tag">{t("document.current")}</span>}
                         </Link>
@@ -114,6 +123,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
                     );
                   })}
                 </ol>
+                {revisions.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
             </div>
           </div>
