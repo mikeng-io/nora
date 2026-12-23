@@ -731,7 +731,7 @@ class _OwedReadings:
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
 def test_a_live_app_sends_codes_and_reads_what_is_owed_and_a_driven_one_does_not(driven, loop):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
-                           otp=_Codes(), owed_readings=_OwedReadings())
+                           otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None)
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
     assert (loop in deps.background.names) is not driven

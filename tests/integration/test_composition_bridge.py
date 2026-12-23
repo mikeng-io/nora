@@ -232,14 +232,16 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                 break
             await asyncio.sleep(0.05)
         assert inspector_up, "inspect_forever was never spawned"
-        recorded = None
+        recorded: dict[str, str] = {}
+        app.deps.model_answers.answered()  # as the first turn to end well leaves it
         async with asyncio.timeout(120):  # only ends a hang
-            while recorded is None:
+            while len(recorded) < 2:
                 async with app.deps.bridge_runtime.store._engine.connect() as conn:
-                    recorded = await conn.scalar(sa.select(SOURCE_HEALTH.c.outcome).where(
-                        SOURCE_HEALTH.c.source == "messages"))
+                    recorded = dict((await conn.execute(sa.select(
+                        SOURCE_HEALTH.c.source, SOURCE_HEALTH.c.outcome).where(
+                        SOURCE_HEALTH.c.source.in_(("messages", "model"))))).tuples().all())
                 await asyncio.sleep(0.05)
-        assert recorded == "up"
+        assert recorded == {"messages": "up", "model": "up"}
         async with ClientSession() as s:
             no_auth = await s.get(
                 f"http://127.0.0.1:{port}/app/v1/bridge/queue")

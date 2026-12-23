@@ -25,7 +25,7 @@ from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
-from .app.source_health import SAMPLE_SECONDS, record_messages_forever
+from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
 from .obs.errors import setup_errors
@@ -338,6 +338,8 @@ class App:
         deps = self.deps
         deps.background.spawn(heartbeat(deps.metrics))
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
+        if deps.health_recorder is not None:
+            deps.background.spawn(record_model_forever(deps.model_answers, deps.health_recorder))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:

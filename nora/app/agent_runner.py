@@ -12,11 +12,13 @@ from typing import Any
 
 from nora.agent import factory, tool_choice
 from nora.agent.guards import ReplyGuard
+from nora.agent.model_watch import ModelWatch
 from nora.agent.skill_tool import offered_tool_names
 from nora.agent.tag_trace_extract import extract_tag_trace
 from nora.agent.turn_recording import TurnRecording
 from nora.doctrine.loader import Doctrine
 from nora.domain.learned_skills import SkillScope
+from nora.domain.model_answers import ModelAnswers
 from nora.domain.models import TagContext
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.domain.turn_deadline import seconds_left
@@ -135,8 +137,11 @@ class LiveAgentRunner:
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
         metrics: Metrics | None = None,
         draft_timeout_seconds: float = DEFAULT_DRAFT_TIMEOUT_SECONDS,
+        answers: ModelAnswers | None = None,
     ) -> None:
         self._models = models
+        # Told whether the model answers; one of its own for a runner that nobody asks.
+        self._answers = answers or ModelAnswers()
         # The agent's machine name (cfg.agent.name) — its Strands agent_id and
         # Langfuse trace span. Held per-runner so a cloned agent traces under its
         # own name.
@@ -181,7 +186,7 @@ class LiveAgentRunner:
     ) -> tuple[str | None, str, TagTrace]:
         """Allow one continuation only after end_turn. Reuse the agent, trace, guard and remaining
         limits to prevent regranting budgets. Return the final stop reason and trace."""
-        recording = TurnRecording()
+        recording, watch = TurnRecording(), ModelWatch(self._answers)
         started_at = int(time.time() * 1000)
         skills = None
         if self._skills is not None:
@@ -201,7 +206,7 @@ class LiveAgentRunner:
             # offline.
             reasoning_watch=reasoning_watch,
             # Forward surface hooks without importing their SDK types.
-            tool_hooks=(*tool_hooks, recording),
+            tool_hooks=(*tool_hooks, recording, watch),
             trace_attributes=trace_attributes,
             retry=self._retry,
             skills=skills,
@@ -244,6 +249,10 @@ class LiveAgentRunner:
                     outcome="drafted" if drafted else "empty",
                     reason=stop_reason,
                 )
+        except BaseException as exc:
+            if guard.answer_still_owed:
+                watch.unanswered(exc)
+            raise
         finally:
             await _record_pass_output(agent.messages[baseline:], ctx.tag_id)
             trace = extract_tag_trace(

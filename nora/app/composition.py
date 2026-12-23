@@ -98,6 +98,7 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
+from nora.domain.model_answers import ModelAnswers
 from nora.domain.ports import (
     BlobStore,
     ContextAssembler,
@@ -205,6 +206,7 @@ class Dependencies:
     debounce: Debounce
     background: BackgroundTasks
     llm_state: LLMState
+    model_answers: ModelAnswers
     client: ModelConnection
     model_clients: list[ModelConnection]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
@@ -532,16 +534,14 @@ async def _compose_dependencies(
     _models_source = source(client=client, route_model=route_model, tier=tier)
     models = _models_source.models
     _browse_wiring = _computer_wire.browse(
-        browser_manager=browser_manager,
-        cfg=cfg,
-        computer=computer,
-        model_client_for=model_client_for,
-        route_model=route_model,
+        browser_manager=browser_manager, cfg=cfg, computer=computer,
+        model_client_for=model_client_for, route_model=route_model,
     )
     browser = _browse_wiring.browser
     lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
-                                  learned=_memory_wire.learned_skills(engine, access, lineage))
+                                  learned=_memory_wire.learned_skills(engine, access, lineage),
+                                  answers=_runtime_tasks.model_answers)
     runner = _models_runner.runner
     _models_runners = runners(
         cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
@@ -989,7 +989,7 @@ async def _compose_dependencies(
         doctrine_store=doctrine_store,
         debounce=debounce,
         background=background,
-        llm_state=llm_state,
+        llm_state=llm_state, model_answers=_runtime_tasks.model_answers,
         client=client,
         model_clients=extra_model_clients,
         presence=presence_store,
