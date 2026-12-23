@@ -2,7 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, MessageCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { demo } from "../api/demo";
+import { demo, sampled } from "../api/demo";
 import { inLanguage, t } from "../i18n";
 import { signedOut } from "../shell/session";
 import { Brand } from "./Brand";
@@ -18,9 +18,9 @@ function pieces(text: string): string[] {
   return all;
 }
 
-/** Only people Nora already knows sign in; nobody registers here. */
+/** Only people Nora already knows sign in; nobody registers here. A code is the one way she serves so far, so only the sample asks which. */
 export function SignIn() {
-  const [byCode, setByCode] = useState(false);
+  const [byCode, setByCode] = useState(!sampled);
   const navigate = useNavigate();
   // Whoever was here before, the next person starts from nothing.
   useEffect(() => signedOut(), []);
@@ -50,7 +50,7 @@ export function SignIn() {
             <button className="b" onClick={enter}><Brand of="telegram" />{t("signin.telegram")}</button>
           </>
         )}
-        {byCode && <CodeSteps done={enter} leave={() => setByCode(false)} go={t("signin.go")} other={t("signin.otherWay")} />}
+        {byCode && <CodeSteps done={enter} leave={sampled ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
         <p className="small soft" style={{ marginTop: 16, textAlign: "center" }}>
           <Link to="/privacy">{t("legal.privacy")}</Link> · <Link to="/terms">{t("legal.terms")}</Link>
         </p>
