@@ -199,6 +199,7 @@ async def test_a_picture_is_sent_read_by_nora_and_given_back_whole(door: Door) -
     assert (status, body["payload"]) == (200, {
         "key": key, "hash": hashlib.sha256(data).hexdigest(), "media_type": "image/jpeg",
         "size": len(data), "width": 40, "height": 30})
+    taken = body["payload"]
 
     status, body = await door.send({"key": key, "name": "fixture.jpg"}, text="Fixture look")
     assert (status, body["outcome"]) == (200, "complete"), body
@@ -207,8 +208,8 @@ async def test_a_picture_is_sent_read_by_nora_and_given_back_whole(door: Door) -
     [line, hers] = await door.lines()
     assert (line["text"], hers["text"]) == ("Fixture look", "Fixture answer")
     [shown] = line["attachments"]
-    assert (shown["kind"], shown["name"], shown["media_type"], shown["size"]) == (
-        "image", "fixture.jpg", "image/jpeg", len(data))
+    assert (shown["kind"], shown["name"]) == ("image", "fixture.jpg")
+    assert {**shown["blob"], "key": key} == taken
     # Nora read it as any chat's picture: the same reader, once, and her turn names it.
     assert door.custody.eyes.labels == ["image"]
     assert f"[image {shown['blob']['hash'][:6]}" in model.shown[0]["prompt"]
@@ -414,7 +415,7 @@ async def test_a_voice_note_is_heard_before_her_turn_and_is_shown_as_one(door: D
     assert WORDS in model.shown[0]["prompt"]
     assert [call[0] for call in door.custody.transcriber.calls] == [VOICE]
     [shown] = (await door.lines())[0]["attachments"]
-    assert (shown["kind"], shown["media_type"]) == ("voice", "audio/ogg")
+    assert (shown["kind"], shown["blob"]["media_type"]) == ("voice", "audio/ogg")
 
 
 async def test_what_cannot_be_read_still_gets_its_answer_and_is_never_run(door: Door) -> None:
@@ -473,7 +474,8 @@ async def test_a_picture_she_sends_is_in_the_portal_for_its_holder_alone(
     assert "[GIF: " in (await portal_lines(door.world))[1]["body"]
     assert hers["text"] == "Fixture here it is"
     [shown] = hers["attachments"]
-    assert (shown["kind"], shown["media_type"], shown["size"]) == ("image", "image/png", len(data))
+    assert (shown["kind"], shown["blob"]["media_type"], shown["blob"]["size"]) == (
+        "image", "image/png", len(data))
     assert (await door.fetch(shown["blob"]["key"]))[:2] == (200, data)
     assert (await door.fetch(shown["blob"]["key"], OTHER))[0] == 404
 

@@ -52,8 +52,6 @@ class MessageAttachment(BaseModel):
         None, description="As its sender named it; null when it has none that may be shown.")
     kind: FileKind = Field(
         description="`voice` was spoken as a voice note; a `file` is only ever a download.")
-    media_type: str
-    size: int
     sent_at: datetime
     blob: BlobRef
 
@@ -90,8 +88,7 @@ class MessageItem(BaseModel):
 
 def _to_attachment(file: Attachment, sent_at: datetime) -> MessageAttachment:
     return MessageAttachment(
-        id=file.id, name=file.name, kind=file.kind, media_type=file.media_type, size=file.size,
-        sent_at=sent_at,
+        id=file.id, name=file.name, kind=file.kind, sent_at=sent_at,
         blob=BlobRef(key=file.key, hash=file.sha256, media_type=file.media_type, size=file.size,
                      width=file.width, height=file.height))
 

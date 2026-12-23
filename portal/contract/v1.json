@@ -1756,10 +1756,6 @@
       "title": "Kind",
       "type": "string"
      },
-     "media_type": {
-      "title": "Media Type",
-      "type": "string"
-     },
      "name": {
       "anyOf": [
        {
@@ -1777,17 +1773,11 @@
       "format": "date-time",
       "title": "Sent At",
       "type": "string"
-     },
-     "size": {
-      "title": "Size",
-      "type": "integer"
      }
     },
     "required": [
      "id",
      "kind",
-     "media_type",
-     "size",
      "sent_at",
      "blob"
     ],
