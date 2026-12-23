@@ -43,6 +43,9 @@ const opens = (platform: string, ways: Ways) => codesTo(ways.code_platforms).som
 const backIn = (left: Account[], ways: Ways | undefined, proofs: Schemas["ProofItem"][] | undefined) => !!ways
   && (left.some((a) => opens(a.platform, ways)) || (ways.passkey && !!proofs?.some((p) => p.kind === "passkey" && p.reason === "last_proof")));
 
+/** Whether both said yes, so that Nora is linking them or has done so. */
+const bothAgreed = ({ state, asked, brought }: Link) => state === "finishing" || (asked.approved && brought.approved);
+
 /** What became of a request that is not open any more. */
 type Closed = { how: "linked" | "lapsed" | "closed" | "unknown"; other: string };
 
@@ -59,9 +62,11 @@ function useClosed(open: Link[] | undefined, accounts: Account[] | undefined) {
     for (const [id, { link, had }] of seen.current) if (!open.some((l) => l.id === id)) {
       seen.current.delete(id);
       const side = link.asked.yours ? link.brought : link.asked, other = called(side), lapsed = Date.parse(link.until) <= nowMs();
+      // Both had said yes, so their accounts may have moved before this page first read them.
+      const agreed = bothAgreed(link);
       void client.fetchQuery({ ...q.accounts, staleTime: 0, retry: false }).then(({ payload }) => {
         const linked = !!payload?.items.some((a) => !had.has(a.id) && a.platform === side.platform);
-        tell({ how: linked ? "linked" : lapsed ? "lapsed" : payload?.complete === false ? "unknown" : "closed", other });
+        tell({ how: linked ? "linked" : agreed || payload?.complete === false ? "unknown" : lapsed ? "lapsed" : "closed", other });
       }, () => tell({ how: "unknown", other }));
     }
   }, [open, accounts]);
@@ -200,7 +205,7 @@ function Request({ link, next, linked }: { link: Link; next: boolean; linked: (o
   const stay = (effect.survivor === "asked") === asked.yours;
   const { act, busy, failure } = useActHere(WHY), title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (next) title.current?.focus(); }, [next]);
-  const finishing = link.state === "finishing" || (asked.approved && brought.approved);
+  const finishing = bothAgreed(link);
   const decide = async (kind: "approve_link" | "refuse_link") => {
     let state: string | null | undefined;
     await act(async (person) => {
