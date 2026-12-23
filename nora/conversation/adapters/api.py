@@ -22,6 +22,7 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
+from nora.documents import DocumentBlobRef
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -31,6 +32,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.asked_about import AboutKind, AboutNames
+from nora.domain.cards import Card, encode_card_key
 from nora.domain.turn_step import TurnStep
 from nora.web.v1 import CollectionRoute
 
@@ -84,6 +86,15 @@ class MessageAnswer(BaseModel):
         "fits, when it is not recorded, and in every other state.")
 
 
+class MessageCard(BaseModel):
+    """The part of a line of hers a person can use, in the shape a document has: `{blocks, root}`
+    with a `Card` as its root, and the pictures it names. A record in it is an id alone: each is
+    read by its own route, as its reader may see it then."""
+
+    spec: dict[str, Any]
+    blobs: list[DocumentBlobRef]
+
+
 class MessageItem(BaseModel):
     """One line of the direct room that was read: the viewer's or Nora's."""
 
@@ -100,6 +111,13 @@ class MessageItem(BaseModel):
     about: MessageAbout | None = None
     #: On the person's own portal lines; null on every other line.
     answer: MessageAnswer | None = None
+    #: On a portal line of hers that carries one; the words say it all without it.
+    card: MessageCard | None = None
+
+
+def _to_card(row_id: str, card: Card) -> MessageCard:
+    return MessageCard(spec=card.spec, blobs=[
+        DocumentBlobRef(key=encode_card_key(int(row_id), sha), hash=sha) for sha in card.media])
 
 
 def _to_item(shown: ShownMessage) -> MessageItem:
@@ -118,6 +136,7 @@ def _to_item(shown: ShownMessage) -> MessageItem:
             kind=shown.about.kind, id=shown.about.id, name=shown.about.name),
         answer=None if shown.answer is None else MessageAnswer(
             state=shown.answer.state, step=shown.answer.step),
+        card=None if shown.card is None else _to_card(shown.id, shown.card),
     )
 
 

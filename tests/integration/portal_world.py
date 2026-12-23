@@ -169,9 +169,10 @@ class Process:
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
             access: Any = None, lines: SqlTranscriptHistory | None = None,
-            asked_about: Any = None) -> Process:
+            asked_about: Any = None, cards: Any = None) -> Process:
     """One Nora process: its own slots and pipeline over the world's database; `lines` is its
-    reader of the portal room's lines, `asked_about` of what a message was asked about."""
+    reader of the portal room's lines, `asked_about` of what a message was asked about, and
+    `cards` what grounds a card while `[cards]` is on."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -180,6 +181,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     bridge = bridge or world.bridge
     registry = ToolRegistry(
         display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
+        cards=cards,
         mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))})
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,

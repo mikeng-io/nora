@@ -6,13 +6,13 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import redis.asyncio as aioredis
 from opentelemetry.trace import Link
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.bridge_outage import Outage
@@ -236,3 +236,15 @@ class StreamReader:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+async def set_aside_counts(
+    store: SqlBridgeStore, readers: Sequence[StreamReader],
+) -> dict[str, tuple[int, float | None]]:
+    """Per platform read from the queue, how many entries are set aside and the oldest's age
+    in seconds; empty when the store cannot say."""
+    try:
+        kept = await store.set_aside_report()
+    except (SQLAlchemyError, OSError):
+        return {}
+    return {r._platform: kept.get(r._platform, (0, None)) for r in readers}

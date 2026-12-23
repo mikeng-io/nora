@@ -38,7 +38,16 @@ There is no second vocabulary. The definition marks what only a card may hold:
   surface cannot show cards, the words are the message, with a link to the portal
   when the card holds more.
 - **A card is refused like a document is**, with a reason she can repair. When it
-  cannot be repaired the words are sent without it.
+  cannot be repaired the words are sent without it, and she is told so. Words that a
+  card held back go out alone when the turn ends, unless a later answer took their place.
+- **It is screened as its reader sees it**, when it is sent and when it is read: with its
+  references and markup resolved, and the numbers it draws. It is judged on its own,
+  whatever is wrong with the words. Coordinates in it are withheld as they are in her words.
+- **It is said in the [portal room](../identity/direct-messages.md#the-portal-room)
+  alone**, under words said there. It is kept with its line and goes with it: whoever may
+  not read the line reads neither the card nor its pictures.
+- **She reads back what it said.** A later turn in the room shows her the start of a
+  card after her words, so *the second one* has a subject.
 
 ## Records are named, not copied
 
@@ -48,6 +57,10 @@ see now.
 
 - She cannot put a fact on a card under a record's name. What the record says
   comes from the record.
+- A thread or a person is refused unless its handle was shown to her in that turn. A document
+  is refused unless it is one of this room that the person may read. One of another unit or
+  room reads exactly as one that does not exist. The card keeps the record's own address,
+  and access to it is asked where the record is read, never by the card.
 - A Compare that carries an offer takes its options and their names from the offer. What she
   adds beside each, such as how long it takes, is hers and stands as her own words.
 - A record the reader may not see, or that is gone, shows as unavailable. The rest
@@ -68,7 +81,8 @@ see now.
 The set is closed. A card names no address to call, no operation and no
 consequence of its own, so a wrong or hostile card can at most offer a choice that
 a person then has to make. Nothing on a card grants access, consents, forgets or
-manages.
+manages. It holds no link and no number to call either, in a row or in its text: *open*
+leads to a record and to nothing else.
 
 ## Offers
 

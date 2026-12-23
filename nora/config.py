@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from nora.config_api import ApiConfig
+from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
@@ -1886,9 +1887,10 @@ class Config(BaseModel):
         return lift_plugin_aliases(data)
 
     @model_validator(mode="after")
-    def _plugins_resolve(self) -> Config:
+    def _plugins_and_cards_resolve(self) -> Config:
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
         check_geocoder(self.plugins, self.presence.geocode_provider)
+        check_cards(self.cards, public_api=self.api.public.enabled)
         return self
 
     @model_validator(mode="before")
@@ -2004,8 +2006,7 @@ class Config(BaseModel):
     # Optional and defaulted, see `VideoGenConfig`. Ships INERT (`enabled = false`): no
     # backend is built and the registry withholds `video_create`.
     video_gen: VideoGenConfig = VideoGenConfig()
-    # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is mounted.
-    tools: ToolsConfig = ToolsConfig()
+    tools: ToolsConfig = ToolsConfig()  # Optional; empty means no MCP server is mounted.
     proactive: ProactiveConfig = ProactiveConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig
@@ -2015,9 +2016,9 @@ class Config(BaseModel):
     dreamer: DreamerConfig = DreamerConfig()
     # See `CognitionConfig`. Ships OFF: no stimulus written, no wake evaluator run, until `enabled`.
     cognition: CognitionConfig = CognitionConfig()
-    # Optional and defaulted — see `SubagentConfig`. Ships OFF.
-    subagent: SubagentConfig = SubagentConfig()
+    subagent: SubagentConfig = SubagentConfig()  # Optional and defaulted. Ships OFF.
     skills: SkillsConfig = SkillsConfig()
+    cards: CardsConfig = CardsConfig()
     # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.
@@ -2173,7 +2174,6 @@ class Config(BaseModel):
                 f"it unset to derive one; do not leave them disagreeing."
             )
         return self
-
 
 
 def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:

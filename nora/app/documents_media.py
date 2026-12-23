@@ -30,31 +30,45 @@ _MAX_PLACES_PER_PUBLISH = 50
 _MAX_PLACE_FINDINGS = 10
 
 
+def _nodes(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Every node and the JSON Pointer of its props, without relying on a bounded depth."""
+    found: list[tuple[str, dict[str, Any]]] = []
+    stack: list[tuple[dict[str, Any], str]] = [(document["root"], "/root")]
+    while stack:
+        node, where = stack.pop()
+        found.append((f"{where}/props", node))
+        for index, child in enumerate(node.get("children") or []):
+            stack.append((child, f"{where}/children/{index}"))
+    return sorted(found, key=lambda pair: pair[0])
+
+
 def document_images(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Every Image node and its JSON Pointer. Iterative: the document has passed the
-    checker, so depth is bounded, but nothing here needs to rely on that."""
+    """Everything that names a picture by `media`, in a document or a card, with its pointer."""
     found: list[tuple[str, dict[str, Any]]] = []
-    stack: list[tuple[dict[str, Any], str]] = [(document["root"], "/root")]
-    while stack:
-        node, where = stack.pop()
-        if node.get("type") == "Image":
-            found.append((where, node))
-        for index, child in enumerate(node.get("children") or []):
-            stack.append((child, f"{where}/children/{index}"))
+    for at, node in _nodes(document):
+        stack: list[tuple[Any, str]] = [(node.get("props"), at)]
+        while stack:
+            value, where = stack.pop()
+            if isinstance(value, dict):
+                if "media" in value:
+                    found.append((where, value))
+                stack.extend((item, f"{where}/{key}") for key, item in value.items())
+            elif isinstance(value, list):
+                stack.extend((item, f"{where}/{index}") for index, item in enumerate(value))
     return sorted(found, key=lambda pair: pair[0])
 
 
-def document_maps(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Every Map node and its JSON Pointer, in document order (see `document_images`)."""
+def document_places(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Every public place a Map or a stop of a card's Plan names, with its pointer."""
     found: list[tuple[str, dict[str, Any]]] = []
-    stack: list[tuple[dict[str, Any], str]] = [(document["root"], "/root")]
-    while stack:
-        node, where = stack.pop()
+    for at, node in _nodes(document):
+        props = node.get("props") or {}
         if node.get("type") == "Map":
-            found.append((where, node))
-        for index, child in enumerate(node.get("children") or []):
-            stack.append((child, f"{where}/children/{index}"))
-    return sorted(found, key=lambda pair: pair[0])
+            found.extend((f"{at}/places/{i}", p) for i, p in enumerate(props.get("places", ())))
+        elif node.get("type") == "Plan":
+            found.extend((f"{at}/stops/{i}/place", stop["place"])
+                         for i, stop in enumerate(props["stops"]) if "place" in stop)
+    return found
 
 
 async def sightings(
@@ -117,7 +131,7 @@ async def resolve_media(
     document: dict[str, Any],
     room_unit: Callable[[str, str], str | None] | None = None,
 ) -> tuple[dict[str, Any], tuple[str, ...], list[Finding], bool]:
-    """Rewrite every Image's code to its full sha256. Returns the rewritten
+    """Rewrite every picture's code to its full sha256. Returns the rewritten
     document, the shas it names, the findings, and whether a store was down."""
     scope_media = getattr(media, "for_audience", None)
     if scope_media is not None and room_unit is not None:
@@ -128,9 +142,9 @@ async def resolve_media(
     findings: list[Finding] = []
     named: list[str] = []
     cache: dict[str, str | None] = {}
-    for where, node in document_images(rewritten):
-        code = str(node["props"].get("media", ""))
-        path = f"{where}/props/media"
+    for where, picture in document_images(rewritten):
+        code = str(picture["media"])
+        path = f"{where}/media"
         if not _HEX.match(code):
             findings.append(
                 Finding(path, "media_code", "must be a media code: 6 to 64 hex characters")
@@ -165,7 +179,7 @@ async def resolve_media(
                 Finding(path, "media_unknown", f"no single picture for code {code}")
             )
         else:
-            node["props"]["media"] = sha
+            picture["media"] = sha
             named.append(sha)
     return rewritten, tuple(sorted(set(named))), findings, False
 
@@ -181,8 +195,8 @@ async def ground_maps(
     """Resolve coordinates by name independently of model-supplied geometry. A place that does not
     resolve to exactly one is a finding, never a guess; the last value marks the locator down."""
     rewritten = copy.deepcopy(document)
-    maps = document_maps(rewritten)
-    if not maps:
+    places = document_places(rewritten)
+    if not places:
         return rewritten, [], False
     findings: list[Finding] = []
     resolved: dict[str, dict[str, Any] | None] = {}
@@ -209,9 +223,8 @@ async def ground_maps(
             resolved[key(name)] = {"status": "refused", "reason": got.reason}
 
     first_spelling: dict[str, str] = {}
-    for _, m in maps:
-        for p in m["props"]["places"]:
-            first_spelling.setdefault(key(str(p.get("name", ""))), str(p.get("name", "")))
+    for _, p in places:
+        first_spelling.setdefault(key(str(p.get("name", ""))), str(p.get("name", "")))
     if len(first_spelling) > _MAX_PLACES_PER_PUBLISH:
         return rewritten, [Finding(
             "", "place_limit",
@@ -221,39 +234,38 @@ async def ground_maps(
     await asyncio.gather(*(look(n) for n in first_spelling.values()))
     if any((resolved[k] or {}).get("status") == "unavailable" for k in first_spelling):
         return document, [], True
-    for where, node in maps:
-        props = node["props"]
-        props.pop("route", None)
-        for index, place in enumerate(props["places"]):
-            got = resolved[key(str(place.get("name", "")))] or {}
-            path = f"{where}/props/places/{index}"
-            status = got.get("status")
-            if status == "ok" and "lat" in got and "lng" in got:
-                place["lat"], place["lng"] = got["lat"], got["lng"]
-                continue
-            place.pop("lat", None)
-            place.pop("lng", None)
-            name = str(place.get("name", ""))
-            if status == "ambiguous":
-                could = ", ".join(
-                    c
-                    for c in (str(c) for c in got.get("could_be", [])[:3])
-                    if scan_identifiers(c, content_checks=content_checks)
-                    is None  # as `place_read` screens its candidates
-                )
-                findings.append(Finding(
-                    path, "place_ambiguous",
-                    f"{name!r} matches several places ({could}); name it more fully",
-                ))
-            elif status == "refused":
-                findings.append(Finding(
-                    path, "place_refused",
-                    "a Map shows public places by name; a person's home or position, an "
-                    "identifier or a coordinate cannot be mapped",
-                ))
-            else:
-                findings.append(Finding(
-                    path, "place_unknown",
-                    f"no place found for {name!r}; name a place a map knows",
-                ))
+    for _, node in _nodes(rewritten):
+        if node.get("type") == "Map":
+            node["props"].pop("route", None)
+    for path, place in places:
+        got = resolved[key(str(place.get("name", "")))] or {}
+        status = got.get("status")
+        if status == "ok" and "lat" in got and "lng" in got:
+            place["lat"], place["lng"] = got["lat"], got["lng"]
+            continue
+        place.pop("lat", None)
+        place.pop("lng", None)
+        name = str(place.get("name", ""))
+        if status == "ambiguous":
+            could = ", ".join(
+                c
+                for c in (str(c) for c in got.get("could_be", [])[:3])
+                if scan_identifiers(c, content_checks=content_checks)
+                is None  # as `place_read` screens its candidates
+            )
+            findings.append(Finding(
+                path, "place_ambiguous",
+                f"{name!r} matches several places ({could}); name it more fully",
+            ))
+        elif status == "refused":
+            findings.append(Finding(
+                path, "place_refused",
+                "a Map shows public places by name; a person's home or position, an "
+                "identifier or a coordinate cannot be mapped",
+            ))
+        else:
+            findings.append(Finding(
+                path, "place_unknown",
+                f"no place found for {name!r}; name a place a map knows",
+            ))
     return rewritten, findings[:_MAX_PLACE_FINDINGS], False

@@ -237,7 +237,8 @@ class LiveAgentRunner:
                 result, stop_reason = repaired, _stop_reason_of(repaired)
             # Recover a draft only when a loop cap interrupted the work without leaving prose.
             drafted = False
-            if not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip():
+            if (not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip()
+                    and not guard.words_unsent):
                 text = await factory.draft_from_exhausted_loop(
                     agent,
                     timeout_seconds=self._draft_timeout_seconds,
@@ -289,7 +290,7 @@ class LiveAgentRunner:
         if not (
             force_reply_send and not followed_up and stop_reason == "end_turn"
             and text.strip() and not guard.cancelled_model_call
-            and guard.answer_still_owed
+            and guard.answer_still_owed and not guard.words_unsent
         ):
             return None
         remaining = factory.remaining_limits(agent, limits)

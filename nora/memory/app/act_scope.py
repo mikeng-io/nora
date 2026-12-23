@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from nora.domain.identity import room_handle
 from nora.memory.app.acts import ActEnvelope
@@ -25,6 +25,7 @@ from nora.memory.domain.acts import (
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.threads import thread_address
 
 
 class _WakeAdmission(Protocol):
@@ -270,6 +271,23 @@ def resolve_graph_handle(value: str, *, allow_prefix: bool = True) -> str:
             if key and len(matches) == 1:
                 return matches[0]
     return key
+
+
+def shown_record(kind: Literal["thread", "person"], handle: str) -> str | None:
+    """The id Nora's API gives the thread or person that a handle shown in this pass names; None
+    when none was shown under it. Who may see the record is asked where it is read."""
+    active = _active_pass.get()
+    if active is None or active.authority.unit is None:
+        return None
+    graph_id = resolve_graph_handle(handle)
+    if graph_id not in active.shown:
+        return None
+    if kind == "person":
+        mine = f"{active.authority.unit}:identity:"
+        return graph_id.removeprefix(mine) if graph_id.startswith(mine) else None
+    if not graph_id.startswith(("intention:", "claim:")):
+        return None
+    return thread_address(active.authority.unit, graph_id)
 
 
 def pass_created_intentions() -> set[str] | None:

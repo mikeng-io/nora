@@ -4,8 +4,8 @@ import { acted, api, read, type Schemas } from "./client";
 import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
-/** What a line carries that Nora does not serve yet, so only the sample has it. */
-export type Extras = { card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
+/** The part of a line of hers that can be used. */
+export type LineCard = Schemas["MessageCard"];
 /** What she can be asked about. Nora takes a person and a place too, but is not told which one is meant yet, so only the sample offers them. */
 const KINDS: readonly AskedAbout["kind"][] = sampled ? ["thread", "row", "document", "person", "place"] : ["thread", "row", "document"];
 export const refers = (kind: AskedAbout["kind"]) => KINDS.includes(kind);
@@ -29,14 +29,14 @@ export type AnswerState = Schemas["MessageAnswer"]["state"];
 export type AnswerStep = NonNullable<Schemas["MessageAnswer"]["step"]>;
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = Extras & { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null };
+export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; card: LineCard | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
 /** A page left open while Nora is renewed may hear a step that it has no words for. */
 const stepOf = (step: AnswerStep | null | undefined) => (step && `talk.step.${step}` in en ? step : null);
 
-export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
+export type SaidLine = Schemas["MessageItem"];
 const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null }: SaidLine): PortalLine =>
   ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
 

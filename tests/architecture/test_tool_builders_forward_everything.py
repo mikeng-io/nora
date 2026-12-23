@@ -111,6 +111,9 @@ _SPECS_ONLY = frozenset({
     # threaded from the composition root through `ToolRegistry.build`
     # like `browser`; built only under `[computer.scoped]`.
     "computer_admission", "browser_manager",
+    # What grounds a card of the portal room, threaded from the composition root through
+    # `ToolRegistry.build`; None there offers no card, as `build_tools` does.
+    "cards",
     # The scoped pair's process-lifetime helpers, threaded the same way:
     # the canonical-DM scope resolver and the computer block's cache
     # invalidation, both owned by `ToolRegistry.surface`.
