@@ -26,6 +26,7 @@ from nora.domain.changes import (
     ChangeFeed,
     ChangeKind,
     ChangeView,
+    SharedAudience,
     feed_of,
 )
 
@@ -335,17 +336,34 @@ class ChangeStream:
         # chat never waits for the answer about everything else, which the others share.
         asked = set(feeds) & self.hub.audiences.keys()
         lines = asked & {ChangeFeed.LINES}
-        asking = {feed: self._ask(feed, by) for feed in lines}
+        asking: dict[int, asyncio.Future[ChangeView | None]] = {}
+        for feed in lines:
+            self._ask(feed, by, asking)
         with self.hub.one_question() if len(asked - lines) > 1 else nullcontext():
-            asking |= {feed: self._ask(feed, by) for feed in asked - lines}
+            for feed in asked - lines:
+                self._ask(feed, by, asking)
         await asyncio.gather(*asking.values())
-        views = {feed: view for feed, ask in asking.items() if (view := ask.result()) is not None}
+        views: dict[ChangeFeed, ChangeView] = {}
+        for feed in asked:
+            audience = self.hub.audiences[feed]
+            view = asking[id(_asked_of(audience))].result()
+            if view is not None:
+                views[feed] = (audience.seen_as(view) if isinstance(audience, SharedAudience)
+                               else view)
         return views if views or not asked else None
 
-    def _ask(self, feed: ChangeFeed, by: float) -> asyncio.Future[ChangeView | None]:
-        """One part's view until `by`; its task takes the block it is made in with it."""
-        reach = self.hub.audiences[feed].reach(self.person_id)
-        return self._keep(asyncio.ensure_future(self._within(by, reach)))
+    def _ask(
+        self, feed: ChangeFeed, by: float, asking: dict[int, asyncio.Future[ChangeView | None]],
+    ) -> None:
+        """Ask one part's view until `by`, once for all parts told from the same answer."""
+        source = _asked_of(self.hub.audiences[feed])
+        if id(source) not in asking:  # The task takes the block it is made in with it.
+            asking[id(source)] = self._keep(
+                asyncio.ensure_future(self._within(by, source.reach(self.person_id))))
+
+
+def _asked_of(audience: ChangeAudience) -> ChangeAudience:
+    return audience.source if isinstance(audience, SharedAudience) else audience
 
 
 def _count(changes: list[Change]) -> int:

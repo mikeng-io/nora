@@ -282,6 +282,7 @@ NOT_RESTORED: dict[str, str] = {
     "music_lists": "a group's live music, played from the portal; no turn reads it",
     "music_songs": "the songs a group's music found and played; no turn reads them",
     "music_sounds": "fetched again when a list wants the song; let go once it was played",
+    "small_copy": "made again from the original while a held post still shows it",
     "music_work": "fetching for a group's music, claimed and redone from the list",
     "activity_head": "live state and debounce only, rebuilt by the next poll",
     "activity_admission": "intake deduplication only, no collector runs during replay",
@@ -349,6 +350,8 @@ NOT_RESTORED: dict[str, str] = {
     "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
     "notified_device": "live browsers of live sessions; one from T could ring a removed device",
     "portal_open": "which portals are looked at now; a row lapses within seconds",
+    "face_operation": "written with the two above, so a restore keeps what it keeps of them",
+    "face_weighed": "which posts were compared; one that a restore brings back is compared again",
 
 }
 

@@ -75,6 +75,12 @@ class SqlAdmissionRows:
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
+    async def on(
+        self, conn: AsyncConnection, unit: str, graph_id: str,
+    ) -> Mapping[str, RowFacts]:
+        """One row, as the caller's own transaction sees it."""
+        return await self._batch(conn, unit, {graph_id})
+
     async def _batch(
         self,
         conn: AsyncConnection,

@@ -43,7 +43,7 @@ function Documents({ state }: { state: "active" | "archived" }) {
   const found = useInfiniteQuery({ ...q.documentSearch(query, state), enabled: query.length > 0, placeholderData: (before, of) => (of?.queryKey[2] === state && before?.pages.some((p) => p.payload?.items.length) ? before : undefined) });
   const list = query ? found : all;
   const pages = (query ? found.data?.pages : all.data && [all.data])?.map((p) => p.payload);
-  const items = pages?.flatMap((p) => p?.items ?? []) ?? [], partly = pages?.some((p) => p?.complete === false);
+  const items = pages?.flatMap((p) => (p?.items ?? []).filter((d) => "title" in d)) ?? [], partly = pages?.some((p) => p?.complete === false);
   return (
     <>
       <div className="finding">

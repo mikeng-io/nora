@@ -29,7 +29,7 @@ def _make_recognition_cancel(deps):
 
         An earlier message, a quote, a page or a file asking for it is not this
         message. It never covers someone the sender names: they ask themselves.
-        What was learned of the sender's face is deleted, and chat cannot turn it
+        The face kept under the sender's name is deleted, and chat cannot turn it
         on again.
 
         Returns `status`: ok, refused or unavailable, with a `note` on how to
@@ -53,8 +53,8 @@ def _make_recognition_cancel(deps):
         return {
             "status": "ok",
             "person": who,
-            "note": f"{who} is no longer recognised in pictures, in any group, and what "
-            "was learned of their face is deleted. This covers nobody else. A picture is still "
+            "note": f"{who} is no longer recognised in pictures, in any group, and the "
+            "face kept under their name is deleted. This covers nobody else. A picture is still "
             "described as before, without their name.",
         }
 

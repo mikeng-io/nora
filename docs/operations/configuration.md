@@ -231,6 +231,11 @@ requests refused while it is not ready have no span. The span of a file or of th
 stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
 make a stop up to 6 s longer, after the port is closed.
 
+While `[media.recognition]` is enabled the door asks the face recogniser itself about a
+picture somebody opened, at the same `url`, so its process must reach that address: in
+Compose, by joining the `face-recogniser` network. Where it cannot, a picture's marks give
+the names already known without their places.
+
 It works beside a running Nora that shares its database and loads the same
 settings. It records and she acts:
 

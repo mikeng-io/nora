@@ -55,7 +55,7 @@ of several owners; a collection is never shared by two.
 | | `messages`, `rooms` as a reader sees them, [`drafts`](../web/cards.md#drafts) | none | conversation |
 | `intake` | | `message`, `pick`, `approval` | conversation |
 | | | `stop`, `dispute`, `forget`, `correction` | memory |
-| | | `name_reference`, `refuse_reference` and `remove_reference`, of a face or thing in a [reference](../media/recognition.md#where-references-come-from) | media |
+| | | `name_own_face`, `refuse_name` and `remove_reference`, what a person says of [their own face](../media/recognition.md#where-references-come-from) | media |
 | | | `save_place`, `rename_place`, `remove_place`: a [saved place](../location/README.md#place-resolution) of a unit | location |
 | | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
 | `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |

@@ -57,15 +57,12 @@ STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 #: What the design's tables name and no route serves yet. It only shrinks: a name leaves it in the
 #: pull request that builds it.
 NOT_BUILT: frozenset[str] = frozenset({
-    "collection files/marks", "collection files/media", "collection files/references",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
     "collection management/admission-projections",
     "collection presence/activity",
     "collection system/queues",
-    "kind intake/correction", "kind intake/event",
-    "kind intake/name_reference", "kind intake/reading",
-    "kind intake/refuse_reference", "kind intake/remove_reference",
+    "kind intake/correction", "kind intake/event", "kind intake/reading",
     "kind intake/roster_observation", "kind intake/woken_utterance",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
     "kind management/rename_room", "kind management/suspend",

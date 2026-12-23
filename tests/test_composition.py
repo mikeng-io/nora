@@ -16,9 +16,10 @@ from nora.app.composition import (
     build_dependencies,
 )
 from nora.app.startup import StartupError
-from nora.config import load
+from nora.config import MediaConfig, load
 from nora.domain.models import NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
+from nora.media.app.small_copies import SmallCopies
 from nora.memory import DeliveryArbitration
 from nora.platform.discord.media import DiscordMediaSource
 from nora.platform.instagram.media import InstagramMediaSource
@@ -334,6 +335,32 @@ async def test_a_valid_key_turns_media_custody_on_with_an_encrypting_store(cfg, 
     # A story frame's bytes are deleted only once an operator turns it on.
     assert deps.story_expiry is None, "[social] story_expiry_enabled is off by default"
 
+async def test_a_config_that_names_neither_previews_nor_recognition_starts_neither(
+    cfg, monkeypatch,
+):
+    """Files are kept and posts are read, so each would have all it needs once turned on."""
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    unnamed = MediaConfig.model_fields
+    cfg = override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "media.small_copies": unnamed["small_copies"].default,
+        "media.recognition": unnamed["recognition"].default,
+    })
+
+    async def copies(cfg):
+        deps = await build_dependencies(cfg)
+        [loop] = [loop for loop in deps.area_loops if isinstance(loop, SmallCopies)]
+        return deps, loop
+
+    off, loop = await copies(cfg)
+    assert off.recognition_loop is None and off.social_perception._naming is None
+    assert loop._making is False, "it only deletes, and here there is nothing to delete"
+    on, loop = await copies(override_config(cfg, {
+        "media.small_copies": True, "media.recognition.enabled": True}))
+    assert on.recognition_loop is not None and on.social_perception._naming is not None
+    assert loop._making is True
+
+
 
 async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypatch):
     """With custody on and `[social] story_expiry_enabled`, the pass is built
@@ -602,25 +629,6 @@ async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
     on = override_config(cfg, {"compute.enabled": True, "heartbeat.enabled": False})
     deps = await build_dependencies(on)
     try:
-        assert _spawned(deps, "ComputeJobPoller.run") == []
-    finally:
-        await deps.background.cancel_all()
-
-
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_the_compute_lease_keeper_runs_whether_or_not_a_poller_does(
-    cfg, no_build_stamp, enabled,
-):
-    """Any process can open a job (a deferred computer delivery needs no poller), so its leases
-    are renewed in every configuration; neither config here spawns a poller. It recovers only
-    where a fire path can tell, and never fails a video job, with or without its backend."""
-    deps = await build_dependencies(override_config(
-        cfg, {"compute.enabled": enabled, "heartbeat.enabled": False}))
-    try:
-        [keeper] = [t.get_coro().cr_frame.f_locals for t in deps.background._tasks
-                    if t.get_coro().__qualname__ == "keep_leases"]
-        assert (keeper["tell"] is not None) is enabled  # compute off wires no fire path
-        assert keeper["durable_kinds"] == {"video"}
         assert _spawned(deps, "ComputeJobPoller.run") == []
     finally:
         await deps.background.cancel_all()

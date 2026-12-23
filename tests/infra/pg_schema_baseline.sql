@@ -426,6 +426,9 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+);
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -736,7 +739,9 @@ ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_face_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
+ADD CONSTRAINT pk_face_weighed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_file_uploads PRIMARY KEY (person_id, key);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
@@ -805,6 +810,7 @@ ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
 ADD CONSTRAINT self_tension_pkey PRIMARY KEY (id);
+ADD CONSTRAINT small_copy_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT social_item_count_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_state_pkey PRIMARY KEY (id);
@@ -1012,8 +1018,10 @@ ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
+ALTER TABLE ONLY public.face_operation
 ALTER TABLE ONLY public.face_reference
 ALTER TABLE ONLY public.face_refusal
+ALTER TABLE ONLY public.face_weighed
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
@@ -1305,6 +1313,7 @@ ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
 ALTER TABLE ONLY public.self_tension
+ALTER TABLE ONLY public.small_copy
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
@@ -1825,6 +1834,12 @@ CONSTRAINT ck_events_reasoning_is_a_mode CHECK (((reasoning IS NULL) OR (reasoni
 CONSTRAINT ck_events_status CHECK ((status = ANY (ARRAY['staged'::text, 'proposed'::text, 'confirmed'::text, 'happened'::text, 'cancelled'::text, 'lapsed'::text, 'evicted'::text])))
 CONSTRAINT ck_expired_coverage_order CHECK (("from" <= "to"))
 CONSTRAINT ck_extraction_state CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'retired'::text, 'failed'::text])))
+CONSTRAINT ck_face_operation_ids CHECK (((length(actor) > 0) AND (length(subject) > 0))),
+CONSTRAINT ck_face_operation_kind CHECK ((kind = ANY (ARRAY['name_own_face'::text, 'refuse_name'::text, 'remove_reference'::text]))),
+CONSTRAINT ck_face_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
+CONSTRAINT ck_face_operation_outcome_reason CHECK (((outcome = 'rejected'::text) = (reason IS NOT NULL))),
+CONSTRAINT ck_face_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_mark'::text, 'no_such_medium'::text, 'no_such_reference'::text, 'recognition_off'::text, 'already_named'::text, 'taken_back'::text])))),
+CONSTRAINT ck_face_operation_turned_off CHECK (((NOT turned_off) OR ((outcome = 'complete'::text) AND (kind = 'remove_reference'::text))))
 CONSTRAINT ck_face_reference_ids CHECK (((length(unit) > 0) AND (length(person_id) > 0) AND (length(matcher) > 0) AND (length(source) > 0))),
 CONSTRAINT ck_face_reference_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_face_reference_quality CHECK ((jsonb_typeof(quality) = 'object'::text))
@@ -2253,6 +2268,11 @@ CONSTRAINT ck_self_tension_names_its_writer CHECK ((length(btrim(established_by)
 CONSTRAINT ck_self_tension_quotes_the_law CHECK ((length(btrim(doctrine_text)) > 0)),
 CONSTRAINT ck_self_tension_says_what_it_would CHECK ((length(btrim(would_have_said)) > 0)),
 CONSTRAINT ck_self_tension_source CHECK ((source = ANY (ARRAY['lesson'::text, 'skill'::text])))
+CONSTRAINT ck_small_copy_attempts CHECK ((attempts >= 0)),
+CONSTRAINT ck_small_copy_measured CHECK (((small_sha256 IS NULL) OR ((width > 0) AND (height > 0) AND (original_width > 0) AND (original_height > 0)))),
+CONSTRAINT ck_small_copy_names_its_bytes CHECK (((state = 'failed'::text) = (small_sha256 IS NULL))),
+CONSTRAINT ck_small_copy_sha256 CHECK (((original_sha256 ~ '^[0-9a-f]{64}$'::text) AND ((small_sha256 IS NULL) OR (small_sha256 ~ '^[0-9a-f]{64}$'::text)))),
+CONSTRAINT ck_small_copy_state CHECK ((state = ANY (ARRAY['kept'::text, 'going'::text, 'failed'::text])))
 CONSTRAINT ck_social_item_count_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_social_item_count_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_social_item_count_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2771,6 +2791,7 @@ CREATE INDEX idx_room_roster_room_observed ON public.room_roster USING btree (pl
 CREATE INDEX idx_row_history_key ON public.row_history USING btree (table_name, row_key, recorded_at);
 CREATE INDEX idx_row_history_table_recorded ON public.row_history USING btree (table_name, recorded_at);
 CREATE INDEX idx_self_tension_unit ON public.self_tension USING btree (unit, written_at);
+CREATE INDEX idx_small_copy_small ON public.small_copy USING btree (small_sha256);
 CREATE INDEX idx_social_item_count_item ON public.social_item_count USING btree (network, item_id, recorded_at);
 CREATE INDEX idx_social_item_person ON public.social_item USING btree (network, person, taken_at);
 CREATE INDEX idx_social_item_read ON public.social_item USING btree (read_id);
@@ -2855,8 +2876,10 @@ CREATE TABLE public.extraction (
 CREATE TABLE public.extraction_attempt (
 CREATE TABLE public.extraction_claim (
 CREATE TABLE public.extraction_queue (
+CREATE TABLE public.face_operation (
 CREATE TABLE public.face_reference (
 CREATE TABLE public.face_refusal (
+CREATE TABLE public.face_weighed (
 CREATE TABLE public.fact (
 CREATE TABLE public.fact_asserter (
 CREATE TABLE public.fact_candidate (
@@ -2986,6 +3009,7 @@ CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
 CREATE TABLE public.self_tension (
+CREATE TABLE public.small_copy (
 CREATE TABLE public.social_item (
 CREATE TABLE public.social_item_count (
 CREATE TABLE public.social_item_state (
@@ -4448,6 +4472,7 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor text,
 actor_id text,
 actor_status text NOT NULL,
@@ -4575,6 +4600,7 @@ at_ts bigint NOT NULL,
 attempt integer NOT NULL,
 attempted_at timestamp with time zone NOT NULL,
 attempts integer DEFAULT 0 CONSTRAINT memory_work_item_attempts_not_null NOT NULL,
+attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
@@ -5280,6 +5306,7 @@ graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
+graph_id text NOT NULL,
 graph_id text,
 graph_id text,
 graph_id text,
@@ -5323,6 +5350,7 @@ head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
 heard timestamp with time zone,
+height integer,
 height integer,
 held_until timestamp with time zone NOT NULL
 held_until timestamp with time zone NOT NULL
@@ -5456,6 +5484,7 @@ id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
+id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
@@ -5659,6 +5688,8 @@ kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
+kind text NOT NULL,
+known text,
 kratos_identity_id text,
 label text NOT NULL,
 label text,
@@ -5716,6 +5747,7 @@ late_fixes integer DEFAULT 0 NOT NULL,
 latency_ms integer,
 latest_reel_media bigint,
 layer text CONSTRAINT relation_layer_not_null NOT NULL,
+learned boolean DEFAULT true NOT NULL,
 lease_owner text,
 leased_until timestamp with time zone NOT NULL
 leased_until timestamp with time zone,
@@ -6191,8 +6223,12 @@ origin_room text,
 origin_room text,
 origin_room text,
 origin_room text,
+original_height integer,
+original_sha256 text NOT NULL,
+original_width integer,
 outcome text DEFAULT ''::text NOT NULL,
 outcome text DEFAULT 'started'::text NOT NULL,
+outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
@@ -6507,6 +6543,7 @@ reason text,
 reason text,
 reason text,
 reason text,
+reason text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -6583,6 +6620,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -7116,6 +7154,7 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
+seconds double precision,
 seconds integer NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
@@ -7181,6 +7220,7 @@ size_bytes bigint NOT NULL,
 size_bytes bigint NOT NULL,
 skill_versions jsonb DEFAULT '{}'::jsonb NOT NULL,
 slug text NOT NULL,
+small_sha256 text,
 snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
@@ -7337,6 +7377,7 @@ state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
+state text NOT NULL,
 state text,
 state text,
 status text DEFAULT 'current'::text CONSTRAINT relation_status_not_null NOT NULL,
@@ -7378,6 +7419,7 @@ strikes integer DEFAULT 0 NOT NULL,
 strip_calls integer NOT NULL,
 stripped_blocks integer NOT NULL,
 subject text DEFAULT ''::text NOT NULL,
+subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
@@ -7548,6 +7590,7 @@ trace_id text,
 tracked integer DEFAULT 0 NOT NULL,
 transcript jsonb NOT NULL,
 transition text NOT NULL,
+tried_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 tries integer DEFAULT 0 NOT NULL,
 trigger jsonb,
 trigger_id text NOT NULL,
@@ -7561,6 +7604,7 @@ ts bigint NOT NULL,
 ts bigint NOT NULL,
 ts bigint NOT NULL,
 turn_id bigint NOT NULL,
+turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
@@ -7572,6 +7616,7 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
@@ -7869,8 +7914,10 @@ wake_id bigint,
 wake_ref text,
 warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
+weighed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 why text NOT NULL,
 why text NOT NULL,
+width integer,
 width integer,
 window_end timestamp with time zone,
 window_fix_ids integer[] DEFAULT '{}'::integer[] NOT NULL,

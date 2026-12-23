@@ -10,6 +10,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
@@ -47,7 +48,7 @@ from nora.documents import (
     documents_route,
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
-from nora.domain.changes import ChangeAudience, ChangeFeed
+from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
@@ -76,6 +77,7 @@ from nora.memory import (
     holdings_route,
     intake_operations_route,
     offers_route,
+    posts_view,
     threads_route,
 )
 from nora.music import DoorMusic, music_operations_route, music_routes
@@ -287,8 +289,7 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes,
-        identities=identities,
+        changes=changes, identities=identities,
         reports=reports,
     )
 
@@ -390,7 +391,7 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None,
-    offers: OfferReads | None = None,
+    offers: OfferReads | None = None, gallery: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -471,6 +472,7 @@ def public_routes(
         people=people, recognition=recognition, social=social,
     )
     routes += _music_and_places(music, places, room_label, primary_room)
+    routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     if notifications is not None:
         routes.append(notified_devices_route(notifications))
     return tuple(routes)
@@ -629,7 +631,7 @@ def public_operations(
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
     drafts: Drafts | None = None, cards_on: bool = False,
-    offers: OfferReads | None = None, picks: Picks | None = None,
+    offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
@@ -714,6 +716,8 @@ def public_operations(
         routes.append(music_operations_route(music.operations, music.names))
     if places is not None:
         routes.append(place_operations_route(places.operations))
+    if gallery is not None:
+        routes.append(media_area().own_face_operations_route(gallery.own))
     return tuple(routes)
 
 
@@ -727,7 +731,7 @@ def live_changes(
     music: ChangeAudience | None = None,
     people: Mapping[ChangeFeed, ChangeAudience] | None = None,
     places: ChangeAudience | None = None,
-    thread_graph: Callable[[Any], Any] | None = None,
+    thread_graph: Callable[[Any], Any] | None = None, gallery: Any = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
     looked_at: LookedAt | None = None,
@@ -735,9 +739,9 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream: documents, direct lines and drafts with the direct access, holdings with
-    the member graph, and `music`, `people` and `places` when given. `looked_at` is told of each
-    browser holding a stream; its one listening connection lives as long as the door."""
+    """The change stream: documents, direct lines and drafts with the direct access, holdings and
+    posts with the member graph, own references with the gallery, and what else is given.
+    `looked_at` hears of each browser holding a stream; one connection listens for them all."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -748,7 +752,11 @@ def live_changes(
         audiences[ChangeFeed.DRAFTS] = DraftChangeAudience(direct_access)
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
+        holdings = HoldingChangeAudience(thread_graph(access), access)
+        audiences[ChangeFeed.HOLDINGS] = holdings
+        audiences[ChangeFeed.POSTS] = SharedAudience(holdings, posts_view)
+    if gallery is not None:
+        audiences[ChangeFeed.REFERENCES] = media_area().ReferenceChangeAudience()
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
     if places is not None:

@@ -282,6 +282,10 @@ class MemberGraphRead(Protocol):
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]: ...
 
+    async def sighted(
+        self, posts: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, tuple[str, ...]]]: ...
+
     async def changed_by(
         self, intentions: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, str]]: ...
