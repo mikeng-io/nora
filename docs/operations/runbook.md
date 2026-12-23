@@ -73,6 +73,12 @@ To tell "quiet" from "broken":
    platform's stream dropped, the DB is unreachable, or the LLM hasn't answered
    recently.
 
+   **`bridge`** says whether what the bridges hand her is read and worked on. While `ok` is
+   false she hears nobody, even with every platform connected: `redis unavailable`, or
+   `work unavailable` and `reading unavailable` while the database or the queue is away. She
+   goes on by herself once it is back, with everything that waited. `not running` needs a
+   restart. The backlog gauges are absent while nothing measures them.
+
    **Check `platforms` first, not `sse`.** `sse` is Signal's block and only Signal's;
    it is kept top-level because `/health` is additive-only — removing a key is a
    breaking change for anything reading it. `nora_last_event_age_seconds`
@@ -88,8 +94,8 @@ To tell "quiet" from "broken":
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
-   whole fix. `/health` is `503` only when no enabled platform is live
-   (docs/design/platform/README.md). A refused credential
+   whole fix. A degraded platform alone never makes `/health` `503`; no live platform at
+   all does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 

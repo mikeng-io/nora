@@ -93,6 +93,10 @@ class Metrics:
         else:
             gauge.set(value)
 
+    def forget_gauge(self, name: str, **labels: str) -> None:
+        """Drop every series of `name` with these labels: what is no longer measured is absent."""
+        self._gauges[name].remove_by_labels(labels)
+
     def gauge_function(self, name: str, fn: Callable[[], float]) -> None:
         """Evaluate at scrape time so time-dependent gauges advance even when events stop."""
         if self._gauge_labels[name]:
