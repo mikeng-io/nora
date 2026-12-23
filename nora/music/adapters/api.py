@@ -77,14 +77,15 @@ class MusicPerson(BaseModel):
 
 
 class MusicEntry(BaseModel):
-    """A song on the list: `id` is its place on the list, `song` the song and its sound's key.
-    Nobody added the one Nora picked."""
+    """A song on the list: `id` is its place on the list, `song` the song and its sound's key,
+    `picture` its picture's, which may not be there. Nobody added the one Nora picked."""
 
     id: str
     song: str
     title: str
     by: str | None = None
     seconds: int
+    picture: str
     added_by: MusicPerson | None = None
 
 
@@ -250,6 +251,7 @@ def _person(person_id: str | None, names: dict[str, str]) -> MusicPerson | None:
 def _entry(song: Song, names: dict[str, str]) -> MusicEntry:
     f = song.found
     return MusicEntry(id=song.id, song=f.track, title=f.title, by=f.by, seconds=f.seconds,
+                      picture=f"{_PICTURE_KEY}{f.track}",
                       added_by=_person(song.added_by, names))
 
 

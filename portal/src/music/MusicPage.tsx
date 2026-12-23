@@ -5,7 +5,7 @@ import { live } from "../api/changes";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
-import { Avatar, useNames } from "../shell/people";
+import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { unitsOf } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -94,9 +94,10 @@ function Deck({ music: list, told, say, act }: { music: Music; told: number; say
       <Dance heard={() => (on && loud ? { levels: loud.levels, at: at() } : null)} />
       {now ? (
         <div className="mus-song swap" key={now.song.id}>
+          <Cover song={now.song} />
           <h2>{now.song.title}</h2>
           <p className="soft">{now.song.by}</p>
-          <div className="mus-whose">{now.song.added_by && <Avatar person={now.song.added_by} />}<By song={now.song} /></div>
+          <p className="mus-whose"><By song={now.song} /></p>
         </div>
       ) : (
         <div className="mus-song"><h2>{t("music.nothing")}</h2><p className="soft">{t("music.nothingLine")}</p></div>

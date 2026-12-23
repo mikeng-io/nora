@@ -153,8 +153,8 @@ p.danger { color: var(--bad); }
 .mus-song h2 { font-size: clamp(24px, 6cqw, 34px); line-height: 1.12; letter-spacing: calc(-.02em * var(--tight)); }
 .mus-song > p { margin-top: 4px; }
 .mus h2, .mus li b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mus-whose { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--soft); font-size: 13px; }
-.mus-whose .av { width: 20px; height: 20px; }
+.mus-song .cloth { width: 72px; border-radius: 12px; margin-bottom: 14px; }
+.mus-song > .mus-whose { margin-top: 10px; color: var(--soft); font-size: 13px; }
 /* The song as a length of thread, as thick as it is loud. Copper is drawn in a window that is slid along it. */
 .mus-along { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; width: min(100%, 420px); margin-top: 20px; }
 .mus-along .mono { justify-self: start; }
@@ -196,8 +196,8 @@ p.danger { color: var(--bad); }
 .found .take::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .found .take:hover { background: none; }
 .found .song .ib:not(.take) { position: relative; z-index: 1; color: var(--soft); }
-.found .cloth { width: 56px; overflow: hidden; }
-.pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .24s var(--in); }
+.found .cloth { width: 56px; }
+.pic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; opacity: 0; transition: opacity .24s var(--in); }
 .pic.there { opacity: 1; }
 .found .done .cloth { opacity: .5; }
 .found .done .take { color: var(--ok); }
