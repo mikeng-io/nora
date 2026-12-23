@@ -117,7 +117,11 @@ async def test_a_claim_reaches_the_posts_of_every_id_of_its_person(
         await conn.execute(
             sa.update(SOCIAL_ITEM).where(SOCIAL_ITEM.c.item_id == "former").values(person="cy-old")
             if kept == "the post" else sa.update(FACE_REFERENCE).values(person_id="cy-old"))
-    await name_again(world, "former")
+    item = await world.world.items.item("instagram", "former")
+    assert item is not None
+    # A claim under an id nobody knows yet is nobody's, so there is no face to look for.
+    assert (await world.world.naming.name(item)).result == (
+        "found" if kept == "the post" else None)
     assert await world.world.sighted("former") == [], "nobody knows yet whose id that is"
     world.world.access = type(world.world.access)(
         file_persons=replace(world.world.persons, _subject_aliases={"cy-old": "cy"}),

@@ -4,7 +4,7 @@ they are, store what was learned and set right the sightings that rested on what
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Literal
@@ -113,8 +113,8 @@ class LearningRun:
 
     async def forget(self, unit: str) -> None:
         """Delete what may no longer be held in the unit: anything of someone who left it, or whose
-        ids now include one that is off, and a reference whose post may no longer be read. Where
-        people are read from files nothing else notices a leave or a link."""
+        yes no longer stands, and a reference whose post may no longer be read. Where people are
+        read from files nothing else notices a leave or a link."""
         held = await self._references.held(unit)
         people = {ref.person_id for ref in held} | await self._sightings.people(unit)
         standing = await self._references.standings(unit, people)
@@ -138,25 +138,37 @@ class LearningRun:
                 await self._sightings.retire_unsupported(unit, person_id, still=still)
 
     async def _learn(self, unit: str) -> None:
+        posters = await self._items.posters(unit)
+        people = await self._people(unit, posters)
         gathered = await self._gather(await self._items.pictures(
-            unit, limit=self._limits.pictures))
+            unit, {poster for poster in posters if people[poster].standing == "nameable"},
+            limit=self._limits.pictures))
         if gathered.fingerprint:  # Else no picture is held to say anyone's references are wrong.
             await self._weigh(unit, gathered)
         await self._apply(unit, gathered)
+
+    async def _people(self, unit: str, person_ids: Collection[str]) -> Mapping[str, PersonStanding]:
+        people = await self._references.standings(unit, person_ids)
+        if any(person.standing == "unreadable" for person in people.values()):
+            raise _StoppedError("unavailable")  # Without them another could get their face.
+        return people
 
     async def _weigh(self, unit: str, gathered: _Gathered) -> None:
         """Learn from the gathered faces whose they are, and store it."""
         settings = MatcherSettings(matcher=gathered.fingerprint)
         stored = await self._references.held(unit)
-        people = await self._references.standings(
-            unit, {item.poster for item, _ in gathered.faces} | {r.person_id for r in stored})
+        # Asked again: gathering takes minutes, and whoever said no meanwhile is no candidate.
+        people = {person_id: person for person_id, person in (await self._people(
+            unit, {item.poster for item, _ in gathered.faces} | {r.person_id for r in stored},
+        )).items() if person.standing == "nameable"}
         faces = [
-            face for item, still in gathered.faces
+            face for item, still in gathered.faces if item.poster in people
             for face in measured(still.faces, item, picture=still.key,
                                  matcher=gathered.fingerprint, poster=people[item.poster].ids[0],
                                  truncated=still.truncated)
         ]
-        held = [(ref, as_reference(ref, people[ref.person_id].ids[0])) for ref in stored]
+        held = [(ref, as_reference(ref, people[ref.person_id].ids[0])) for ref in stored
+                if ref.person_id in people]
         same = [(ref, own) for ref, own in held if ref.face.matcher == gathered.fingerprint]
         faces += [own.face for ref, own in same
                   if ref.face.picture_sha256 not in gathered.pictures]
@@ -170,8 +182,6 @@ class LearningRun:
                 Refusal(person.ids[0], picture) for person in people.values()
                 for picture in person.refused
             ],
-            withheld={person.ids[0] for person in people.values()
-                      if person.standing != "nameable"},
         )
         await self._store(unit, learned, held, people, settings, unsure=gathered.missing)
         self._count(learned)
@@ -216,13 +226,12 @@ class LearningRun:
         people: Mapping[str, PersonStanding], settings: MatcherSettings, *, unsure: bool,
     ) -> None:
         """Replace everyone's references and end the sightings that rested on a lost one."""
-        nameable = {p.ids[0] for p in people.values() if p.standing == "nameable"}
-        confirmed = [own for ref, own in held if ref.face.confirmed and own.person in nameable]
+        confirmed = [own for ref, own in held if ref.face.confirmed]
         given = {(person, ref.face.key): ref for person, refs in learned.references.items()
-                 if person in nameable for ref in refs}
+                 for ref in refs}
         claims = {(own.person, own.face.key) for own in confirmed}
         new = [ref for which, ref in given.items() if which not in claims]
-        for person in sorted(nameable):
+        for person in sorted({p.ids[0] for p in people.values()}):
             # Each face they confirmed, and whether this run, if it could weigh it, bears it out.
             own_word = [(own, (person, own.face.key) in given
                          if own.face.matcher == settings.matcher else own.learned)
@@ -280,7 +289,7 @@ class LearningRun:
             in_a_row = in_a_row + 1 if named.outage else 0
             if in_a_row >= IN_A_ROW:
                 break  # It is not these posts: the face service or the database is down.
-            if named.result != "unavailable":
+            if named.result not in (None, "unavailable"):
                 await self._items.record_look(item, named.result)
         if waiting := await self._items.count_waiting(unit, await self._naming.known(unit)):
             log.info("recognition: held posts still waiting to be compared: %d", waiting)

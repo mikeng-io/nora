@@ -21,8 +21,8 @@ from nora.media.domain.faces import (
 #: sighting in the unit that reads it.
 LookResult = Literal["found", "nothing_found", "unavailable"]
 
-#: How a person stands in a unit: may be named, turned it off so is weighed but never named,
-#: has left it, or cannot be read, which decides nothing.
+#: How a person stands in a unit: said yes, so may be learned, compared and named; is off, for a no
+#: and for no answer alike; has left it; or cannot be read, which decides nothing.
 Standing = Literal["nameable", "off", "left", "unreadable"]
 
 
@@ -67,9 +67,15 @@ class HeldItems(Protocol):
 
     async def item(self, network: str, item_id: str) -> HeldItem | None: ...
 
-    async def pictures(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
-        """The unit's items with a held picture, newest first and shared evenly between posters,
-        videos left out, at most `limit` pictures."""
+    async def posters(self, unit: str) -> frozenset[str]:
+        """Whose posts the unit holds."""
+        ...
+
+    async def pictures(
+        self, unit: str, posters: Collection[str], *, limit: int,
+    ) -> tuple[HeldItem, ...]:
+        """The unit's items by `posters` with a held picture, newest first and shared evenly
+        between them, videos left out, at most `limit` pictures."""
         ...
 
     async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:
@@ -135,7 +141,6 @@ class Learner(Protocol):
     async def __call__(
         self, faces: Sequence[Face], settings: MatcherSettings, *,
         confirmed: Collection[Confirmation], refused: Collection[Refusal],
-        withheld: Collection[str],
     ) -> Learning: ...
 
 

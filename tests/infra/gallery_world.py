@@ -310,7 +310,7 @@ def names(item: Any) -> list[str]:
 async def gallery_world(url: str, aiohttp_client: Any) -> AsyncIterator[GalleryWorld]:
     engine = create_sql_engine(url)
     try:
-        world = GalleryWorld(World(engine))
+        world = GalleryWorld(await World.agreed(engine))
         await world.start(aiohttp_client)
         yield world
     finally:

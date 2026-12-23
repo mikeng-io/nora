@@ -788,6 +788,7 @@ export const hant: Catalogue = {
   "you.recognition": "在相片中認出我",
   "you.recognition.on": "Nora 可以在她已有的相片中說出你是誰",
   "you.recognition.off": "Nora 不會在相片中說出你是誰",
+  "you.recognition.unanswered": "你未同意，所以 Nora 不會在相片中說出你是誰",
   "you.recognition.not_started": "這個 Nora 不會在相片中認人",
   "you.recognition.offNote": "Nora 會在所有群組停止認出你，並刪除她對你容貌的記錄。相片會保留，但不會有你的名字。如果之後再開啟，她會由零開始學習。",
   "you.recognition.offConfirm": "關閉",

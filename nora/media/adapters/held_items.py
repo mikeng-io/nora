@@ -76,14 +76,22 @@ class SqlHeldItems:
             m.c.network == network, m.c.item_id == item_id).order_by(m.c.unit, m.c.position))
         return found[0] if found else None
 
-    async def pictures(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+    async def posters(self, unit: str) -> frozenset[str]:
+        async with self._engine.connect() as conn:
+            return frozenset(filter(None, await conn.scalars(
+                sa.select(_I.person).distinct().where(_I.unit == unit))))
+
+    async def pictures(
+        self, unit: str, posters: Collection[str], *, limit: int,
+    ) -> tuple[HeldItem, ...]:
         m = self._media()
         turn = sa.func.row_number().over(
             partition_by=m.c.person,
             order_by=(m.c.taken_at.desc(), m.c.item_id, m.c.position),
         ).label("turn")
         ranked = sa.select(m, turn).where(
-            m.c.unit == unit, m.c.media_type.like("image/%")).subquery()
+            m.c.unit == unit, m.c.person.in_(sorted(posters)),
+            m.c.media_type.like("image/%")).subquery()
         return await self._items(sa.select(ranked).where(
             ranked.c.turn <= _PICTURES_PER_PERSON,
         ).order_by(ranked.c.turn, ranked.c.taken_at.desc(), ranked.c.item_id).limit(limit))

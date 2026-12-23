@@ -85,7 +85,8 @@ class RecognitionLoop:
                     return
             else:
                 in_a_row = 0
-                await self._items.record_look(item, named.result)
+                if named.result is not None:
+                    await self._items.record_look(item, named.result)
 
     async def _due(self, unit: str) -> bool:
         now, tried = self._clock(), self._tried.get(unit)

@@ -21,10 +21,6 @@ def _identities(album: Album, learning: Learning) -> dict[str, set[str]]:
     }
 
 
-def _shown(album: Album, learning: Learning) -> set[str]:
-    return {identity for ids in _identities(album, learning).values() for identity in ids}
-
-
 def _strangers(album: Album, poster: str, count: int) -> None:
     """Posts each showing a different stranger, so no face but the poster's recurs."""
     for n in range(count):
@@ -219,27 +215,6 @@ def test_the_same_picture_reposted_counts_once() -> None:
     assert learn(album.faces, SETTINGS).not_learned == {"too_few_posts": 1}
 
 
-def _withheld_album() -> Album:
-    """Someone whose face fits them best, and fits the friend who posts it most, after them."""
-    album = Album()
-    album.posts("a", 12, "a")
-    album.posts("b", 14, "a")
-    album.posts("b", 6, "b")
-    album.posts("b", 2, "a", "b")
-    return album
-
-
-def test_someone_off_is_weighed_but_named_for_nobody() -> None:
-    album = _withheld_album()
-    assert "a" in _shown(album, learn(album.faces, SETTINGS))
-
-    learning = learn(album.faces, SETTINGS, withheld={"a"})
-
-    assert "a" not in learning.references
-    assert "a" not in _shown(album, learning)
-    assert learning.not_learned["withheld"] == 1
-
-
 def test_a_stranger_often_in_one_persons_posts_is_never_in_the_output() -> None:
     album = Album()
     album.posts("a", 6, "a")
@@ -267,20 +242,21 @@ def test_thats_me_counts_as_one_more_post_of_theirs() -> None:
 
 
 @pytest.mark.parametrize("claims", [12, 60])
-@pytest.mark.parametrize("off", [False, True])
+@pytest.mark.parametrize("asked", [False, True])
 def test_no_number_of_claims_gives_a_face_to_somebody_who_never_posted_it(
-    claims: int, off: bool,
+    claims: int, asked: bool,
 ) -> None:
     album = Album()
     album.posts("a", 14, "a")
-    album.posts("owner", 14, "owner")
+    if asked:  # Nothing is gathered of an owner who did not say yes.
+        album.posts("owner", 14, "owner")
     said = [album.post(f"poster-{n}-{who}", who)[0]
             for n in range(claims) for who in ("owner", "stranger")]
 
-    learning = learn(album.faces, SETTINGS, withheld={"owner"} if off else (), confirmed={
+    learning = learn(album.faces, SETTINGS, confirmed={
         Confirmation("c", face.picture, face.index) for face in said})
 
-    expected = {"a": {"a"}} if off else {"a": {"a"}, "owner": {"owner"}}
+    expected = {"a": {"a"}, "owner": {"owner"}} if asked else {"a": {"a"}}
     assert _identities(album, learning) == expected
 
 
@@ -374,13 +350,13 @@ def _mixed_album() -> Album:
 
 def test_input_order_never_changes_the_result_and_reruns_agree() -> None:
     album = _mixed_album()
-    expected = learn(album.faces, SETTINGS, withheld={"d"})
-    assert _identities(album, expected) == {"a": {"a"}, "b": {"b"}, "c": {"c"}}
+    expected = learn(album.faces, SETTINGS)
+    assert _identities(album, expected) == {"a": {"a"}, "b": {"b"}, "c": {"c"}, "d": {"d"}}
 
     for seed in range(5):
         shuffled = list(album.faces)
         random.Random(seed).shuffle(shuffled)
-        assert learn(shuffled, SETTINGS, withheld={"d"}) == expected
+        assert learn(shuffled, SETTINGS) == expected
 
 
 def test_faces_from_another_matcher_are_refused_not_compared() -> None:

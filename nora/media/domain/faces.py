@@ -13,7 +13,7 @@ from typing import Literal
 
 Verdict = Literal["sure", "possible", "unknown"]
 NotLearned = Literal[
-    "too_few_posts", "too_few_occasions", "no_clear_lead", "withheld", "no_clear_picture"
+    "too_few_posts", "too_few_occasions", "no_clear_lead", "no_clear_picture"
 ]
 FaceKey = tuple[str, int]
 

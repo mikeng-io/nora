@@ -32,13 +32,9 @@ def learn(
     *,
     confirmed: Collection[Confirmation] = (),
     refused: Collection[Refusal] = (),
-    withheld: Collection[str] = (),
 ) -> Learning:
-    """Give face groups to people, at most one each, from the faces of one matcher.
-
-    `withheld` people (off, or unreadable now) are weighed like everyone else, but nothing is
-    named for them and the face that fits them best goes to nobody.
-    """
+    """Give face groups to people, at most one each, from the faces of one matcher. Every poster
+    and confirmer is a candidate, so only those who said yes may be among them."""
     held = canonical(faces, settings.matcher)
     if not held:
         return Learning(references={}, not_learned={})
@@ -50,11 +46,10 @@ def learn(
     weights = [[s if eligible else 0.0 for s, eligible in row] for row in scores]
     best = _total(weights)
     given = dict(best_assignment(weights))
-    blocked = set(withheld)
     references: dict[str, tuple[Reference, ...]] = {}
     not_learned: Counter[NotLearned] = Counter()
     for p, person in enumerate(people):
-        reason = _reason(person, run.posts(person), scores[p], given.get(p), blocked, settings)
+        reason = _reason(run.posts(person), scores[p], given.get(p), settings)
         if reason is None and not _clear_lead(weights, p, given[p], best, settings):
             reason = "no_clear_lead"
         if reason is None:
@@ -78,16 +73,12 @@ def canonical(faces: Iterable[Face], matcher: str) -> list[Face]:
 
 
 def _reason(
-    person: str,
     posts: int,
     scores: list[tuple[float, bool]],
     given: int | None,
-    blocked: set[str],
     settings: MatcherSettings,
 ) -> NotLearned | None:
     """Why a person is not learned, or None when they are."""
-    if person in blocked:
-        return "withheld"
     if posts < settings.min_face_occasions:
         return "too_few_posts"
     if not any(eligible for _, eligible in scores):

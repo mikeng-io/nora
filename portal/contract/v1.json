@@ -3876,7 +3876,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
+    "description": "The holder's own answer to being recognised in pictures: on (yes), off (no), or\nunanswered, which counts as no and is when to ask them. `not_started`: this deployment\nrecognises nobody, so there is nothing to ask. `since` is when they said yes or no.",
     "properties": {
      "since": {
       "anyOf": [
@@ -3894,6 +3894,7 @@
       "enum": [
        "off",
        "on",
+       "unanswered",
        "not_started"
       ],
       "title": "State",

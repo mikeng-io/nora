@@ -244,12 +244,14 @@ async def test_removing_the_last_reference_turns_them_off_and_says_so(world: Gal
     [learned, own] = sorted((await world.references("cy"))["payload"]["items"],
                             key=lambda r: r["confirmed"])
     first = await done(world.say("cy", "remove_reference", learned["id"]))
-    assert first["turned_off"] is False and await rows(world, PERSON_CONSENT) == []
+    assert first["turned_off"] is False and await rows(
+        world, PERSON_CONSENT, PERSON_CONSENT.c.state == "off") == []
     assert await marks(world, key) == [("confirmed", "cy"), ("unnamed", None)]
     operation = str(uuid4())
     last = await done(world.say("cy", "remove_reference", own["id"], again=operation))
     assert last["turned_off"] is True
-    [choice] = await rows(world, PERSON_CONSENT)
+    [choice] = await rows(
+        world, PERSON_CONSENT, PERSON_CONSENT.c.state == "off")
     assert (choice["person_id"], choice["state"]) == ("cy", "off")
     assert names((await world.items())[0]) == [] == await rows(world, FACE_REFERENCE)
     assert await world.say("cy", "remove_reference", own["id"], again=operation) != last
@@ -385,7 +387,8 @@ async def test_an_effect_whose_record_is_not_written_is_undone(
     assert (await world.say("cy", kind, subject))["outcome"] == "unavailable"
     assert await rows(world, FACE_REFERENCE) == [reference]
     assert await sightings(world) == ["abduced"]
-    assert await rows(world, FACE_REFUSAL) == [] == await rows(world, PERSON_CONSENT)
+    assert await rows(world, FACE_REFUSAL) == [] == await rows(
+        world, PERSON_CONSENT, PERSON_CONSENT.c.state == "off")
 
 
 # -- what changes before the write ------------------------------------------------------------

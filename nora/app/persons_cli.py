@@ -1,5 +1,5 @@
-"""The `nora persons` commands, and what `recognise` does: turn a person's face recognition on again
-at the host, where identities come from files and nobody can sign in to do it themselves."""
+"""The `nora persons` commands, and what `recognise` does: say yes to face recognition for a person
+who asked, at the host, where identities come from files and nobody can sign in to say it."""
 
 from __future__ import annotations
 
@@ -10,10 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from nora.config import Config
 from nora.infra.sql.engine import create_sql_engine
-from nora.people import SqlRecognitionChoice
+from nora.people import OPERATOR, SqlRecognitionChoice, answered
 from nora.persons import Persons
 
-OPERATOR = "operator"
 Command = Callable[[argparse.Namespace], Awaitable[int]]
 
 
@@ -40,19 +39,19 @@ def add_persons_subcommand(
         help=f"unattributed audit rows to scan (default {scan_limit})",
     )
     listing.set_defaults(func=pending)
-    again = persons_sub.add_parser(
+    yes = persons_sub.add_parser(
         "recognise", parents=[parent],
-        help="turn face recognition on again for someone who turned it off and asked for it back",
+        help="say yes to face recognition for someone who asked you to",
     )
-    again.add_argument("person_id", help="their id in identity.toml")
-    again.set_defaults(func=recognise)
+    yes.add_argument("person_id", help="their id in identity.toml")
+    yes.set_defaults(func=recognise)
 
 
-async def turn_on_again(cfg: Config, url: str, persons: Persons, person_id: str) -> str:
+async def turn_on_for(cfg: Config, url: str, persons: Persons, person_id: str) -> str:
     """Turn `person_id` on under every id they have had, and say in one line what is true after."""
     if cfg.identity.backend != "file":
         raise RecognitionCliError(
-            "people here sign in, so only they turn their own recognition on, under You")
+            "people here sign in, so only they say yes to their own recognition, under You")
     canonical = persons.subject_id_for(person_id)
     if canonical not in persons.by_person:
         raise RecognitionCliError(f"identity.toml has no person {person_id!r}")
@@ -60,18 +59,18 @@ async def turn_on_again(cfg: Config, url: str, persons: Persons, person_id: str)
     engine = create_sql_engine(url)
     try:
         choices = SqlRecognitionChoice(engine)
-        if all(choice.state != "off" for choice in await choices.choices(ids)):
-            return f"{canonical} had not turned recognition off; nothing changed"
+        if answered(await choices.choices(ids), ids) == "on":
+            return f"{canonical} had said yes to recognition already; nothing changed"
         await choices.turn_on(ids, set_by=OPERATOR)
-        if any(choice.state == "off" for choice in await choices.choices(ids)):
-            raise RecognitionCliError(f"{canonical} still reads as off; run it again")
+        if answered(await choices.choices(ids), ids) != "on":
+            raise RecognitionCliError(f"{canonical} still does not read as on; run it again")
     except (SQLAlchemyError, OSError) as exc:
         raise RecognitionCliError(
             f"the database could not be used: {type(exc).__name__}. Run it again once it is up"
         ) from exc
     finally:
         await engine.dispose()
-    then = ("so Nora learns their face afresh from the posts she holds"
+    then = ("Nora learns their face from the posts she holds; what an off erased stays erased"
             if cfg.media.recognition.enabled
-            else "and nothing is learned while [media.recognition] is off")
-    return f"{canonical} may be recognised again. What was learned before was erased, {then}"
+            else "Nothing is learned while [media.recognition] is off")
+    return f"{canonical} may be recognised. {then}"

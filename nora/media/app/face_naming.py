@@ -35,7 +35,8 @@ class Named:
     """What naming one item came to; `outage` when a failure that may pass was the reason it is
     unavailable."""
 
-    result: LookResult
+    #: None when nobody looked, because no unit asked about knows anybody's face.
+    result: LookResult | None
     outage: bool = False
 
 
@@ -93,7 +94,7 @@ class FaceNaming:
 
     async def beside_reading(self, network: str, item_id: str) -> LookResult | None:
         """Name an arriving item ahead of any learning, before its perception is recorded. None
-        when no unit holds the item, so nobody looked."""
+        when nobody looked: no unit holds the item, or knows anybody's face."""
         with self._turns.naming():
             try:
                 async with asyncio.timeout(self._write_seconds):
@@ -110,7 +111,18 @@ class FaceNaming:
         """Name an item in `units`, or in every unit that holds it, from what was `seen` of it or
         else from a look."""
         looked = seen is None
-        seen = seen or await self._look.item(item, seconds=self._find_seconds)
+        if seen is None:
+            try:
+                async with asyncio.timeout(self._write_seconds):
+                    known = [await self.known(unit) for unit in item.copies
+                             if units is None or unit in units]
+            except Exception as exc:  # noqa: BLE001 - no face is measured on a doubt
+                log.warning("recognition: who is known was not read: %s", type(exc).__name__)
+                self._metrics.inc("nora_recognition_looks_total", outcome="unavailable")
+                return Named("unavailable", outage=True)
+            if not any(known):
+                return Named(None)
+            seen = await self._look.item(item, seconds=self._find_seconds)
         compared = True
         for unit, graph_id in item.copies.items():
             if units is None or unit in units:

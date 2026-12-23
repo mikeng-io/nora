@@ -64,6 +64,8 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
             ])
             await conn.execute(sa.insert(MANAGED_ALIAS).values(
                 former_person_id=FORMER, person_id=PERSON))
+        for person in (PERSON, OTHER):  # Both said yes, or nothing could be held of them.
+            await SqlRecognitionChoice(engine).turn_on((person,), set_by=person)
         yield engine
     finally:
         await engine.dispose()
@@ -119,6 +121,12 @@ async def _held(engine: AsyncEngine) -> list[tuple[str, str]]:
         rows = await conn.execute(sa.select(FACE_REFERENCE.c.unit, FACE_REFERENCE.c.person_id)
                                   .order_by(FACE_REFERENCE.c.unit, FACE_REFERENCE.c.person_id))
         return [(r.unit, r.person_id) for r in rows]
+
+
+async def _said_no(engine: AsyncEngine) -> list[str]:
+    async with engine.connect() as conn:
+        return list(await conn.scalars(sa.select(PERSON_CONSENT.c.person_id).where(
+            PERSON_CONSENT.c.state == "off")))
 
 
 async def _a_lock_is_waited_on(engine: AsyncEngine, unless: asyncio.Task[Any] | None = None,
@@ -177,15 +185,12 @@ async def test_removing_the_last_reference_turns_the_person_off(engine: AsyncEng
                            + await matched(refs, ELSEWHERE))
 
     assert await remove(refs, FORMER, first[0]) == Removed(turned_off=False)
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
+    assert await _said_no(engine) == []
     assert await remove(refs, PERSON, second[0]) == Removed(turned_off=True)
 
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state)
-                                   )).all()
         refused = set(await conn.scalars(sa.select(FACE_REFUSAL.c.picture_sha256)))
-    assert [(r.person_id, r.state) for r in rows] == [(PERSON, "off")]
+    assert await _said_no(engine) == [PERSON]
     assert refused == {_face(1).picture_sha256, _face(2).picture_sha256}
 
 
@@ -196,8 +201,7 @@ async def test_a_learning_run_that_drops_every_reference_never_turns_anyone_off(
     await refs.replace(UNIT, PERSON, [_face(1)])
 
     assert await refs.replace(UNIT, PERSON, []) == 0
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
+    assert await _said_no(engine) == []
 
 
 async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
@@ -213,8 +217,7 @@ async def test_a_refused_picture_is_never_learned_again_and_does_not_turn_off(
     assert kept == 2 and pictures == {_face(2).picture_sha256, _face(3).picture_sha256}
     await refuse(refs, PERSON, _face(2).picture_sha256)
     await refuse(refs, PERSON, _face(3).picture_sha256)
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(PERSON_CONSENT)) == 0
+    assert await _said_no(engine) == []
     assert await _held(engine) == []
 
 

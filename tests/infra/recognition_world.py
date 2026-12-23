@@ -138,6 +138,14 @@ class World:
         self.items = SqlHeldItems(self.engine, opted_out=frozenset())
         self.choices = SqlRecognitionChoice(self.engine)
 
+    @classmethod
+    async def agreed(cls, engine: AsyncEngine, *people: str) -> World:
+        """A world in which `people`, or else everybody, said yes to being recognised."""
+        world = cls(engine)
+        for person in people or sorted({p for who in MEMBERS.values() for p in who}):
+            await world.choices.turn_on((person,), set_by=person)
+        return world
+
     # -- what the areas are wired with ------------------------------------------------------
 
     @property

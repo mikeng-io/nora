@@ -28,7 +28,7 @@ FORMER = "ada-before-linking"
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 

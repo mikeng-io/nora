@@ -81,6 +81,8 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
             ])
             await conn.execute(sa.insert(MANAGED_ALIAS).values(
                 former_person_id=FORMER, person_id=PERSON))
+        for person in (PERSON, OTHER):  # Both said yes, or nothing could be held of them.
+            await SqlRecognitionChoice(engine).turn_on((person,), set_by=person)
         yield engine
     finally:
         await engine.dispose()
@@ -126,8 +128,11 @@ async def _count(engine: AsyncEngine, table: sa.Table) -> int:
 
 
 async def _choice_rows(engine: AsyncEngine) -> set[tuple[str, str]]:
+    """What is stored under the ids of the one who acts here."""
     async with engine.connect() as conn:
-        rows = await conn.execute(sa.select(PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state))
+        rows = await conn.execute(sa.select(
+            PERSON_CONSENT.c.person_id, PERSON_CONSENT.c.state,
+        ).where(PERSON_CONSENT.c.person_id != OTHER))
         return {(r.person_id, r.state) for r in rows}
 
 
@@ -156,7 +161,7 @@ async def test_an_erase_that_fails_leaves_the_choice_and_the_references(
     answer = await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
 
     assert answer.outcome is OperationOutcome.UNAVAILABLE
-    assert await _choice_rows(engine) == set()
+    assert await _choice_rows(engine) == {(PERSON, "on")}
     assert await _count(engine, FACE_REFERENCE) == 1
 
 
@@ -165,7 +170,7 @@ async def test_off_without_an_eraser_wired_is_unavailable(engine: AsyncEngine) -
         _caller(), kind="turn_off_recognition", operation_id=uuid4())
 
     assert answer.outcome is OperationOutcome.UNAVAILABLE
-    assert await _choice_rows(engine) == set()
+    assert await _choice_rows(engine) == {(PERSON, "on")}
 
 
 async def test_the_route_without_recognition_answers_unavailable() -> None:
@@ -288,15 +293,35 @@ async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -
     assert await _choice_rows(engine) == {(PERSON, "off")}
 
 
+async def _forget_the_answers(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(PERSON_CONSENT))
+
+
+async def test_a_yes_that_somebody_else_set_is_none_until_they_say_it_themselves(
+    engine: AsyncEngine,
+) -> None:
+    ops = _ops(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(PERSON_CONSENT).values(set_by=OTHER))
+    assert (await ops.own(PERSON)).state == "unanswered"  # type: ignore[union-attr]
+
+    said = await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
+
+    assert said.outcome is OperationOutcome.COMPLETE
+    assert (await ops.own(PERSON)).state == "on"  # type: ignore[union-attr]
+
+
 async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
                     item: str | None = PERSON) -> Any:
     route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition)
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 
-async def test_the_holder_reads_on_until_they_choose_and_since_when_they_turned_it_back_on(
+async def test_the_holder_reads_that_they_have_not_answered_and_then_what_they_said(
     engine: AsyncEngine,
 ) -> None:
+    await _forget_the_answers(engine)
     ops = _ops(engine)
 
     async def shown() -> dict[str, Any]:
@@ -304,7 +329,7 @@ async def test_the_holder_reads_on_until_they_choose_and_since_when_they_turned_
         assert read.outcome is ReadOutcome.OK and read.complete
         return read.payload.model_dump(mode="json")["recognition"]
 
-    assert await shown() == {"state": "on", "since": None}
+    assert await shown() == {"state": "unanswered", "since": None}
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
     assert (await shown())["state"] == "off"
     await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())

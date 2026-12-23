@@ -19,7 +19,7 @@ from tests.unit.face_fixtures import axis, unit
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 
@@ -118,6 +118,7 @@ async def test_the_three_results_of_a_look_stay_apart(world: World) -> None:
 async def test_an_unavailable_face_service_neither_fails_nor_repeats_the_reading(
     world: World,
 ) -> None:
+    await world.learned("ada")
     world.finder.down = True
     await world.post("p1", "ada", world.picture("ada"))
     for _ in range(2):

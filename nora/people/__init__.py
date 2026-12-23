@@ -105,6 +105,8 @@ from nora.people.app.room_invocation import (
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.app.sign_in import CodeSignIn as CodeSignIn
 from nora.people.domain.grant_store import GrantStore as GrantStore
+from nora.people.domain.recognition import OPERATOR as OPERATOR
+from nora.people.domain.recognition import answered as answered
 from nora.people.domain.sessions import Issuer as Issuer
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener

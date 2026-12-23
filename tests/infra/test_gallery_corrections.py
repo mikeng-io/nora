@@ -194,8 +194,23 @@ async def test_somebody_who_is_off_is_refused_and_stays_off(world: GalleryWorld)
     refused = await thats_me(world, key)
     assert (refused["outcome"], refused["payload"]["reason"]) == ("rejected", "recognition_off")
     assert await rows(world, FACE_REFERENCE) == [] == await sightings(world)
-    [choice] = await rows(world, PERSON_CONSENT)
+    [choice] = await rows(world, PERSON_CONSENT, PERSON_CONSENT.c.person_id == "cy")
     assert choice["state"] == "off"
+
+
+async def test_somebody_who_never_answered_may_say_not_me_but_not_thats_me(
+    world: GalleryWorld,
+) -> None:
+    key = await dinner(world)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.delete(PERSON_CONSENT).where(PERSON_CONSENT.c.person_id == "cy"))
+    refused = await thats_me(world, key)
+    assert (refused["outcome"], refused["payload"]["reason"]) == ("rejected", "recognition_off")
+    assert await rows(world, FACE_REFERENCE) == [] == await sightings(world)
+    await done(world.say("cy", "refuse_name", key))
+    [kept] = await rows(world, FACE_REFUSAL)
+    assert kept["person_id"] == "cy"
+    assert await rows(world, PERSON_CONSENT, PERSON_CONSENT.c.person_id == "cy") == []
 
 
 async def test_a_face_is_found_again_by_its_place(world: GalleryWorld) -> None:
@@ -246,7 +261,8 @@ async def test_not_me_takes_the_name_from_every_read(world: GalleryWorld) -> Non
     assert await sightings(world) == []
     await world.learn("cy", "c" * 64)
     assert await marks(world, key) == [("unnamed", None)], "it would be offered as maybe them"
-    assert await rows(world, PERSON_CONSENT) == [], "it never turns anybody off"
+    assert await rows(world, PERSON_CONSENT, PERSON_CONSENT.c.state == "off") == [], (
+        "it never turns anybody off")
 
 
 async def test_not_me_takes_the_reference_the_name_came_nearest_to_and_what_rested_on_it(

@@ -90,7 +90,7 @@ class Removed:
 
 class SqlFaceReferences:
     """Media's store of references. A person is matched or learned in a unit only while they
-    are its member, are not off under any id, and both can be read."""
+    are its member, said yes, and both can be read."""
 
     def __init__(
         self, engine: AsyncEngine, *, choices: ChoiceOnConnection, identity_ids: IdentityIds,
@@ -118,7 +118,7 @@ class SqlFaceReferences:
         self, unit: str, person_id: str, faces: Sequence[LearnedFace],
     ) -> int:
         """Make `faces` the person's references in `unit`; a learning run never turns anyone
-        off. Stores nothing for a person off or not in `unit`; returns how many it kept."""
+        off. Stores nothing without their yes or outside `unit`; returns how many it kept."""
         ids = await self._family(person_id)
         async with self._engine.begin() as conn:
             return await self.replace_on(conn, unit, ids, faces)
@@ -129,7 +129,7 @@ class SqlFaceReferences:
         # A leave, an off and a link take this lock too, so what they changed is seen here.
         return (await self._identity_ids(ids[0]) == ids
                 and unit in await self._member_units(ids[0])
-                and not await self._choices.off_among(conn, ids))
+                and ids in await self._choices.agreed(conn, (ids,)))
 
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
@@ -178,15 +178,15 @@ class SqlFaceReferences:
             found[person_id] = PersonStanding(ids, "nameable")
         try:
             async with self._engine.connect() as conn:
-                off = await self._choices.off_among(
-                    conn, [i for person in found.values() for i in person.ids])
+                agreed = await self._choices.agreed(
+                    conn, {person.ids for person in found.values()})
                 refused = await self._refused_by(conn, {person.ids for person in found.values()})
         except Exception as exc:
             raise ReferencesUnavailableError("the choice or refusals cannot be read") from exc
         return {
             person_id: replace(
                 person, refused=refused[person.ids], standing="off"
-                if person.standing == "nameable" and off.intersection(person.ids)
+                if person.standing == "nameable" and person.ids not in agreed
                 else person.standing)
             for person_id, person in found.items()
         }

@@ -30,7 +30,7 @@ from tests.unit.face_fixtures import SETTINGS, Album
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
-        yield World(engine)
+        yield await World.agreed(engine)
     finally:
         await engine.dispose()
 
@@ -47,8 +47,7 @@ async def test_a_run_learns_members_and_keeps_nothing_of_anyone_else(world: Worl
     assert await world.learning().run(FRIENDS) == "complete"
 
     assert await world.held() == {"ada": 15}
-    assert (_people(world, "learned"), _people(world, "withheld"),
-            _people(world, "too_few_posts")) == (1, 1, 1)
+    assert (_people(world, "learned"), _people(world, "too_few_posts")) == (1, 1)
 
 
 async def test_a_reference_outlives_its_picture_and_still_counts(world: World) -> None:
@@ -89,8 +88,8 @@ async def test_a_partial_run_unlearns_nobody(world: World, trouble: str) -> None
         world.limits = RunLimits(seconds=0.0)
     elif trouble == "bytes":
         held = {ref.face.picture_sha256 for ref in await world.references.held(FRIENDS)}
-        shown = {sha for item in await world.items.pictures(FRIENDS, limit=500)
-                 if item.poster == "bea" for sha in (medium.sha256 for medium in item.media)}
+        shown = {sha for item in await world.items.pictures(FRIENDS, {"bea"}, limit=500)
+                 for sha in (medium.sha256 for medium in item.media)}
         for sha in shown - held:
             del world.blobs.blobs[sha]
     else:
@@ -382,7 +381,7 @@ async def test_learning_waits_while_an_arriving_item_is_named(world: World) -> N
 async def test_learning_apart_gives_the_same_answer_and_never_outlasts_its_time() -> None:
     album = Album()
     album.posts("ada", 14, "ada")
-    evidence: dict[str, Any] = {"confirmed": [], "refused": [], "withheld": set()}
+    evidence: dict[str, Any] = {"confirmed": [], "refused": []}
     here = await learn_here(album.faces, SETTINGS, **evidence)
     assert here.references
     assert await LearnApart(timeout_seconds=60)(album.faces, SETTINGS, **evidence) == here

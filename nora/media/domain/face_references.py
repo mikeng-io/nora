@@ -3,7 +3,7 @@ what the store of them needs from the owners of the choice and of identity."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -63,7 +63,11 @@ class ReferencesUnavailableError(RuntimeError):
 class ChoiceOnConnection(Protocol):
     """People's choice, read and written on the reference store's own connection."""
 
-    async def off_among(self, conn: Any, person_ids: Sequence[str]) -> frozenset[str]: ...
+    async def agreed(
+        self, conn: Any, people: Collection[tuple[str, ...]],
+    ) -> frozenset[tuple[str, ...]]:
+        """Which of `people`, each given by all their ids, said yes to being recognised."""
+        ...
 
     async def record_off(self, conn: Any, person_id: str, *, set_by: str) -> None: ...
 

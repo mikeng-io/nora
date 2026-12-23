@@ -59,9 +59,13 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   once.
 - **She is held to evidence.** Being in a photo, at a gathering or part of a group
   decision is never taken as proof of what you personally like.
-- **She can recognise people in pictures** where the operator turns that on. She
-  does not announce it. Where she is sure who is in a picture, she can name them to
-  people who may see it. Tell her to stop recognising you, and what she learned of
+- **She recognises you in pictures only if you say yes.** Where the operator turns
+  this on, the web app asks you once, and not answering means no. Where nobody can
+  sign in yet, you ask the operator. After your yes she learns your face from your
+  own posts, and where she is sure it is you, she can name you to people who may see
+  the picture. To find those who said yes she has to measure every face in the
+  pictures she holds, yours too, and compare it with theirs. Of a face that is not
+  theirs she keeps nothing. Tell her to stop recognising you, and what she learned of
   your face is erased.
 
 ## Who can change what
