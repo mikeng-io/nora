@@ -13,19 +13,24 @@ export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   return answer;
 }
 
+/** Those the asker may see begin with themselves, marked by Nora. */
+async function asker() {
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
+  return { outcome, when, person: payload?.items.find((p) => p.self) };
+}
+
 /** Whether Nora recognises the one who asks in pictures. She leaves it out when she could not read it, which is never "off". */
 async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
-  const recognition = payload?.items.length === 1 ? payload.items[0]!.recognition : null;
+  const { outcome, when, person } = await asker();
+  const recognition = person?.recognition;
   if (!recognition) throw new Unavailable(when);
   return { outcome, when, payload: recognition };
 }
 
-/** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
+/** Who is signed in. Nora marks the one who asks; an answer without the mark says nobody. */
 export async function own(): Promise<Read<Me>> {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
-  const [person, ...others] = payload?.items ?? [];
-  if (!person || others.length) throw new Unavailable(when);
+  const { outcome, when, person } = await asker();
+  if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
   return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
 }

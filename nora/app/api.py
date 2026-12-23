@@ -66,6 +66,7 @@ from nora.people import (
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    DoorPeople,
     FreshProof,
     Issuer,
     RecognitionOperations,
@@ -334,10 +335,12 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    people: DoorPeople | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition),
+        identities_route(bindings=bindings, recognition=recognition,
+                         people=None if people is None else people.reach),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -425,7 +428,7 @@ def public_routes(
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health,
+        recorded_health=recorded_health, people=people,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
@@ -441,12 +444,14 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
+    people: DoorPeople | None,
 ) -> list[CollectionRoute[Any]]:
     """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
             bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+            people=None if people is None else people.reach,
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
@@ -488,6 +493,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    people: DoorPeople | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -499,6 +505,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
+            looks=None if people is None else people.looks,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
@@ -556,6 +563,7 @@ def live_changes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
+    people: ChangeAudience | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -564,8 +572,9 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    is given, its holdings audience when the member graph is, its music and people audiences when
+    `music` and `people` are, and its one listening connection, which opens and closes with the
+    door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -578,6 +587,8 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    if people is not None:
+        audiences[ChangeFeed.PEOPLE] = people
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

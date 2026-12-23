@@ -37,6 +37,7 @@ from nora.people.adapters.operator_auth import (
 from nora.people.adapters.operator_auth import (
     operator_token as operator_token,
 )
+from nora.people.adapters.people_in_reach import SqlPeopleInReach as SqlPeopleInReach
 from nora.people.adapters.recognition_choice import (
     SqlRecognitionChoice as SqlRecognitionChoice,
 )
@@ -80,6 +81,9 @@ from nora.people.app.management_invocation import HumanManagement as HumanManage
 from nora.people.app.management_reach import read_by_management as read_by_management
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
+from nora.people.app.own_look import LookOperations as LookOperations
+from nora.people.app.people_in_reach import PeopleChangeAudience as PeopleChangeAudience
+from nora.people.app.people_in_reach import PeopleInReach as PeopleInReach
 from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
@@ -110,4 +114,5 @@ from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
+from nora.people.wire import DoorPeople as DoorPeople
 from nora.people.wire import managed_services as managed_services

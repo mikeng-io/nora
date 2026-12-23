@@ -52,6 +52,7 @@ FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
+PeopleCollection = Literal["identities"]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000
@@ -65,6 +66,7 @@ class ChangeFeed(StrEnum):
     LINES = ContractName.GRAPH.value
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
+    PEOPLE = ContractName.MANAGEMENT.value
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,8 @@ class ChangeShape:
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
 # files (platform, conversation id); lines, the person whose direct line changed; music, a unit;
-# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+# holdings, a unit and the member rule's inputs of each row (`holding_notices`); people, the
+# person who changed.
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
@@ -97,6 +100,8 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
     ChangeFeed.MUSIC: ChangeShape(
         ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
+    ChangeFeed.PEOPLE: ChangeShape(
+        ContractName.MANAGEMENT, frozenset(get_args(PeopleCollection)), range(1, 2)),
 })
 
 
@@ -108,6 +113,11 @@ def feed_of(change: Change) -> ChangeFeed | None:
 def line_change(owner: str) -> Change:
     """The change a new line of `owner`'s portal room publishes; the owner is the scope."""
     return Change(ContractName.GRAPH, ("messages",), (owner,))
+
+
+def look_change(person_id: str) -> Change:
+    """The change a new look publishes; the person who chose it is the scope."""
+    return Change(ContractName.MANAGEMENT, ("identities",), (person_id,))
 
 
 def encode_change(change: Change) -> str:

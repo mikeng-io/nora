@@ -26,7 +26,7 @@ async function open(first: Recognition, replies: Reply[] = []) {
   const held = { recognition: first, who: "person-you", silent: false }, sent: { id: string; kind: string }[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
   vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/identities"
-    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
+    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", self: true, look: null, recognition: held.recognition }] } }, response: new Response() })
     : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
   vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: { id: string; kind: string } }) => {
     if (path === "/v1/sign-in/session" && checking) return checking.then(() => (post as (...a: unknown[]) => unknown)(path, init));

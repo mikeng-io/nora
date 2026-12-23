@@ -60,6 +60,7 @@ from nora.obs.metrics import Metrics
 from nora.people import (
     AccountSessions,
     CodeSignIn,
+    DoorPeople,
     KratosSessionAuthority,
     KratosSessionOpener,
     RecognitionOperations,
@@ -136,6 +137,7 @@ class DoorParts:
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
+    people: DoorPeople
     music: Any = None
     owned: tuple[Close, ...] = ()
 
@@ -340,6 +342,7 @@ def _parts(
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
+        people=wires["people"].door_people(engine, shared.managed),
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
@@ -374,7 +377,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, people=parts.people,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,14 +389,14 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, people=parts.people,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
                          music=parts.music)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
-                           thread_graph=parts.thread_graph,
+                           thread_graph=parts.thread_graph, people=parts.people.audience,
                            music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,

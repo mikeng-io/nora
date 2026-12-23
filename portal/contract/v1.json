@@ -1407,7 +1407,7 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
+    "description": "One person the caller may see; `self` marks the caller, and `look` is null until that\nperson chose one. `recognition` is the holder's alone: on their own record it is present,\nnull when it could not be read; elsewhere it is absent.",
     "properties": {
      "display_name": {
       "title": "Display Name",
@@ -1416,6 +1416,16 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "look": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LookItem"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "recognition": {
       "anyOf": [
@@ -1427,11 +1437,17 @@
        }
       ],
       "default": null
+     },
+     "self": {
+      "title": "Self",
+      "type": "boolean"
      }
     },
     "required": [
      "id",
-     "display_name"
+     "display_name",
+     "self",
+     "look"
     ],
     "title": "IdentityItem",
     "type": "object"
@@ -1560,8 +1576,103 @@
     "title": "InterruptionItem",
     "type": "object"
    },
+   "LookItem": {
+    "additionalProperties": false,
+    "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
+    "properties": {
+     "eyes": {
+      "anyOf": [
+       {
+        "enum": [
+         "pupils",
+         "small",
+         "bigPupils",
+         "sparkle",
+         "happy",
+         "calm",
+         "sleepy",
+         "wink",
+         "lookUp",
+         "tallPupils"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Eyes"
+     },
+     "hue": {
+      "anyOf": [
+       {
+        "exclusiveMaximum": 360,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hue"
+     },
+     "mouth": {
+      "anyOf": [
+       {
+        "enum": [
+         "smile",
+         "smileOpen",
+         "grin",
+         "line",
+         "smirk",
+         "cat",
+         "open",
+         "tongue",
+         "teeth",
+         "bigSmile"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mouth"
+     },
+     "shape": {
+      "anyOf": [
+       {
+        "enum": [
+         "circle",
+         "squircle",
+         "softSquare",
+         "blob",
+         "pebble",
+         "bean",
+         "hexagon",
+         "wide",
+         "tall"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shape"
+     }
+    },
+    "required": [
+     "hue",
+     "shape",
+     "eyes",
+     "mouth"
+    ],
+    "title": "LookItem",
+    "type": "object"
+   },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice and a profile have no subject.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1571,7 +1682,8 @@
       "enum": [
        "end_session",
        "turn_off_recognition",
-       "turn_on_recognition"
+       "turn_on_recognition",
+       "profile"
       ],
       "title": "Kind",
       "type": "string"
@@ -2832,6 +2944,45 @@
     "title": "PagePayload[RoomItem]",
     "type": "object"
    },
+   "PagePayload_RoomMemberItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoomMemberItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[RoomMemberItem]",
+    "type": "object"
+   },
    "PagePayload_SessionItem_": {
     "properties": {
      "complete": {
@@ -3435,6 +3586,25 @@
      "unit"
     ],
     "title": "RoomItem",
+    "type": "object"
+   },
+   "RoomMemberItem": {
+    "description": "One active person on a room's member list. The answer's `when` is the time that list was\nlast seen whole; where no such time is known the page is not `complete`.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomMemberItem",
     "type": "object"
    },
    "RoomSettingsItem": {
@@ -4467,6 +4637,35 @@
      },
      "contract": {
       "const": "graph",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "identities"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
       "type": "string"
      },
      "kind": {
@@ -5915,6 +6114,32 @@
     "title": "EndSessionOperation",
     "type": "object"
    },
+   "management_operations.profile": {
+    "additionalProperties": false,
+    "description": "Typed request body for `profile`: how the asking person is drawn, always their own. The\nlook given is the whole of it, so what is null is left open again.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "profile",
+      "title": "Kind",
+      "type": "string"
+     },
+     "look": {
+      "$ref": "#/components/schemas/LookItem"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "look"
+    ],
+    "title": "ProfileOperation",
+    "type": "object"
+   },
    "management_operations.record": {
     "properties": {
      "from": {
@@ -7074,6 +7299,62 @@
     "title": "ReadEnvelope[PagePayload[ResourceItem]]",
     "type": "object"
    },
+   "room_members.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_RoomMemberItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[RoomMemberItem]]",
+    "type": "object"
+   },
    "rooms.item": {
     "properties": {
      "from": {
@@ -7701,6 +7982,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }
@@ -10611,7 +10895,29 @@
   },
   "/v1/management/identities": {
    "get": {
+    "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone.",
     "operationId": "list_identities",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -10820,6 +11126,7 @@
         "discriminator": {
          "mapping": {
           "end_session": "#/components/schemas/management_operations.end_session",
+          "profile": "#/components/schemas/management_operations.profile",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
          },
@@ -10834,6 +11141,9 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.profile"
          }
         ]
        }
@@ -10967,14 +11277,16 @@
     ],
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
-     "turn_on_recognition"
+     "turn_on_recognition",
+     "profile"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
     "x-nora-operation-kinds": [
      "end_session",
      "turn_off_recognition",
-     "turn_on_recognition"
+     "turn_on_recognition",
+     "profile"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -11607,6 +11919,126 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/management/rooms/{id}/members": {
+   "get": {
+    "operationId": "list_room_members",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/room_members.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/room_members.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "members",
+    "x-nora-contract": "management",
+    "x-nora-kind": "sub_list",
+    "x-nora-name": "room_members",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "x-nora-parent": "rooms"
    }
   },
   "/v1/management/sessions": {

@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.own_look import LookOperations
+    from nora.people.app.people_in_reach import PeopleChangeAudience, PeopleInReach
     from nora.people.domain.recognition import LearnedErasure
     from nora.policy import Policy
 
@@ -189,6 +191,28 @@ def managed_services(
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
     )
+
+
+@dataclass(frozen=True)
+class DoorPeople:
+    """What the public door serves of people who see each other: whom somebody may see, how
+    each is drawn, and who is told of a change."""
+
+    reach: PeopleInReach
+    looks: LookOperations
+    audience: PeopleChangeAudience
+
+
+def door_people(engine: AsyncEngine, services: ManagedServices) -> DoorPeople:
+    """Built over the door's own engine, so no read waits for a running Nora."""
+    from nora.people.adapters.people_in_reach import SqlPeopleInReach
+    from nora.people.app.own_look import LookOperations
+    from nora.people.app.people_in_reach import PeopleChangeAudience, PeopleInReach
+
+    store = SqlPeopleInReach(engine)
+    reach = PeopleInReach(
+        topology=services.topology, authority=services.authority, reads=store)
+    return DoorPeople(reach, LookOperations(store), PeopleChangeAudience(reach))
 
 
 def holder_links(
