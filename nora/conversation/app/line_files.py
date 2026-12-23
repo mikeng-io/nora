@@ -45,8 +45,7 @@ class LineFile:
 
 
 def _served(head: bytes, recorded: str) -> str:
-    """The type to send: what the beginning proves, the recorded one where it can only refine
-    that, else a file of no type at all."""
+    """The type its beginning proves, or the recorded one where that only refines it."""
     proved = sniff_export_head(head)
     if proved in ("video/webm", "video/mp4") and recorded == proved.replace("video/", "audio/"):
         return recorded

@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
-from nora.conversation.app.direct_transcript import TextScreen, shown_text
+from nora.conversation.app.direct_transcript import TextScreen, shown_files, shown_text
 from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.conversation.domain.portal_message import (
     AttachedFile,
@@ -57,11 +57,10 @@ class _NotHers(Exception):  # noqa: N818 — becomes the one `rejected` answer
 
 def _asked(text: str, reply_to: tuple[str, str | None] | None,
            attachments: tuple[AttachedFile, ...] = ()) -> str:
-    """The digest of what a `message` asks: its text, its reference and its files as sent. One
-    without files has the digest it had before a message could carry any."""
+    """The digest of what a `message` asks: its text, its reference and its files as sent."""
     asked: dict[str, object] = {"text": text, "reply_to": None if reply_to is None else {
         "message_id": reply_to[0], "part": reply_to[1]}}
-    if attachments:
+    if attachments:  # one without files keeps the digest it had before a message could carry any
         asked["attachments"] = [
             {"key": str(f.key), "name": f.name, "voice": f.voice} for f in attachments]
     return operation_digest(asked)
@@ -160,7 +159,8 @@ class PortalMessages:
             owners, frozenset({row_id}), as_of_ms=int(observed_at.timestamp() * 1000))
         hit = next((h for h in hits if h.row.id == row_id and h.row.is_nora), None)
         said = shown_text(hit, self._screen) if hit is not None else None
-        if hit is None or not said:
+        # A line of hers may be a picture and no words.
+        if hit is None or said is None or not (said or shown_files(hit, self._screen)):
             raise _NotHers
         kept = part if part is not None and contains_source_span(part, said) else None
         return Quote(author_id=hit.row.sender_id, text="", quoted_ts=hit.row.ts,
@@ -230,8 +230,8 @@ class PortalMessages:
         self, owners: frozenset[str], operation_id: UUID, text: str, asked: str,
         observed_at: datetime, only_text: bool, *, gone: bool,
     ) -> Answer:
-        """Read again: a line found is the one a concurrent send wrote, or this one committed.
-        With none, a file `gone` meanwhile went with another message or its time ran out."""
+        """Read again: a line found is the one a concurrent send wrote, or this one committed."""
+        # With none, a file `gone` meanwhile went with another message or its time ran out.
         try:
             line = await self._lines.find(owners, operation_id)
         except Exception as exc:  # noqa: BLE001 — whether it committed is unknown

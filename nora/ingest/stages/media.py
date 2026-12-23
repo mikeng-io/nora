@@ -84,29 +84,12 @@ async def run(
                                 platform=message.platform)
             blob = taken[0] if taken is not None else None
             raw = ""
-            # Transcribe voice notes before audit because the words are part of the message. The
-            # parser's voice-note flag gates it, not audio/*, so a song stays a bare handle.
             if taken is not None and ref.voice_note and transcriber is not None:
                 # Reuse custody plaintext: no second fetch, and no store re-read that could fail on
                 # a disk or decrypt error.
-                blob, plaintext = taken
-                # Count local speech recognition separately from model generations. The summary pass
-                # owns the model trace.
-                stt_outcome = await transcriber.transcribe(
-                    data=plaintext, media_type=blob.media_type, language=language,
-                )
-                if stt_outcome.available:
-                    raw = stt_outcome.text
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform, status="ok",
-                    )
-                else:
-                    metrics.inc(
-                        "nora_speech_transcriptions_total",
-                        platform=message.platform,
-                        status=stt_outcome.reason or "unavailable",
-                    )
+                raw = await _words(taken[1], media_type=taken[0].media_type, language=language,
+                                   transcriber=transcriber, metrics=metrics,
+                                   platform=message.platform)
         # Record cover status because later fetches rely on stored metadata to distinguish a still
         # from the full item.
         if blob and label_for(ref) == "cover image":
@@ -121,35 +104,10 @@ async def run(
                 subjects.append(Subject(
                     blob=blob, label=label_for(ref), transcript=raw,
                 ))
-            # Index inbound custody without overwriting existing provenance on conflict. A failed
-            # index write costs the entry, never the message.
-            if not (ref.sticker and stickers is not None):
-                try:
-                    if media_store is not None:
-                        await media_store.save(obj=MediaObject(
-                            sha256=blob.sha256, media_type=blob.media_type,
-                            size=blob.size, source="inbound",
-                            description="", describe_model=None,
-                            provenance={
-                                "platform": message.platform,
-                                "conversation_id": message.conversation_id,
-                                "sender_id": message.sender_id,
-                            },
-                            created_at_ms=message.timestamp,
-                        ))
-                except Exception:
-                    log.exception("media ingest: media_objects save failed")
-
-            # Persist voice content inline because transcription is complete before any summary
-            # call.
-            if raw and ref.voice_note and media_store is not None:
-                try:
-                    await media_store.comprehend(
-                        sha256=blob.sha256, title="", description="",
-                        content=raw, model="",
-                    )
-                except Exception:
-                    log.exception("media ingest: voice transcript write failed")
+            if media_store is not None and not (ref.sticker and stickers is not None):
+                await _index(blob, message=message, media_store=media_store)
+            if raw and media_store is not None:
+                await _keep_words(blob, raw, media_store=media_store)
 
     labels = tuple(label_for(ref) for ref in message.media)
 
@@ -166,6 +124,104 @@ async def run(
         body=body_with_handles(message.body, labels, tuple(handles)),
         media_blobs=tuple(held),
     )
+
+
+async def read_held(
+    *,
+    message: NormalizedMessage,
+    blobs: BlobStore | None,
+    media_store: MediaObjectStore | None,
+    metrics: Any,
+    transcriber: Transcriber | None = None,
+    comprehension: MediaComprehension | None = None,
+    person: PersonRef | None = None,
+    language: str = "",
+) -> None:
+    """Read the files of a message recorded with its bytes already in custody: `run` without the
+    fetch. A turn taken up again finds a voice note's words stored and does not listen again."""
+    subjects: list[Subject] = []
+    for ref in message.media:
+        label = label_for(ref)
+        metrics.inc("nora_media_attachments_total", platform=message.platform, label=label)
+        blob = MediaBlob(sha256=ref.platform_id, media_type=ref.media_type or "",
+                         size=ref.size or 0, filename=ref.filename)
+        raw = ""
+        if ref.voice_note and media_store is not None:
+            found = await media_store.lookup(sha256s=(blob.sha256,))
+            known = found.objects.get(blob.sha256)
+            raw = known.content if known is not None else ""
+        if ref.voice_note and not raw and transcriber is not None and blobs is not None:
+            plaintext = await _plaintext(blobs, blob)
+            if plaintext:
+                raw = await _words(plaintext, media_type=blob.media_type, language=language,
+                                   transcriber=transcriber, metrics=metrics,
+                                   platform=message.platform)
+            else:
+                _count(metrics, platform=message.platform, status="unavailable")
+        if media_store is not None:
+            await _index(blob, message=message, media_store=media_store)
+            if raw:
+                await _keep_words(blob, raw, media_store=media_store)
+        subjects.append(Subject(blob=blob, label=label, transcript=raw))
+    if comprehension is not None and subjects:
+        await comprehension.schedule(
+            subjects=tuple(subjects), platform=message.platform,
+            conversation_id=message.conversation_id, person=person,
+            timestamp=message.timestamp,
+        )
+
+
+async def _plaintext(blobs: BlobStore, blob: MediaBlob) -> bytes | None:
+    """Held bytes, or None when the store cannot give them; the other files are still read."""
+    try:
+        return await blobs.get(key=blob.sha256)
+    except Exception:
+        log.exception("media ingest: held bytes could not be read")
+        return None
+
+
+async def _words(
+    plaintext: bytes, *, media_type: str, language: str, transcriber: Transcriber,
+    metrics: Any, platform: str,
+) -> str:
+    """A voice note's words, before audit because they are part of the message. The voice-note flag
+    gates it, not audio/*, so a song stays a bare handle. Counted apart from model generations."""
+    heard = await transcriber.transcribe(
+        data=plaintext, media_type=media_type, language=language)
+    metrics.inc("nora_speech_transcriptions_total", platform=platform,
+                status="ok" if heard.available else heard.reason or "unavailable")
+    return heard.text if heard.available else ""
+
+
+async def _index(
+    blob: MediaBlob, *, message: NormalizedMessage, media_store: MediaObjectStore,
+) -> None:
+    """Index inbound custody without overwriting existing provenance on conflict. A failed index
+    write costs the entry, never the message."""
+    try:
+        await media_store.save(obj=MediaObject(
+            sha256=blob.sha256, media_type=blob.media_type,
+            size=blob.size, source="inbound",
+            description="", describe_model=None,
+            provenance={
+                "platform": message.platform,
+                "conversation_id": message.conversation_id,
+                "sender_id": message.sender_id,
+            },
+            created_at_ms=message.timestamp,
+        ))
+    except Exception:
+        log.exception("media ingest: media_objects save failed")
+
+
+async def _keep_words(blob: MediaBlob, words: str, *, media_store: MediaObjectStore) -> None:
+    """Store a voice note's words inline: transcription ends before any summary call."""
+    try:
+        await media_store.comprehend(
+            sha256=blob.sha256, title="", description="", content=words, model="",
+        )
+    except Exception:
+        log.exception("media ingest: voice transcript write failed")
 
 
 async def _take(

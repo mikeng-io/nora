@@ -2,7 +2,8 @@
 conversation»). The lines it already wrote have their acts settled; one that answers ends it with no
 model call, so a turn never answers twice, and a heads-up alone leaves it owed. Then `direct` is
 asked again on the primary unit: denied ends the turn, and a `direct` that cannot be asked puts it
-back without spending an attempt; allowed, its next line is numbered after those it wrote."""
+back without spending an attempt; allowed, its next line is numbered after those it wrote, and the
+files its message carries are read as any chat's are."""
 
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ from typing import Any
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.models import ConversationTarget
+from nora.domain.models import ConversationTarget, PersonRef
+from nora.platform.bridge.rehydrate import message_from_dict
 
 log = logging.getLogger("nora.app.portal_turns")
 #: Her newest lines a turn looks through for its own, and a time after every line.
@@ -42,6 +44,9 @@ class PortalTurns:
         else:
             runner._adapters[PORTAL].next_line[f"w-{work.id}"] = 1 + max(
                 (int(handle.rsplit(":", 1)[1]) for handle in lines), default=-1)
+            await runner._ingest.read_held(
+                message=message_from_dict(work.payload["message"]),
+                person=PersonRef(work.conversation_id, ""))
         return bool(allowed)
 
     async def _written(self, work: Any) -> dict[str, bool]:

@@ -142,8 +142,7 @@ def _promised(request: web.Request) -> str | None:
 
 
 async def _pieces(request: web.Request, limit: int) -> AsyncIterator[bytes]:
-    """The body as it comes. Raises past `limit`, when the client is cut off, and when it sends
-    nothing for `STALLED_SECONDS`."""
+    """The body as it comes. Raises past `limit`, and when the client is cut off or stalls."""
     size = 0
     while True:
         async with asyncio.timeout(STALLED_SECONDS):

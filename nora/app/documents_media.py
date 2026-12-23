@@ -11,6 +11,7 @@ from typing import Any
 from nora.agent.egress import scan_identifiers
 from nora.agent.security import PlaceLocator, screen_and_locate_place
 from nora.documents.check import Finding
+from nora.domain.lineage import PORTAL
 from nora.domain.media import code_matches, parse_media_type, resolve_room_media, room_sightings
 from nora.domain.ports import MediaObjectStore, RecordStore
 
@@ -72,10 +73,23 @@ async def sightings(
     without matches."""
     found: set[str] = set()
     truncated = False
+    # A photo sent in the portal is kept with the place it was taken, and a document is opened by
+    # others: only what Nora made herself goes from a portal room into one.
+    portal = platform == PORTAL
     try:
         ids = room_ids(platform, conversation_id) | {conversation_id}
         now = now_ms()
         for cid in sorted(ids):
+            look = await resolve_room_media(
+                media, code=code, platform=platform, conversation_id=cid
+            )
+            if not look.available:
+                return None
+            # What Nora made or kept in this room is in the index, not in a message row.
+            found.update(sha for sha, held in look.objects.items()
+                         if _SHA.match(sha) and not (portal and held.source == "inbound"))
+            if portal:
+                continue
             # Share the sandbox resolver's recent window and 90-day room history keyed by message
             # row.
             seen = await room_sightings(
@@ -92,13 +106,6 @@ async def sightings(
                     and parse_media_type(sighting.media_type)[0] == "image"
                 ):
                     found.add(sha)
-            # What Nora made or kept in this room is in the index, not in a message row.
-            look = await resolve_room_media(
-                media, code=code, platform=platform, conversation_id=cid
-            )
-            if not look.available:
-                return None
-            found.update(sha for sha in look.objects if _SHA.match(sha))
     except Exception:  # noqa: BLE001 - a store that is down is `unavailable`, not a guess
         return None
     if truncated and not found:
@@ -152,6 +159,8 @@ async def resolve_media(
                 shown = ", ".join(sorted(s[:8] for s in seen)[:_HANDLES_SHOWN])
                 if not seen:
                     message = "no matching picture in this room's recent messages"
+                    if platform == PORTAL:
+                        message = "a picture sent in the portal cannot go into a document"
                     findings.append(Finding(path, "media_unknown", message))
                 else:
                     message = (

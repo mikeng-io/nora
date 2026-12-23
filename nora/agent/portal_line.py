@@ -2,28 +2,49 @@
 conversation»): written once, as sent, under `turn:<work id>:<n>` of the durable turn that answers,
 and handed to no transport. The reply's act names it by that handle, so a turn reclaimed after
 writing it can settle the act; its record says whether it answers, so a heads-up leaves the turn
-owed."""
+owed. A picture or a clip she sends is held first and named by the line, as a person's file is."""
 
 from __future__ import annotations
 
 import dataclasses
+import logging
+from collections.abc import Sequence
 from typing import Any
 
 from ..domain.models import DeliveryStatus, NormalizedMessage
-from ..domain.ports import SendResult
+from ..domain.ports import OutboundAttachment, SendResult
+
+log = logging.getLogger("nora.agent.portal_line")
 
 
 class PortalLine:
     def __init__(self, store: Any, adapter: Any, row: NormalizedMessage, attempt: int,
-                 fulfils: bool, media: bool) -> None:
+                 fulfils: bool) -> None:
         owner = getattr(adapter, "action_owner", None)
-        # A line no durable turn owns has no handle, and is never written; nor has one with media,
-        # which the portal does not carry: its failed act would hold the handle of a later line.
+        # A line no durable turn owns has no handle, and is never written.
         # A turn run again numbers its lines after those it wrote before.
         self.handle = (f"turn:{owner.id.removeprefix('w-')}:{adapter.first_line + attempt}"
-                       if owner is not None and owner.kind == "work" and not media else None)
+                       if owner is not None and owner.kind == "work" else None)
         self.row_id = -1
         self._store, self._row, self._fulfils = store, row, fulfils
+
+    @classmethod
+    async def of(cls, store: Any, adapter: Any, row: NormalizedMessage, attempt: int,
+                 fulfils: bool, files: Sequence[OutboundAttachment], said: str) -> PortalLine:
+        """The line with its files held. One whose files could not be held has no handle, and so
+        is not written: its failed act would hold the handle of a later line."""
+        line = cls(store, adapter, row, attempt, fulfils)
+        if files and line.handle is not None:
+            try:
+                held = await adapter.hold(files)
+            except Exception as error:  # noqa: BLE001 — the turn says so; never log what was sent
+                log.warning("her line's files could not be held (%s)", type(error).__name__)
+                line.handle = None
+            else:
+                # The record also names what was sent; the person is shown her words and the file.
+                line._row = dataclasses.replace(
+                    row, media_blobs=held, raw={**row.raw, "said": said})
+        return line
 
     async def record(self) -> SendResult:
         """Write the line; one without a handle writes nothing."""

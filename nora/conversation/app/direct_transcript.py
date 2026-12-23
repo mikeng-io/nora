@@ -19,7 +19,11 @@ from nora.conversation.domain.direct_transcript import (
     TranscriptRows,
 )
 from nora.conversation.domain.line_files import FileKind, encode_file_key, file_id, kinds_of
-from nora.conversation.domain.portal_message import answered_turn, read_envelope
+from nora.conversation.domain.portal_message import (
+    answered_turn,
+    read_envelope,
+    said_with_files,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -104,8 +108,9 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
     if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
         return None
     # A file is shown as a file, not by the mark the record keeps of it among the words.
-    body = without_media_markers(
-        row.body, (blob.sha256 for blob in blobs_from_media_json(row.media_json)))
+    said = said_with_files(row.raw_json) if row.is_nora else None
+    body = without_media_markers(row.body, (
+        blob.sha256 for blob in blobs_from_media_json(row.media_json))) if said is None else said
     text = mask_coordinates(body) if body else ""
     return None if text and screen(text) else text
 
@@ -271,7 +276,8 @@ class DirectTranscriptReads:
                         since_ms=min(said[row_id] for row_id in ended) - _CLOCK_SLACK_MS)
                     # A line no longer shown answers nothing: `answered` would tell of it.
                     answering = frozenset(
-                        turn for h in hers if shown_text(h, self._screen)
+                        turn for h in hers if (text := shown_text(h, self._screen)) is not None
+                        and (text or shown_files(h, self._screen))
                         and (turn := answered_turn(h.row.raw_json)) is not None)
                 turns = found
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns

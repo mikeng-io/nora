@@ -188,10 +188,9 @@ def message_operations_route(
     screen: TextScreen | None = None,
     files: SentFiles | None = None,
 ) -> OperationRoute:
-    """Declare `message` on `POST /v1/intake/operations` and its read-back, beside memory's
-    kinds. `answered` says whether a runner answers portal turns; until one does, every
-    message is unavailable. A reply needs `transcript` and the messages read's `screen`, an
-    attachment `files`."""
+    """Declare `message` on `POST /v1/intake/operations` and its read-back. Until a runner answers
+    portal turns (`answered`) every message is unavailable; a reply needs `transcript` and the
+    messages read's `screen`, an attachment `files`."""
     messages = PortalMessages(lines=lines, access=access, primary_unit=primary_unit,
                               answered=answered, transcript=transcript, screen=screen,
                               files=files)

@@ -28,8 +28,7 @@ def _fragment(first: bytes) -> bytes:
 
 
 def _sound_alone(first: bytes, media_type: str) -> bool:
-    """Whether a container that may hold a picture track says it holds sound and nothing else,
-    as a browser's recorder writes a voice note."""
+    """Whether a container says it holds sound alone, as a recorded voice note does."""
     if media_type == "video/webm":
         return b"A_" in first and b"V_" not in first
     at = first.find(b"moov")

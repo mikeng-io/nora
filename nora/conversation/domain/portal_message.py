@@ -102,6 +102,14 @@ def answered_turn(raw_json: str | None) -> int | None:
     return int(parts[1]) if len(parts) == 3 and parts[0] == "turn" and parts[1].isdigit() else None
 
 
+def said_with_files(raw_json: str | None) -> str | None:
+    """The words of a line of hers that carried files, where its record also names what was sent;
+    None on every other line."""
+    raw = json.loads(raw_json) if raw_json else {}
+    said = raw.get("said") if isinstance(raw, dict) else None
+    return said if isinstance(said, str) else None
+
+
 @dataclass(frozen=True, slots=True)
 class PortalLine:
     """A line said in a portal room, found by the operation that recorded it."""

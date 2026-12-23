@@ -1,16 +1,17 @@
-"""Taking a file in from the public door, and letting go of what no message took."""
+"""Taking a file in from the public door, holding one Nora sends in the portal, and letting go of
+what no message took."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import PIECE_BYTES, IncomingBlobs
 from nora.domain.media import MediaBlob
-from nora.domain.ports import BlobStore
+from nora.domain.ports import BlobStore, OutboundAttachment
 from nora.media.domain.uploads import LapsedUploads, UploadRecord, measures_of, media_type_of
 
 log = logging.getLogger("nora.media.file_uploads")
@@ -77,6 +78,21 @@ class FileUploads:
         media_type = media_type_of(bytes(first), size=size)
         width, height = measures_of(bytes(first), media_type) or (None, None)
         return MediaBlob(sha256, media_type, size, width=width, height=height)
+
+
+async def hold_sent(
+    blobs: BlobStore, files: Sequence[OutboundAttachment],
+) -> tuple[MediaBlob, ...]:
+    """Files she sends in the portal, put into custody for the line that will name them."""
+    held = []
+    for file in files:
+        first = file.content[:PIECE_BYTES]
+        media_type = media_type_of(first, size=len(file.content))
+        width, height = measures_of(first, media_type) or (None, None)
+        held.append(MediaBlob(
+            await blobs.put(data=file.content), media_type, len(file.content), file.filename,
+            width=width, height=height))
+    return tuple(held)
 
 
 class LapsedFiles:

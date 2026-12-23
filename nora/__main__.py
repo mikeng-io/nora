@@ -346,6 +346,9 @@ class App:
             deps.background.spawn(deps.graph_observe.run())
         if deps.owed_readings is not None and not self.driven:
             deps.background.spawn(deps.owed_readings.run())
+        if deps.lapsed_files is not None and not self.driven:
+            deps.background.spawn(runtime.prune_loop(
+                deps.lapsed_files, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         # Codes are made and sent here, where the accounts' platforms are held; any process
         # sharing the database may record the request.
         if deps.otp is not None and not self.driven:

@@ -418,9 +418,9 @@ class Deliverer(PollActs):
                  **({} if record_metadata is None else dict(record_metadata))},
             media_blobs=media_blobs,
         )
-        # In a portal room her line is the delivery: written once, sent, never left pending.
-        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1, fulfils,
-                           bool(attachments)) if self._target.platform == PORTAL else None)
+        line = (await PortalLine.of(self._store, self._adapter, row, self._attempts - 1, fulfils,
+                                    attachments, outbound.text)
+                if self._target.platform == PORTAL else None)
         try:                                                   # record-first
             row_id = line.row_id if line else await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
