@@ -15,6 +15,7 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | Infrastructure: `redis`, `db`, `rustfs`, `embedder`, `firecrawl-*` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
 | Telemetry-backend wiring | `compose.d/*.yaml` under the runtime root, installed by the backend's own repo (`nora-observability`) | Layered on by `scripts/secret_delivery.py`; nothing here names the backend |
 | Computer VM image and lifecycle | [`computer/`](computer/README.md), outside root Compose | `nora-computer` and its documented systemd lifecycle |
+| Nora's files on AWS | [`aws/`](aws/README.md), a CDK app the installer deploys to an account of their own | Its [guide](aws/README.md); nothing in this repository runs it |
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
 | OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
 

@@ -28,6 +28,9 @@ def _explicit_event_environment(monkeypatch):
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
+        (["deploy/aws/app.py"], {"aws", "contracts"}, set(ci_plan.JOBS) - {"aws", "contracts"}),
+        (["deploy/aws/uv.lock"], {"aws", "dependency-review"}, {"python", "ory"}),
+        (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
         *[
             ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
             for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")

@@ -84,6 +84,7 @@ updates:
 - package-ecosystem: uv
   directories:
   - /
+  - /deploy/aws
   - /deploy/face-recogniser
   - /deploy/stt
   - /deploy/voice-wake
