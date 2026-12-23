@@ -547,7 +547,9 @@ async def _computer_import__take__locate(c):
         c.data = await c.blob_store.get(key=c.sha256)
     except Exception:
         log.exception("computer_import: blob get failed")
-        c.data = None
+        return True, None, _Stopped("unavailable", {"sha256": c.sha256, "reason": "store unread"}, {
+            "status": "unavailable", "reason": "the file could not be read just now",
+            "note": "I have the record of that file, but couldn't open it just now. Say so."})
     return (False, None, None)
 
 
