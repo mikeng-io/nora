@@ -106,11 +106,25 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     if (eye.t < was) toPast();
   }
   const toPast = () => reached(Math.max(eye.t - SIGHT, dayAt(eye, room.left, 0, 0)));
-  function zoom(by: number, x = part(room.left, width - room.right, 0.6), ms = 0) {
+  function zoom(by: number, x = part(room.left, width - room.right, 0.6), ms = 0, y = part(room.top, height - room.bottom, 0.5)) {
     const from = flight?.to ?? eye;
-    const kept = Math.min(graph?.last ?? 0, dayAt(from, x, 0, 0));
-    look(bounded(holding(turned({ ...from, day: Math.min(1_600, Math.max(whole.day * 0.55, from.day * by)) }), kept, x)), ms);
+    // Near enough that a day fills the page, and no nearer: beyond that it is mostly empty between one row and the next.
+    const most = Math.min(1_000, Math.max(560, width - room.left - room.right));
+    const next = turned({ ...from, day: Math.min(Math.max(most, from.day), Math.max(whole.day * 0.55, from.day * by)) });
+    // Coming nearer, the row nearest the hand stays where it is, or one soon looks at empty cloth between rows.
+    const anchor = by > 1 ? closest(from, x, y) : null;
+    const to = anchor ? holding(next, anchor.k.t, anchor.x, anchor.k.y, anchor.k.z) : holding(next, Math.min(graph?.last ?? 0, dayAt(from, x, 0, 0)), x);
+    look(bounded(to), ms);
     if (by < 1) toPast();
+  }
+  /** The row on the page that is nearest a point of it, and how far across it stands. */
+  function closest(e: Eye, x: number, y: number): { k: Knot; x: number } | null {
+    let found: { k: Knot; x: number } | null = null, least = Infinity;
+    for (const k of seen(room.left, width - room.right, e)) {
+      const [px, py, w] = see(e, k.t, k.y, k.z), off = Math.hypot(px - x, py - y);
+      if (off < least && w <= 4 && px >= room.left && px <= width - room.right && py >= room.top && py <= height - room.bottom) (found = { k, x: px }, least = off);
+    }
+    return found;
   }
   /** The eye that has a place in the graph at a point of the page. */
   function at(p: { t: number; y: number; z: number }, x: number, y: number, e: Partial<Eye>): Eye {
@@ -231,9 +245,9 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   const ask = () => { if (!frame && !gone && !document.hidden) frame = requestAnimationFrame(paintOnce); };
 
   /** The rows that may be on the page between two points across it, by time; they stop at the moment shown. */
-  function* seen(left: number, right: number): Generator<Knot> {
+  function* seen(left: number, right: number, by = eye): Generator<Knot> {
     if (!graph) return;
-    const { knots, lanes } = graph, [from, to] = daysIn(eye, left, right, lanes.length);
+    const { knots, lanes } = graph, [from, to] = daysIn(by, left, right, lanes.length);
     let low = 0, high = knots.length;
     while (low < high) { const mid = (low + high) >> 1; if (knots[mid]!.t < from) low = mid + 1; else high = mid; }
     for (; low < knots.length; low++) {
