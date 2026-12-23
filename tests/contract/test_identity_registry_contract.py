@@ -167,6 +167,30 @@ async def test_set_display_name_is_unavailable_when_the_service_cannot_answer(re
     assert traits is not None and traits["display_name"] == "Generated"
 
 
+async def test_set_social_patches_only_the_choice_on_a_retired_identity_too(registry):
+    reg, _ = registry
+    await reg.ensure_identity(
+        external_id="generated-former", traits={"display_name": "Generated", "social": False})
+    await reg.set_state(external_id="generated-former", active=False)
+    outcome = await reg.set_social(external_id="generated-former", enabled=True)
+    assert outcome.status is OutcomeStatus.COMPLETE
+    _, traits = await reg.identity_traits(external_id="generated-former")
+    assert traits == {"display_name": "Generated", "social": True}
+
+
+async def test_set_social_tells_an_absent_identity_from_a_service_that_is_away(registry):
+    reg, down = registry
+    outcome = await reg.set_social(external_id="generated-absent", enabled=False)
+    assert outcome.status is OutcomeStatus.DENIED
+    await reg.ensure_identity(external_id="generated-person", traits={"social": True})
+    down(True)
+    outcome = await reg.set_social(external_id="generated-person", enabled=False)
+    assert outcome.status is OutcomeStatus.UNAVAILABLE
+    down(False)
+    _, traits = await reg.identity_traits(external_id="generated-person")
+    assert traits == {"social": True}
+
+
 async def test_an_ensure_identity_retry_keeps_the_recorded_traits(registry):
     """A registration retry resolves the external-id conflict by
     read-back — never by overwriting the stored preference."""

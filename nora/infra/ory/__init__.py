@@ -12,6 +12,7 @@ from nora.infra.ory.kratos import (
     KratosRecoveryCode,
     KratosSession,
 )
+from nora.infra.ory.kratos_proofs import KratosFlow, KratosProofClient, KratosProofs
 from nora.infra.ory.kratos_providers import KratosProviderClient
 
 __all__ = [
@@ -21,7 +22,10 @@ __all__ = [
     "HydraClient",
     "KetoClient",
     "KratosClient",
+    "KratosFlow",
     "KratosIdentity",
+    "KratosProofClient",
+    "KratosProofs",
     "KratosProviderClient",
     "KratosPublicClient",
     "KratosRecoveryCode",

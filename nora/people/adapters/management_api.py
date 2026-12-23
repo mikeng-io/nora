@@ -43,6 +43,7 @@ from nora.people.app.management_reads import (
 from nora.people.app.people_in_reach import PeopleInReach, SeenPeople
 from nora.people.app.portal_links import AccountAct, AccountActs, PortalLinks, UnlinkableReason
 from nora.people.app.recognition import OwnRecognition, RecognitionOperations
+from nora.people.app.social_choice import SocialChoiceOperations
 from nora.people.domain.people_in_reach import (
     KnownPerson,
     Look,
@@ -57,6 +58,7 @@ T = TypeVar("T")
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _IDENTITIES_SOURCE = "people.identities"
 _RECOGNITION_SOURCE = "people.recognition"
+_SOCIAL_SOURCE = "people.social_reading"
 _ACCOUNTS_SOURCE = "people.accounts"
 _LINKS_SOURCE = "people.links"
 _ROOMS_SOURCE = "people.rooms"
@@ -85,22 +87,34 @@ class LookItem(BaseModel):
     mouth: LookMouth | None
 
 
+class SocialReadingItem(BaseModel):
+    """Whether what the holder posts on their social accounts is read."""
+
+    state: Literal["off", "on"]
+    since: datetime | None = Field(
+        default=None, description="When they last chose. Not recorded yet: always null.")
+
+
 class IdentityItem(BaseModel):
     """One person the caller may see; `self` marks the caller, and `look` is null until that
-    person chose one. `recognition` is the holder's alone: on their own record it is present,
-    null when it could not be read; elsewhere it is absent."""
+    person chose one. `recognition` and `social_reading` are the holder's alone: on their own
+    record each is present, null when it could not be read; elsewhere it is absent."""
 
     id: str
     name: str | None
     self: bool
     look: LookItem | None
     recognition: RecognitionItem | None = None
+    social_reading: SocialReadingItem | None = Field(
+        default=None, description="Null when it could not be read just now: neither off nor on. "
+        "`turn_off_social_reading` is taken all the same, and needs no fresh proof.")
 
     @model_serializer(mode="wrap")
     def _holder_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if "recognition" not in self.model_fields_set:
-            data.pop("recognition", None)
+        for own in ("recognition", "social_reading"):
+            if own not in self.model_fields_set:
+                data.pop(own, None)
         return data
 
 
@@ -176,13 +190,16 @@ def _look(look: Look | None) -> LookItem | None:
 
 
 def _project_identity(
-    person: ManagedPerson, own: OwnRecognition | None, look: Look | None,
+    person: ManagedPerson, own: OwnRecognition | None, social_read: bool | None,
+    look: Look | None,
 ) -> IdentityItem:
-    """The holder's own record, which always says recognition."""
+    """The holder's own record, which always says their choices."""
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
+    social = None if social_read is None else SocialReadingItem(
+        state="on" if social_read else "off")
     return IdentityItem.model_validate({
         "id": person.person_id, "name": person.display_name or None, "self": True,
-        "look": _look(look), "recognition": shown})
+        "look": _look(look), "recognition": shown, "social_reading": social})
 
 
 class IdentitiesQuery(BaseModel):
@@ -290,10 +307,12 @@ class _Identities:
 
     def __init__(
         self, *, bindings: BindingStore, recognition: RecognitionOperations | None,
-        people: PeopleInReach | None, clock: Callable[[], datetime],
+        social: SocialChoiceOperations | None, people: PeopleInReach | None,
+        clock: Callable[[], datetime],
     ) -> None:
         self._bindings = bindings
         self._recognition = recognition
+        self._social = social
         self._people = people
         self._clock = clock
 
@@ -301,7 +320,10 @@ class _Identities:
         self, person: ManagedPerson, look: Look | None,
     ) -> tuple[IdentityItem, tuple[str, ...]]:
         own = None if self._recognition is None else await self._recognition.own(person.person_id)
-        return _project_identity(person, own, look), (_RECOGNITION_SOURCE,) if own is None else ()
+        read = None if self._social is None else await self._social.own(person.person_id)
+        failed = tuple(source for source, found in (
+            (_RECOGNITION_SOURCE, own), (_SOCIAL_SOURCE, read)) if found is None)
+        return _project_identity(person, own, read, look), failed
 
     async def _read(self, request: ReadRequest, *, alone: bool) -> _Read | None:
         """The caller, read last, and whom they see unless `alone`; None when they are unknown."""
@@ -409,14 +431,15 @@ def identities_route(
     *,
     bindings: BindingStore,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
     people: PeopleInReach | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[IdentityItem]:
     """Declare the `management` `identities` collection and one-item read route for a person.
     The caller's own record needs no access store, so without `people`, or while it cannot
-    answer, it is given alone and the read is partial, as when recognition cannot be read."""
+    answer, it is given alone and the read is partial, as when a choice cannot be read."""
     reads = _Identities(
-        bindings=bindings, recognition=recognition, people=people, clock=clock)
+        bindings=bindings, recognition=recognition, social=social, people=people, clock=clock)
     return CollectionRoute(
         contract=ContractName.MANAGEMENT,
         collection="identities",

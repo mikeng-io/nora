@@ -65,6 +65,14 @@ class KratosIdentityRegistry(IdentityRegistry):
             kratos_identity_id=identity.kratos_identity_id, display_name=display_name
         )
 
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        outcome, identity = await self._client.get_by_external_id(external_id)
+        if identity is None:
+            return outcome
+        return await self._client.set_social(
+            kratos_identity_id=identity.kratos_identity_id, enabled=enabled
+        )
+
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         outcome, identity = await self._client.get_by_external_id(external_id)
         if identity is None:

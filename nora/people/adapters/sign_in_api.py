@@ -13,6 +13,10 @@ from nora.domain.managed import OutcomeStatus
 from nora.people.app.sign_in import CodeSignIn
 from nora.web.v1 import SignInStep, SignInStepResult
 
+ChallengeId = Annotated[str, Field(min_length=1, max_length=128)]
+#: A code Nora sent.
+SentCode = Annotated[str, Field(min_length=1, max_length=32)]
+
 
 class SignInCodeRequest(BaseModel):
     """Request body for `POST /v1/sign-in/code`."""
@@ -41,8 +45,8 @@ class SignInSessionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    challenge_id: Annotated[str, Field(min_length=1, max_length=128)]
-    code: Annotated[str, Field(min_length=1, max_length=32)]
+    challenge_id: ChallengeId
+    code: SentCode
 
     @field_validator("challenge_id", "code")
     @classmethod

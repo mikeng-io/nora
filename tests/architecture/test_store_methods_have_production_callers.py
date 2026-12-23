@@ -246,7 +246,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
         "mutation", "observation_for", "open_for", "opened_since", "operation",
-        "person", "person_lifecycle", "persons",
+        "person", "person_lifecycle", "person_lock", "persons",
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
         "set_display_name", "set_lifecycle", "set_membership",

@@ -33,6 +33,7 @@ from nora.obs.metrics import Metrics
 from nora.people import OwnChangeAudience, live_session_ids
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute
 from tests.web.test_live_changes_api import TIMINGS
 from tests.web.test_management_operations_v1 import _person
@@ -110,6 +111,7 @@ async def _opened(url: str, aiohttp_client: Any, key: str | None) -> Door:
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions, notifications=notifications),
         operations=public_operations(bindings=bindings, sessions=sessions,
+                                     statements=FakeStatementRecord(),
                                      fresh_proof_seconds=300, notifications=notifications),
         metrics=metrics, bindings=bindings, sessions=sessions, portal_origin=PORTAL,
         changes=ChangesRoute(hub=hub, start=_noop, stop=_noop,

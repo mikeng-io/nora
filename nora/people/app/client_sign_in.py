@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
-from nora.domain.api import Caller, CallerKind, FreshProofStep
+from nora.domain.api import Caller, CallerKind, MissingProof
 from nora.domain.authentication import ConsentRequest
 from nora.domain.managed import Outcome, OutcomeStatus, denied
 from nora.domain.managed_ports import BindingStore
@@ -80,7 +80,7 @@ class HandOff:
     outcome: Outcome
     redirect_to: str | None = None
     asked: ConsentRequest | None = None
-    step: FreshProofStep | None = None
+    missing: MissingProof | None = None
 
 
 def _person(caller: Caller) -> str | None:
@@ -131,7 +131,7 @@ async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) ->
 
 async def decide_consent(
     caller: Caller, *, challenge: str, client_id: str, approve: bool, issuer: Issuer,
-    audience: str, missing_step: Callable[[Caller], Awaitable[FreshProofStep | None]],
+    audience: str, missing_step: Callable[[Caller], Awaitable[MissingProof | None]],
 ) -> HandOff:
     """Approve or refuse the waiting client sign-in the person was shown. Approving needs
     fresh proof on the very session asking, names the client and grants only this Nora."""
@@ -148,8 +148,8 @@ async def decide_consent(
         return HandOff(denied("refused"))
     # Raises when it cannot be checked, and nothing is approved. Its read also requires the
     # caller's own session to be live still.
-    if (step := await missing_step(caller)) is not None:
-        return HandOff(denied("fresh-proof-required"), step=step)
+    if (missing := await missing_step(caller)) is not None:
+        return HandOff(denied("fresh-proof-required"), missing=missing)
     outcome, target = await issuer.accept_consent(
         challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
         audience=(audience,), approved_with=caller.session_id,

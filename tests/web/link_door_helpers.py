@@ -103,8 +103,8 @@ class LinkWorld:
             routes=public_routes(
                 bindings=self.bindings, sessions=self.sessions, links=self.portal),
             operations=public_operations(
-                bindings=self.bindings, sessions=self.sessions, fresh_proof_seconds=300,
-                links=self.portal),
+                bindings=self.bindings, sessions=self.sessions, statements=self.statements,
+                fresh_proof_seconds=300, links=self.portal),
             metrics=self.metrics, bindings=self.bindings, sessions=self.sessions,
             portal_origin="https://portal.example"))
         return self
@@ -137,7 +137,7 @@ class LinkWorld:
             ("passkey",) if passkey else ("code",),
             proofs=(SessionProof(at, second_factor=passkey),)))
         if passkey:
-            self.sessions.second_factors.add(person)
+            self.sessions.strong[person] = frozenset({"passkey"})
         if identifier is not None:
             recorded = await AccountSessions(self.bindings, self.registry).check(
                 AccountAuthentication(

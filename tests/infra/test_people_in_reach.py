@@ -154,8 +154,8 @@ class World:
                 bindings=self.bindings, sessions=sessions, topology=self.topology,
                 authority=self.authority, room_label=lambda _p, _c: "", people=people),
             operations=public_operations(
-                bindings=self.bindings, sessions=sessions, fresh_proof_seconds=300,
-                people=people),
+                bindings=self.bindings, sessions=sessions, statements=self.statements,
+                fresh_proof_seconds=300, people=people),
             metrics=Metrics(), bindings=self.bindings, sessions=sessions))
         return self
 

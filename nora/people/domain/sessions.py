@@ -6,7 +6,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
-from nora.domain.authentication import ConsentRequest, IssuedToken, OpenedSession, PersonSession
+from nora.domain.authentication import (
+    ConsentRequest,
+    IssuedToken,
+    OpenedSession,
+    PersonSession,
+    StrongProofs,
+)
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
 
@@ -35,9 +41,10 @@ class SessionAuthority(Protocol):
         does not check ownership: Kratos ends a session by id whoever holds it."""
         ...
 
-    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
-        """Whether the person identified by `external_id` has set up a second factor or a
-        passkey; an identity nobody holds is denied."""
+    async def strong_proofs(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, StrongProofs | None]:
+        """What the identity with `external_id` has set up. One nobody holds is denied."""
         ...
 
 

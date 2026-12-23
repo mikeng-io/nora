@@ -215,7 +215,7 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     assert id_list["payload"]["complete"] is False
     assert id_list["payload"]["next_cursor"] is None
     alice = {"id": "alice", "name": "Alice", "self": True, "look": None,
-             "recognition": None}  # not wired: null
+             "recognition": None, "social_reading": None}  # not wired: null
     assert id_list["payload"]["items"] == [alice]
 
     id_item = await (await client.get("/v1/management/identities/alice", headers=HEADERS_A)).json()

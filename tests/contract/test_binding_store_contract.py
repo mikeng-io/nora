@@ -55,6 +55,7 @@ class _Store(Protocol):
     SHAPE, not whichever class the fixture yielded."""
 
     def mutation(self) -> AbstractAsyncContextManager[None]: ...
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]: ...
     async def identity_held(self, person_id: str) -> bool: ...
     async def hold_identity(self, **kw: Any) -> Any: ...
     async def release_identity_hold(self, **kw: Any) -> Any: ...
@@ -617,6 +618,22 @@ async def test_mutation_gate_serializes_journal_read_modify_write(store: _Store)
 
     await asyncio.gather(*(increment() for _ in range(8)))
     assert (await store.operation(record.operation_id)).steps["counter"] == "8"
+
+
+async def test_a_persons_lock_keeps_their_changes_apart_and_nobody_elses(store: _Store):
+    inside: list[str] = []
+
+    async def change(person_id: str) -> None:
+        async with store.person_lock(person_id):
+            assert person_id not in inside
+            inside.append(person_id)
+            await asyncio.sleep(0.01)
+            inside.remove(person_id)
+
+    await asyncio.gather(*(change("person-ada") for _ in range(6)))
+    async with (asyncio.timeout(10), store.person_lock("person-ada"),
+                store.person_lock("person-bea"), store.mutation()):
+        assert await store.operation("generated-beside") is None
 
 
 async def test_mutation_gate_release_preserves_committed_saga_steps(store: _Store):

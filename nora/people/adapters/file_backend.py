@@ -67,6 +67,9 @@ class FileBindingStore(BindingStore):
     def mutation(self) -> AbstractAsyncContextManager[None]:
         return nullcontext()
 
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        return nullcontext()
+
     async def identity_held(self, person_id: str) -> bool:
         return False
 

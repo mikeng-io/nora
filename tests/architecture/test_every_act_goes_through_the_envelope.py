@@ -228,7 +228,7 @@ ORY_OWN_RECORDS = {
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.set_state request": 1,
-        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient._set_trait request": 1, "KratosClient.list_sessions request": 1,
         "KratosClient.drop_sessions request": 1, "KratosClient.drop_session request": 1,
         "KratosClient.create_recovery_code request": 1,
         "KratosPublicClient.whoami request": 1,
@@ -240,6 +240,11 @@ ORY_OWN_RECORDS = {
         "KratosProviderClient.all_accounts request": 1,
         "KratosProviderClient.replace_accounts request": 1,
         "KratosProviderClient.remove_stranger request": 2,
+    },
+    "infra/ory/kratos_proofs.py": {
+        "KratosProofClient.proofs request": 1, "KratosProofClient.set_notes request": 1,
+        "KratosProofClient.remove_totp request": 1, "KratosProofClient._begin request": 1,
+        "KratosProofClient._submit request": 1,
     },
 }
 
@@ -381,6 +386,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/account_links.py': {'_tell_both publish': 1},
  # Hands on the one send the deliverer makes of a link notice, and keeps its answer.
  'app/link_notices.py': {'_Heard.send self._adapter.send': 1},
+ 'infra/sql/changes.py': {'publish_alone publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -13,6 +15,7 @@ if TYPE_CHECKING:
     from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
+    from nora.infra.ory import KratosClient
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
@@ -21,7 +24,10 @@ if TYPE_CHECKING:
     from nora.people.app.own_look import LookOperations
     from nora.people.app.people_in_reach import PeopleInReach
     from nora.people.app.portal_links import PortalLinks
+    from nora.people.app.proofs import OwnProofs
     from nora.people.app.provider_sign_in import ProviderSignIn
+    from nora.people.app.social_choice import SocialChoiceOperations
+    from nora.people.domain.proofs import ProofAuthority
     from nora.people.domain.recognition import LearnedErasure
     from nora.people.domain.sessions import SessionAuthority, SessionOpener, SessionsEnded
     from nora.policy import Policy
@@ -152,7 +158,7 @@ def managed_services(
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials.
     Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
-    A small `engine` needs a one-connection `lock_engine` beside."""
+    A small `engine` needs a `lock_engine` of four connections beside."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
@@ -198,6 +204,8 @@ def managed_services(
         grants=KetoGrantStore(keto_client),
         topology=topology,
         registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
+        proofs=_proof_authority(managed, session, kratos_client,
+                                admin_key=key(managed.kratos_admin_key_env)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
@@ -259,6 +267,25 @@ def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> Lin
     return LinkNotices(services.bindings, services.links, delivery)
 
 
+def _proof_authority(
+    managed: ManagedOryConfig, session: ClientSession, admin: KratosClient, *,
+    admin_key: str | None,
+) -> ProofAuthority:
+    """Kratos as the holder of people's passkeys and second factors."""
+    from nora.infra.ory import KratosProofClient, KratosPublicClient
+    from nora.people.adapters.kratos_proofs import KratosProofAuthority
+    from nora.people.adapters.kratos_sessions import KratosSessionAuthority, KratosSessionOpener
+
+    public = KratosPublicClient(session, managed.kratos_public_url,
+                                timeout_seconds=managed.timeout_seconds)
+    return KratosProofAuthority(
+        client=KratosProofClient(
+            session, managed.kratos_public_url, managed.kratos_admin_url,
+            timeout_seconds=managed.timeout_seconds, api_key=admin_key),
+        sessions=KratosSessionAuthority(public=public, admin=admin),
+        opener=KratosSessionOpener(public=public, admin=admin))
+
+
 def holder_links(
     services: ManagedServices,
     *,
@@ -277,6 +304,42 @@ def holder_links(
         services.registration,
         signal_delivery=signal_delivery,
         code_key=code_key,
+    )
+
+
+def own_choices(services: ManagedServices) -> SocialChoiceOperations:
+    """The holder's own choice about their social accounts being read."""
+    from nora.people.app.social_choice import SocialChoiceOperations
+
+    return SocialChoiceOperations(bindings=services.bindings, registry=services.registry,
+                                  social_off=services.access.social_off)
+
+
+def own_proofs(
+    services: ManagedServices, *, cfg: Any, sessions: SessionAuthority, codes: bool,
+    engine: AsyncEngine | None = None,
+) -> OwnProofs:
+    """A person's own passkeys and second factor, held by this configuration's Kratos. `codes`
+    is whether the door can take a sign-in code's request; open pages hear through `engine`."""
+    from nora.infra.sql.changes import publish_alone
+    from nora.people.app.fresh_proof import FreshProof
+    from nora.people.app.proofs import OwnProofs
+    from nora.persons import DIRECT_PLATFORMS
+
+    if services.proofs is None:
+        raise ValueError("a person's proofs need the service that holds them")
+    fresh_proof = FreshProof(
+        bindings=services.bindings, sessions=sessions, statements=services.statements,
+        window=timedelta(seconds=cfg.identity.managed.fresh_proof_seconds), codes=codes)
+    return OwnProofs(
+        bindings=services.bindings, statements=services.statements,
+        proofs=services.proofs, sessions=sessions,
+        fresh_proof=fresh_proof, portal_origin=cfg.api.public.portal_origin,
+        tell=None if engine is None else functools.partial(publish_alone, engine),
+        code_platforms=tuple(
+            name for name, platform in cfg.platforms
+            if platform.enabled and name in DIRECT_PLATFORMS) if codes else (),
+        providers=tuple(cfg.identity.managed.sign_in_providers),
     )
 
 

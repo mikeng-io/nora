@@ -59,7 +59,7 @@ async def test_taking_back_what_anyone_may_do_never_leaves_nobody_answered(
         sessions = FakeSessionAuthority()
         sessions.mint("generated-token", PersonSession(
             "generated-session", world.person, now, now + timedelta(days=1), ("passkey",)))
-        sessions.second_factors.add(world.person)
+        sessions.strong[world.person] = frozenset({"passkey"})
         caller = Caller(CallerKind.PERSON, person_id=world.person, session_id="generated-session")
 
         async def may(side: ManagedServices, person: str | None, action: Action) -> Verdict:

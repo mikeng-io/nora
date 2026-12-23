@@ -66,7 +66,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
@@ -78,9 +78,11 @@ from nora.people import (
     GrantOperations,
     KratosSessionAuthority,
     KratosSessionOpener,
+    OwnProofs,
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    SocialChoiceOperations,
     SqlStatementReads,
     managed_services,
 )
@@ -153,6 +155,8 @@ class DoorParts:
     recognition: RecognitionOperations
     providers: ProviderSignIn
     links: PortalLinks
+    social: SocialChoiceOperations
+    proofs: OwnProofs
     recorded_health: RecordedHealth
     herself: Herself
     notifications: DeviceNotifications
@@ -224,7 +228,8 @@ async def _own_shared(
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
             recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
-            lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
+            lock_engine=_beside(
+                cfg, database_url, "nora_public_door_lock", 1 + PERSON_LOCKS, owned),
         )
     except ValueError:
         raise PublicDoorError(
@@ -327,8 +332,10 @@ def _parts(
     admin_key = _key(cfg, ory.kratos_admin_key_env)
     kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
                                 timeout_seconds=ory.timeout_seconds, api_key=admin_key)
-    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
+                                      sessions_ended=forget_devices(engine))
     opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
+    sign_in = _sign_in(cfg, engine, shared, opener, database_url, owned)
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -337,12 +344,10 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
-    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
-                                      sessions_ended=forget_devices(engine))
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
-        sign_in=_sign_in(cfg, engine, shared, opener, database_url, owned),
+        sign_in=sign_in,
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -377,6 +382,10 @@ def _parts(
         links=wires["people"].portal_links(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
+        social=wires["people"].own_choices(shared.managed),
+        proofs=wires["people"].own_proofs(
+            shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None,
+            engine=engine),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
@@ -426,13 +435,14 @@ def public_door(parts: DoorParts) -> web.Application:
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
-        links=parts.links,
+        links=parts.links, social=parts.social, proofs=parts.proofs,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
-        bindings=managed.bindings, sessions=parts.sessions,
-        fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
+        bindings=managed.bindings, sessions=parts.sessions, statements=managed.statements,
+        codes=parts.sign_in is not None, fresh_proof_seconds=parts.fresh_proof_seconds,
+        portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit,
         # Every Nora runs the turns of the portal rooms her policy makes, and it makes them
         # only with a primary unit: without one, a message is unavailable.
@@ -440,6 +450,7 @@ def public_door(parts: DoorParts) -> web.Application:
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
+        social=parts.social, proofs=parts.proofs,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -452,6 +463,7 @@ def public_door(parts: DoorParts) -> web.Application:
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
         sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
+        proofs=parts.proofs,
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(parts.page_faults),),

@@ -1,9 +1,10 @@
 """Route declaration for the `management` operations on Nora's API: «end a session», turning
-recognition off or on, one's own «profile», linking and unlinking the caller's own accounts, and
-granting and retracting access.
+recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
+own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition off, which only take away, and their own look, which gives nothing."""
+turning their own recognition or social reading off, which only take away, and their own look,
+which gives nothing."""
 
 from __future__ import annotations
 
@@ -13,9 +14,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -34,20 +36,20 @@ from nora.people.adapters.grants_api import (
 )
 from nora.people.adapters.management_api import LookItem
 from nora.people.adapters.management_reach_api import _ActionName
+from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
     LINK_CODE,
-    LINK_KINDS,
     REFUSE_LINK,
     UNLINK,
     LinkCommand,
     PortalLinks,
 )
+from nora.people.app.proofs import ADD_PROOF, REMOVE_PROOF, OwnProofs
 from nora.people.app.recognition import (
-    RECOGNITION_KINDS,
     TURN_OFF_RECOGNITION,
     TURN_ON_RECOGNITION,
     RecognitionOperations,
@@ -61,8 +63,14 @@ from nora.people.app.session_operations import (
     SessionOperations,
 )
 from nora.people.app.session_operations import answer as unwired
+from nora.people.app.social_choice import (
+    TURN_OFF_SOCIAL_READING,
+    TURN_ON_SOCIAL_READING,
+    SocialChoiceOperations,
+)
 from nora.people.domain.people_in_reach import Look
 from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 ManagementOperationOutcome = Literal[
@@ -81,21 +89,21 @@ class EndSessionOperation(BaseModel):
     subject: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
 
 
-class _OwnRecognition(BaseModel):
-    """A recognition choice names no subject: it is always the asking person's own."""
+class _OwnChoice(BaseModel):
+    """A choice names no subject: it is always the asking person's own."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     id: UUID
 
 
-class TurnOffRecognitionOperation(_OwnRecognition):
+class TurnOffRecognitionOperation(_OwnChoice):
     """Typed request body for `turn_off_recognition`."""
 
     kind: Literal["turn_off_recognition"]
 
 
-class TurnOnRecognitionOperation(_OwnRecognition):
+class TurnOnRecognitionOperation(_OwnChoice):
     """Typed request body for `turn_on_recognition`."""
 
     kind: Literal["turn_on_recognition"]
@@ -166,17 +174,58 @@ class RefuseLinkOperation(_SeenLink):
     kind: Literal["refuse_link"]
 
 
+class TurnOffSocialReadingOperation(_OwnChoice):
+    """Typed request body for `turn_off_social_reading`. It needs no fresh proof, and is taken
+    even while the state reads as null."""
+
+    kind: Literal["turn_off_social_reading"]
+
+
+class TurnOnSocialReadingOperation(_OwnChoice):
+    """Typed request body for `turn_on_social_reading`, which needs fresh proof."""
+
+    kind: Literal["turn_on_social_reading"]
+
+
+class AddProofOperation(_OwnChoice):
+    """Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`
+    sign-in step opened, finished by the new passkey or by a code its app shows. `label` is the
+    person's own word for it."""
+
+    kind: Literal["add_proof"]
+    subject: Ceremony
+    credential: PasskeyCreation | None = None
+    code: AppCode | None = None
+    label: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$",
+    )] | None = None
+
+    @model_validator(mode="after")
+    def _one_answer(self) -> AddProofOperation:
+        if (self.credential is None) == (self.code is None):
+            raise ValueError("add_proof takes a credential or a code")
+        return self
+
+
+class RemoveProofOperation(_OwnChoice):
+    """Typed request body for `remove_proof`: the subject is one of the asking person's proofs."""
+
+    kind: Literal["remove_proof"]
+    subject: Annotated[str, Field(
+        pattern=r"^[a-z_]{1,32}:[0-9a-f]{12}$", max_length=128)]
+
+
 ManagementKind = Literal[
-    "end_session", "turn_off_recognition", "turn_on_recognition", "profile",
-    "link_code", "link", "approve_link", "refuse_link", "unlink",
-    "grant", "retract",
+    "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
+    "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
+    "unlink", "add_proof", "remove_proof", "grant", "retract",
 ]
 
 
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason. A recognition
-    choice and a profile have no subject. An incomplete change of access is finished by Nora,
-    never sent again; one refused as `no_second_factor` is not recorded, so its id may be."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
+    a profile have no subject. An incomplete change of access is finished by Nora, never sent
+    again; one refused as `no_second_factor` is not recorded, so its id may be."""
 
     id: str
     kind: ManagementKind
@@ -239,40 +288,65 @@ def _now_utc() -> datetime:
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION, PROFILE})
+_NO_FRESH_PROOF = frozenset({
+    END_SESSION, TURN_OFF_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
 _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+    (TURN_OFF_SOCIAL_READING, TurnOffSocialReadingOperation),
+    (TURN_ON_SOCIAL_READING, TurnOnSocialReadingOperation),
     (PROFILE, ProfileOperation),
     (LINK_CODE, LinkCodeOperation),
     (LINK, LinkOperation),
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
     (UNLINK, UnlinkOperation),
+    (ADD_PROOF, AddProofOperation),
+    (REMOVE_PROOF, RemoveProofOperation),
     *GRANT_MODELS,
 )
-_ALL_KINDS = frozenset({END_SESSION, PROFILE}) | RECOGNITION_KINDS | LINK_KINDS
+_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {kind for kind, _ in GRANT_MODELS}
 
 
 def management_operations_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    statements: StatementRecord,
     fresh_proof_window: timedelta,
+    codes: bool = True,
     recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
     looks: LookOperations | None = None,
     links: PortalLinks | None = None,
+    proofs: OwnProofs | None = None,
     grants: GrantOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `links` or `grants` their kinds answer unavailable, and `profile`
-    without `looks`."""
+    Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
+    unavailable. `codes` is whether the door takes a sign-in code."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
-        bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
+        bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
+        codes=codes, clock=clock,
     )
+
+    async def _own(
+        caller: Caller, body: Any,
+    ) -> OperationAnswer[ManagementOperation]:
+        if social is not None and isinstance(
+                body, (TurnOffSocialReadingOperation, TurnOnSocialReadingOperation)):
+            return await social.submit(caller, kind=body.kind, operation_id=body.id)
+        if proofs is not None and isinstance(body, AddProofOperation):
+            shown = body.code if body.credential is None else body.credential.model_dump()
+            return await proofs.add(
+                caller, operation_id=body.id, ceremony=body.subject, answer=shown or "",
+                label=body.label)
+        if proofs is not None and isinstance(body, RemoveProofOperation):
+            return await proofs.remove(caller, operation_id=body.id, proof_id=body.subject)
+        return unwired(OperationOutcome.UNAVAILABLE, None, clock())
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ManagementOperationItem]:
         body = request.payload
@@ -299,7 +373,7 @@ def management_operations_route(
             answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
                       else await grants.submit(request.caller, statement_asked(body)))
         else:
-            raise TypeError("unexpected management operation payload")
+            answer = await _own(request.caller, body)
         return _answered(answer)
 
     async def _refused_first(

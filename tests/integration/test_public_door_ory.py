@@ -154,6 +154,30 @@ async def test_the_composed_door_tells_an_open_page_of_a_new_look_and_asks_acces
                                            "kind": "content_changed"}
 
 
+async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choice(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        async def do(**body: str) -> str:
+            async with world.http.post(
+                f"{world.base}/v1/management/operations", headers=world.headers,
+                json={"id": str(uuid.uuid4()), **body},
+            ) as resp:
+                return str((await resp.json())["outcome"])
+
+        status, held = await world.get("/v1/management/proofs", headers=world.headers)
+        assert (status, held["outcome"], held["payload"]["items"]) == (200, "ok", [])
+        assert await do(kind="remove_proof", subject="passkey:000000000000") == "rejected"
+        assert await do(kind="turn_off_social_reading") == "complete"
+        _, read = await world.get("/v1/management/identities", headers=world.headers)
+        assert read["payload"]["items"][0]["social_reading"] == {"state": "off", "since": None}
+        # The test Kratos names another portal, so its passkeys could never work here.
+        async with world.http.post(f"{world.base}/v1/sign-in/ways", json={},
+                                   headers={"Origin": PORTAL_ORIGIN}) as resp:
+            assert (resp.status, await resp.json()) == (
+                200, {"code_platforms": [], "passkey": False, "providers": []})
+
+
 async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     monkeypatch: pytest.MonkeyPatch,

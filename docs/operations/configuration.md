@@ -94,8 +94,9 @@ in private `secret.toml` as shown in the example.
 
 `[identity.managed] fresh_proof_seconds` (default 300, from 30 to 900) is how
 recent a person's [fresh proof](../design/web/sign-in.md#fresh-proof) must be before
-a management act. Kratos records when each proof in a session was made; a person
-with a second factor or a passkey must have used it within that window.
+a management act. Kratos records when each proof in a session was made, and Nora when one was
+given again within it; a person with a second factor or a passkey must have used it within that
+window.
 
 Before rolling back to a release that predates this key, set it to false, apply
 with the current wrapper to remove the Ory containers and network, and then
@@ -208,8 +209,9 @@ refusal names the setting.
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 
-It holds at most `pool_size + 7` database connections: the requests' pool, four
-for recording that a sign-in code was asked for, and one each for the change
+It holds at most `pool_size + 10` database connections: the requests' pool, four
+for recording that a sign-in code was asked for, three for the locks of people whose
+passkeys or choices are being changed, and one each for the change
 stream's listener, readiness and the lock an account change holds. It runs no migration: it
 is ready only while its database's schema is not behind its image, and Kratos
 (admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
@@ -238,6 +240,8 @@ settings. It records and she acts:
   people sign in with a Discord account Nora holds; it is empty by default, and both steps are
   then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
   first. The door gives Kratos the accounts itself, at its start and every minute.
+- **Passkeys.** They are offered while the deployment's Kratos has them switched on for
+  `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
   runner answers it. Every Nora runs these turns; no setting turns them off. They
   need a primary unit in the policy, and without one a message is unavailable and

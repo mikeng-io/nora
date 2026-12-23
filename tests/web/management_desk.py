@@ -174,7 +174,7 @@ def proved(world: World, person: str, *, second_factor: bool = True) -> None:
         world.sessions.by_token[token],
         proofs=(SessionProof(datetime.now(UTC), second_factor=second_factor),))
     if second_factor:
-        world.sessions.second_factors.add(person)
+        world.sessions.strong[person] = frozenset({"passkey"})
 
 
 @pytest.fixture
@@ -195,8 +195,8 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
             roster_services=world.services, room_label=functools.partial(
                 room_label, world.policy)),
         operations=public_operations(
-            bindings=world.bindings, sessions=world.sessions, fresh_proof_seconds=300,
-            grants=grants),
+            bindings=world.bindings, sessions=world.sessions, statements=world.statements,
+            fresh_proof_seconds=300, grants=grants),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions)
     client = await aiohttp_client(door)
     return Desk(world, client, grants, await ids_of(_getter(client)))

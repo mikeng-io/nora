@@ -30,7 +30,7 @@ cannot is a fault in the route, never an exception to the rule.
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
 | `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, renews the proof of the session in use, or opens a proof's ceremony, so it changes nothing of anybody's and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 

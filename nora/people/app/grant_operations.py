@@ -302,10 +302,10 @@ class GrantOperations:
 
     async def _second_factor(self, person: str) -> bool | None:
         """Whether `person` has a passkey or a second factor; None when that is unknown."""
-        outcome, held = await self._sessions.second_factor(external_id=person)
+        outcome, strong = await self._sessions.strong_proofs(external_id=person)
         if outcome.status is OutcomeStatus.DENIED:
             return False
-        return held if outcome.status is OutcomeStatus.COMPLETE else None
+        return None if strong is None else bool(strong.kinds)
 
     def _replayed(self, record: OperationRecord, asked: StatementAsked) -> ManagementOperation:
         """The record this id already has, or a conflict when it was for another effect."""

@@ -94,7 +94,7 @@ async def test_a_session_ends_with_its_account_while_the_sign_in_service_is_away
     other = await world.account("ada", second)
     lent = await world.sign_in("ada", second)
     passkey = await world.sign_in("ada", None, passkey=True)
-    world.sessions.second_factors.clear()  # so a code still is fresh proof
+    world.sessions.strong.clear()  # so a code still is fresh proof
 
     async def _away(**_kwargs: Any) -> Any:
         return unavailable("down")

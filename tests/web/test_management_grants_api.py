@@ -195,7 +195,7 @@ async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
     audience = ManagedChangeAudience(
         topology=desk.world.topology, authority=desk.world.authority)
     views = {who: await audience.reach(who) for who in (*ADMINS, "members", "viewer")}
-    desk.world.sessions.second_factors.add("carol")
+    desk.world.sessions.strong["carol"] = frozenset({"passkey"})
 
     async def told(person: str, subject: str, action: str, place: ResourceAddress) -> set[str]:
         desk.world.statements.told.clear()
@@ -305,11 +305,11 @@ async def test_a_management_action_goes_only_to_somebody_who_can_prove_themselve
 ) -> None:
     given = await desk.ask("unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)
     assert said(given) == ("rejected", "subject_without_second_factor")
-    desk.world.sessions.second_factors.add("carol")
+    desk.world.sessions.strong["carol"] = frozenset({"passkey"})
     assert said(await desk.ask(
         "unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)) == (
             "complete", None)
-    desk.world.sessions.second_factors.discard("carol")
+    desk.world.sessions.strong.pop("carol", None)
     assert said(await desk.ask(
         "unitdelegate", "retract", "allow", "carol", "manage_members", FAMILY)) == (
             "complete", None)
@@ -325,7 +325,7 @@ async def test_lifting_a_deny_of_a_management_action_asks_the_same_of_its_subjec
         desk.ask, "unitdelegate", "retract", "deny", "carol", "manage_members", FAMILY)
     assert said(await lift()) == ("rejected", "subject_without_second_factor")
     assert await desk.may("carol", Action.MANAGE_MEMBERS, FAMILY) is Verdict.DENIED
-    desk.world.sessions.second_factors.add("carol")
+    desk.world.sessions.strong["carol"] = frozenset({"passkey"})
     assert said(await lift()) == ("complete", None)
     assert await desk.may("carol", Action.MANAGE_MEMBERS, FAMILY) is Verdict.ALLOWED
 
@@ -367,7 +367,7 @@ async def test_nothing_is_changed_on_a_place_that_is_gone_and_what_was_done_ther
     assert gone is not None and await desk.world.topology.address_of(gone) is None
     for _ in range(2):
         assert (await given())["payload"] == {**first["payload"], "revision": None}
-        desk.world.sessions.second_factors.discard("spaceadmin")
+        desk.world.sessions.strong.pop("spaceadmin", None)
 
 
 async def test_a_change_needs_fresh_proof(desk: Desk) -> None:
@@ -391,7 +391,7 @@ async def test_somebody_without_a_second_factor_is_told_so_before_a_proof_is_ask
     desk: Desk, just_signed_in: bool,
 ) -> None:
     sessions, token = desk.world.sessions, "token-unitadmin"
-    sessions.second_factors.discard("unitadmin")
+    sessions.strong.pop("unitadmin", None)
     sessions.by_token[token] = replace(sessions.by_token[token], proofs=(SessionProof(
         datetime.now(UTC) if just_signed_in else datetime(2026, 12, 1, tzinfo=UTC),
         second_factor=False),))
@@ -659,7 +659,7 @@ async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reac
 
     watched("second_factor")
     watched("list_sessions")
-    sessions.second_factors.add("carol")
+    sessions.strong["carol"] = frozenset({"passkey"})
     before = desk.world.grants.asks
     done = await desk.submit("unitdelegate", StatementAsked(
         uuid4(), "grant", Effect.ALLOW, Identity("carol"), frozenset({Action.MANAGE_MEMBERS}),

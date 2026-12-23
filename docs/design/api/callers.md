@@ -36,9 +36,9 @@ it runs, and none has a wider view to fall back on when that is missing. So a ne
 cannot forget the check. The [sign-in steps](../web/sign-in.md#what-people-can-reach-of-it) are the
 one closed set the door lets through before it knows a caller, since they are how a person
 or a client becomes one. They are declared apart from the contracts, and no collection or
-operation can be added among them. The [issuer's hand-offs](#client-sign-in) are the steps
-that need the browser's session: the door establishes that person first, and a hand-off acts
-on nothing but the waiting sign-in.
+operation can be added among them. Some steps [need the browser's session](../web/sign-in.md#what-people-can-reach-of-it),
+the [issuer's hand-offs](#client-sign-in) among them: the door establishes that person first, and
+the step acts on nothing but that person's own proof or the waiting sign-in.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.

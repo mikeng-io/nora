@@ -163,7 +163,7 @@ async def sides(
             await _register(bindings, person, person.title())
             sessions.mint(f"token-{person}", PersonSession(
                 f"sess-{person}", person, NOW, NOW + timedelta(days=1), ("passkey",)))
-        sessions.second_factors.update({"first", "other"})
+        sessions.strong |= dict.fromkeys(("first", "other"), frozenset({"passkey"}))
 
         def allow(person: str, action: Action, place: ResourceAddress) -> Statement:
             return Statement(Identity(person), action, place, Effect.ALLOW, authored())
