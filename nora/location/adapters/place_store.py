@@ -4,7 +4,7 @@ its notice commit together."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -15,14 +15,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.presence import SavedPlace, WireState
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
-from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore, read_member_states
-from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_PLACES
 from nora.infra.sql.schema_place_operation import PLACE_OPERATION
 from nora.location.domain.places import place_handle
 from nora.location.domain.positions import SHARING_STATES
@@ -38,7 +36,13 @@ from nora.location.domain.saved_places import (
     place_change,
 )
 
-_P, _O, _D = PRESENCE_PLACES.c, PLACE_OPERATION.c, PRESENCE_DERIVED_PLACES.c
+_O = PLACE_OPERATION.c
+#: How often a change starts over when its place moved between the read and the write.
+_TRIES = 3
+
+
+class _MovedError(Exception):
+    """The place no longer stands as it was read, so the change is rolled back."""
 
 
 def _uuid(raw: str) -> UUID | None:
@@ -48,12 +52,11 @@ def _uuid(raw: str) -> UUID | None:
         return None
 
 
-def _place(row: Mapping[str, Any]) -> StoredPlace:
+def _place(place: SavedPlace, unit: str) -> StoredPlace:
     return StoredPlace(
-        circle_id=row["circle_id"], unit=row["unit"], place_id=row["place_id"],
-        name=row["name"], lat=row["lat"], lng=row["lng"], radius_m=row["radius_m"],
-        revision=row["updated_ms"], saved_by=row["saved_by"],
-        saved_at=row["saved_at"], note=row["note"])
+        circle_id=place.circle_id, unit=unit, place_id=place.place_id, name=place.name,
+        lat=place.lat, lng=place.lng, radius_m=place.radius_m, revision=place.updated_ms,
+        saved_by=place.saved_by, saved_at=place.saved_at, note=place.note)
 
 
 def _record(row: Any) -> PlaceRecord:
@@ -62,12 +65,6 @@ def _record(row: Any) -> PlaceRecord:
         actor=row.actor, id=str(row.id), kind=row.kind, digest=row.digest, outcome=row.outcome,
         reason=row.reason, subject=row.subject, revision=row.revision,
         recorded_at=at if at.tzinfo is not None else at.replace(tzinfo=UTC))
-
-
-def _live(scopes: frozenset[PlaceScope]) -> sa.Select[Any]:
-    return sa.select(PRESENCE_PLACES).where(
-        sa.tuple_(_P.circle_id, _P.unit).in_(sorted(scopes)), _P.state == "live",
-        graph_visible(PRESENCE_PLACES))
 
 
 async def _recorded(
@@ -101,7 +98,10 @@ class SqlPlaceStore:
 
     def __init__(self, engine: AsyncEngine, registration: SqlItemRegistration) -> None:
         self._engine = engine
-        self._registration = registration
+        # Without the registration a read is the unit's own rows alone and asks nobody's access,
+        # which could wait for a writer.
+        self._held = PresenceStore(engine)
+        self._mobility = SqlMobilityStore(engine)
         self._presence = PresenceStore(
             engine, registration=registration, aggregate_graph=SqlCognitiveGraph(engine))
 
@@ -120,43 +120,55 @@ class SqlPlaceStore:
                 raise PlaceCommitUncertainError("place commit outcome unknown") from exc
 
     async def places(self, scopes: frozenset[PlaceScope]) -> tuple[StoredPlace, ...]:
-        if not scopes:
-            return ()
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(_live(scopes))).mappings().all()
-        return tuple(_place(dict(row)) for row in rows)
+        return tuple([place for _, place in await self._read(scopes)])
+
+    async def _read(
+        self, scopes: Iterable[PlaceScope],
+    ) -> list[tuple[SavedPlace, StoredPlace]]:
+        # Nora's own read, once for each circle: what she resolves a name among is what is shown.
+        return [(place, _place(place, unit)) for circle, unit in sorted(scopes)
+                for place in await self._held.places_for(circle_id=circle, unit=unit)]
 
     async def homes(
         self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
     ) -> Mapping[tuple[PlaceScope, str], frozenset[str]]:
-        owners = {known: person.person_id for people in residents.values()
-                  for person in people for known in person.identity_ids}
-        if not owners:
-            return {}
-        # Until a build is current nothing is learned, so no place is anybody's home yet.
-        learned = sa.select(_D.unit, _D.subject_id, _D.saved_place_id).where(
-            _D.subject_id.in_(sorted(owners)), _D.unit.in_(sorted({u for _, u in residents})),
-            _D.source_kind == "home", _D.saved_place_id.is_not(None),
-            _D.build_id == current_build_id(), _D.state == "live", _D.graph_id.is_not(None),
-            graph_visible(PRESENCE_DERIVED_PLACES),
-            ~aggregate_unavailable(PRESENCE_DERIVED_PLACES))
+        sharing = await self._sharing(residents)
+        learned: dict[tuple[str, str], frozenset[str]] = {}
+        homes: dict[tuple[PlaceScope, str], set[str]] = {}
+        try:
+            for scope, people in residents.items():
+                for person in people:
+                    if (person.person_id, scope[0]) not in sharing:
+                        continue
+                    key = (scope[1], person.person_id)
+                    if key not in learned:
+                        learned[key] = await self._homes_of(scope[1], person)
+                    for place_id in learned[key]:
+                        homes.setdefault((scope, place_id), set()).add(person.person_id)
+        except NoRollupBuildError:
+            return {}  # Nothing is learned yet, so no place is anybody's home.
+        return {key: frozenset(people) for key, people in homes.items()}
+
+    async def _homes_of(self, unit: str, person: Resident) -> frozenset[str]:
+        mobility = self._mobility.for_audience(unit)
+        return frozenset([
+            place.saved_place_id for known in person.identity_ids
+            for place in await mobility.places_for_subject(subject_id=known)
+            if place.kind == "home" and place.saved_place_id is not None])
+
+    async def _sharing(
+        self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
+    ) -> frozenset[tuple[str, str]]:
+        """Who shares their location in which circle now, by their newest recorded state."""
         keys = sorted({(person.person_id, circle, known)
                        for (circle, _), people in residents.items()
                        for person in people for known in person.identity_ids})
-        states: dict[str, dict[str, WireState]] = {person: {} for person in owners.values()}
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(learned)).all()
-            if rows:
+        states: dict[str, dict[str, WireState]] = {person: {} for person, _, _ in keys}
+        if keys:
+            async with self._engine.connect() as conn:
                 await read_member_states(conn, keys, states)
-        homes: dict[tuple[PlaceScope, str], set[str]] = {}
-        for scope, people in residents.items():
-            sharing = {p.person_id for p in people
-                       if states[p.person_id].get(scope[0]) in SHARING_STATES}
-            for row in rows:
-                if row.unit == scope[1] and owners[row.subject_id] in sharing:
-                    homes.setdefault((scope, row.saved_place_id), set()).add(
-                        owners[row.subject_id])
-        return {key: frozenset(people) for key, people in homes.items()}
+        return frozenset((person, circle) for person, by_circle in states.items()
+                         for circle, state in by_circle.items() if state in SHARING_STATES)
 
     async def operation(self, actor: str, operation_id: str) -> PlaceRecord | None:
         async with self._engine.connect() as conn:
@@ -186,50 +198,38 @@ class SqlPlaceStore:
         return record
 
     async def alter(self, change: PlaceChange) -> PlaceRecord:
-        ask = change.ask
-        async with self._change() as conn:
-            row = await self._own_row(conn, change)
-            found = None if row is None else _place(row)
-            outcome, reason = may_alter(change, found)
-            now = datetime.now(UTC)
-            revision = None if found is None or reason == "not_yours" else found.revision
-            if outcome == "complete" and found is not None and ask.kind == "rename_place":
-                revision = max(int(now.timestamp() * 1000), found.revision + 1)
-            record = PlaceRecord(
-                actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
-                outcome=outcome, reason=reason, subject=ask.subject, recorded_at=now,
-                revision=None if outcome == "complete" and ask.kind == "remove_place"
-                else revision)
-            if (earlier := await _keep(conn, record)) is not None:
-                return earlier
-            if outcome != "complete" or row is None or found is None or revision is None:
+        for _ in range(_TRIES):
+            record = await self._alter(change)
+            if record is not None:
                 return record
-            if ask.kind == "remove_place":
-                await self._presence.drop_place(conn, row)
-            else:
-                renamed = SavedPlace(
-                    circle_id=found.circle_id, place_id=found.place_id, name=ask.name or "",
-                    lat=found.lat, lng=found.lng, radius_m=found.radius_m, note=found.note,
-                    saved_by=found.saved_by, saved_at=found.saved_at,
-                    updated_ms=revision)
-                await self._presence.write_place(
-                    conn, found.circle_id, found.unit, renamed, (), tuple(row["identities"]))
-            await publish(conn, place_change(*found.scope))
-        return record
+        raise RuntimeError("the place kept changing while it was altered")
 
-    async def _own_row(
-        self, conn: AsyncConnection, change: PlaceChange,
-    ) -> Mapping[str, Any] | None:
-        """The live place the operation names, within the actor's reach, held for the change."""
-        if not change.reach:
+    async def _alter(self, change: PlaceChange) -> PlaceRecord | None:
+        """The record, or None, with nothing kept, when the place moved since it was read."""
+        ask, now = change.ask, datetime.now(UTC)
+        named = [pair for pair in await self._read(change.reach) if pair[1].id == ask.subject]
+        held, found = min(named, key=lambda pair: pair[1].unit) if named else (None, None)
+        outcome, reason = may_alter(change, found)
+        revision = None if found is None or reason == "not_yours" else found.revision
+        after = max(int(now.timestamp() * 1000), (revision or 0) + 1)
+        if outcome == "complete":
+            revision = after if ask.kind == "rename_place" else None
+        record = PlaceRecord(
+            actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
+            outcome=outcome, reason=reason, subject=ask.subject, revision=revision,
+            recorded_at=now)
+        try:
+            async with self._change() as conn:
+                if (earlier := await _keep(conn, record)) is not None:
+                    return earlier
+                if outcome != "complete" or held is None or found is None:
+                    return record
+                if not await self._presence.alter_place(
+                    conn, found.unit, held, updated_ms=after,
+                    name=ask.name if ask.kind == "rename_place" else None,
+                ):
+                    raise _MovedError
+                await publish(conn, place_change(*found.scope))
+        except _MovedError:
             return None
-        rows = (await conn.execute(_live(frozenset(change.reach)))).mappings().all()
-        named = [row for row in rows
-                 if place_handle(row["circle_id"], row["place_id"]) == change.ask.subject]
-        if not named:
-            return None
-        row = min(named, key=lambda r: r["unit"])
-        held = await conn.execute(_live(frozenset({(row["circle_id"], row["unit"])})).where(
-            _P.place_id == row["place_id"]).with_for_update())
-        locked = held.mappings().first()
-        return None if locked is None else dict(locked)
+        return record

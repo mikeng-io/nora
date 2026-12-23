@@ -70,8 +70,8 @@ class PlaceCoordinate(BaseModel):
 
 class PlaceItem(BaseModel):
     """A place kept in the location circle of `room`. `people` are those whose home it is.
-    `saved_by`, `saved_at` and `note` are there for one a person saved here, and `revision` when
-    the caller may rename or remove it."""
+    `saved_at` and `note` are null for a place the provider holds, and so is `saved_by`, also when
+    the caller no longer shares with who saved it. `revision` is there for its saver alone."""
 
     id: str
     name: str

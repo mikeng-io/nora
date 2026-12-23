@@ -118,12 +118,15 @@ async def _assert_rooms_responses(http: aiohttp.ClientSession, base: str) -> Non
         assert {item["id"]: item for item in items} == {
             handle_a: {
                 "id": handle_a, "name": "Family Chat", "platform": "signal", "unit": "family",
+                "shares_location": None,
             },
             handle_disc: {
                 "id": handle_disc, "name": "Guild Hall", "platform": "discord", "unit": "family",
+                "shares_location": None,
             },
             handle_open: {
                 "id": handle_open, "name": "Open Lounge", "platform": "signal", "unit": "work",
+                "shares_location": None,
             },
         }
 
@@ -133,6 +136,7 @@ async def _assert_rooms_responses(http: aiohttp.ClientSession, base: str) -> Non
         assert disc_body["outcome"] == "ok"
         assert disc_body["payload"] == {
             "id": handle_disc, "name": "Guild Hall", "platform": "discord", "unit": "family",
+            "shares_location": None,
         }
 
     invented = room_handle(room_key("signal", "invented-room"))

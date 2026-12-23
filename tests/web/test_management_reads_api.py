@@ -116,7 +116,9 @@ async def _publish(
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
-async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str], tuple[str, str]]:
+async def _seed_two_people_world(
+    shares_location: Any = None,
+) -> tuple[Any, str, str, str, tuple[str, str], tuple[str, str]]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
@@ -191,6 +193,7 @@ async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str],
                 topology=topology,
                 authority=authority,
                 room_label=lambda p, c: labels.get((p, c), ""),
+                shares_location=shares_location,
                 clock=lambda: NOW,
             ),
         ),
@@ -251,7 +254,8 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
 
     alice_rooms = await (await client.get("/v1/management/rooms", headers=HEADERS_A)).json()
     assert alice_rooms["payload"]["items"] == [
-        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family"},
+        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family",
+         "shares_location": None},
     ]
     alice_room_one = await (
         await client.get(f"/v1/management/rooms/{handle_a}", headers=HEADERS_A)
@@ -259,6 +263,7 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     assert alice_room_one["outcome"] == "ok"
     assert alice_room_one["payload"] == {
         "id": handle_a, "name": "North", "platform": "signal", "unit": "family",
+        "shares_location": None,
     }
 
     for hdrs, not_yours, unknown in (
@@ -458,6 +463,29 @@ async def test_merge_or_suspension_during_rooms_read_is_unavailable_and_disclose
     assert handle_b not in merged_raw
 
 
+@pytest.mark.parametrize("shares", [True, False, None])
+async def test_a_room_says_whether_it_takes_a_place_and_an_unread_answer_is_partial_not_no(
+    aiohttp_client: Any, shares: bool | None,
+) -> None:
+    async def _shares(person: str, rooms: Any) -> dict[tuple[str, str], bool | None]:
+        assert person == "alice"
+        return dict.fromkeys(rooms, shares)
+
+    app, *_, room_a, _room_b = await _seed_two_people_world(_shares)
+    client = await aiohttp_client(app)
+    path = "/v1/management/rooms"
+    listed = await (await client.get(path, headers=HEADERS_A)).json()
+    one = await (
+        await client.get(f"{path}/{room_handle(room_key(*room_a))}", headers=HEADERS_A)
+    ).json()
+    assert [item["shares_location"] for item in listed["payload"]["items"]] == [shares]
+    assert one["payload"]["shares_location"] is shares
+    failed = ["presence.places"] if shares is None else []
+    for body in (listed, one):
+        assert body["outcome"] == "ok"
+        assert (body["from"]["complete"], body["from"]["failed"]) == (not failed, failed)
+
+
 async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is_omitted(
     aiohttp_client: Any,
     tmp_path: Path,
@@ -534,10 +562,11 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     by_id = {item["id"]: item for item in ok_body["payload"]["items"]}
     assert "name" not in by_id[declared_handle]
     assert by_id == {
-        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family"},
+        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family",
+                          "shares_location": None},
         discovered_handle: {
             "id": discovered_handle, "name": "Discovered Hall",
-            "platform": "discord", "unit": "family",
+            "platform": "discord", "unit": "family", "shares_location": None,
         },
     }
     item_resp = await client.get(f"/v1/management/rooms/{declared_handle}", headers=HEADERS_A)

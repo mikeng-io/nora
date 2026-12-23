@@ -542,8 +542,7 @@ class SqlMobilityStore(MobilityWrites):
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live", places.saved_by.is_(None),
-                   graph_visible(PRESENCE_PLACES))
+            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._engine.connect() as conn:
@@ -553,7 +552,7 @@ class SqlMobilityStore(MobilityWrites):
                 circle_id=r.circle_id, place_id=r.place_id, name=r.name,
                 lat=r.lat, lng=r.lng, radius_m=r.radius_m,
             )
-            for r in rows
+            for r in rows if r.saved_by is None
         ]
 
     async def corridors_for_subject(self, *, subject_id: str) -> list[StoredCorridor]:

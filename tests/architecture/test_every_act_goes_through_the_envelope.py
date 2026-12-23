@@ -356,7 +356,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/music_session.py': {'SqlMusicSessionStore.delete sa.delete MUSIC_SESSION': 1},
  'infra/sql/observation_heads.py': {'SqlObservationHeadWriter._retire sa.delete ST': 1},
  'infra/sql/presence.py': {'PresenceStore._write_place_heads sa.delete table': 1,
-                               'PresenceStore.prune sa.delete PRESENCE_FIXES': 1},
+                               'PresenceStore.prune sa.delete PRESENCE_FIXES': 1,
+                               # A place's change notice is queued on the change's transaction.
+                               'PresenceStore.replace_places publish': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
@@ -398,6 +400,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'memory/adapters/stored_row_registration.py': {'SqlStoredRows._register_aggregates PRESENCE_PLACES.delete': 1},
  'music/adapters/sound.py': {'SourceSounds._encode asyncio.create_subprocess_exec': 1,
                               'SourceSounds._plays_as_is asyncio.create_subprocess_exec': 1},
+ # A person's saved place: its change notice is queued on the operation's own transaction.
+ 'location/adapters/place_store.py': {'SqlPlaceStore._alter publish': 1,
+                                      'SqlPlaceStore.save publish': 1},
  'music/adapters/store.py': {'_forget_unheard sa.delete MUSIC_SONGS': 1,
                              'SqlMusicStore.finish sa.delete MUSIC_WORK': 1,
                              'SqlMusicStore.keep_sound publish': 1,

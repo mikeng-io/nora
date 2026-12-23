@@ -3039,7 +3039,7 @@
     "type": "object"
    },
    "PlaceItem": {
-    "description": "A place kept in the location circle of `room`. `people` are those whose home it is.\n`saved_by`, `saved_at` and `note` are there for one a person saved here, and `revision` when\nthe caller may rename or remove it.",
+    "description": "A place kept in the location circle of `room`. `people` are those whose home it is.\n`saved_at` and `note` are null for a place the provider holds, and so is `saved_by`, also when\nthe caller no longer shares with who saved it. `revision` is there for its saver alone.",
     "properties": {
      "coordinate": {
       "$ref": "#/components/schemas/PlaceCoordinate"
@@ -3700,6 +3700,19 @@
      "platform": {
       "title": "Platform",
       "type": "string"
+     },
+     "shares_location": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether the caller may save a place there now: location is enabled in the room and it stands for one location circle of theirs. Null when that cannot be told.",
+      "title": "Shares Location"
      },
      "unit": {
       "title": "Unit",

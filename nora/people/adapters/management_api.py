@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 
-from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from nora.domain.api import (
     CallerKind,
@@ -23,6 +23,7 @@ from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reads import (
     RoomLabel,
+    SharesLocation,
     ViewableRoom,
     list_own_accounts,
     list_own_rooms,
@@ -38,6 +39,7 @@ _IDENTITIES_SOURCE = "people.identities"
 _RECOGNITION_SOURCE = "people.recognition"
 _ACCOUNTS_SOURCE = "people.accounts"
 _ROOMS_SOURCE = "people.rooms"
+_SHARES_SOURCE = "presence.places"
 
 
 class RecognitionItem(BaseModel):
@@ -79,6 +81,9 @@ class RoomItem(BaseModel):
     name: str | None = None
     platform: str
     unit: str
+    shares_location: bool | None = Field(None, description=(
+        "Whether the caller may save a place there now: location is enabled in the room and it "
+        "stands for one location circle of theirs. Null when that cannot be told."))
 
     @model_serializer(mode="wrap")
     def _omit_missing_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -134,6 +139,7 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         name=room.name,
         platform=room.platform,
         unit=room.unit,
+        shares_location=room.shares_location,
     )
 
 
@@ -250,9 +256,15 @@ def rooms_route(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
+    shares_location: SharesLocation | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[RoomItem]:
-    """Declare the `management` `rooms` collection and one-item read route for a person."""
+    """Declare the `management` `rooms` collection and one-item read route for a person. A room
+    whose `shares_location` could not be read leaves the read partial."""
+
+    def _failed(rooms: Iterable[ViewableRoom]) -> tuple[str, ...]:
+        unread = shares_location is not None and any(r.shares_location is None for r in rooms)
+        return (_SHARES_SOURCE,) if unread else ()
 
     async def _list_rooms(request: ReadRequest) -> Read[Page[RoomItem]]:
         observed_at = clock()
@@ -262,6 +274,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            shares_location=shares_location,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
@@ -272,6 +285,8 @@ def rooms_route(
             observed_at=observed_at,
             source=_ROOMS_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=_failed(found),
+            complete=not _failed(found),
         )
 
     async def _get_room(request: ReadRequest) -> Read[RoomItem]:
@@ -282,6 +297,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            shares_location=shares_location,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
@@ -294,6 +310,8 @@ def rooms_route(
             observed_at=observed_at,
             source=_ROOMS_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=_failed((matched,)),
+            complete=not _failed((matched,)),
         )
 
     return CollectionRoute(

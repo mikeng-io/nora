@@ -110,7 +110,8 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
-- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
+- In `management`, *rooms* are the group rooms the caller may view, each saying whether they
+  may [save a place](../location/README.md#place-resolution) there now. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,

@@ -243,6 +243,9 @@ class PresenceStore:
             circle_id, observed_persons=observed_persons,
         ) if scope else {None: ()}
         by_id = {place.place_id: place for place in places}
+        # Read before the write: the collector alone writes the provider's places.
+        told = [unit for unit in placements or () if unit is not None and await self._moves(
+            circle_id, unit, by_id, partial)]
         async with self._engine.begin() as conn:
             for unit, persons in (placements or {None: ()}).items():
                 await self._write_place_heads(
@@ -253,12 +256,25 @@ class PresenceStore:
                 prior_units = (
                     await conn.scalars(sa.select(table.c.unit).where(
                         table.c.circle_id == circle_id, table.c.state == "live",
-                        table.c.saved_by.is_(None),
                     ).distinct())
                 ).all()
                 for unit in prior_units:
                     if unit not in placements:
                         await self._write_place_heads(conn, circle_id, unit, {}, False, (), ())
+                        told += [unit] if unit is not None else []
+            for unit in told:
+                await publish(conn, Change(ContractName.PRESENCE, ("places",), (circle_id, unit)))
+
+    async def _moves(
+        self, circle_id: str, unit: str, by_id: Mapping[str, SavedPlace], partial: bool,
+    ) -> bool:
+        """Whether a snapshot changes what a person sees of the provider's places."""
+        held = {place.place_id: place for place in await self.places_for(
+            circle_id=circle_id, unit=unit) if place.saved_by is None}
+        return (not partial and bool(held.keys() - by_id.keys())) or any(
+            key not in held or any(
+                getattr(held[key], name) != getattr(place, name) for name in _SHOWN)
+            for key, place in by_id.items())
 
     async def _write_place_heads(
         self, conn: AsyncConnection, circle_id: str, unit: str | None,
@@ -266,35 +282,50 @@ class PresenceStore:
         persons: tuple[str, ...],
     ) -> None:
         table = PRESENCE_PLACES
-        held = {prior["place_id"]: prior for prior in (await conn.execute(sa.select(table).where(
-            table.c.circle_id == circle_id, table.c.unit.is_not_distinct_from(unit),
-            table.c.state == "live", table.c.saved_by.is_(None),
-        ).with_for_update())).mappings()}
-        gone = [] if partial else [p for key, p in held.items() if key not in by_id]
-        for prior in gone:
-            await self.drop_place(conn, dict(prior))
+        scope = (table.c.circle_id == circle_id, table.c.unit.is_not_distinct_from(unit))
+        if not partial:
+            gone = (await conn.execute(sa.select(table).where(
+                *scope, table.c.state == "live", table.c.place_id.not_in(by_id),
+            ).with_for_update())).mappings().all()
+            for prior in gone:
+                if prior["saved_by"] is not None:
+                    continue  # A person's place is in no snapshot.
+                if prior["graph_id"] is not None and self._aggregate_graph is not None:
+                    payload = json.dumps(dict(prior), default=str, sort_keys=True)
+                    await self._aggregate_graph.tombstone_in(
+                        conn, table, row_id=prior["graph_id"], unit=unit,
+                        content_hash=hashlib.sha256(payload.encode()).hexdigest(),
+                    )
+                else:
+                    await conn.execute(sa.delete(table).where(
+                        *scope, table.c.place_id == prior["place_id"],
+                    ))
         for place in by_id.values():
             await self.write_place(conn, circle_id, unit, place, inputs, persons)
-        changed = gone or any(
-            key not in held or any(held[key][name] != getattr(place, name) for name in _SHOWN)
-            for key, place in by_id.items())
-        if changed and unit is not None:
-            await publish(conn, Change(ContractName.PRESENCE, ("places",), (circle_id, unit)))
 
-    async def drop_place(self, conn: AsyncConnection, prior: Mapping[str, Any]) -> None:
-        """Take one stored place away in the caller's transaction, leaving its tombstone."""
+    async def alter_place(
+        self, conn: AsyncConnection, unit: str, place: SavedPlace, *, name: str | None,
+        updated_ms: int,
+    ) -> bool:
+        """Rename a person's place, or remove it when `name` is None, in the caller's
+        transaction; False, changing nothing, when it no longer stands as `place` has it."""
         table = PRESENCE_PLACES
-        if prior["graph_id"] is not None and self._aggregate_graph is not None:
-            payload = json.dumps(dict(prior), default=str, sort_keys=True)
+        held = await conn.execute(sa.update(table).where(
+            table.c.circle_id == place.circle_id, table.c.place_id == place.place_id,
+            table.c.unit == unit, table.c.state == "live",
+            table.c.saved_by == place.saved_by, table.c.updated_ms == place.updated_ms,
+        ).values(name=place.name if name is None else name, updated_ms=updated_ms,
+                 asserted_at=epoch_ms(updated_ms)))
+        if held.rowcount != 1:
+            return False
+        if name is None:
+            if self._aggregate_graph is None:
+                raise RuntimeError("a person's place is removed only with its registration")
             await self._aggregate_graph.tombstone_in(
-                conn, table, row_id=prior["graph_id"], unit=prior["unit"],
-                content_hash=hashlib.sha256(payload.encode()).hexdigest(),
-            )
-            return
-        await conn.execute(sa.delete(table).where(
-            table.c.circle_id == prior["circle_id"], table.c.place_id == prior["place_id"],
-            table.c.unit.is_not_distinct_from(prior["unit"]),
-        ))
+                conn, table, unit=unit, row_id=aggregate_graph_id(
+                    table.name, (place.circle_id, place.place_id, unit), None),
+                content_hash=hashlib.sha256(repr(place).encode()).hexdigest())
+        return True
 
     async def write_place(
         self, conn: AsyncConnection, circle_id: str, unit: str | None, place: SavedPlace,

@@ -377,6 +377,21 @@ async def test_only_who_saved_a_place_changes_it_and_only_as_they_saw_it(world: 
     assert await world.names("ben") == ["Climbing hall", "Library"]
 
 
+async def test_of_two_changes_to_what_was_seen_one_applies_and_the_other_is_stale(
+    world: World,
+) -> None:
+    place = await world.saved()
+    answers = await asyncio.gather(*(
+        world.do("ada", alter("rename_place", place["subject"], place["revision"], name=name))
+        for name in ("One", "Two", "Three")))
+    ended = {name: body["payload"]["reason"]
+             for name, (_, body) in zip(("One", "Two", "Three"), answers, strict=True)}
+    applied = [name for name, reason in ended.items() if reason is None]
+    assert len(applied) == 1
+    assert sorted(filter(None, ended.values())) == ["stale_revision", "stale_revision"]
+    assert await world.names("ada") == applied
+
+
 async def test_a_home_names_only_who_lives_there_and_shares_with_the_viewer_now(
     world: World,
 ) -> None:
@@ -422,6 +437,30 @@ async def test_a_room_that_stands_for_two_circles_alike_takes_no_place(world: Wo
     world.circles[OTHER] = {"ada"}
     await world.saved()
     assert await world.names("ben") == ["Climbing hall"]
+
+
+async def test_a_room_says_it_takes_a_place_only_when_saving_there_would_work(
+    world: World,
+) -> None:
+    rooms = [ROOM, SECOND]
+
+    async def takes(person: str) -> list[bool | None]:
+        said = await world.places.reads.rooms_that_share(person, rooms)
+        for room in rooms:
+            if said[room] is not None:
+                _, answer = await world.do(person, save(room=room))
+                assert (answer["outcome"] == "complete") is said[room]
+        return [said[room] for room in rooms]
+
+    assert await takes("ada") == [True, False]  # she is not in the second room
+    assert await takes("dan") == [False, False]
+    world.circles[OTHER] = {"ada", "ben"}
+    assert await takes("ada") == [False, False]  # which circle would see it is not clear
+    world.circles[OTHER] = {"cleo"}
+    world.units[SECOND], world.unreadable = None, True
+    assert await takes("ada") == [None, False]
+    world.units[ROOM] = None
+    assert await takes("ada") == [False, False]
 
 
 async def test_the_list_is_paged_by_id_without_loss(world: World) -> None:

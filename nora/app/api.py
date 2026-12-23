@@ -426,12 +426,20 @@ def public_routes(
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health,
+        recorded_health=recorded_health, places=places,
     )
-    routes.extend(music_routes(music.reads) if music is not None else ())
+    routes += _music_and_places(music, places, room_label)
+    return tuple(routes)
+
+
+def _music_and_places(
+    music: DoorMusic | None, places: DoorPlaces | None,
+    room_label: Callable[[str, str], str] | None,
+) -> list[CollectionRoute[Any]]:
+    routes: list[CollectionRoute[Any]] = [*music_routes(music.reads)] if music else []
     if places is not None:
         routes.append(places_route(places.reads, room_label or (lambda _platform, _room: "")))
-    return tuple(routes)
+    return routes
 
 
 def _management_routes(
@@ -444,12 +452,14 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
+    places: DoorPlaces | None,
 ) -> list[CollectionRoute[Any]]:
     """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
             bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+            shares_location=None if places is None else places.reads.rooms_that_share,
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))

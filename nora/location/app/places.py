@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,7 +25,7 @@ from nora.domain.api import (
 from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
 from nora.location.app.positions import LocationUnit, PositionReads
-from nora.location.domain.positions import AdmittedPerson
+from nora.location.domain.positions import AdmittedPerson, RoomKey
 from nora.location.domain.saved_places import (
     PlaceAsk,
     PlaceChange,
@@ -47,6 +47,8 @@ log = logging.getLogger("nora.location.places")
 _SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "presence.places"
 _ORDER = "id"
+#: How long another read, or a stream's check, waits for the circles, which the collector holds.
+PATIENCE_SECONDS = 2.0
 
 Answer = OperationAnswer[PlaceRecord]
 
@@ -84,6 +86,22 @@ class PlaceReads:
         """Where `viewer` may see places now; raises when that cannot be read."""
         return (await self._admitted(viewer))[0]
 
+    async def rooms_that_share(
+        self, viewer: str, rooms: Collection[RoomKey],
+    ) -> dict[RoomKey, bool | None]:
+        """Whether `viewer` may save a place into each room now; None where that is not known. The
+        circles are asked only when location is enabled in one of them."""
+        enabled = [room for room in rooms if self._location_unit(*room)]
+        shares: dict[RoomKey, bool | None] = dict.fromkeys(rooms, False)
+        if not enabled:
+            return shares
+        try:
+            reach = await asyncio.wait_for(self.reach(viewer), PATIENCE_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — unknown, never no; names no room
+            log.warning("rooms that share location unread: %s", type(exc).__name__)
+            return shares | dict.fromkeys(enabled, None)
+        return shares | {room: len(reach.circles_of(room)) == 1 for room in enabled}
+
     async def _admitted(self, viewer: str) -> tuple[PlaceReach, dict[str, AdmittedPerson]]:
         admitted = await self._positions.snapshot_access(viewer)
         return place_reach(viewer, admitted, self._location_unit), admitted
@@ -95,9 +113,11 @@ class PlaceReads:
         rows = await self._store.places(before.scopes)
         names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
         ids = {target.person_id: target.identity_ids for target in targets}
+        # Only the provider's places are matched with where people live.
         homes = await self._store.homes({
             scope: tuple(Resident(p, ids[p]) for p in sorted(people) if p in ids)
-            for scope, people in before.people.items()})
+            for scope, people in before.people.items()
+            if any(row.scope == scope and row.saved_by is None for row in rows)})
         after = await self.reach(viewer)
         if not after.scopes <= before.scopes:
             raise _AccessMovedError
@@ -236,7 +256,7 @@ class PlaceChangeAudience:
     """Satisfies `nora.domain.changes.ChangeAudience`. Circles are read from the collector, so one
     that is away takes the places from an open map and never ends its whole connection."""
 
-    def __init__(self, reads: PlaceReads, *, patience: float = 2.0) -> None:
+    def __init__(self, reads: PlaceReads, *, patience: float = PATIENCE_SECONDS) -> None:
         self._reads = reads
         self._patience = patience
 

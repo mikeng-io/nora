@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from urllib.parse import unquote
 
@@ -35,6 +35,9 @@ from nora.people.app.portal_access import filter_viewable_scopes
 log = logging.getLogger("nora.people.management_reads")
 
 RoomLabel = Callable[[str, str], str]
+#: Which of a viewer's rooms, by platform and id, take a place of theirs; None where unknown.
+SharesLocation = Callable[
+    [str, Collection[tuple[str, str]]], Awaitable[Mapping[tuple[str, str], bool | None]]]
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,8 @@ class ViewableRoom:
     name: str | None
     platform: str
     unit: str
+    #: Whether the viewer may save a place there now; None when that is not known.
+    shares_location: bool | None = None
 
 
 def _decode_room_address(key: str) -> tuple[str, str] | None:
@@ -136,6 +141,7 @@ async def list_own_rooms(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
+    shares_location: SharesLocation | None = None,
 ) -> tuple[Outcome, tuple[ViewableRoom, ...] | None]:
     """List every registered group room the caller may view in one batched authority check."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
@@ -167,6 +173,8 @@ async def list_own_rooms(
             viewer=caller.person_id,
             exclude_anyone=False,
         )
+        shares = {} if shares_location is None else await shares_location(
+            caller.person_id, [candidates[scope][1:] for scope in visible])
         rooms: list[ViewableRoom] = []
         for scope in visible:
             resource, platform, primary_id = candidates[scope]
@@ -180,6 +188,7 @@ async def list_own_rooms(
                     name=name,
                     platform=platform,
                     unit=unit,
+                    shares_location=shares.get((platform, primary_id)),
                 )
             )
         if isinstance(registry, PolicyRegistry) and (
