@@ -53,7 +53,7 @@ _REASONS = frozenset({
     "unknown-scope", "operation-conflict", "journal-conflict",
     "invalid-journal-effect", "identity-publication-pending",
     "store-failure", "read-back-mismatch", "readback-mismatch", "remote-unavailable",
-    "target-failure", "interrupted", "invalid-statement",
+    "target-failure", "interrupted", "invalid-statement", "rooms-unknown",
 })
 
 
