@@ -101,7 +101,10 @@ The sample plays invented tunes on a list that follows the same rules as hers (`
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+kept once one has been seen. The worker never keeps an answer from `/v1`, and answers with the kept page where
+the server, or what stands before it, says that it is away. `theme.js` sets light or dark before anything is drawn, and
+`src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
+where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
 `src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it. Whatever
 signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,

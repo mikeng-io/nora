@@ -1,3 +1,4 @@
+import "./start";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
@@ -14,7 +15,10 @@ import { router } from "./router";
 // Only who is signed in is read here; each person's own reads have a cache of their own.
 const queryClient = newCache();
 
-if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js");
+if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js").then((worker) => {
+  // An app that stays open for days asks for a newer one whenever it is looked at again.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) worker.update().catch(() => {}); });
+}, () => {});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
