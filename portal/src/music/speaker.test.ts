@@ -25,7 +25,7 @@ let begun = "";
 /** The list as Nora answers it. */
 const list = (): Music => {
   const { turn, now, next, player } = view(held, Date.now());
-  const entry = ({ track, ...rest }: Song) => ({ ...rest, song: track });
+  const entry = ({ track, ...rest }: Song) => ({ ...rest, song: track, picture: "none" });
   return { unit: "unit", revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
 };
 /** The same request by the rules' own names. */

@@ -8,6 +8,7 @@ from nora.infra.sql import cognitive_graph_schema as cognitive_graph_schema
 from nora.infra.sql import room_roster as room_roster
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import (
+    DatabaseRefusedError,
     create_readonly_sql_engine,
     create_sql_engine,
 )
@@ -18,6 +19,7 @@ from nora.infra.sql.migrations_runner import (
     revision_is_known,
     run_migrations,
     stamp_head,
+    start_database,
 )
 from nora.infra.sql.schema import MESSAGES, METADATA
 
@@ -25,6 +27,7 @@ from nora.infra.sql.schema import MESSAGES, METADATA
 __all__ = [
     "MESSAGES",
     "METADATA",
+    "DatabaseRefusedError",
     "SourceRevisionMismatchError",
     "SqlRecordStore",
     "create_readonly_sql_engine",
@@ -34,4 +37,5 @@ __all__ = [
     "revision_is_known",
     "run_migrations",
     "stamp_head",
+    "start_database",
 ]

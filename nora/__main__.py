@@ -436,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config.toml")
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
+    cli.add_migrate_subcommand(subparsers, parent)
     door = subparsers.add_parser(
         "public-door", parents=[parent],
         help="serve Nora's public API door on its own, as [api.public] says",

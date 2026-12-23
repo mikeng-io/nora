@@ -66,6 +66,8 @@ async def test_a_member_changes_the_music_and_each_change_is_recorded_as_theirs(
     assert listed["now"]["song"]["song"] == songs[0]["id"]
     assert [(e["song"], e["added_by"]["name"]) for e in listed["next"]] == [
         (songs[1]["id"], "Theo"), (songs[2]["id"], "Mei")]
+    assert [e["picture"] for e in (listed["now"]["song"], *listed["next"])] == [
+        s["picture"] for s in songs[:3]]
     first, second, third = listed["now"]["song"]["id"], *(e["id"] for e in listed["next"])
     steps = [
         ("theo", op("go_past", entry=first)), ("mei", op("pause")), ("theo", op("resume")),

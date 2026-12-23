@@ -1,48 +1,174 @@
-"""One long-lived async engine over `postgresql+asyncpg://…`.
+"""The one place a PostgreSQL connection is made: the async engines, the synchronous engine that
+migrations use, and the change listener's own connection.
 
-Nothing here is file-shaped: a URL has no parent directory to create, no
-PRAGMAs are set on connect, and the read-only engine's guarantee is enforced
-by Postgres, not by a URI flag.
+An address that says `sslmode=verify-full` makes the server prove its certificate and name on each
+of them. The read-only engine's guarantee is enforced by Postgres, not by its caller.
 """
 
 from __future__ import annotations
 
+import os
+import ssl
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qsl
 
+import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 #: No query is compiled before it runs. The graph's reads branch over every source table, so
 #: Postgres costs a large one high enough to compile it, which takes seconds and ignores a cancel.
 _SESSION = {"jit": "off"}
 
+#: The system's list on Debian, Ubuntu and Alpine, and on Red Hat. A Python that was not built for
+#: the system may look for it elsewhere.
+_SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
+
+
+class DatabaseRefusedError(ValueError):
+    """The database is not used as it is; the message says what to change and quotes no address."""
+
+
+def _after_login(url: str, address: URL) -> str:
+    """The address's text behind its user and password, by the rules `make_url` reads them with."""
+    rest = url.partition("://")[2]
+    if address.password is not None:
+        rest = rest.partition(":")[2]
+    return rest if address.username is None else rest.partition("@")[2]
+
+
+def _parsed(url: str) -> tuple[URL, dict[str, Any]]:
+    """The address and the parameters it names, or fixed words: a driver's own would quote it."""
+    try:
+        address = make_url(url)
+    except (ArgumentError, ValueError):
+        raise DatabaseRefusedError("the database address cannot be read; "
+                                   "it is postgresql+asyncpg://user:password@host:port/name"
+                                   ) from None
+    rest = _after_login(url, address)
+    if "@" in rest or "#" in rest or not 0 < (address.port or 5432) < 65536:
+        raise DatabaseRefusedError("the database address has a port out of range, or an @ or # "
+                                   "that must be written %40 or %23")
+    # Parsing drops a parameter whose value is empty, so those are read from the text.
+    named = {**dict(parse_qsl(rest.partition("?")[2], keep_blank_values=True)), **address.query}
+    return address, {name.lower(): value for name, value in named.items()}
+
+
+def _system_authorities() -> str | None:
+    """The file of the system's authorities. One the environment names is never replaced."""
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile or os.environ.get(paths.openssl_cafile_env):
+        return paths.cafile
+    return next((path for path in _SYSTEM_AUTHORITIES if os.path.exists(path)), None)
+
+
+def database_address(url: str) -> URL:
+    """Parse a database address. One that names `sslmode` must say `verify-full`; its authorities
+    are the `sslrootcert` file, else the system's. Anything weaker is refused, never used."""
+    address, named = _parsed(url)
+    if "ssl" in named:
+        raise DatabaseRefusedError("write sslmode=verify-full in the database address, not ssl=")
+    if not {"sslmode", "sslrootcert"} & named.keys():
+        return address
+    if address.query.get("sslmode") != "verify-full":
+        raise DatabaseRefusedError(
+            "the database address must say sslmode=verify-full, or name no sslmode")
+    if not address.host or address.host.startswith("/") or "host" in named:
+        raise DatabaseRefusedError(
+            "sslmode=verify-full needs one server name in the database address")
+    authorities = named.get("sslrootcert", "system")
+    if authorities == "system":
+        # Resolved here because the libpq that psycopg bundles looks in a folder of its own.
+        authorities = _system_authorities()
+    if not isinstance(authorities, str) or not authorities:
+        raise DatabaseRefusedError("no certificate authorities found; name one file in sslrootcert")
+    return address.update_query_dict({"sslrootcert": authorities})
+
+
+def _async_engine(url: str, session: Mapping[str, str], **options: Any) -> AsyncEngine:
+    address = database_address(url)
+    engine = create_async_engine(
+        url, connect_args={"server_settings": {**_SESSION, **session}}, **options)
+    if "sslmode" in address.query:
+        proof = ssl.create_default_context(cafile=str(address.query["sslrootcert"]))
+
+        # The engine's URL keeps the check, because an address is also taken back from it. asyncpg
+        # knows neither parameter as an argument, so without this no connection opens.
+        @sa.event.listens_for(engine.sync_engine, "do_connect")
+        def check_server(_dialect: Any, _entry: Any, _args: Any, params: dict[str, Any]) -> None:
+            params.pop("sslmode", None)
+            params.pop("sslrootcert", None)
+            params["ssl"] = proof
+
+    return engine
+
 
 def create_sql_engine(
     url: str, *, session_settings: Mapping[str, str] | None = None,
     pool_size: int | None = None, pool_timeout: float | None = None,
+    keep_connections: bool = True, autocommit: bool = False,
 ) -> AsyncEngine:
-    """Create the application read/write engine from the supplied async PostgreSQL URL. A
-    `pool_size` caps its connections with no overflow; a checkout waits `pool_timeout` at most."""
-    bounded: dict[str, Any] = {} if pool_size is None else {"pool_size": pool_size,
+    """Create the read/write engine. A `pool_size` caps its connections with no overflow; a
+    checkout waits `pool_timeout` at most. Without `keep_connections` each is closed after use,
+    under the same cap."""
+    options: dict[str, Any] = {} if pool_size is None else {"pool_size": pool_size,
                                                             "max_overflow": 0}
     if pool_timeout is not None:
-        bounded["pool_timeout"] = pool_timeout
-    return create_async_engine(
-        url, connect_args={"server_settings": {**_SESSION, **(session_settings or {})}},
-        **bounded,
-    )
+        options["pool_timeout"] = pool_timeout
+    if autocommit:
+        options["isolation_level"] = "AUTOCOMMIT"
+    engine = _async_engine(url, session_settings or {}, **options)
+    if not keep_connections:
+        sa.event.listen(engine.sync_engine, "checkin", _close_after_use)
+    return engine
+
+
+def _close_after_use(_connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
+    """Close a returned connection; its pool entry stays and opens a new one when next used."""
+    entry.invalidate()
 
 
 def create_readonly_sql_engine(url: str) -> AsyncEngine:
     """Enforce read-only operation in PostgreSQL so operator queries cannot accidentally mutate
     live data.
     """
-    return create_async_engine(
-        url,
-        connect_args={"server_settings": {**_SESSION, "default_transaction_read_only": "on"}},
-    )
+    return _async_engine(url, {"default_transaction_read_only": "on"})
+
+
+def sync_url_for(url: str, *, session_settings: Mapping[str, str] | None = None) -> str:
+    """Derive the psycopg URL from the application URL so synchronous migrations and
+    asynchronous callers use the same database.
+    """
+    address = database_address(url)
+    if session_settings:
+        options = " ".join(f"-c {key}={value}" for key, value in session_settings.items())
+        address = address.update_query_dict({"options": options})
+    return address.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
+
+
+def create_sync_engine(
+    url: str, *, session_settings: Mapping[str, str] | None = None, autocommit: bool = False,
+    poolclass: type[sa.Pool] | None = None,
+) -> sa.Engine:
+    """Create the synchronous engine that migrations and their checks use. It takes no other
+    option, because `connect_args` could turn the server's check off."""
+    return sa.create_engine(
+        sync_url_for(url, session_settings=session_settings), poolclass=poolclass,
+        isolation_level="AUTOCOMMIT" if autocommit else None)
+
+
+def listen_dsn(url: str) -> str:
+    """The plain `postgresql://` address asyncpg takes, from the engine's SQLAlchemy URL."""
+    return database_address(url).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+async def connect_listener(dsn: str, name: str) -> Any:
+    """Open one connection outside every pool, known to the server as `name`."""
+    return await asyncpg.connect(dsn, server_settings={"application_name": name})
 
 
 def bind_sql_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> None:

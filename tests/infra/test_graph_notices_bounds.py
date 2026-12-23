@@ -24,7 +24,8 @@ import sqlalchemy as sa
 from nora.app.api import LIVE_CHANGE_TIMINGS
 from nora.domain.api import Caller, CallerKind
 from nora.domain.changes import CHANGES_CHANNEL, NOTIFY_PAYLOAD_LIMIT, ChangeFeed
-from nora.infra.sql.changes import ChangeListener, listen_dsn
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.migrations.versions import __path__ as _versions
 from nora.memory import HoldingChangeAudience
 from nora.web.v1 import ChangeHub

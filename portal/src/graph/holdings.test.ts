@@ -591,6 +591,46 @@ test("a row that is opened again after its words were taken back does not take t
   expect([...seen]).toEqual([null]);
 });
 
+test("who asks again what a row leads down to, after that was taken back, does not get the answer that was on its way", async () => {
+  nora.begin([said("long ago", 300), row("recalls", "claim", "fact", 5, { state: "current", lines: line("cites", "long ago") })]);
+  const { held } = await look(), { of } = held.graph.get(), seen = new Set<string | null | undefined>();
+  nora.takes = 5_000;
+  void held.follow(of("recalls")!, 1);
+  await pass(100);
+  nora.takes = 0;
+  takeBack("long ago");
+  await held.renew();
+  held.came.subscribe(() => seen.add(of("long ago")?.row.text));
+  void held.follow(of("recalls")!, 1);
+  await pass(6_000);
+  expect([...seen]).toEqual([null]);
+});
+
+test("words that were taken back are read again for who comes back, when that failed until they left", async () => {
+  nora.begin([said("regretted", 2), ...matter()]);
+  const { client, held, leave } = await look(), { of } = held.graph.get();
+  held.say(held.graph.get().knots);
+  await pass(100);
+  takeBack("regretted");
+  nora.silent = "words";
+  await held.renew();
+  await pass(100);
+  leave();
+  // It comes due while nobody looks, and nothing is asked until somebody does.
+  await pass(5_000);
+  nora.silent = null;
+  nora.words = [];
+  await pass(30_000);
+  expect([asked(), of("regretted")!.row.text]).toEqual([[], "words of regretted"]);
+  await look(client);
+  // The page asks for what is in view, which has its words.
+  held.say(held.graph.get().knots.filter((k) => k.read));
+  await pass(100);
+  expect(of("regretted")!.row.text).toBeNull();
+  await pass(120_000);
+  expect(asked().filter((id) => id === "regretted")).toHaveLength(1);
+});
+
 test("older months that are refused are asked for about once a minute, however many notices come", async () => {
   nora.begin([said("spring", 200)]);
   nora.shut = day(91);

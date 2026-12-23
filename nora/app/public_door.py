@@ -217,6 +217,7 @@ def _beside(
     seconds = cfg.api.public.statement_timeout_seconds
     engine = create_sql_engine(
         database_url, pool_size=connections, pool_timeout=seconds,
+        keep_connections=cfg.store.keep_connections,
         session_settings={"statement_timeout": str(int(seconds * 1000)), "application_name": name})
     owned.append(engine.dispose)
     return engine
