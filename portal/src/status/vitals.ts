@@ -35,16 +35,15 @@ export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 export const atPresent = ({ when, payload }: Schemas["health.list"], now: number): HealthPart[] =>
   (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
 
-/** She was asked properly and no answer came. */
-export const silent = (error: unknown) => error instanceof Unavailable && !(error instanceof Refused || error instanceof Unserved);
+/** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
+export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
 
 /** How she is as a whole: whether she can answer people, that nobody can say, or that she gives no answer at all. */
 export type HerState = "awake" | "unavailable" | "unknown" | "silent";
-/** Told from whether her model answers and whether she works on messages, as far as each is there; null until it was read. */
-export function herState({ data, error, errorUpdateCount }: { data?: Schemas["health.list"] | undefined; error: unknown; errorUpdateCount: number }, now: number): HerState | null {
-  // A read that failed and is being made again has not been answered yet.
-  if (silent(error) || (!data && !error && errorUpdateCount > 0)) return "silent";
-  if (!data) return error ? "unknown" : null;
+/** Told from whether her model answers and whether she works on messages, as far as each is there; null while that is being read. */
+export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {
+  if (error) return silent(error) ? "silent" : "unknown";
+  if (!data) return null;
   const parts = atPresent(data, now).filter((p) => p.id === "model" || p.id === "messages");
   if (parts.some((p) => p.state === "unavailable")) return "unavailable";
   return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";

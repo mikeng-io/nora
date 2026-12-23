@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
 import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
-import { Activity, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
@@ -55,12 +55,16 @@ export function YouPage({ view, show }: { view: View; show: (view: View) => void
 
 function Believed() {
   const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const read = useMemo(() => rooms.data && unitsOf(rooms.data.payload?.items ?? []), [rooms.data]);
+  // The rooms are let go of with anything that is lost. The beliefs go by a rule of their own, so meanwhile they stand without the rooms' names.
+  const last = useRef<string[]>([]);
+  if (read) last.current = read.map((u) => u.id);
+  const units = read ?? (rooms.isPending ? last.current.map((id) => ({ id, rooms: [] })) : []);
   return (
     <>
       <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
-      {rooms.data && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
+      {rooms.isPending && !units.length && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      {read && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
     </>
   );
@@ -83,7 +87,11 @@ function withKept(said: Claims, kept: Kept): Claims {
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   const [kept, setKept] = useState<Kept>(new Map());
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
-  const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
+  // Once Nora's list was let go of, what the page kept of it goes too.
+  const gone = claims.data === undefined;
+  useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
+  /** Only a try that begins puts one there, so an answer brings back nothing that was let go of meanwhile. */
+  const keep = (claim: Claim, wrong: boolean | null, begins: boolean) => setKept((was) => !begins && !was.has(claim.id) ? was : new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
       {named && <p className="tag">{named}</p>}
@@ -96,7 +104,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
             <ul className="slips">{held.map((c) => (
-              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong) => keep(c, wrong)} />
+              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong, begins = false) => keep(c, wrong, begins)} />
             ))}</ul>
           </section>
         );
@@ -106,7 +114,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
 }
 
 /** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
-function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null) => void }) {
+function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useActHere(), said = useId();
@@ -116,7 +124,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
   const tell = async (kind: "dispute" | "forget") => {
     let answer = "unavailable";
     // Nora may hide it before her answer is here.
-    keep(wrong);
+    keep(wrong, true);
     const done = await act(async (person) => {
       const told = await withProof(() => submit("/v1/intake/operations", person, { kind, unit: claim.unit, subject: claim.id }));
       answer = told.outcome;

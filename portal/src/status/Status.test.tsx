@@ -69,14 +69,16 @@ test("it says first what is wrong, all of it, and that all is well only of what 
 });
 
 test("how she is comes from her model and her work on messages, whichever are there, and is not guessed", () => {
-  const her = (parts: HealthPart[], more: Partial<Parameters<typeof herState>[0]> = {}, when = ago(0)) => herState({ data: ok(page(parts, "id"), when), error: null, errorUpdateCount: 0, ...more }, nowMs());
+  const her = (parts: HealthPart[], more: Partial<Parameters<typeof herState>[0]> = {}, when = ago(0)) => herState({ data: ok(page(parts, "id"), when), error: null, ...more }, nowMs());
   const down = { state: "unavailable" } as const, unasked = { state: "unknown" } as const;
   expect([her([part("model"), part("messages")]), her([part("messages")]), her([part("model", { state: "degraded" }), part("files", down)])]).toEqual(["awake", "awake", "awake"]);
   expect([her([part("model", down), part("messages")]), her([part("model", unasked), part("messages", down)])]).toEqual(["unavailable", "unavailable"]);
   // Neither part, one that nobody can tell of, and an answer that grew old.
   expect([her([part("files")]), her([part("model", unasked), part("messages")]), her([part("model")], {}, ago(12))]).toEqual(["unknown", "unknown", "unknown"]);
   const none = { data: undefined };
-  expect([her([part("model")], { error: new Unavailable() }), her([], { ...none, error: new Unavailable("w") }), her([], { ...none, errorUpdateCount: 1 })]).toEqual(["silent", "silent", "silent"]);
+  expect([her([part("model")], { error: new Unavailable() }), her([], { ...none, error: new Unavailable() })]).toEqual(["silent", "silent"]);
+  // That she cannot tell is an answer.
+  expect([her([part("model")], { error: new Unavailable("w") }), her([], { ...none, error: new Unavailable("w") })]).toEqual(["unknown", "unknown"]);
   expect([her([], { ...none, error: new Unserved() }), her([], none)]).toEqual(["unknown", null]);
 });
 
@@ -268,7 +270,7 @@ test("the sample tells whoever looks after nothing no more than Nora does, and n
 
 test("where Nora does not answer the page says that, and not that there is nothing", async () => {
   const open = async () => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => root.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>)); return client; };
-  vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
+  vi.mocked(healthList).mockImplementationOnce(() => { throw new TypeError("no way to Nora"); });
   const client = await open();
   await vi.waitFor(() => act(async () => expect(head()[0]).toBe("Nora doesn't answer.")));
   expect(box.querySelectorAll("[data-part], .nothing").length).toBe(0);
@@ -282,7 +284,7 @@ test("where Nora does not answer the page says that, and not that there is nothi
 });
 
 test("that Nora does not answer is said only when she was asked properly", async () => {
-  for (const [error, first] of [[new Refused(), undefined], [new SignedOut(), undefined]] as const) {
+  for (const [error, first] of [[new Refused(), undefined], [new SignedOut(), undefined], [new Unavailable("w"), undefined]] as const) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(healthList).mockImplementationOnce(() => { throw error; });
     await client.prefetchQuery({ ...q.health, queryFn: () => Promise.reject(error) });
