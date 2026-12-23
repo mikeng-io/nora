@@ -29,6 +29,7 @@ CLIENT_ID, CLIENT_SECRET = "generated-client", "generated-client-secret"
 class ProviderStandIn:
     port: int
     away: bool = False
+    audience: str = CLIENT_ID
     asked: list[dict[str, str]] = field(default_factory=list)
     _codes: dict[str, tuple[str, dict[str, str]]] = field(default_factory=dict)
     _key: Any = field(default_factory=lambda: rsa.generate_private_key(65537, 2048), repr=False)
@@ -75,7 +76,8 @@ class ProviderStandIn:
             return web.json_response({"error": "invalid_grant"}, status=400)
         now = int(time.time())
         token = jwt.encode(
-            {"iss": self.issuer, "aud": CLIENT_ID, "sub": account, "iat": now, "exp": now + 300},
+            {"iss": self.issuer, "aud": self.audience, "sub": account,
+             "iat": now, "exp": now + 300},
             self._key, algorithm="RS256", headers={"kid": "one"})
         return web.json_response({"access_token": uuid.uuid4().hex, "token_type": "bearer",
                                   "expires_in": 300, "id_token": token,
@@ -92,7 +94,7 @@ async def provider_stand_in(port: int) -> AsyncIterator[ProviderStandIn]:
     runner = web.AppRunner(app)
     await runner.setup()
     try:
-        # Every interface: a container on Linux reaches the host by its bridge address.
+        # Every interface, because a container on Linux reaches the host by its bridge address.
         await web.TCPSite(runner, "0.0.0.0", port).start()
         yield stand_in
     finally:

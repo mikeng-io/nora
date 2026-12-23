@@ -126,8 +126,9 @@ platform-originated identity may have no email, password or OIDC credential at
 all. The declared schema source lives at
 `deploy/ory/kratos/identity.schema.json`: credentialless, closed to additional
 properties and carrying no account ownership in mutable traits. No fake email
-is manufactured to satisfy a schema; batch upsert and credential attachment
-are not part of this integration.
+is manufactured to satisfy a schema; batch upsert is
+not part of this integration. The only credential Nora attaches is a platform account that
+[signs its person in](#signing-in-with-discord).
 
 The `social` trait is the managed source for the social opt-out file mode
 declares on an identity block. Registration writes `social = true` explicitly —
@@ -176,6 +177,40 @@ API kept off any public listener. The pinned development configs live at
 `kratos migrate sql` and `keto migrate up` are the one-time prerequisites
 before the first `serve`.
 
+
+### Signing in with Discord
+
+An installation offers it once both sides are set; the design is
+[at a platform's own sign-in](../design/web/sign-in.md#at-a-platforms-own-sign-in).
+
+1. In Discord's developer portal, make an application and add the redirect
+   `https://<portal>/self-service/methods/oidc/callback/discord`. The path is Kratos's own; the
+   portal serves a page there. Copy the client id and secret.
+2. Give Kratos a second configuration file made from
+   `deploy/ory/kratos/providers.example.yaml`, with the portal's exact origin and that client.
+   It holds a secret, so it stays on the host. Kratos merges it: `serve -c kratos.yaml -c
+   providers.yaml`. The released `ory-kratos` config carries none of it.
+3. Set `[identity.managed] sign_in_providers = ["discord"]` and restart the public door.
+
+| Kratos setting | why |
+|---|---|
+| `selfservice.flows.registration.enabled: false` | Kratos's default is `true`, and a stranger would get an identity. Nora refuses its session and logs an error. |
+| `selfservice.methods.oidc.config.base_redirect_uri` | must be `[api.public] portal_origin`; otherwise Nora offers no sign-in |
+| the provider's `id: discord` | Nora names each account `discord:<user id>` in Kratos |
+| `log.level: warning` | at `info` Kratos writes the address the browser is sent to, its `state` included |
+
+The door calls, on the public listener, `GET /self-service/login/api` with
+`return_session_token_exchange_code`, `POST /self-service/login`,
+`GET /self-service/methods/oidc/callback/discord`, `GET /sessions/token-exchange` and, to tell an
+unknown account from a fault, `GET /self-service/login/flows`. Kratos reports several refusals only in
+words, which are matched for v26.2.0; check them when the pin moves.
+
+It keeps the `oidc` credential of every identity equal to the binding store's accounts, with a
+JSON Patch of `/credentials/oidc`, under the store's lock because Kratos writes an identity
+whole. An account that ended is taken away before it is given to somebody else.
+
+To switch it off, empty `sign_in_providers` and take the file from Kratos. The credentials stay
+in Kratos and sign nobody in without a provider.
 
 ## Keto
 

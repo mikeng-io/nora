@@ -115,9 +115,7 @@ class ProviderSignIn:
                     log.error("ending a refused session failed: %s", ended.status.value)
 
     async def _record(self, provider: str, session: PersonSession) -> Outcome:
-        """Check the session against the binding store, and record the account it was opened with.
-        Kratos names the provider and not the account: of several, each must still be the
-        person's, and none is recorded, so the session proves no one of them."""
+        """Check the session against the binding store, and record its account when it is known."""
         person_id = session.external_id
         if not person_id:
             log.error("a sign-in at %s opened a session for nobody Nora admitted; Kratos must "
@@ -130,6 +128,8 @@ class ProviderSignIn:
         accounts = sorted(value for name, value in held.accounts if name == provider)
         if not accounts or held.changed_at is None or held.changed_at > session.authenticated_at:
             return unavailable("accounts-changed")  # it may have been one that is gone since
+        # Kratos names the provider, not the account: of several, each must still be this person's,
+        # and none is recorded, so the session proves no one of them.
         for value in accounts:
             result = await self._account_sessions.check(AccountAuthentication(
                 issuer=SESSION_ISSUER, session_id=session.session_id,
