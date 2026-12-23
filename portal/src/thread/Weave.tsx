@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { hex } from "../map/gl";
 import { isDark, useDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch, type Ease } from "./pace";
-import { poseAfter, poseBeside, poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
+import { poseAfter, poseBehind, poseBeside, poseCorner, poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
 import { far, onward, weaver, type Inks, type Pose } from "./strands";
 
 const INKS: Record<"day" | "night", Inks> = {
@@ -15,7 +15,7 @@ const INKS: Record<"day" | "night", Inks> = {
 function wanted(path: string): Pose {
   const knot = path === "/sign-in" && document.querySelector(".story li:last-child")?.getBoundingClientRect();
   if (knot && knot.height) return poseFromCord([knot.left + 8, knot.top + 12], innerWidth, innerHeight);
-  const said = document.querySelector(".gate.split > .box, .prose")?.lastElementChild?.getBoundingClientRect();
+  const said = document.querySelector(".gate > .box, .prose")?.lastElementChild?.getBoundingClientRect();
   if (said) return poseUnder(said.bottom + scrollY, innerWidth, innerHeight);
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
@@ -25,9 +25,13 @@ function wanted(path: string): Pose {
   const stitch = document.querySelector(".begins .tie"), tie = stitch?.getBoundingClientRect(), words = document.querySelector(".begins .firstwords")?.getBoundingClientRect();
   if (stitch && tie?.width) return { ...poseFromTie([tie.left + tie.width / 2, tie.top + scrollY + tie.height / 2], words!.bottom + scrollY, box), on: stitch };
   const ends = (what: string) => { const at = document.querySelector(`.main > .in ${what}`); return at && at.getBoundingClientRect().bottom + scrollY; };
-  if (path === "/") return poseBeside(ends(".next-up") ?? ends(".top") ?? 0, ends("h1") ?? 0, box);
+  const title = ends("h1") ?? 0, end = ends("> :last-child") ?? innerHeight;
+  if (path === "/") return poseBeside(ends(".next-up") ?? ends(".top") ?? 0, title + 26, box);
+  const card = path === "/you" && document.querySelector(".face-on")?.getBoundingClientRect();
+  if (card) return poseBehind({ top: card.top + scrollY, height: card.height }, box);
+  if (/^\/(documents|manage|settings)$/.test(path)) return innerHeight - end < 140 ? poseCorner(title, box) : poseAfter(end, box);
   if (/^\/(threads|people|rooms)\//.test(path)) {
-    const end = ends("> :last-child") ?? innerHeight, [body, side] = [...document.querySelectorAll(".cols:last-child > *")].map((c) => c.getBoundingClientRect());
+    const [body, side] = [...document.querySelectorAll(".cols:last-child > *")].map((c) => c.getBoundingClientRect());
     return innerHeight - end < 220 && side && side.left > body!.right && side.bottom > body!.bottom + 160 ? poseAfter(body!.bottom + scrollY, box, side.left) : poseAfter(end, box);
   }
   return poseFor(path, box);
