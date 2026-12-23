@@ -154,8 +154,7 @@ class AttachmentReads:
     async def _twice(
         self, viewer: str, load: Callable[[FileScope, frozenset[str]], Awaitable[T]],
     ) -> T:
-        """`load` under the viewer's access, which is asked again before it is released; one that
-        changed meanwhile leaves the read unavailable."""
+        """`load`, asking for access before it and again after: a change makes it unavailable."""
         before = await self._access(viewer)
         loaded = await load(*before)
         if await self._access(viewer) != before:
@@ -186,8 +185,7 @@ class AttachmentReads:
         ) for file in files)
 
     def _name(self, raw: str | None) -> str | None:
-        """The sender's name for the file as text that hides nothing, without a path; None when
-        it holds a number or a key that nobody may be shown."""
+        """The sender's name for the file as plain text; None when it holds a number or a key."""
         last = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
         plain = "".join(c for c in last if c.isprintable()).strip()[:_NAME_CHARS]
         masked = mask_coordinates(plain)

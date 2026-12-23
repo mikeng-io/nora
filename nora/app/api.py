@@ -354,8 +354,7 @@ def public_routes(
                 store=documents,
                 bindings=bindings,
                 named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
+                    named_viewable_rooms, topology=topology, authority=authority),
                 room_label=room_label, room_id=room_id,
             )
         )
@@ -366,8 +365,7 @@ def public_routes(
             computer_exports_route(
                 store=exports,
                 named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
+                    named_viewable_rooms, topology=topology, authority=authority),
                 room_label=room_label, room_id=room_id,
             )
         )
@@ -388,8 +386,7 @@ def public_routes(
                 store=presence,
                 bindings=bindings,
                 named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
+                    named_viewable_rooms, topology=topology, authority=authority),
                 current_circles=presence_circles,
                 location_unit=location_unit,
             )
