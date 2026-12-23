@@ -6,6 +6,7 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { Wrote } from "../conversation/Wrote";
 import { talk } from "../conversation/state";
 import { parts, t, type MessageKey } from "../i18n";
+import { SoundMark } from "../music/Sounding";
 import { Lamp } from "../status/Lamp";
 import { Arches, Reaching, Spool, Strands } from "./icons";
 
@@ -34,7 +35,7 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
   const navigate = useNavigate(), wrote = talk.wrote.use();
   const places = PLACES.filter((p) => p.to !== "/manage" || manages);
   // The library's rows take no state of their own, so which one is open is also said in words.
-  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{label === "nav.status" && <Lamp />}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
+  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{label === "nav.status" && <Lamp />}{label === "nav.music" && <SoundMark />}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
   return (
     <div onTouchEnd={onlyOnce}>
       <Menu
