@@ -232,6 +232,7 @@ class ToolRegistry:
             | (frozenset() if video is not None else VIDEO_TOOLS)
             | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
             | ({"recognition_cancel"} if recognition_off is None else set())
+            | ({"draft_create"} if relay is None or relay.drafts is None else set())
             | GRAPH_PASS_TOOLS | ({"graph_dispute"} if memory_intake is None else set())
         )
         self._subagent = subagent
@@ -331,6 +332,8 @@ class ToolRegistry:
         budgets = dict(NATIVE_TOOL_BUDGETS)
         # Overlay explicit overrides so unspecified tools retain their catalog budgets.
         budgets.update(self._budget_overrides)
+        if "draft_create" in self._withheld:
+            del budgets["draft_create"]  # a veto shows the model every key
         for name in allowed_mcp:
             group = self._mcp_tools.get(name)
             if group is None:

@@ -100,15 +100,21 @@ chose it.
 ## Drafts
 
 When someone asks Nora to tell a room something, she can show the words first. A
-draft is the exact text and the room it is for.
+draft is the exact text and the room it is for. Only the person who asked reads it.
 
 - Approving it is that person's instruction to send those words. The fire path
   delivers them unchanged, as a [relay](../identity/rooms.md#addressing-and-relay)
   attributed to the asker, after the guards run against the room as it then is.
 - No model runs between the approval and the send, so what was approved is what is
-  said. Any change makes a new draft.
-- An approval is used once and lapses with its draft. A refusal by a guard is
-  reported to the asker, never worked around.
+  said. Any change makes a new draft, and the one it replaces can no longer be
+  approved.
+- An approval is used once and lapses with its draft. A draft lapses when it was not
+  approved in time. An approved one that could not leave soon after is reported as not
+  sent: words are never said long after they were meant.
+- The asker's right to speak in the room is asked when they approve and again before
+  the words leave.
+- A refusal by a guard is reported to the asker, never worked around. A send whose
+  outcome is not known is reported as that, and is not tried again.
 
 ## Why this shape
 

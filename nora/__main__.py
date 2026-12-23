@@ -351,6 +351,8 @@ class App:
         if deps.otp is not None and not self.driven:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
+        if deps.drafts is not None and not self.driven:
+            deps.background.spawn(deps.drafts.send_forever())
 
     def _start_bridge(self) -> None:
         """Work on messages, its inspection and the record of whether it goes on: a task each."""

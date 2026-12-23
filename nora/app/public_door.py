@@ -37,7 +37,7 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import SqlDrafts, SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -136,6 +136,9 @@ class DoorParts:
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
+    drafts: SqlDrafts
+    #: Whether a Nora on this database says approved drafts.
+    drafts_sent: bool
     music: Any = None
     owned: tuple[Close, ...] = ()
 
@@ -340,6 +343,7 @@ def _parts(
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
+        drafts=SqlDrafts(engine), drafts_sent=cfg.cards.enabled,
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
@@ -374,7 +378,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, drafts=parts.drafts,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,7 +390,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, drafts=parts.drafts, drafts_sent=parts.drafts_sent,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

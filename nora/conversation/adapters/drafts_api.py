@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from nora.conversation.app.direct_transcript import TextScreen
 from nora.conversation.app.drafts import (
     Approval,
+    ApprovalRejection,
     Approvals,
     DraftReads,
     RoomLabel,
@@ -31,7 +32,9 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
+from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute, RoomRef
+
+ApprovalOutcome = Literal["complete", "rejected"]
 
 
 def _now_utc() -> datetime:
@@ -45,12 +48,12 @@ class DraftItem(BaseModel):
     id: str
     text: str | None
     said_as: str
-    room: str | None
-    platform: str
+    room: RoomRef | None
     state: DraftState
     reason: DraftReason | None = None
     made_at: datetime
-    open_until: datetime
+    #: Until when it waits for its approval.
+    until: datetime
     approved_at: datetime | None = None
     settled_at: datetime | None = None
 
@@ -63,34 +66,37 @@ class ApproveDraftOperation(BaseModel):
 
     id: UUID
     kind: Literal["approval"]
-    draft: UUID
+    subject: UUID
 
 
 class ApprovalOperationItem(BaseModel):
-    """What an approval came to: how its draft stands now, and when the approval was recorded,
-    null when it changed nothing."""
+    """One approval of the draft `subject`, or why it changed nothing. `state` is how the draft
+    stands now, null where there is no such draft of the caller's."""
 
     id: str
     kind: Literal["approval"]
-    draft: str
-    state: DraftState
-    reason: DraftReason | None = None
-    recorded_at: datetime | None = None
+    subject: str
+    outcome: ApprovalOutcome
+    reason: ApprovalRejection | None = None
+    state: DraftState | None = None
+    recorded_at: datetime
 
 
 def _to_item(shown: ShownDraft) -> DraftItem:
     draft = shown.draft
     return DraftItem(
-        id=str(draft.id), text=shown.text, said_as=draft.said_as, room=shown.room,
-        platform=draft.room.platform, state=shown.state, reason=shown.reason,
-        made_at=draft.made_at, open_until=draft.open_until, approved_at=draft.approved_at,
+        id=str(draft.id), text=shown.text, said_as=draft.said_as,
+        room=None if shown.room is None else RoomRef(id=shown.room[0], name=shown.room[1]),
+        state=shown.state, reason=shown.reason, made_at=draft.made_at,
+        until=draft.open_until, approved_at=draft.approved_at,
         settled_at=draft.settled_at)
 
 
 def _to_approval(approval: Approval) -> ApprovalOperationItem:
     return ApprovalOperationItem(
-        id=str(approval.id), kind="approval", draft=str(approval.draft_id), state=approval.state,
-        reason=approval.reason, recorded_at=approval.recorded_at)
+        id=str(approval.id), kind="approval", subject=str(approval.draft_id),
+        outcome="complete" if approval.reason is None else "rejected", reason=approval.reason,
+        state=approval.state, recorded_at=approval.recorded_at)
 
 
 def _person(caller: Any) -> str:
@@ -147,7 +153,7 @@ def approval_operations_route(
         if not isinstance(body, ApproveDraftOperation):
             raise TypeError("unexpected approval operation payload")
         answer = await approvals.take(
-            actor=_person(request.caller), operation_id=body.id, draft_id=body.draft)
+            actor=_person(request.caller), operation_id=body.id, draft_id=body.subject)
         payload = _to_approval(answer.payload) if answer.payload is not None else None
         mapped: OperationAnswer[ApprovalOperationItem] = replace(
             cast("Any", answer), payload=payload)

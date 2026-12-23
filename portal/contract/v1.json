@@ -33,12 +33,8 @@
     "type": "object"
    },
    "ApprovalOperationItem": {
-    "description": "What an approval came to: how its draft stands now, and when the approval was recorded,\nnull when it changed nothing.",
+    "description": "One approval of the draft `subject`, or why it changed nothing. `state` is how the draft\nstands now, null where there is no such draft of the caller's.",
     "properties": {
-     "draft": {
-      "title": "Draft",
-      "type": "string"
-     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -48,15 +44,21 @@
       "title": "Kind",
       "type": "string"
      },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
      "reason": {
       "anyOf": [
        {
         "enum": [
-         "expired",
-         "replaced",
-         "not_allowed",
-         "guard",
-         "unreachable"
+         "no_such_draft",
+         "draft_not_waiting",
+         "operation_conflict"
         ],
         "type": "string"
        },
@@ -68,9 +70,21 @@
       "title": "Reason"
      },
      "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "state": {
       "anyOf": [
        {
-        "format": "date-time",
+        "enum": [
+         "waiting",
+         "approved",
+         "sent",
+         "lapsed",
+         "refused",
+         "uncertain"
+        ],
         "type": "string"
        },
        {
@@ -78,26 +92,19 @@
        }
       ],
       "default": null,
-      "title": "Recorded At"
+      "title": "State"
      },
-     "state": {
-      "enum": [
-       "waiting",
-       "approved",
-       "sent",
-       "lapsed",
-       "refused",
-       "uncertain"
-      ],
-      "title": "State",
+     "subject": {
+      "title": "Subject",
       "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "draft",
-     "state"
+     "subject",
+     "outcome",
+     "recorded_at"
     ],
     "title": "ApprovalOperationItem",
     "type": "object"
@@ -818,15 +825,6 @@
       "title": "Made At",
       "type": "string"
      },
-     "open_until": {
-      "format": "date-time",
-      "title": "Open Until",
-      "type": "string"
-     },
-     "platform": {
-      "title": "Platform",
-      "type": "string"
-     },
      "reason": {
       "anyOf": [
        {
@@ -849,13 +847,12 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
-      ],
-      "title": "Room"
+      ]
      },
      "said_as": {
       "title": "Said As",
@@ -896,6 +893,11 @@
        }
       ],
       "title": "Text"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
      }
     },
     "required": [
@@ -903,10 +905,9 @@
      "text",
      "said_as",
      "room",
-     "platform",
      "state",
      "made_at",
-     "open_until"
+     "until"
     ],
     "title": "DraftItem",
     "type": "object"
@@ -3664,6 +3665,32 @@
     "title": "RoomItem",
     "type": "object"
    },
+   "RoomRef": {
+    "description": "A room by the id the `rooms` list gives it and its name, null when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
    "RoomSettingsItem": {
     "description": "A room's settings; none holds a secret or a platform id.",
     "properties": {
@@ -4654,11 +4681,6 @@
     "additionalProperties": false,
     "description": "Typed request body for `approval`: the caller tells Nora to say a draft of theirs, as it\nstands and once. A draft never changes, so its id names its exact words and room.",
     "properties": {
-     "draft": {
-      "format": "uuid",
-      "title": "Draft",
-      "type": "string"
-     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -4668,12 +4690,17 @@
       "const": "approval",
       "title": "Kind",
       "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "draft"
+     "subject"
     ],
     "title": "ApproveDraftOperation",
     "type": "object"

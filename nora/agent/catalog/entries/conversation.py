@@ -116,6 +116,15 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
+    "draft_create": NativeTool(
+        2,
+        tool_class="shared_work",
+        side_effect_state="confirmed",
+        idempotency="non_idempotent",
+        retry="never",
+        output_contract="three_state",
+        level=2,
+    ),
     "gif_search": NativeTool(
         2,
         tool_class="look",

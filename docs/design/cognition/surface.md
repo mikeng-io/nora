@@ -74,6 +74,10 @@ another room invokes the relay permit and disclosure guard. The relay is
 attributed to the asker and leaves an answer owed in the calling room. A turn
 opened by a relay may answer locally but cannot name a relay destination.
 
+`draft_create` proposes the words instead of sending them: a
+[draft](../web/cards.md#drafts) that only its asker reads and approves. It is offered
+where somebody asked her something, never to a pass nobody is waiting on.
+
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
 the tool is, never which store or legacy subsystem serves it.

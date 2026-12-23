@@ -80,7 +80,7 @@ class ToolScope:
                 return False
             if kind == "proactive" and not self.proactive_social_engage:
                 return False
-        if name in ("social_relation", "poll_vote") and kind != "called":
+        if name in ("social_relation", "poll_vote", "draft_create") and kind != "called":
             return False
         if name in MUSIC_TOOLS and kind == "proactive":
             return False

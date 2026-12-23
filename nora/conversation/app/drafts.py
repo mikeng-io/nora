@@ -7,7 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from nora.conversation.app.direct_transcript import TextScreen
@@ -31,6 +31,8 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.identity import room_handle
+from nora.domain.lineage import room_key
 from nora.domain.managed import CheckResult, Verdict, room_scope_id
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
@@ -43,6 +45,9 @@ _SOURCE = "intake.approvals"
 _ORDER = "made_at desc,id desc"
 
 RoomLabel = Callable[[str, str], str]
+#: The draft is not one of the actor's or not there, waits no longer, or the operation's identity
+#: was used for another draft.
+ApprovalRejection = Literal["no_such_draft", "draft_not_waiting", "operation_conflict"]
 
 
 class ViewerRooms(Protocol):
@@ -62,26 +67,25 @@ def _now_utc() -> datetime:
 
 @dataclass(frozen=True)
 class ShownDraft:
-    """A draft as its asker sees it: the room by name only while they may view it, and no words
-    where Nora may not say them."""
+    """A draft as its asker sees it: the room by id and name only while they may view it, and no
+    words where Nora may not say them."""
 
     draft: Draft
     state: DraftState
     reason: DraftReason | None
     text: str | None
-    room: str | None
+    room: tuple[str, str | None] | None
 
 
 @dataclass(frozen=True)
 class Approval:
-    """What an approval came to: how its draft stands, and when it was recorded, None when it
-    changed nothing."""
+    """What an approval came to: recorded, or why it changed nothing, and how its draft stands."""
 
     id: UUID
     draft_id: UUID
-    state: DraftState
-    reason: DraftReason | None
-    recorded_at: datetime | None
+    reason: ApprovalRejection | None
+    state: DraftState | None
+    recorded_at: datetime
 
 
 def _uuid(raw: str) -> UUID | None:
@@ -148,10 +152,11 @@ class DraftReads:
         for draft in drafts:
             state, reason = _standing(draft, now, self._screen)
             at = (draft.room.platform, draft.room.conversation_id)
-            label = self._room_label(*at) if self._room_label and at in reach.rooms else None
+            name = self._room_label(*at) if self._room_label else ""
             shown.append(ShownDraft(
                 draft, state, reason, None if self._screen(draft.text) else draft.text,
-                label or None))
+                (room_handle(room_key(*at)), name or None)
+                if at in reach.rooms else None))
         return tuple(shown)
 
     async def _askers(self, viewer: str) -> frozenset[str]:
@@ -217,10 +222,16 @@ class Approvals:
             outcome=outcome, payload=payload, observed_at=observed_at, source=_SOURCE,
             scope=_SELF_SCOPE, failed_sources=(_SOURCE,) if failed else (), complete=not failed)
 
-    def _came_to(self, operation_id: UUID, draft: Draft, now: datetime) -> Approval:
-        state, reason = _standing(draft, now, self._screen)
-        mine = draft.approval_id == operation_id
-        return Approval(operation_id, draft.id, state, reason, draft.approved_at if mine else None)
+    def _reject(self, reason: ApprovalRejection, operation_id: UUID, draft_id: UUID,
+                now: datetime, draft: Draft | None = None) -> OperationAnswer[Approval]:
+        """Nothing was changed and nothing recorded, so the answer's own time stands for it."""
+        state = None if draft is None else _standing(draft, now, self._screen)[0]
+        return self._answer(OperationOutcome.REJECTED, now, Approval(
+            operation_id, draft_id, reason, state, now))
+
+    def _approved(self, draft: Draft, operation_id: UUID, now: datetime) -> Approval:
+        return Approval(operation_id, draft.id, None, standing(draft, now)[0],
+                        draft.approved_at or now)
 
     async def _askers(self, actor: str) -> frozenset[str]:
         return frozenset({actor, *await self._access.former_persons(actor)})
@@ -236,10 +247,9 @@ class Approvals:
                 return self._repeat(held, operation_id, draft_id, now)
             draft = await self._drafts.find(askers, draft_id)
             if draft is None:
-                return self._answer(OperationOutcome.REJECTED, now)
+                return self._reject("no_such_draft", operation_id, draft_id, now)
             if _standing(draft, now, self._screen)[0] != "waiting":
-                return self._answer(OperationOutcome.REJECTED, now,
-                                    self._came_to(operation_id, draft, now))
+                return self._reject("draft_not_waiting", operation_id, draft_id, now, draft)
             if not self._sent:
                 return self._answer(OperationOutcome.UNAVAILABLE, now)
             verdict = (await self._access.check(
@@ -257,9 +267,9 @@ class Approvals:
     def _repeat(self, held: Draft, operation_id: UUID, draft_id: UUID,
                 now: datetime) -> OperationAnswer[Approval]:
         if held.id != draft_id:
-            return self._answer(OperationOutcome.REJECTED, now)
+            return self._reject("operation_conflict", operation_id, draft_id, now)
         return self._answer(OperationOutcome.COMPLETE, now,
-                            self._came_to(operation_id, held, now))
+                            self._approved(held, operation_id, now))
 
     async def _record(
         self, askers: frozenset[str], operation_id: UUID, draft_id: UUID, now: datetime,
@@ -270,7 +280,7 @@ class Approvals:
             if (taken := await self._drafts.approve(
                     askers, draft_id, approval_id=operation_id, now=now)) is not None:
                 return self._answer(OperationOutcome.COMPLETE, now,
-                                    self._came_to(operation_id, taken, now))
+                                    self._approved(taken, operation_id, now))
         except Exception as exc:  # noqa: BLE001 — a race on the id, or a write that failed
             log.warning("draft approval write failed: error=%s", type(exc).__name__)
             failed = True
@@ -281,11 +291,10 @@ class Approvals:
         except Exception as exc:  # noqa: BLE001 — whether it committed is unknown
             log.error("draft approval read-back failed: error=%s", type(exc).__name__)
             return self._answer(OperationOutcome.UNCERTAIN, now)
-        if failed or draft is None:
-            return self._answer(OperationOutcome.UNAVAILABLE if failed
-                                else OperationOutcome.REJECTED, now)
-        return self._answer(OperationOutcome.REJECTED, now,
-                            self._came_to(operation_id, draft, now))
+        if failed:
+            return self._answer(OperationOutcome.UNAVAILABLE, now)
+        return self._reject("no_such_draft" if draft is None else "draft_not_waiting",
+                            operation_id, draft_id, now, draft)
 
     async def get(self, actor: str, *, operation_id: str) -> Read[Approval]:
         """Read back one of `actor`'s own approvals, with how its draft stands now."""
@@ -302,5 +311,5 @@ class Approvals:
         if draft is None or parsed is None:
             return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=now,
                         source=_SOURCE, scope=_SELF_SCOPE)
-        return Read(outcome=ReadOutcome.OK, payload=self._came_to(parsed, draft, now),
+        return Read(outcome=ReadOutcome.OK, payload=self._approved(draft, parsed, now),
                     observed_at=now, source=_SOURCE, scope=_SELF_SCOPE)

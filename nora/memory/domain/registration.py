@@ -161,6 +161,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "document_revision": "operational",
     "document_state": "operational",
     "documents": "operational",
+    "drafts": "operational",
     "dream_schedule_state": "operational",
     "edge": "graph kind",
     "entity": "graph kind",

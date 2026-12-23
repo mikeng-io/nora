@@ -52,7 +52,7 @@ of several owners; a collection is never shared by two.
 |---|---|---|---|
 | `graph` | threads, claims, situations, holdings | none | memory |
 | | lessons, read by the operator | none | memory |
-| | messages, rooms as a reader sees them | none | conversation |
+| | messages, rooms as a reader sees them, [drafts](../web/cards.md#drafts) | none | conversation |
 | `intake` | | message, pick, approval | conversation |
 | | | stop, dispute, forget, correction | memory |
 | | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from) | media |
