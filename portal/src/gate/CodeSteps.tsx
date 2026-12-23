@@ -10,7 +10,8 @@ type Platform = "signal" | "whatsapp";
 export function CodeSteps({ done, leave, go, other }: {
   /** Called once a session was opened, even if the form has been closed by then. The code is used, so the form waits for it. */
   done: () => void | Promise<void>;
-  leave: () => void; go: string; other: string;
+  /** Left out where there is no other way to go. */
+  leave: (() => void) | undefined; go: string; other: string;
 }) {
   const [sent, setSent] = useState<{ challenge: string; platform: Platform } | null>(null);
   const [platform, setPlatform] = useState<Platform>("signal");
@@ -47,7 +48,7 @@ export function CodeSteps({ done, leave, go, other }: {
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
       <button className="b pri" disabled={busy}>{t("signin.sendCode")}</button>
-      <button type="button" className="b q" onClick={leave}>{other}</button>
+      {leave && <button type="button" className="b q" onClick={leave}>{other}</button>}
     </form>
   );
   return (

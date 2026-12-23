@@ -22,7 +22,7 @@ const plan = (...places: object[]) => open("Plan", { stops: places.map((place, i
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe() { this.tell([{ isIntersecting: true }]); } disconnect() {} });
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
   document.body.append((box = document.createElement("div")));
@@ -97,7 +97,7 @@ test("what cannot be drawn says so on the screen and on paper", async () => {
 });
 
 test("a part of a document that nobody comes near is drawn once the page is calm, and one on a card waits for its reader", async () => {
-  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   const part = { type: "Diagram", props: { source: "flowchart LR\n  A-->B", caption: "c" } } as Node;
   await act(async () => (root = createRoot(box)).render(<>{["doc-1", null].map((id) => <Reading key={id} value={{ id, blobs: [] }}><Drawn of={part} /></Reading>)}</>));
   const drawn = () => [...box.querySelectorAll(".bk-near")].map((n) => !!n.querySelector(".bk-drawn"));
