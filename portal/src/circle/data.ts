@@ -15,8 +15,8 @@ import { knownUntil, usePeople, type Sharer } from "./signal";
 
 /** How it stands with a part of the map: still to come, there, there in part, not to be read, or without a route. */
 export type Part = "waits" | "whole" | "partly" | "unread" | "unserved";
-/** A time some people were at one place together; `on` while they still are, and then it has no end. */
-export type Met = { id: string; place: string | null; name: string | null; from: number; to: number; on: boolean; people: Person[] };
+/** A time some people were at one place together; `on` while they still are, and then it has no end. `since` tells when it began, where that was before today. */
+export type Met = { id: string; place: string | null; name: string | null; from: number; to: number; on: boolean; since?: number; people: Person[] };
 export type Day = { part: Part; tracks: Track[]; together: Met[] };
 export type Coming = { event: MapEvent; day: number };
 
@@ -94,12 +94,14 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
       const there = new Map(tracks.flatMap((tr) => { const l = tr.legs.at(-1); return l?.on ? [[tr.person.id, l]] : []; }));
       /** Up to when the record has somebody in the stay that they are in now. */
       const recorded = (id: string, { from }: Leg) => read.tracks.find((tr) => tr.person.id === id)?.legs.findLast((l) => l.kind === "stay" && l.to > from)?.to ?? Infinity;
+      /** Since when they are together, if they still are. What was going on at midnight began when the last of them came, and that is told of each of them. */
       // They still are if the meeting reaches into the stay that each of them is in now, all at one place, and only the end of the record ended it, not somebody else who came.
-      const still = ({ people, to }: Met) => {
+      const still = ({ people, from, to }: Met) => {
         const legs = people.flatMap((p) => there.get(p.id) ?? []);
-        return legs.length === people.length && legs.every((l) => to > l.from && metres(l.at!, legs[0]!.at!) < NEAR) && to >= Math.min(...legs.map((l, i) => recorded(people[i]!.id, l)));
+        const goesOn = legs.length === people.length && legs.every((l) => to > l.from && metres(l.at!, legs[0]!.at!) < NEAR) && to >= Math.min(...legs.map((l, i) => recorded(people[i]!.id, l)));
+        return !goesOn ? null : from > startOf(0) ? from : Math.max(...legs.map((l) => l.since ?? l.from));
       };
-      const together = read.together.map((g) => (still(g) ? { ...g, to: Infinity, on: true } : g));
+      const together = read.together.map((g) => { const since = still(g); return since === null ? g : { ...g, to: Infinity, on: true, since }; });
       now = { date, day: { ...read, tracks, together } };
     }
     return now.day;

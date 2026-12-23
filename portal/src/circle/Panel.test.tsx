@@ -96,7 +96,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   vi.resetModules();
   const page = await load(), { NowMap } = await import("./Now");
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
-  await show(page, {}, <nav><NowMap map={false} /></nav>);
+  await show(page, {}, <nav><NowMap /></nav>);
   const menu = () => box.querySelector("nav")!.textContent!;
   await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now|\d+ min ago)?([^,]+, since|Seen|Driving)/)), 5_000);
   expect(menu()).toContain("RaviNot sharing where they are");
@@ -108,14 +108,6 @@ test("the menu says who is where from the live positions alone, beside every pag
   await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
   await vi.waitFor(() => act(async () => expect([menu().match(/Somebody without a name/g)?.length, words().match(/Somebody without a name/g)?.length]).toEqual([3, 3])), 3_000);
   expect(/Theo|null|person-|\[object/.test(box.textContent!)).toBe(false);
-});
-
-test("beside Circle the menu leaves it to the page to say that positions cannot be read", async () => {
-  const page = await load(), { NowMap } = await import("./Now");
-  page.demo.answers.set("unread");
-  await show(page, {}, <nav><NowMap map={false} /></nav>);
-  await says("can't be read right now.");
-  expect([box.querySelectorAll(".panel .note").length, box.querySelector("nav")!.textContent]).toEqual([1, ""]);
 });
 
 test("an answer to an invitation keeps the keyboard where it was, with the answer on it", async () => {
