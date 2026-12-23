@@ -250,23 +250,13 @@ def test_a_schedule_axis_must_run_forward() -> None:
     assert _rules(check_document(_page(schedule))) == {"schedule_axis"}
 
 
-def test_more_guests_than_a_table_holds_is_refused() -> None:
-    seats = [{"name": f"g{i}"} for i in range(4)]
-    seating = _block("Seating", caption="c", capacity=3, tables=[{"name": "T1", "seats": seats}])
-    result = check_document(_page(seating))
-    assert _rules(result) == {"table_over_capacity"}
-    assert check_document(
-        _page(_block("Seating", caption="c", tables=[{"name": "T1", "seats": seats}]))
-    ).ok
-
-
-def test_a_guest_who_declined_takes_no_seat() -> None:
-    seats = [{"name": f"g{i}"} for i in range(4)] + [{"name": "g4", "status": "declined"}]
-    tables = [{"name": "T1", "seats": seats}]
-    assert check_document(_page(_block("Seating", caption="c", capacity=4, tables=tables))).ok
-    seats.append({"name": "g5", "status": "pending"})
-    refused = check_document(_page(_block("Seating", caption="c", capacity=4, tables=tables)))
-    assert _rules(refused) == {"table_over_capacity"}
+@pytest.mark.parametrize(("size", "declined", "fits"), [
+    ({"capacity": 3}, 0, False), ({}, 0, True),
+    ({"capacity": 4}, 1, True), ({"capacity": 3}, 1, False)])
+def test_a_table_holds_the_guests_who_did_not_decline(size: Any, declined: int, fits: bool) -> None:
+    seats = [{"name": f"g{i}"} for i in range(4)] + [{"name": "n", "status": "declined"}] * declined
+    seating = _block("Seating", caption="c", tables=[{"name": "T1", "seats": seats}], **size)
+    assert _rules(check_document(_page(seating))) == (set() if fits else {"table_over_capacity"})
 
 
 def test_the_new_blocks_reach_the_search_text() -> None:
