@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from requests import PreparedRequest
 from requests.adapters import HTTPAdapter
 
+from nora.app.startup import StartupError
 from nora.config import TracingConfig
 from nora.obs.bootstrap import start_tracing
 from nora.obs.health import serve
@@ -220,6 +221,16 @@ async def test_at_home_nothing_is_signed_and_no_answer_waits(aiohttp_server, tra
 def test_a_log_group_goes_with_x_rays_own_address_only(wrong):
     with pytest.raises(ValidationError):
         TracingConfig(**{**ON_AWS, **wrong})
+
+
+@pytest.mark.parametrize("value", [
+    "gen_ai_latest_experimental", "http,gen_ai_latest_experimental,gen_ai_span_attributes_only"])
+async def test_a_variable_that_would_let_the_words_out_stops_the_start(make, monkeypatch, value):
+    monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN", value)
+    with pytest.raises(StartupError, match="OTEL_SEMCONV_STABILITY_OPT_IN"):
+        async with make(obs=_obs()).door():
+            pass
+    assert TracingConfig(**{**ON_AWS, "aws_log_group": ""})  # at home it is the operator's choice
 
 
 def _obs() -> dict:

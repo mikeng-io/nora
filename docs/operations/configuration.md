@@ -653,7 +653,10 @@ in the same region, because X-Ray refuses spans for one that is not there.
 - **About 0.5 GB for a thousand replies,** by one measurement of 0.5 MB for a reply. Most of it is the
   text of SQL statements, which shows the slow one.
 - **No words leave.** A span says which call it was, how long it took, how many tokens it used and
-  how it ended, with ids. What people wrote, what Nora said and the text of errors stay behind.
+  how it ended. What people wrote, what Nora said and the text of errors stay behind. A start is
+  refused while `OTEL_SEMCONV_STABILITY_OPT_IN` holds a `gen_ai` value, which would let them out.
+- **What does leave:** a group's chat id stands on nearly every span, and the unit's name on some,
+  with the ids of messages and passes, and the host of a link that Nora opened.
 
 What the role of each process needs for it:
 

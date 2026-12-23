@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Literal
 
@@ -9,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 #: The one address that takes spans into a log group; it names the region a request is signed for.
 XRAY = re.compile(r"https://xray\.([a-z0-9-]+)\.amazonaws\.com/v1/traces")
+
+WORDS_MOVED_BY = "OTEL_SEMCONV_STABILITY_OPT_IN"
 
 
 class TracingConfig(BaseModel):
@@ -31,4 +34,8 @@ class TracingConfig(BaseModel):
                 self.exporter != "otlp_http" or not XRAY.fullmatch(self.endpoint)):
             raise ValueError("obs.tracing.aws_log_group needs exporter = 'otlp_http' and "
                              "endpoint = 'https://xray.REGION.amazonaws.com/v1/traces'")
+        # It moves a model call's words from the events, which lose them, into the attributes.
+        if self.aws_log_group and "gen_ai" in os.environ.get(WORDS_MOVED_BY, ""):
+            raise ValueError(f"obs.tracing.aws_log_group sends no words off the host, so take "
+                             f"every gen_ai value out of the variable {WORDS_MOVED_BY}")
         return self
