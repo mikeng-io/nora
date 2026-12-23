@@ -132,6 +132,21 @@ test("the first change asks for proof, goes on by itself once it is given, and i
   await sees(() => expect(at("Flat 12").textContent).not.toContain("Not in force yet"));
 });
 
+test("what goes on after the proof is what was read before it, once: where somebody else was first meanwhile, nothing is written over", async () => {
+  const { manage, access } = await open("people", unproven);
+  await press(row("Jonas").querySelector("button"));
+  await make(button(at("Flat 12"), "Talk"));
+  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
+  await access.prove();
+  await act(async () => void (await access.change({ id: "other", kind: "grant", effect: "allow", subject: "person-jonas", actions: ["view"], resource: "room-flat", revision: "nothing" })));
+  await sees(() => expect(knots("Jonas")[1]).toBe("look"));
+  await press(button(box.querySelector("[role=dialog]")!, "Use your passkey"));
+  await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this"));
+  const sent = manage.mock.calls.map(([op]) => op).filter(({ id }) => id !== "other");
+  expect([sent.length, sent[1]]).toEqual([2, sent[0]]);
+  expect(knots("Jonas")[1]).toBe("look");
+});
+
 test("left when the proof is asked for half way, it is said that part of it was done", async () => {
   const { manage } = await open();
   await press(row("Tobias").querySelector("button"));

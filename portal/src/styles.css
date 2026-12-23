@@ -86,6 +86,8 @@ p.danger { color: var(--bad); }
 :root {
   --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p9); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
+  /* What a window lies on, where glisse has a grey of its own. */
+  --lg-surface: color-mix(in oklab, var(--raised) 88%, transparent);
   --lg-segment-label: var(--ink); --lg-segment-thumb: light-dark(var(--p1), var(--p6)); --lg-segment-track: light-dark(var(--p4), var(--p2));
 }
 .lg-button.lg-button[data-variant=filled] { color: var(--on-copper); }
@@ -2203,6 +2205,10 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .weft .stub { position: absolute; left: calc(100% + 6px); top: 14px; display: block; width: 36px; height: 22px; }
 }
 
+.undone { max-width: 960px; margin: 0 auto; padding: calc(24px + var(--off)) 16px 0; }
+.frame .main > .undone + .in { padding-top: 28px; }
+/* Clear of the button that opens the conversation. */
+@media (min-width: 760px) { .undone { padding-inline: 32px; } .frame.solo .undone .note { margin-right: 96px; } }
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
 /* A step of security, and not one more setting. */

@@ -15,6 +15,7 @@ import { useStep } from "../conversation/step";
 import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
+import { undone } from "../gate/returned";
 import { wanted } from "../gate/way";
 import { toPage } from "./arrive";
 import { Glaze } from "./Glaze";
@@ -132,6 +133,14 @@ function Away() {
   );
 }
 
+/** What somebody wanted to do when they left to sign in again was not done. It is said until they do something like it, or go elsewhere. */
+function Undone() {
+  const is = undone.use(), path = useRouterState({ select: (s) => s.location.pathname }), at = useRef(path), line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (path !== at.current) undone.set(false); at.current = path; }, [path]);
+  useEffect(() => { if (is) line.current?.focus({ preventScroll: true }); }, [is]);
+  return is && <div className="undone"><p ref={line} tabIndex={-1} className="note" role="status">{t("proof.undone")}</p></div>;
+}
+
 /** `away`: Nora cannot be reached, or cannot say who is here, so nothing new is read and nothing is sent. */
 function Inside({ away }: { away: boolean }) {
   useLiveChanges();
@@ -191,6 +200,7 @@ function Inside({ away }: { away: boolean }) {
         {wide && !open && (
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}
+        <Undone />
         {me ? <Suspense><Outlet /></Suspense> : <Away />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />

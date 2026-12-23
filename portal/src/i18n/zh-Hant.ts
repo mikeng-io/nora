@@ -1324,6 +1324,7 @@ export const hant: Catalogue = {
   "proof.code": "是我本人",
   "proof.discord": "用 Discord 登入",
   "proof.again": "登入後會返回這一頁，但剛才想做的事不會自動完成，請再按一次。",
+  "proof.undone": "你剛才想做的事還未做。如果仍然想做，請再按一次。",
   "proof.leave": "不作更改",
   "proof.atHost": "你在這裏有管理權限，所以只能用通行密鑰或驗證應用程式確認，但你還未有。第一個要由管理這個 Nora 的人和你一起設定。沒有作出任何更改。",
   "proof.oldBrowser": "這要用你的通行密鑰，但這個瀏覽器不能在這裏使用。請改用較新的版本。沒有作出任何更改。",
