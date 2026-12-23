@@ -101,7 +101,7 @@ class DraftSender:
 
     async def prune_all(self) -> int:
         """Remove the drafts that ended long ago; the retention sweep asks."""
-        return await self._drafts.prune_all(now=self._clock())
+        return await self._drafts.prune_ended(now=self._clock())
 
     async def _send(self, draft: Draft) -> None:
         asker = await self._access.canonical_person(draft.asker) or draft.asker
