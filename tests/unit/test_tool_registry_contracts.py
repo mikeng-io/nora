@@ -15,6 +15,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
 from nora.agent.room import Room
+from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeSandboxRuntime
 from tests.unit.test_tool_registry import (
@@ -109,16 +110,8 @@ def test_the_registry_exposes_every_declared_tool():
     }
 
 def test_non_discord_catalog_omits_music_tools():
-    """Catalog-level platform filter: music verbs are Discord-only,
-    so a non-Discord room's tools never ship them (they would only ever answer
-    unavailable). The bodies still gate independently — the platform check
-    stays as the second line of defence — but this test pins the TOKEN-SAVING
-    cut.
-
-    The filter is `ToolScope`, applied by `ToolRegistry.surface()` — the one
-    builder every loop takes tools from. `build_tool_specs` builds every
-    closure; this asserts what a ROOM gets, which is the only place the cut
-    matters."""
+    """Where no group's list is served a non-Discord room has no player, so it is never shown
+    the music verbs, which would cost prompt tokens and only answer unavailable."""
     registry = ToolRegistry()
     signal_room = Room(
         platform="signal", conversation_id="g1", roster_source=None,
@@ -142,6 +135,12 @@ def test_non_discord_catalog_omits_music_tools():
     )
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
+    served = ToolRegistry(music=MusicBridges(group=object())).surface(
+        store=_FakeStore(), conversation_id="g1", conversation_type="group",
+        persons=_FakePersons(), deliverer=_deliverer(),
+        metrics=Metrics(), room=signal_room,
+    )
+    assert music <= {t.tool_name for t in served.tools}
 
 def test_budgets_match_todays_table():
     assert dict(ToolRegistry().budgets()) == {

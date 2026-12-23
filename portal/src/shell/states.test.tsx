@@ -215,6 +215,17 @@ test("a search that cannot be made says so, and is not shown as one that found n
   demo.answers.set("nothing");
   await type(field, "peaks");
   await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
+  // That nothing was found for other words is no answer to these.
+  demo.answers.set("late");
+  await type(field, "the peak");
+  expect(seen()).toEqual({ late: ["Documents"], nothing: [], unread: [] });
+  demo.answers.set("now");
+  await type(field, "peak");
+  await vi.waitFor(() => act(async () => expect(count(".leaves > li")).toBeGreaterThan(0)));
+  // What was found stays while somebody types on, so that it does not come and go with every letter.
+  demo.answers.set("late");
+  await type(field, "peaks and");
+  expect([count(".leaves > li"), seen()]).toEqual([1, { late: [], nothing: [], unread: [] }]);
 });
 
 test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
@@ -235,6 +246,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
   await type(field, "pictures");
   expect(found()).toContain("Pictures");
+  await type(field, "status");
+  expect(found()).toContain("Status");
   await type(field, "ravi person");
   expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: ["Some of the names"], nothing: [], unread: [] }]);
   await pass(4_100);

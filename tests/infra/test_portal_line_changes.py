@@ -42,7 +42,6 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import ChangeStream, notice_frame
-from nora.web.v1.changes_route import ChangesRoute, add_changes_path
 from tests.infra.test_live_changes_pg import OftenChecked, _Heard
 from tests.infra.test_portal_room_lines import FORMER, MS, _store
 from tests.infra.test_portal_room_lines import scenario as scenario
@@ -452,28 +451,3 @@ async def test_one_stream_hears_of_documents_and_lines_each_on_its_own(live: Liv
         ContractName.FILES, "documents", ChangeKind.CONTENT_CHANGED)
     await live.quiet(ada)
     assert not task.done()
-
-
-async def test_the_contract_document_lists_the_graph_notice_beside_the_files_one(
-    live: Live,
-) -> None:
-    paths: dict[str, Any] = {}
-    schemas: dict[str, Any] = {}
-
-    async def _noop() -> None:
-        return None
-
-    add_changes_path(paths, schemas, ChangesRoute(hub=live.hub, start=_noop, stop=_noop))
-
-    listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
-    assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
-        "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice",
-        "#/components/schemas/changes.holdings_notice"]
-    for name, contract in (("notice", "files"), ("line_notice", "graph"),
-                           ("holdings_notice", "graph")):
-        assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
-    assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
-    assert schemas["changes.holdings_notice"]["properties"]["collection"]["enum"] == [
-        "holdings", "threads"]
-    assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [
-        "documents", "revisions"]

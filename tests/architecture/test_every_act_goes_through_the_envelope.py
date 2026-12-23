@@ -567,6 +567,7 @@ ENVELOPE_ENTRYPOINTS = {
                              "self._envelope.perform"),
     "document.write": ("app/documents_service.py", "DocumentService._write", "self._writes.invoke"),
     "mcp.invoke": ("agent/mcp.py", "stream_mounted", "envelope.stream"),
+    "music.group": ("music/adapters/chat.py", "GroupMusicInChat._change", "self._effects.invoke"),
     "music.queue": ("infra/sql/music_queue.py", "SqlMusicQueueStore._write", "self._effects.invoke"),
     "platform.otp": ("agent/guards.py", "Deliverer.deliver", "self._delivery_acts.run"),
     "platform.progress": ("engagement/stages/indicate.py", "_react", "acts.run"),

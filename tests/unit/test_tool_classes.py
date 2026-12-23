@@ -20,7 +20,7 @@ from nora.agent.catalog.model import TOOL_CLASSES, NativeTool
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.surface import DISCORD_ONLY_TOOLS, PASS_CLASSES, ToolScope
+from nora.agent.surface import MUSIC_TOOLS, PASS_CLASSES, ToolScope
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.app.wake_floor import WakeRoomFloor
@@ -87,7 +87,7 @@ _BEFORE_CALLED_SIGNAL = frozenset({
     name for name, spec in NATIVE_TOOLS.items()
     if spec.source_tier == "web" and spec.read_only and name not in {"web_search", "web_fetch"}
 }}
-_BEFORE_CALLED_DISCORD = _BEFORE_CALLED_SIGNAL | DISCORD_ONLY_TOOLS
+_BEFORE_CALLED_DISCORD = _BEFORE_CALLED_SIGNAL | MUSIC_TOOLS
 _BEFORE_PROACTIVE_DISCORD = (_BEFORE_CALLED_DISCORD - {"member_update"})
 _BEFORE_PROACTIVE_SIGNAL = (_BEFORE_CALLED_SIGNAL - {"member_update"})
 
@@ -157,7 +157,7 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     pro_discord = _surface_names(registry, platform="discord", fire_turn=True)
     assert _BEFORE_PROACTIVE_SIGNAL - pro_signal == frozenset()
     assert pro_signal - _BEFORE_PROACTIVE_SIGNAL == frozenset()
-    assert _BEFORE_PROACTIVE_DISCORD - pro_discord == DISCORD_ONLY_TOOLS
+    assert _BEFORE_PROACTIVE_DISCORD - pro_discord == MUSIC_TOOLS
     assert pro_discord - _BEFORE_PROACTIVE_DISCORD == frozenset()
 
     # The unwired registry above withholds the computer, so the scope itself names the workspace.

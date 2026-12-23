@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { AudioLines, BrainCircuit, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { Brand } from "../gate/Brand";
@@ -11,7 +11,7 @@ import { Waiting } from "../shell/states";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, begun, days, DAYS, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
+import { atPresent, begun, days, DAYS, fromBefore, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
 import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
@@ -19,8 +19,9 @@ const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, 
 /** Whether every part of Nora works: each one a thread that runs to her. Whoever may manage finds the days before as well. */
 export function Status({ read }: { read: Schemas["health.list"] }) {
   const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), well = parts.filter((p) => p.state === "ok").length;
-  // Whether somebody sees more than others is hers to say: only then the days before are answered.
-  const manages = useManages(), fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) });
+  // Whether somebody sees more than others is hers to say: only then the days before are answered. While none of them can be read, it stands that they look after something.
+  const manages = useManages(), fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) || (all.some((r) => r.error) && !all.some((r) => r.data)) });
+  const unasked = !parts.some((p) => p.id === "model");
   return (
     <>
       <div className="weft" style={{ "--all": parts.length } as CSSProperties}>
@@ -28,7 +29,7 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         <header>
           <div>
             <h2>{first}</h2>
-            {well < parts.length && <p className="soft">{sentences([...more, well && tn("status.rest", well)])}</p>}
+            {(well < parts.length || unasked) && <p className="soft">{sentences([...more, well < parts.length && well && tn("status.rest", well), unasked && t("status.unasked")])}</p>}
           </div>
           <Rosette size={132} />
         </header>
@@ -60,7 +61,10 @@ const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part
 
 /** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
 function Remembered({ part, now }: { part: HealthPart; now: number }) {
-  const read = useQuery(q.interruptions(part.id)), past = read.data?.payload;
+  const read = useQuery(q.interruptions(part.id)), past = read.data?.payload, { state } = part;
+  // Its days are read less often than how it is, so once that is another they are read again.
+  const was = useRef(state), { refetch } = read;
+  useEffect(() => { if (was.current !== state) { was.current = state; void refetch(); } }, [state, refetch]);
   if (read.data && !past) return <Part part={part} now={now} />;
   return (
     <li data-part={part.id} data-state={part.state}>
@@ -103,9 +107,10 @@ function Seam({ days: all }: { days: Day[] }) {
 
 /** What is recorded of the days before. That nothing was interrupted is said only of a part that works, by an answer that is whole and new. */
 function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; now: number; stale: boolean }) {
-  const quiet = !all.items.length && part.state === "ok" && !stale;
-  const span = ({ from: a, until }: Interruption) => {
-    const begins = Date.parse(a), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
+  const quiet = !all.items.length && part.state === "ok" && !stale, measured = part.recorded_since && Date.parse(part.recorded_since), first = Date.parse(all.covers.since), cut = !!measured && measured < first;
+  const span = (gap: Interruption) => {
+    const { from: a, until } = gap, begins = Date.parse(a), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
+    if (fromBefore(part, all, gap)) return ends === null ? t("status.sinceBefore", { from: dayLabel(begins) }) : t("status.spanBefore", { from: dayLabel(begins), until: on(ends) });
     return ends === null ? t("status.sinceThen", { from: on(begins) }) : t("status.span", { from: on(begins), until: dayLabel(ends) === dayLabel(begins) ? hourMinute(ends) : on(ends) });
   };
   return (
@@ -115,12 +120,12 @@ function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; n
           {all.items.map((gap) => (
             <li key={gap.from} data-state={gap.state}>
               <b>{span(gap)}</b>
-              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.from)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
+              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && !fromBefore(part, all, gap) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.from)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
             </li>
           ))}
         </ol>
       )}
-      <p className="small soft">{part.recorded_since ? t(quiet ? "status.nothingSince" : "status.measuredFrom", { day: dayLabel(Date.parse(part.recorded_since)) }) : t("status.neverMeasured")}</p>
+      <p className="small soft">{measured ? t(cut ? (quiet ? "status.nothingWithin" : "status.goesBack") : quiet ? "status.nothingSince" : "status.measuredFrom", { day: dayLabel(cut ? first : measured) }) : t("status.neverMeasured")}</p>
     </div>
   );
 }

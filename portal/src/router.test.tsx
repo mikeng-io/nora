@@ -27,6 +27,9 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])));
   }
+  // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
+  await act(async () => void (await router.navigate({ to: "/nora" })));
+  await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])));
 });
 
 test("whoever narrows the pictures stays where they are, and a name on an opened one leads to the top of another wall", async () => {

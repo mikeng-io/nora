@@ -1,8 +1,5 @@
-"""`music_play`/`music_cancel`/`music_cancel`/`music_read` — the platform gate, the
-wiring-gap/no-tagger refusals, and the happy-path delegation to
-`MusicToolBridge`. `DiscordMusicToolBridge` itself is covered by
-`tests/unit/test_music_tool_bridge.py`; this file is about `nora.agent.tools`
-never reaching it on the wrong platform or with no tagger."""
+"""The music tools: which player the chat gives them, the wiring-gap and no-tagger refusals, and
+the delegation to that player. The players themselves have tests of their own."""
 
 from __future__ import annotations
 
@@ -10,7 +7,7 @@ from nora.agent.room import Room
 from nora.agent.surface import ToolScope
 from nora.agent.tools import build_tool_specs
 from nora.domain.models import PersonRef
-from nora.domain.ports import MusicToolOutcome
+from nora.domain.ports import MusicAsker, MusicBridges, MusicToolOutcome
 from nora.obs.metrics import Metrics
 
 
@@ -60,33 +57,110 @@ class _FakeBridge:
         return self.volume_outcome
 
 
+class _FakeGroup:
+    """Answers every call `ok` and keeps what it was asked."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def __getattr__(self, name: str):
+        async def _call(**asked) -> MusicToolOutcome:
+            self.calls.append((name, asked))
+            return MusicToolOutcome(status="ok", title="APT.", note="Said.", upcoming=("B", "C"))
+        return _call
+
+
 _MILES = PersonRef(person_id="miles", name="Miles")
 
 
-def _specs(*, platform: str, persons=None, music=None, tagger=None) -> dict:
+def _specs(*, platform: str, persons=None, music=None, group=None, tagger=None,
+           unit: str | None = "family", chat: str = "group") -> dict:
     room = Room(
         platform=platform, conversation_id="g1/c1", roster_source=None,
         persons=persons or _FakePersons(), tagger=tagger,
     )
     specs = build_tool_specs(
-        store=None, conversation_id="g1/c1", conversation_type="group",
+        store=None, conversation_id="g1/c1", conversation_type=chat,
         persons=persons or _FakePersons(), deliverer=None,
         metrics=Metrics(), room=room,
-        music=music,
+        music=MusicBridges(voice=music, group=group), unit_for=lambda *_: unit,
     )
     return {s.name: s.call for s in specs}
 
 
-async def test_music_verbs_are_absent_off_discord():
-    """Catalog-level platform filter: music verbs are not shipped on a non-Discord
-    catalog, so a Signal room never sees them."""
-    # The cut is `ToolScope`'s — the one
-    # scope every loop's tools pass through; `build_tool_specs` builds every
-    # closure and the scope admits.
-    scope = ToolScope(platform="signal")
-    for verb in ("music_play", "music_cancel", "music_update", "music_read"):
-        assert not scope.admits(verb)
+_VERBS = ("music_play", "music_cancel", "music_update", "music_read")
+
+
+async def test_the_chat_decides_which_player_a_music_tool_controls():
+    asked = (
+        ("music_play", {"query": "apt"}, "play", {"query_or_url": "apt"}),
+        ("music_read", {}, "status", {}),
+        ("music_cancel", {"scope": "track"}, "skip", {}),
+        ("music_cancel", {"scope": "queue"}, "stop", {}),
+        ("music_update", {"position": 2}, "top", {"position": 2}),
+        ("music_update", {"paused": True}, "stop", {}),
+        ("music_update", {"paused": False}, "resume", {}),
+    )
+    for platform in ("signal", "whatsapp", "telegram", "portal"):
+        voice, group = _FakeGroup(), _FakeGroup()
+        tools = _specs(platform=platform, music=voice, group=group, tagger=_MILES)
+        asker = MusicAsker(person_id="miles", platform=platform, conversation_id="g1/c1",
+                           unit="family")
+        for tool, args, called, given in asked:
+            out = await tools[tool](**args)
+            assert group.calls.pop() == (called, {"asker": asker, **given}), tool
+            assert out == {"status": "ok", "title": "APT.", "next": ["B", "C"], "note": "Said."}
+        assert voice.calls == []
+
+    voice, group = _FakeGroup(), _FakeGroup()
+    tools = _specs(platform="discord", music=voice, group=group, tagger=_MILES,
+                   persons=_FakePersons(frozenset({"9999"})))
+    for tool, args, called, given in asked:
+        out = await tools[tool](**args)
+        if "paused" in args:
+            assert out["status"] == "unavailable" and "/music pause" in out["note"]
+            continue
+        accounts = {"sender_ids": frozenset({"9999"})} if tool == "music_play" else {}
+        assert voice.calls.pop() == (called, {"conversation_id": "g1/c1", **given, **accounts})
+    assert group.calls == []
+
+
+async def test_a_chats_music_is_never_changed_for_somebody_unnamed_or_by_guessing_its_unit():
+    group = _FakeGroup()
+    tools = _specs(platform="signal", group=group, tagger=None)
+    for tool, args in (("music_play", {"query": "apt"}), ("music_read", {}),
+                       ("music_cancel", {"scope": "track"}), ("music_update", {"position": 1})):
+        assert (await tools[tool](**args))["status"] == "unavailable", tool
+    assert group.calls == []
+    for elsewhere in ({"unit": None}, {"chat": "dm"}):
+        await _specs(platform="signal", group=group, tagger=_MILES, **elsewhere)["music_read"]()
+        assert group.calls.pop()[1]["asker"].unit is None, elsewhere
+
+
+async def test_the_group_players_volume_is_the_devices_own():
+    group = _FakeGroup()
+    out = await _specs(platform="signal", group=group, tagger=_MILES)["music_update"](volume=50)
+    assert (out["status"], group.calls) == ("unavailable", [])
+    assert "device" in out["note"]
+
+
+async def test_one_change_at_a_time_is_asked_of_a_player():
+    group = _FakeGroup()
+    tools = _specs(platform="signal", group=group, tagger=_MILES)
+    for args in ({}, {"position": 1, "paused": True}):
+        assert (await tools["music_update"](**args))["status"] == "unavailable"
+    assert group.calls == []
+
+
+def test_a_group_list_is_offered_only_where_it_is_served_and_only_when_a_person_asks():
+    for verb in _VERBS:
         assert ToolScope(platform="discord").admits(verb)
+        assert not ToolScope(platform="signal").admits(verb)
+        assert ToolScope(platform="signal", group_music=True).admits(verb)
+        for pass_ in ({"tag_turn": False}, {"tag_turn": False, "engagement": True},
+                      {"tag_turn": False, "dreamer": True}, {"tag_turn": False, "worker": True}):
+            scope = ToolScope(platform="signal", group_music=True, **pass_)
+            assert not scope.admits(verb), (verb, pass_)
 
 
 async def test_music_play_is_unavailable_with_no_bridge_wired():
@@ -96,9 +170,10 @@ async def test_music_play_is_unavailable_with_no_bridge_wired():
 
 
 async def test_music_play_is_unavailable_with_no_tagger():
-    tools = _specs(platform="discord", music=_FakeBridge(), tagger=None)
+    bridge = _FakeBridge()
+    tools = _specs(platform="discord", music=bridge, tagger=None)
     out = await tools["music_play"](query="apt")
-    assert out["status"] == "unavailable"
+    assert (out["status"], bridge.play_calls) == ("unavailable", [])
 
 
 async def test_music_play_is_unavailable_when_tagger_has_no_discord_id():

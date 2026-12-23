@@ -64,7 +64,7 @@ statements.
 | part | shows |
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
-| **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
+| **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 
 ## What can be changed
 

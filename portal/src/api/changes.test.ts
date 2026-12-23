@@ -49,6 +49,12 @@ test("a notice of another picture has the pictures read again", () => {
   expect([stale(["pictures", "unit"]), stale(["claims"])]).toEqual([true, false]);
 });
 
+test("a notice that a part of her is in another state has all of them read again", () => {
+  client.setQueryData(["health", "parts"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"system","collection":"health","kind":"content_changed"}' });
+  expect([stale(["health", "parts"]), stale(["claims"])]).toEqual([true, false]);
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });

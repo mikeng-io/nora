@@ -87,6 +87,7 @@
 | design | [design/social/x.md](design/social/x.md) | how Nora reads and searches X |
 | design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once |
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
+| design | [design/system/README.md](design/system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
@@ -154,6 +155,11 @@
 | adr | [adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md](adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md) | People administer Nora by a marked message in ordinary language, and each platform's own operations are forwarded from a closed table |
 | adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
+| guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
+| guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |
+| guide | [guide/concepts.md](guide/concepts.md) | the words the guide uses, in plain terms, and the design term behind each |
+| guide | [guide/how-she-works.md](guide/how-she-works.md) | how Nora works in plain words, from what happened to a reply, a promise and a lesson |
+| guide | [guide/trust-and-privacy.md](guide/trust-and-privacy.md) | what stays where, who decides and what is not guaranteed, for the people Nora talks with |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
 | operations | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |

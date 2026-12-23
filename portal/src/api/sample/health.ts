@@ -6,17 +6,17 @@ import { ago, nothing, ok, page } from "./common";
 
 type Part = Schemas["RecordedHealthPart"];
 type Stretch = Schemas["InterruptionItem"];
-const DAY = 24, SINCE = 71 * DAY, LATELY = 16 * DAY;
+const DAY = 24, LONG = 400 * DAY, SINCE = 71 * DAY, LATELY = 16 * DAY, TOLD = 90 * DAY;
 type Gap = [state: Stretch["state"], from: number, hours: number, reason?: Stretch["reason"]];
 /** Hours ago and how long. While she herself is off, nothing is recorded of any part. */
 const OFF: Gap = ["unknown", 40 * DAY, 9];
 /** Each part by what it was, and since when it is recorded. */
 const PARTS: Record<string, [gaps: Gap[], recorded?: number]> = {
-  "platform.signal": [[["degraded", 25 * DAY, 1.2, "behind"], OFF]],
+  "platform.signal": [[["degraded", 25 * DAY, 1.2, "behind"], OFF], LONG],
   "platform.whatsapp": [[["unavailable", 12 * DAY, 7.4, "signed_out"], ["degraded", 33 * DAY, 0.4, "reconnecting"], OFF, ["unavailable", 58 * DAY, 26, "signed_out"]]],
   "platform.discord": [[["unavailable", 5 * DAY, 0.7], OFF, ["degraded", 63 * DAY, 3, "reconnecting"]]],
-  "platform.telegram": [[OFF]],
-  "platform.instagram": [[["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"]]],
+  "platform.telegram": [[OFF], LONG],
+  "platform.instagram": [[["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"], ["unavailable", 93 * DAY, 90, "signed_out"]], LONG],
   messages: [[["unavailable", 7 * DAY, 0.3]], LATELY],
   positions: [[["unavailable", 29 * DAY, 2.1, "not_answering"], OFF]],
   activity: [[OFF]],
@@ -37,6 +37,8 @@ export function healthList() {
 
 export function interruptionList(id: string) {
   if (!demo.manages.get() || !PARTS[id]) return nothing();
-  const items = gaps(id).map(([state, from, hours, reason = null]): Stretch => ({ state, reason, from: ago(from), until: from === hours ? null : ago(from - hours) }));
-  return ok({ ...page(items, "newest"), covers: { since: ago(90 * DAY), until: new Date(nowMs()).toISOString() } });
+  // No further back than ninety days or the first record, where a stretch may already have been going on.
+  const first = Math.min(TOLD, PARTS[id][1] ?? SINCE);
+  const items = gaps(id).filter(([, from, hours]) => from - hours < first).map(([state, from, hours, reason = null]): Stretch => ({ state, reason, from: ago(Math.min(from, first)), until: from === hours ? null : ago(from - hours) }));
+  return ok({ ...page(items, "newest"), covers: { since: ago(first), until: new Date(nowMs()).toISOString() } });
 }

@@ -180,7 +180,7 @@ The stories behind the rules are in
 | How she looks follows `docs/design/appearance/README.md`. | The change is checked against its section before it is built. | review |
 | A change under `app/` runs its own tests and build. | `npm test` and `npm run build` in `app/`. | CI portal jobs |
 | A change under `portal/` runs its own checks and build. | `npm run check` and `npm run build` in `portal/`. | CI `portal-static` job |
-| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py`; only routes still in review are typed by hand, in `portal/src/api/pending.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
+| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py`; only routes still in review are typed by hand, in `portal/src/api/proposed.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
 
 ### Deploy, config and secrets
 

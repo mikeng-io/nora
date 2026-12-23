@@ -40,7 +40,6 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
-from nora.infra.blobs.cipher import BlobCipher
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
@@ -256,35 +255,24 @@ def _sign_in(
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
-    media = cfg.media
-    raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
-    if not media.enabled or not raw:
-        log.warning("public door: files' bytes unavailable, media custody has no key")
-        return None
-    try:
-        cipher = BlobCipher.from_base64(raw)
-    except ValueError:
-        log.warning("public door: files' bytes unavailable, the media key is not a valid key")
-        return None
-    rustfs = media.rustfs
-    if not rustfs.enabled:
+    rustfs = cfg.media.rustfs
+    if not cfg.media.enabled or not rustfs.enabled:
         # A folder store's first read recovers files it finds set aside, which is a write.
         log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
         return None
-    access_key = cfg.credentials.get(rustfs.access_key_env, "")
-    secret_key = cfg.credentials.get(rustfs.secret_key_env, "")
-    if not rustfs.endpoint or not access_key or not secret_key:
-        log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
-        return None
-    import boto3
-    from botocore.config import Config as StoreConfig
-
+    from nora.app.file_store import files_client, media_cipher
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
-    s3 = boto3.client("s3", endpoint_url=rustfs.endpoint, aws_access_key_id=access_key,
-                      aws_secret_access_key=secret_key,
-                      # A connection for every thread, so a check never takes a piece's.
-                      config=StoreConfig(max_pool_connections=FILE_THREADS + CHECK_THREADS))
+    try:
+        cipher = media_cipher(cfg)
+        # A connection for every thread, so a check never takes a piece's.
+        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS)
+    except StartupError as exc:
+        if rustfs.region:
+            # None of it is asked for again, so files would stay away for good.
+            raise PublicDoorError(str(exc)) from None
+        log.warning("public door: files' bytes unavailable, %s", exc)
+        return None
 
     async def _close() -> None:
         await asyncio.to_thread(s3.close)

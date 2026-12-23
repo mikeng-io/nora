@@ -46,12 +46,15 @@ export type Day = { at: number; state: Exclude<PartState, "unknown"> | null };
 /** From when on it is known what a part was, or null where nothing is. */
 const knownFrom = ({ recorded_since }: HealthPart, { covers }: Past) => (recorded_since ? Math.max(Date.parse(recorded_since), Date.parse(covers.since)) : null);
 
+/** Whether a stretch was already so when what is told begins, so that nobody can say when it began. */
+export const fromBefore = ({ recorded_since }: HealthPart, { covers }: Past, { from }: Interruption) => { const first = Date.parse(covers.since); return Date.parse(from) <= first && !(recorded_since && Date.parse(recorded_since) >= first); };
+
 /** When what is so now began. One that is a day old is told by the days before alone, and one from before those by nobody. */
 export function begun(part: HealthPart, past: Past | null | undefined): number | null {
   if (part.state === "ok") return null;
   if (part.since) return Date.parse(part.since);
   const going = past?.items.find((s) => s.until === null && s.state === part.state);
-  return going && Date.parse(going.from) > Date.parse(past!.covers.since) ? Date.parse(going.from) : null;
+  return going && !fromBefore(part, past!, going) ? Date.parse(going.from) : null;
 }
 
 /** The last days, oldest first, each by what it was for more than a few minutes. Of what came after the time an answer speaks for nothing is known. A day works only if most of it was measured, today as far as it has come. */
