@@ -8,7 +8,13 @@ from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
 from uuid import uuid4
 
-from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
+from nora.agent.egress import (
+    LeakGuard,
+    internal_span,
+    kept_from,
+    scan_identifiers,
+    scan_reply,
+)
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
 from nora.domain.lineage import PORTAL, split_room
@@ -55,6 +61,7 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
+from nora.memory.domain.asked_change import as_said_there, from_elsewhere, keeps_scope
 from nora.memory.domain.conditions import (
     ItemMatch,
     decode_condition_trigger,
@@ -323,20 +330,30 @@ class AdmissionService:
                         and row.kind == "entity" and row.state == "admitted"
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
-            if isinstance(proposal, (Revise, Retire)) and (
-                refusal := await self._asked_by_a_speaker(rows.get(proposal.base), context)
+            place, base = context, None
+            if isinstance(proposal, (Revise, Retire)) and from_elsewhere(
+                rows.get(proposal.base), context,
             ):
-                return refusal, ()
+                base, asked = rows[proposal.base], rows.get(context.asked or "")
+                if refusal := await self._not_theirs_to_ask(base, context):
+                    return refusal, ()
+                if asked is None or asked.id not in data.citations:
+                    return Refusal("missing_evidence", "citations"), ()
+                if refusal := _private_words(data, asked, base):
+                    return refusal, ()
+                place, rows = as_said_there(base, asked, context, rows)
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
                 if subject is not None and (refusal := self._wake_room(rows.get(subject))):
                     return refusal, ()
             choice = await self._choose(
-                proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
+                proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
             )
             if isinstance(choice, Refusal):
                 return choice, ()
+            if base is not None and not keeps_scope(choice.row, base):
+                return Refusal("scope_widening", "citations"), ()
             if context.occasion == "wake":
                 for entry in (choice, *choice.topics, *choice.deliveries):
                     if refusal := self._wake_room(entry.row):
@@ -539,7 +556,9 @@ class AdmissionService:
             if context.occasion == "wake" or context.portal_room is not None:
                 row = (await self._store.read(
                     context.unit, frozenset({proposal.id}))).get(proposal.id)
-                if refusal := await self._asked_by_a_speaker(row, context):
+                if row is not None and from_elsewhere(row, context) and (
+                    refusal := await self._not_theirs_to_ask(row, context)
+                ):
                     return refusal
                 if context.occasion == "wake" and (refusal := self._wake_room(row)):
                     return refusal
@@ -573,13 +592,13 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 
-    async def _asked_by_a_speaker(
-        self, row: RowFacts | None, context: PassContext,
-    ) -> Refusal | None:
-        """A portal room changes a matter only while its holder may speak in the matter's room."""
-        room = context.portal_room
-        if (room is None or row is None or row.kind != "intention"
-                or await self._identity.may_ask_to_change(row, room)):
+    async def _not_theirs_to_ask(self, row: RowFacts, context: PassContext) -> Refusal | None:
+        """Only a request changes a group room's matter from a portal room, and only its
+        speaker's: reflection there, and a matter of no room or of a direct one, does not."""
+        portal, room = context.portal_room, row.origin_room
+        if context.occasion != "called" or portal is None or room is None or row.room_is_dm:
+            return Refusal("scope_widening", "origin_room")
+        if await self._identity.may_speak(portal, room):
             return None
         return Refusal("not_a_speaker", "base")
 
@@ -602,6 +621,18 @@ class AdmissionService:
             if self._content_checks and scan_reply(text, content_checks=True):
                 return Refusal("content", field)
         return None
+
+
+def _private_words(data: ProposalFields, asked: RowFacts, base: RowFacts) -> Refusal | None:
+    """Words this pass read and the matter's room may not hear; the request's own may pass, and
+    the matter's."""
+    theirs = "\n".join(filter(None, (asked.words, base.words)))
+    said = {name: getattr(data, name, None)
+            for name in ("content", "condition", "drop_when", "trigger")}
+    for field, text in (pair for name, value in said.items() for pair in _text(value, name)):
+        if internal_span(text) or kept_from(text, location=False, asked=theirs):
+            return Refusal("private_words", field)
+    return None
 
 
 def _in_room(proposal: CreateIntention, room: str, graph_id: str) -> CreateIntention:

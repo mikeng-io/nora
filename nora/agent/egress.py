@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator, Mapping
 
 from ..doctrine.loader import Doctrine
 from ..domain.prompt import escape_attr
-from ..memory import internal_corpus
+from ..memory import corpus_kept_from, internal_corpus
 from .markdown import strip_markdown
 from .punctuation import undash
 
@@ -100,6 +100,7 @@ _COORD_PATTERNS = (
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
+_EDGE_MARKS = " .,:;!?'\"\u2018\u2019\u201c\u201d\u2026"
 
 #: Variation selectors (U+FE00..U+FE0F and U+E0100..U+E01EF): they change how a
 #: glyph is drawn, never what it says.
@@ -179,18 +180,26 @@ def text_fragments(value: object) -> Iterator[str]:
 
 def internal_span(text: str) -> str | None:
     """Recognize a verbatim span of internal graph content from this pass."""
-    if not text:
-        return None
-    corpus = internal_corpus()
-    if not corpus:
+    return _exposed(text, internal_corpus())
+
+
+def kept_from(text: str, *, location: bool, asked: str) -> str | None:
+    """Recognize a verbatim span of what this pass read and another group room, with location
+    enabled or not, may not hear. Words of the message that `asked` are the asker's to pass on."""
+    return _exposed(text, corpus_kept_from(location=location), own=asked)
+
+
+def _exposed(text: str, corpus: frozenset[str], *, own: str = "") -> str | None:
+    if not text or not corpus:
         return None
     haystacks = tuple(
         _normalize(_canonical(undash(form), split=True))
         for row in corpus for form in (row, strip_markdown(row))
     )
+    theirs = _normalize(_canonical(undash(own), split=True))
     for form in (text, strip_markdown(text)):
         candidate = _normalize(_canonical(undash(form), split=True))
-        if _verbatim_span(candidate, haystacks, _MIN_SPAN) is not None:
+        if _verbatim_span(candidate, haystacks, _MIN_SPAN, but=theirs) is not None:
             return "internal_exposure"
     return None
 
@@ -253,12 +262,14 @@ class LeakGuard:
         return None
 
 
-def _verbatim_span(candidate: str, haystacks: Iterable[str], min_span: int) -> str | None:
-    """The first `min_span` window of `candidate` that a haystack holds verbatim."""
+def _verbatim_span(
+    candidate: str, haystacks: Iterable[str], min_span: int, *, but: str = "",
+) -> str | None:
+    """The first window of `candidate` a haystack holds and `but` not, marks at its ends aside."""
     if len(candidate) < min_span:
         return None
     for start in range(0, len(candidate) - min_span + 1):
         span = candidate[start:start + min_span]
-        if any(span in haystack for haystack in haystacks):
+        if span.strip(_EDGE_MARKS) not in but and any(span in haystack for haystack in haystacks):
             return span
     return None

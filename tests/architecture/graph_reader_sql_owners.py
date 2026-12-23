@@ -96,6 +96,7 @@ ENGINE_SQL_OWNERS = (
             "deed_candidates",
             "open_anchor_ids",
             "deed_ids_serving",
+            "change_askers",
             "newest_room_items",
             "preceding_verdict_ids",
             "preceding_gathering_ids",

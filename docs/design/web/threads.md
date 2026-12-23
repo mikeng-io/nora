@@ -35,6 +35,7 @@ of its own: a person can stop only what they can find.
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
 | **what comes next** | the child intentions that serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
+| **who changed it** | the person whose request the anchor's current revision answers; when is the revision's own time. Where they asked is not told: a request made in a direct room is not among the rows it rests on |
 | **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
@@ -71,12 +72,12 @@ of its own: a person can stop only what they can find.
 
 ## Who sees a thread
 
-**Disclosure comes first.** Everything about a thread is computed from the rows and
-edges its viewer may see, and from nothing else: which row is the anchor, what
+**Disclosure comes first.** Who changed it aside, everything about a thread is computed
+from the rows and edges its viewer may see: which row is the anchor, what
 hangs from it, counts, whose answer is awaited, the order, and whether something
 changed. Two people may therefore see one matter under different anchors, and a
-private plan never removes or moves a shared one, except that an anchor revised
-from evidence a viewer may not see ends its thread for them.
+private plan never removes or moves a shared one, except that an anchor Nora revises
+of herself from evidence a viewer may not see ends its thread for them.
 
 A row is shown to a person only when the
 [member authority](../cognition/query-engine.md#authority) admits it; the query
@@ -111,7 +112,7 @@ engine owns that rule. A thread adds these:
 |---|---|---|
 | **pick** | whoever the offer is put to | answers it ([cards](cards.md#offers)) |
 | **stop** | the one person the intention is owed to | ends it: its deliveries are withdrawn and its watches end when the act is recorded, and the intention ends dropped with that act as its witness |
-| **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it |
+| **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it, and it [stays in its room](../cognition/boundaries.md#scope) |
 | **dispute**, **forget** | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules | the claim is hidden or marked at once |
 
 Stopping needs no judgement, so code does it: a person need not wait for a model

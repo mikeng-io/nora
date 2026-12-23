@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from typing import Any
 
 from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
 from nora.domain.ports import RecordStore
+from nora.memory import remember_kept_here
 
 
 async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
     """The person's canonical id and each former one: whose lines their portal room holds."""
     person = await access.canonical_person(conversation_id) or conversation_id
     return frozenset({person, *await access.former_persons(person)})
+
+
+def keep_in_portal(rows: Iterable[TranscriptRow]) -> None:
+    """Note what the person wrote there: this pass repeats none of it in another room."""
+    for row in rows:
+        if not row.is_nora:
+            remember_kept_here(row.body or "", location=False)
 
 
 class PortalRoomRecords:
@@ -61,4 +70,5 @@ class PortalRoomRecords:
                 as_of_ms=now_ms, limit=limit, kind=kind)
         except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
             raise LookupError(f"portal lines unread ({type(error).__name__})") from None
+        keep_in_portal(hit.row for hit in hits)
         return [hit.row for hit in hits]

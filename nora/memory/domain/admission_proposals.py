@@ -41,6 +41,7 @@ class PassContext:
     rev_policy: str
     clock: datetime | None = None  # a history pass writes at this time
     ceiling: datetime | None = None  # reads show nothing that happened after this
+    asked: str | None = None  # the message a called pass answers
 
     def __post_init__(self) -> None:
         if self.room is not None and split_room(self.room)[0] is None:
@@ -123,6 +124,8 @@ class RowFacts:
     drop_when: object = None
     date_moves: int = 0
     finished_job: bool = False
+    #: What a message or an intention says.
+    words: str | None = None
     on_nora_message: bool = False
 
 

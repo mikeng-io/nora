@@ -288,6 +288,24 @@ async def deed_ids_serving(
     return tuple((str(key), str(intention)) for key, intention in rows)
 
 
+async def change_askers(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
+) -> dict[str, str]:
+    """The person whose newest cited message each of these revisions answered; no message leaves."""
+    e, i, m = EDGE.c, INTENTION.c, MESSAGES.c
+    rows = await conn.execute(
+        sa.select(e.src_id, m.person_id).select_from(
+            EDGE.join(INTENTION, (i.unit == e.unit) & (i.id == e.src_id))
+            .join(MESSAGES, (m.unit == e.unit) & (m.graph_id == e.dst_id)),
+        ).where(
+            e.unit == unit, e.src_id.in_(intentions), e.type == "cites", e.state == "live",
+            i.replaces.is_not(None), i.occasion == "called",
+            m.is_nora == 0, m.person_id.is_not(None), graph_visible(MESSAGES),
+        ).order_by(m.ts, m.id),
+    )
+    return {str(intention): str(person) for intention, person in rows}
+
+
 async def settled_candidates(
     conn: AsyncConnection, unit: str, rooms: tuple[str, ...], at: datetime, cap: int,
     *, after: tuple[str, datetime] | None,

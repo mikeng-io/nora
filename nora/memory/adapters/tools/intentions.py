@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Awaitable, Callable, Collection
+from dataclasses import replace
 from typing import Annotated, Any
 
 from pydantic import PlainSerializer, WrapValidator
@@ -10,8 +11,10 @@ from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, read_time
 from nora.memory.app.act_scope import (
     active_act_authority,
+    graph_handles,
     pass_created_intentions,
     pass_shown,
+    pass_started_by,
     pass_wake_writes,
     record_commit_status,
     record_pass_handoff_note,
@@ -49,6 +52,9 @@ _REFUSALS = {
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
     "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
         "have it changed. Nothing changed. Tell them so.",
+    "private_words": "This repeats words of a private chat, or of something kept from that room. "
+        "The matter stays as it was. State only how it now stands, or tell them you could not "
+        "change it.",
     "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
         "for when it comes up.",
     "not_this_delivery": "Only change the intention this pass delivers.",
@@ -208,7 +214,9 @@ def _make_graph_commit(deps):
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. For owner and owed_to use nora,
+            operations: Intention operations in order. Asked in a private chat to change
+                a group's matter, cite that message and state the matter as it now stands,
+                without why or what else was said. For owner and owed_to use nora,
                 an identity ID or a shown person's entity handle or full ID.
                 Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
@@ -348,6 +356,10 @@ async def submit_operations(
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
+    if context is not None and context.portal_room is not None and (asked := pass_started_by()):
+        context = replace(context, asked=asked)
+        if shown is not None:  # she answers it, though its exchange may be shown shortened
+            shown.add(asked)
     writes = pass_wake_writes()
     if admission is None or authority is None or context is None or shown is None:
         if writes is not None:
@@ -405,6 +417,9 @@ async def submit_operations(
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
         result = _entry(outcome, raw, claim=claim)
+        if context.asked and not claim and result.get("reason") == "missing_evidence":
+            handle = graph_handles({context.asked})[context.asked]
+            result["note"] = f"Cite the message that asks for this: {handle}."
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:

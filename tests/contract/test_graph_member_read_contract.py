@@ -8,15 +8,25 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION, REGISTRY
 from nora.memory import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.query_engine import GraphEdge
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.policy import Policy
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
 from tests.infra.managed_member_access import managed_member_access
-from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
 
@@ -220,3 +230,44 @@ async def test_items_since_refuses_a_room_the_viewer_does_not_share(kind, room, 
     async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
         counted = await read.items_since(f"signal:{room}", (AT,))
     assert (counted.status, counted.cause) == ("unavailable", "reading_room_unavailable")
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_member_is_told_who_had_an_intention_changed_and_nothing_of_the_request(
+    kind, scenario,
+):
+    """PERSON asked in a room of their own; a revision nobody asked for names nobody."""
+    backend = await _member_backend(kind, scenario)
+    for plan, occasion in (("asked", "called"), ("concluded", "wake")):
+        await _member_row(scenario, backend, plan, kind="intention")
+        await _change(scenario, backend, plan, occasion)
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT + timedelta(days=1)),
+                                   _BUDGET) as read:
+        told = await read.changed_by(("asked", "asked-now", "concluded-now", "missing"))
+        assert (told.status, told.values) == ("ok", (("asked-now", PERSON),))
+        assert (await read.open_rows(("asked-now-request",))).values == ()
+        assert (await read.edge_batch(("asked-now",), ("cites",)))[0].values == ()
+
+
+async def _change(scenario, backend, base, occasion):
+    """Revise `base` on a request said in the other room, which OTHER may not view."""
+    now, request = f"{base}-now", f"{base}-now-request"
+    room = f"signal:{OTHER_ROOM}"
+    if not isinstance(backend, FakeGraphQueryEngine):
+        await scenario.item(request, room=OTHER_ROOM, origin_room=room, person=PERSON)
+        async with scenario.engine.connect() as conn:
+            row = dict((await conn.execute(sa.select(INTENTION).where(
+                INTENTION.c.id == base))).mappings().one())
+        await scenario.graph.revise(INTENTION, row | {
+            "id": now, "replaces": base, "occasion": occasion, "asserted_at": AT})
+        await write_edge(scenario, now, request, "cites")
+        return
+    backend.versions += [FakeGraphVersion(row, recorded_at=AT) for row in (
+        GraphRow(UNIT, now, "intention", "intention", "open", AT, asserted_at=AT, replaces=base,
+                 origin_room=f"signal:{ROOM}", exposure="external",
+                 image={"content": now, "identities": [], "occasion": occasion}),
+        GraphRow(UNIT, request, "item", "messages", "live", AT, asserted_at=AT, origin_room=room,
+                 exposure="external", image={"person_id": PERSON}),
+        GraphRow(UNIT, f"edge:{now}", "edge", "edge", "live", AT, asserted_at=AT,
+                 origin_room=f"signal:{ROOM}", exposure="external",
+                 edge=GraphEdge(now, request, "cites"), image={}))]

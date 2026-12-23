@@ -58,7 +58,7 @@ from nora.tag import Debounce
 
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
-from .portal_records import PortalRoomRecords
+from .portal_records import PortalRoomRecords, keep_in_portal
 from .slots import ConversationSlots, Key
 from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
@@ -511,6 +511,8 @@ class EngagementPipeline:
                 ctx, display_name=self._display_name, tagger_name=tagger_name, now=now,
                 context_window=self._context_window, catalogue=surface.prompt_catalogue,
             )
+            if msg.platform == PORTAL:
+                keep_in_portal(ctx.transcript)
             pre_fill, tag_message, shown = await self.called_pass_prompt(
                 ctx, floor=floor, display_name=self._display_name, now=now,
                 header=TAG_HEADER, row_id=request.message_row_id, room=room,

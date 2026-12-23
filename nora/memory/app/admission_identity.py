@@ -19,7 +19,6 @@ from nora.domain.lineage import (
 )
 from nora.domain.live import LiveSequence
 from nora.domain.managed import PersonLifecycle, Verdict
-from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -108,25 +107,16 @@ class AdmissionIdentity:
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
-    async def may_ask_to_change(self, row: RowFacts, portal_room: str) -> bool:
-        """Whether the holder of `portal_room` may have this row changed: they may speak in its
-        room now, or in the unit when it has none; a direct room's is its holder's alone."""
+    async def may_speak(self, portal_room: str, room: str) -> bool:
+        """Whether the holder of `portal_room` may speak in the group room `room` now."""
         _, holder = split_room(portal_room)
+        platform, room_id = split_room(room)
+        if platform is None:
+            return False
         try:
-            if row.origin_room is None:
-                if row.room_is_dm:
-                    return False
-                asked = await self._access.check(
-                    scope=Scope(ScopeKind.UNIT, row.unit), person_id=holder, permit=Action.SPEAK)
-            else:
-                platform, room_id = split_room(row.origin_room)
-                if platform is None:
-                    return False
-                if row.room_is_dm:
-                    return await self._access.direct_owner(platform, room_id) == holder
-                asked = await self._access.permitted(
-                    platform=platform, conversation_id=room_id, person_id=holder,
-                    permit=Action.SPEAK)
+            asked = await self._access.permitted(
+                platform=platform, conversation_id=room_id, person_id=holder,
+                permit=Action.SPEAK)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         if asked.verdict is Verdict.UNAVAILABLE:

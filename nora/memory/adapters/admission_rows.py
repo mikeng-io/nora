@@ -206,7 +206,7 @@ class SqlAdmissionRows:
             drop_when=row.get("drop_when") if table == "intention" else None,
             date_moves=row.get("date_moves") or 0,
             finished_job=bool(row.get("finished_job")),
-            on_nora_message=bool(row.get("on_nora_message")),
+            on_nora_message=bool(row.get("on_nora_message")), words=row.get("words"),
         )
 
 
@@ -281,6 +281,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         needed.append(table.c.output_kind)
     if table.name == "graph_deed":
         needed.append(table.c.revision)
+    if table.name in ("intention", "messages"):
+        needed.append(table.c["content" if table.name == "intention" else "body"].label("words"))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
     if table.name == "fetched_pages":

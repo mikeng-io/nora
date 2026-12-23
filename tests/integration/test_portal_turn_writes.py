@@ -3,13 +3,14 @@ door, the queue and a portal turn whose scripted model uses the real graph tools
 (docs/design/web/threads.md «What a person can do»).
 
 Ada speaks in the group, only views the hall, and is no part of the hidden room; Ben speaks in all
-three. Generated placeholders."""
+three. What each sees is read through the door too. Generated placeholders."""
 
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -35,11 +36,16 @@ from nora.domain.access_contract import (
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message
 from nora.domain.managed import room_scope_id
+from nora.domain.models import NormalizedMessage
+from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
+from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_proposals import PassContext
+from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.obs.metrics import Metrics
@@ -51,6 +57,7 @@ from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import override_config
 from tests.infra.test_graph_holdings import intention
 from tests.infra.test_retrieval_scope import Scenario
 from tests.integration.portal_world import (
@@ -59,6 +66,7 @@ from tests.integration.portal_world import (
     PERSON,
     UNIT,
     Echo,
+    Process,
     World,
     build_world,
     process,
@@ -130,6 +138,24 @@ class Web:
     grants: FakeGrantStore
     lineage: LineagePolicy
 
+    def nora(self, model: Echo) -> Process:
+        """One Nora process whose passes read and write the real graph."""
+        engine, reads = self.world.engine, (self.access, self.lineage)
+        tools = memory_wire.graph_read_tools(engine, *reads, FakeQueryEmbedder(), None)
+        return process(
+            self.world, model, access=self.access,
+            graph=EngagementGraph(
+                self.access, memory_wire.message_graph_ids(engine, *reads),
+                memory_wire.pass_assembler(engine, *reads, FakeQueryEmbedder(), None)),
+            graph_tools={"graph_retrieval": tools, "engagement_graph_retrieval": tools,
+                         "intention_admission": self.admission()})
+
+    def admission(self) -> Any:
+        return memory_wire.admission(
+            self.world.engine, None, self.world.policy,
+            LeakGuard(self.world.doctrine.get(applies_to="tag"), self.world.cfg.doctrine.canary),
+            content_checks=False, access=self.access, room_slots=FakeRoomSlots({}))
+
     async def say(self, text: str, model: Acts) -> tuple[str, list[Any]]:
         """Ada writes in the web app and Nora takes the turn: her message's graph id, and what
         each tool call answered."""
@@ -140,29 +166,46 @@ class Web:
                      "Content-Type": "application/json"})
         body = await resp.json()
         assert resp.status == 200 and body["outcome"] == "complete", body
-        engine, reads = self.world.engine, (self.access, self.lineage)
-        async with engine.connect() as conn:
+        async with self.world.engine.connect() as conn:
             model.asked = str(await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
                 MESSAGES.c.platform_message_id == op_id)))
-        assembler = memory_wire.pass_assembler(engine, *reads, FakeQueryEmbedder(), None)
-        tools = memory_wire.graph_read_tools(engine, *reads, FakeQueryEmbedder(), None)
-        nora = process(
-            self.world, model, access=self.access,
-            graph=EngagementGraph(
-                self.access, memory_wire.message_graph_ids(engine, *reads), assembler),
-            graph_tools={
-                "graph_retrieval": tools, "engagement_graph_retrieval": tools,
-                "intention_admission": memory_wire.admission(
-                    engine, None, self.world.policy,
-                    LeakGuard(self.world.doctrine.get(applies_to="tag"),
-                              self.world.cfg.doctrine.canary),
-                    content_checks=False, access=self.access, room_slots=FakeRoomSlots({}))})
+        nora = self.nora(model)
         try:
             assert await nora.run_next() is not None
         finally:
             await nora.close()
         assert nora.model.invocations == 1
         return model.asked, model.answers
+
+    async def group_turn(self, text: str = "Fixture what is planned?") -> str:
+        """Ben asks Nora in the group; the prompt of that turn."""
+        nora = self.nora(Echo())
+        try:
+            await nora.runner._engagement.run(EngagementRequest(
+                message=replace(NormalizedMessage(
+                    "signal", GROUP, "group", OTHER, None, int(time.time() * 1000), text, {},
+                    message_id="fixture-group-question"), admitted_unit=UNIT),
+                decision=EngageDecision(engage=True, reason="trigger_text"), tag_id="fixture-tag"))
+        finally:
+            await nora.close()
+        return str(nora.model.shown[0]["prompt"])
+
+    async def read(self, path: str, who: str) -> dict[str, Any]:
+        resp = await self.client.get(
+            f"/v1/graph/{path}", headers={"Authorization": f"Bearer {TOKENS[who]}"})
+        body = await resp.json()
+        assert resp.status == 200, body
+        return dict(body)
+
+    async def seen(self, who: str, key: str) -> tuple[dict[str, Any], str]:
+        """The one thread this person has, opened, and everything the door tells them of it: the
+        list, the thread, and the matter `key` among what Nora holds, listed and opened."""
+        listed = await self.read(f"threads?unit={UNIT}", who)
+        thread, = listed["payload"]["items"]
+        opened = await self.read(f"threads/{thread['id']}", who)
+        told = (listed, opened, await self.read(f"holdings?unit={UNIT}", who),
+                await self.read(f"holdings/{key}", who))
+        return opened["payload"], json.dumps(told, ensure_ascii=False)
 
     async def matters(self) -> dict[str, dict[str, Any]]:
         async with self.world.engine.connect() as conn:
@@ -204,7 +247,10 @@ async def web(clean_pg_url, tmp_path, monkeypatch, aiohttp_client) -> AsyncItera
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions, screen=lambda _: None,
                              direct_access=access, primary_unit=lambda: UNIT,
-                             transcript=transcript, owed_turns=SqlOwedTurns(world.engine)),
+                             transcript=transcript, owed_turns=SqlOwedTurns(world.engine),
+                             topology=access._topology, authority=access._authority,
+                             thread_graph=lambda viewer: memory_wire.graph_query_engine(
+                                 world.engine, access, lineage, viewer_access=viewer)),
         operations=public_operations(
             portal_lines=SqlPortalLines(records=world.record_store(), owe_turn=owe_turn),
             direct_access=access, primary_unit=lambda: UNIT, portal_answered=True,
@@ -212,17 +258,26 @@ async def web(clean_pg_url, tmp_path, monkeypatch, aiohttp_client) -> AsyncItera
         metrics=metrics, bindings=bindings, sessions=sessions)
     built = Web(world, await aiohttp_client(app), Scenario(
         world.engine, world.persons, world.policy), access, grants, lineage)
+    for room in (GROUP, HALL, HIDDEN):  # what a room is comes from its recorded lines
+        await built.scenario.item(
+            f"line:{room}", "Hello", unit=UNIT, room=room, person=OTHER, delivery_status="sent",
+            at=datetime.now(UTC) - timedelta(hours=2), origin_room=f"signal:{room}",
+            exposure="external", lineage=_from(room))
     try:
         yield built
     finally:
         await world.engine.dispose()
 
 
+def _from(room: str) -> Any:
+    return Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json()
+
+
 async def _matter(web: Web, room: str, key: str = "intention:supper", **fields: Any) -> str:
     """An open matter of the group room `room`, as a pass of that room would have written it."""
     return await intention(web.scenario, key, **{
         "unit": UNIT, "room": room, "identities": [PERSON], "owed_to": PERSON, "content": SUPPER,
-        "lineage": Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json(), **fields})
+        "lineage": _from(room), **fields})
 
 
 def _operation(op: str, content: str, **fields: Any) -> dict[str, Any]:
@@ -299,8 +354,9 @@ async def test_a_right_to_speak_that_cannot_be_asked_changes_nothing(web):
     assert await web.matters() == before
 
 
-async def test_a_matter_of_a_room_the_person_cannot_see_reads_as_one_that_does_not_exist(web):
-    key = await _matter(web, HIDDEN)
+@pytest.mark.parametrize("fields", [{"room": HIDDEN}, {"room": GROUP, "unit": "fixture-affiliate"}])
+async def test_a_matter_out_of_the_persons_reach_reads_as_one_that_does_not_exist(web, fields):
+    key = await _matter(web, **fields)
     before = await web.matters()
 
     _, (read, answer, missing_read, missing) = await web.say("Fixture move it an hour", Acts(
@@ -312,22 +368,150 @@ async def test_a_matter_of_a_room_the_person_cannot_see_reads_as_one_that_does_n
     assert await web.matters() == before
 
 
-async def test_a_groups_matter_changed_in_the_web_app_leaves_the_group_as_from_any_direct_room(web):
-    """The rule of every direct room (boundaries.md «Scope»): the revision rests on words said
-    there, so it shows there alone, and the group sees neither it nor the matter it replaced."""
+async def test_a_groups_matter_changed_in_the_web_app_stays_there_and_tells_only_who(web):
     key = await _matter(web, GROUP)
-    assert await web.shown_in(GROUP, key) == {key}
 
-    asked, answers = await web.say("Fixture move it an hour", Acts(
+    asked, answers = await web.say("Fixture move it, my sister is ill", Acts(
         _read(key), _commit("revise", base=key)))
 
     assert answers[-1]["status"] == "ok", answers
     revised = answers[-1]["operations"][0]["id"]
-    row = (await web.matters())[revised]
-    assert (row["content"], row["origin_room"]) == (LATER, MINE)
-    assert ["unresolved", None, MINE] in row["lineage"]
+    row, before = (matters := await web.matters())[revised], matters[key]
+    for kept in ("origin_room", "exposure", "lineage"):
+        assert row[kept] == before[kept]
     assert await web.cited(revised) == {asked}
-    assert await web.shown_in(GROUP, key, revised, asked) == set()
+    assert await web.shown_in(GROUP, revised, asked) == {revised}
+
+    thread, told = await web.seen(OTHER, revised)
+    assert (thread["text"], thread["changed_by"]["id"]) == (LATER, PERSON)
+    assert thread["asserted_at"] is not None and thread["rests_on"] == []
+    prompt = await web.group_turn()
+    assert LATER in prompt
+    for text in (told, prompt):
+        assert "sister" not in text and asked not in text and PORTAL not in text
+
+
+async def test_who_asked_still_sees_the_change_and_what_they_asked_it_with(web):
+    key = await _matter(web, GROUP)
+    asked, answers = await web.say("Fixture move it", Acts(
+        _read(key), _commit("revise", base=key)))
+    revised = answers[-1]["operations"][0]["id"]
+
+    thread, told = await web.seen(PERSON, revised)
+    _, (read,) = await web.say("Fixture why?", Acts(_read(revised)))
+
+    assert (thread["text"], thread["changed_by"]["id"]) == (LATER, PERSON)
+    assert asked in told
+    assert LATER in read and "Fixture move it" in read
+
+
+async def test_a_groups_matter_dropped_in_the_web_app_ends_there_for_everybody(web):
+    key = await _matter(web, GROUP)
+    before = (await web.read(f"threads?unit={UNIT}", OTHER))["payload"]["items"]
+
+    asked, answers = await web.say("Fixture drop it", Acts(_read(key), _commit("drop", base=key)))
+
+    assert answers[-1]["status"] == "ok", answers
+    assert (await web.read(f"threads?unit={UNIT}", OTHER))["payload"]["items"] == []
+    settled = (await web.read(f"threads/{before[0]['id']}", OTHER))["payload"]
+    assert (settled["state"], settled["ending"], settled["changed_by"]["id"]) == (
+        "settled", "dropped", PERSON)
+    assert asked not in json.dumps(settled)
+
+
+async def test_a_groups_reminder_is_moved_from_the_web_app_and_stays_the_groups(web):
+    def at(hour: int) -> dict[str, Any]:
+        return {"kind": "time", "at": SOON.replace(hour=hour).isoformat(), "zone": "UTC"}
+
+    key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=at(10))
+
+    _, answers = await web.say("Fixture move it an hour", Acts(_read(key), _commit(
+        "revise", base=key, delivery="choose_moment", trigger=at(11))))
+
+    assert answers[-1]["status"] == "ok", answers
+    row = (await web.matters())[answers[-1]["operations"][0]["id"]]
+    assert row["origin_room"] == f"signal:{GROUP}"
+    assert datetime.fromisoformat(row["trigger"]["at"]).hour == 11
+
+
+PRIVATE = "the fixture clinic wants to see my sister again before the weekend"
+
+
+@pytest.mark.parametrize("seen_in", ["graph rows", "transcript", "transcript_read"])
+async def test_words_said_in_private_are_refused_in_the_groups_matter(web, seen_in):
+    key = await _matter(web, GROUP)
+    # A graph row shows the beginning of what was said, a transcript the whole of it.
+    much = "" if seen_in == "graph rows" else "多" * 2_000
+    await web.say(f"Fixture hello, {much}{PRIVATE}", Acts())
+    if seen_in == "transcript_read":  # the prompt shows this turn's own line alone
+        web.world.cfg = override_config(web.world.cfg, {
+            "store.context_window": 1, "store.prompt_window": 1})
+    before = await web.matters()
+    again = (("transcript_read", {"limit": 60}),) if seen_in == "transcript_read" else ()
+
+    _, answers = await web.say("Fixture move it an hour", Acts(*again, _read(key), _commit(
+        "revise", f"{LATER}, because {PRIVATE}", base=key)))
+
+    reason, note = _refusal(answers[-1])
+    assert reason == "private_words" and "stays as it was" in note
+    assert await web.matters() == before
+    assert "clinic" not in await web.group_turn()
+
+
+async def test_in_a_long_chat_nora_is_told_which_message_to_cite(web):
+    """The prompt shows a long exchange shortened, without the ids of its messages."""
+    key = await _matter(web, GROUP)
+    await web.say("Fixture hello, " + "多" * 2_000, Acts())
+
+    asked, (_, uncited, cited) = await web.say("Fixture move it an hour", Acts(
+        _read(key), _commit("revise", base=key, cite=False), _commit("revise", base=key)))
+
+    reason, note = _refusal(uncited)
+    handle = note.removeprefix("Cite the message that asks for this: ").removesuffix(".")
+    assert reason == "missing_evidence" and handle in asked
+    assert cited["status"] == "ok", cited
+
+
+async def test_the_askers_own_words_in_the_request_may_stand_in_the_matter(web):
+    key = await _matter(web, GROUP)
+    asked = "Book the quayside supper at eight for six people on the terrace"
+
+    _, answers = await web.say(f"Fixture change it: {asked}", Acts(
+        _read(key), _commit("revise", asked, base=key)))
+
+    assert answers[-1]["status"] == "ok", answers
+
+
+async def test_another_line_of_the_private_chat_is_no_ground_for_a_groups_matter(web):
+    key = await _matter(web, GROUP)
+    earlier, _ = await web.say("Fixture I would rather eat late", Acts())
+    before = await web.matters()
+
+    def both(asked: str) -> dict[str, Any]:
+        return {"operations": [_operation("revise", LATER, base=key, citations=[asked, earlier])]}
+
+    _, answers = await web.say("Fixture move it an hour", Acts(
+        _read(key), _read(earlier), ("graph_commit", both)))
+
+    assert _refusal(answers[-1])[0] == "scope_widening"
+    assert await web.matters() == before
+
+
+async def test_reflection_over_the_private_chat_changes_nothing_in_the_group(web):
+    """Nobody asked: what Nora concludes there by herself stays there."""
+    key = await _matter(web, GROUP)
+    said, _ = await web.say("Fixture I would rather eat late", Acts())
+    before = await web.matters()
+    context = PassContext(UNIT, MINE, True, "wake", "reflection", "fixture-wake", "", "", "", "",
+                          "", "", "", "")
+    raw = _operation("revise", LATER, base=key, citations=[said])
+    proposal = parse_intention_operation(raw, context)
+    assert not isinstance(proposal, Refusal)
+
+    result = await web.admission().admit((proposal,), context, {key, said})
+
+    assert result.outcomes == (Refusal("scope_widening", "origin_room"),)
+    assert await web.matters() == before
 
 
 @pytest.mark.parametrize(("cite", "reason"), [

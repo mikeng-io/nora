@@ -126,6 +126,25 @@ class FakeMemberRead:
             ))
         return self._result(tuple(accounts), 0)
 
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        askers = {}
+        for key in dict.fromkeys(intentions):
+            row = self._admitted(key)
+            if (row is None or row.kind != "intention" or not row.replaces
+                    or (row.image or {}).get("occasion") != "called"):
+                continue
+            cited = [self._rows[e.edge.target] for e in self._rows.values()
+                     if e.edge is not None and e.edge.type == "cites" and e.edge.source == key
+                     and e.edge.target in self._rows]
+            said = [(r.event_time or r.asserted_at, person) for r in cited
+                    if r.source == "messages"
+                    and (person := _text((r.image or {}).get("person_id"))) is not None]
+            if said:
+                askers[key] = max(said, key=lambda pair: str(pair[0]))[1]
+        return self._result(tuple(askers.items()), 0)
+
     async def current(
         self, graph_ids: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, GraphRow]]:
