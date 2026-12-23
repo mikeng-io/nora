@@ -199,7 +199,7 @@ class _RecordingComprehension:
         self.subjects: list = []
         self.calls: list[tuple[str, str]] = []
 
-    def schedule(self, *, subjects, platform, conversation_id, person, timestamp):
+    async def schedule(self, *, subjects, platform, conversation_id, person, timestamp):
         self.subjects.extend(subjects)
         self.calls.append((platform, conversation_id))
 

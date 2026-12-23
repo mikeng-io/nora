@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import json
 import os
@@ -59,13 +60,16 @@ def _bridge_app(received: list[dict]) -> web.Application:
 @pytest.fixture
 def spec(tmp_path, clean_pg_url, monkeypatch, evaluation_config) -> SubjectSpec:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
     # No identity.toml or policy.toml written here, deliberately: `obtain` owns
     # them, because a caller writing them by hand is how every caller ends up
     # with a slightly different Nora.
     return SubjectSpec(
         database_url=os.environ["DATABASE_URL"], workdir=tmp_path,
         room=("signal", "g1"),
-        policy=default_policy(("signal", "g1"), unit="generated-unit"))
+        policy=default_policy(("signal", "g1"), unit="generated-unit"),
+        overrides={"media.enabled": True, "media.comprehension": True,
+                   "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY"})
 
 
 @pytest.mark.asyncio
@@ -92,7 +96,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert isinstance(subject.deps, Dependencies)
     fields = {f.name for f in dataclasses.fields(Dependencies)}
     added = {"graph_observe", "managed_link_delivery", "profile_screen", "wake_poller",
-             "recognition_loop", "music_fetching"}
+             "recognition_loop", "music_fetching", "owed_readings"}
     retired = {
         "dream_adaptors", "dream_schedule_clock", "dream_schedules", "language_scopes",
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
@@ -103,12 +107,15 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert added | {"access", "managed_services", "managed_session"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 72
+    assert len(fields) == 73
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests
     assert subject.deps.graph_observe is not None
     assert subject.deps.access is subject.deps.ingest._access
+    # A copied record's marks are the source's: the subject reads arrivals and keeps no marks.
+    assert subject.deps.ingest._comprehension is subject.deps.owed_readings
+    assert subject.deps.owed_readings._owed is None
     assert subject.deps.managed_link_delivery is None  # the generated subject uses file identity
 
 

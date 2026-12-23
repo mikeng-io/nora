@@ -116,6 +116,7 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.voice.hub import VoiceControllerHub
+from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.pipeline import IngestPipeline
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
@@ -269,6 +270,8 @@ class Dependencies:
     # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
     recognition_loop: Any = None
+    # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
+    owed_readings: MediaComprehension | None = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
@@ -1022,7 +1025,7 @@ async def _compose_dependencies(
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry,
+        story_expiry=story_expiry, owed_readings=comprehension,
         music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
