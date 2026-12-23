@@ -24,7 +24,7 @@ it](#who-sees-what).
 
 ## What it says first
 
-One sentence: that everything that is checked works, or what does not, the worst first. While nobody
+One sentence: that every part on the page works, or what does not, the worst first. While nobody
 checks whether her model answers, it says that too, for it decides whether she can. Then every part, in the
 groups people think in and not in the ones she is deployed in:
 

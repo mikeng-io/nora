@@ -51,11 +51,11 @@ const head = () => [...box.querySelectorAll("header h2, header p")].map((el) => 
 
 test("it says first what is wrong, all of it, and that all is well only of what is checked", async () => {
   await show([part("platform.signal"), part("model")]);
-  expect(head()).toEqual(["Everything that is checked works."]);
+  expect(head()).toEqual(["Every part here works."]);
   // Without her model nobody knows whether she can answer.
   const unasked = "Whether her AI model answers is not checked.";
   await show([part("platform.signal"), part("messages")]);
-  expect(head()).toEqual(["Everything that is checked works.", unasked]);
+  expect(head()).toEqual(["Every part here works.", unasked]);
   await show([part("platform.signal", { state: "unavailable" }), part("messages")]);
   expect(head()).toEqual(["Signal is down.", `The other part works. ${unasked}`]);
   await show([part("platform.signal", { state: "unavailable" }), part("social", { state: "degraded" }), part("computer", { state: "unknown" }), part("model"), part("files")]);
