@@ -101,7 +101,8 @@ export type Skill = {
 export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
 
 export type FileItem = { id: string; name: string; kind: "export" | "attachment"; size: number; room: string | null; at: string; document: string | null };
-export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };
+/** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may. */
+export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 

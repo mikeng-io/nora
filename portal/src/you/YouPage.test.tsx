@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode, type Ref } from "react";
+import { act, useState, type ReactNode, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
+import type { View } from "./views";
 
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
 vi.mock("glisse", () => ({
-  SegmentedControl: ({ "aria-label": label }: { "aria-label": string }) => <div role="radiogroup" aria-label={label} />,
+  SegmentedControl: ({ items, value, onValueChange, "aria-label": label }: { items: { value: string; label: string }[]; value: string; onValueChange: (value: string) => void; "aria-label": string }) => <div role="radiogroup" aria-label={label}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
   Switch: ({ ref, checked, disabled, onCheckedChange, "aria-labelledby": by }: { ref?: Ref<HTMLButtonElement>; checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button ref={ref} role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
   Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>close</button></div> : null),
 }));
@@ -19,7 +20,7 @@ type Sent = { id: string; kind: string; unit?: string; subject?: string };
 /** While set, the code is not answered until it resolves. */
 let checking: Promise<void> | null = null;
 
-/** The page over the sample, whose own identity and operations answer as told. */
+/** The page over the sample, whose own identity and operations answer as told: what she believes where that is given, else what is yours to control. */
 async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas["ClaimItem"][], devices?: string[]) {
   const { api } = await import("../api/client");
   const { YouPage } = await import("./YouPage");
@@ -47,9 +48,13 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><YouPage /><ProofAsked /></QueryClientProvider>));
-  await sees(() => expect(["success", "error"]).toContain(client.getQueryState(["recognition"])?.status));
-  if (beliefs) await sees(() => expect(box.querySelectorAll(".slip")).toHaveLength(beliefs.length));
+  function Page() {
+    const [view, show] = useState<View>(beliefs ? "beliefs" : "control");
+    return <YouPage view={view} show={show} />;
+  }
+  await act(async () => root!.render(<QueryClientProvider client={client}><Page /><ProofAsked /></QueryClientProvider>));
+  if (!beliefs) await sees(() => expect(["success", "error"]).toContain(client.getQueryState(["recognition"])?.status));
+  else await sees(() => expect(box.querySelectorAll(".slip")).toHaveLength(beliefs.length));
   // An answer is told to the page a moment after it came.
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { held, sent, session, client };
@@ -353,7 +358,7 @@ test("what was forgotten does not come back with the page while the beliefs cann
   await act(async () => root!.unmount());
   const { YouPage } = await import("./YouPage");
   root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><YouPage /></QueryClientProvider>));
+  await act(async () => root!.render(<QueryClientProvider client={client}><YouPage view="beliefs" show={() => {}} /></QueryClientProvider>));
   expect(slips()).toEqual([RUN.text]);
 });
 
@@ -443,4 +448,119 @@ test("a belief that Nora refuses to speak about is not kept", async () => {
   await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")).not.toBeNull());
   await press(inSlip(TEA.text!, "That's wrong"));
   await sees(() => expect(slips()).toEqual([RUN.text]));
+});
+
+/* The two sides of the page, and where the keyboard goes. */
+
+const row = (name: string) => [...box.querySelectorAll(".rows > li")].filter((li) => li.querySelector("b")!.textContent === name);
+const within = (li: Element | undefined, name: string) => [...li!.querySelectorAll("button")].find((b) => b.textContent === name);
+
+test("what was said about a belief is still there after a look at the other side", async () => {
+  const { held } = await open(off, [done], [TEA, RUN]);
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  await press(button("Yours to control"));
+  await sees(() => expect(row("This device")).toHaveLength(1));
+  await press(button("What she believes"));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  expect(slip(RUN.text!).textContent).toContain(HERS);
+});
+
+test("each button of a belief says which one it is about", async () => {
+  await open(off, [], [TEA, RUN]);
+  await press(inSlip(TEA.text!, "Forget"));
+  for (const { text } of [TEA, RUN]) for (const b of slip(text!).querySelectorAll("button")) expect([b.textContent, document.getElementById(b.getAttribute("aria-describedby")!)?.textContent]).toEqual([b.textContent, text]);
+});
+
+test("where the window that asks for proof is left, the keyboard is back on what opened it", async () => {
+  await open(off, [asks], [TEA]);
+  await press(inSlip(TEA.text!, "Forget"));
+  const leave = async (from: () => Element | null | undefined) => {
+    (from() as HTMLElement).focus();
+    await press(from());
+    await sees(() => expect(button("close")).toBeDefined());
+    // The window holds the keyboard while it is there.
+    button("close")!.focus();
+    await press(button("close"));
+    await sees(() => expect(document.activeElement).toBe(from()));
+  };
+  await leave(() => inSlip(TEA.text!, "Forget it"));
+  await act(async () => root!.unmount());
+  box.remove();
+  vi.restoreAllMocks();
+  await open(off, [asks]);
+  await leave(lever);
+});
+
+test("a person who is in no group is told that nothing is held about them", async () => {
+  const { client } = await open(off, [], [TEA]);
+  await act(async () => { client.setQueryData(["rooms"], { outcome: "nothing_found", when: "2026-12-01T00:00:00Z", payload: null }); });
+  await sees(() => expect(box.querySelector(".nothing")?.textContent).toBe("Nora holds nothing about you yet."));
+});
+
+test("signing out with something unsent takes the keyboard to staying, and gives it back", async () => {
+  const { unsent } = await import("../conversation/unsent");
+  const { sent } = await open(off, [], undefined, ["here"]);
+  await sees(() => expect(row("This device")).toHaveLength(1));
+  await act(async () => unsent.set({ who: "person-you", draft: "not sent yet", waiting: [] }));
+  await press(button("Sign out"));
+  expect(document.activeElement).toBe(button("Stay"));
+  await press(button("Stay"));
+  expect(document.activeElement).toBe(button("Sign out"));
+  expect(sent).toEqual([]);
+  unsent.set({ who: null, draft: "", waiting: [] });
+});
+
+test("this device comes first, the rest of many is asked for, and the keyboard goes on to the next where one is ended", async () => {
+  const { held } = await open(off, [done, done], undefined, ["a", "b", "c", "d", "here"]);
+  await sees(() => expect(row("Another device")).toHaveLength(2));
+  expect(box.querySelector(".kindof .rows b")!.textContent).toBe("This device");
+  await press(button("Show all 5"));
+  expect(row("Another device")).toHaveLength(4);
+  const [, , third, last] = row("Another device");
+  held.devices = ["a", "b", "d", "here"];
+  within(third, "Sign it out")!.focus();
+  await press(within(third, "Sign it out"));
+  await sees(() => expect(row("Another device")).toHaveLength(3));
+  expect(document.activeElement).toBe(within(last, "Sign it out"));
+  held.devices = ["a", "b", "here"];
+  await press(within(last, "Sign it out"));
+  await sees(() => expect(row("Another device")).toHaveLength(2));
+  expect(document.activeElement?.textContent).toBe("Signed in on");
+});
+
+test("a passkey is asked about once more, needs proof, and can be kept", async () => {
+  const { sampleProposed } = await import("../api/sample/proposed");
+  await open(off);
+  const removes = vi.spyOn(sampleProposed, "removePasskey").mockResolvedValue({ outcome: "denied", reason: "needs_proof", step: "sign_in" });
+  await sees(() => expect(row("This phone")).toHaveLength(1));
+  await press(button("Remove"));
+  expect([document.activeElement, removes.mock.calls]).toEqual([button("Keep it"), []]);
+  await press(button("Keep it"));
+  expect(document.activeElement).toBe(button("Remove"));
+  await press(button("Remove"));
+  await press(button("Remove it"));
+  await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
+  await press(button("close"));
+  expect(row("This phone")).toHaveLength(1);
+});
+
+test("an app is shown by the name it gave itself, with all that it may do", async () => {
+  await open(off);
+  await sees(() => expect(row("Calls itself “Trail notes”")).toHaveLength(1));
+  expect(row("Calls itself “Trail notes”")[0]!.textContent).toContain("May change documents, write to Nora and correct what she believes");
+  expect(row("Calls itself “nora on Ines's laptop”")[0]!.textContent).toContain("May do anything you can");
+});
+
+// Last, for it opens a second copy of the page.
+test("without the sample there is no word of what no route serves yet", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  await open({ state: "on", since: null }, [], undefined, ["here"]);
+  await sees(() => expect(row("This device")).toHaveLength(1));
+  expect([...box.querySelectorAll("h2, h3")].map((h) => h.textContent)).toEqual(["Where Nora knows you", "How you get in", "Signed in on", "What Nora may do"]);
+  expect(box.querySelectorAll(".note.bad, .unserved, [aria-labelledby=c-social]")).toHaveLength(0);
+  vi.unstubAllEnvs();
+  vi.resetModules();
 });

@@ -124,7 +124,19 @@ const document_ = createRoute({
     return <DocumentPage key={id} id={id} version={version} slide={slide} />;
   },
 });
-const you = createRoute({ getParentRoute: () => frame, path: "/you", staticData: { called: "nav.you" }, component: YouPage });
+const you = createRoute({
+  getParentRoute: () => frame,
+  path: "/you",
+  staticData: { called: "nav.you" },
+  validateSearch: (s: Record<string, unknown>): { view?: "control" } => (s.view === "control" ? { view: "control" } : {}),
+  component: function You() {
+    const go = you.useNavigate();
+    // What the address asks for reaches the page also when there is no such side.
+    const side = you.useSearch().view === "control" ? "control" : "beliefs";
+    // Without the page's own transition, which would hold the glass still while it slides.
+    return <YouPage view={side} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
+  },
+});
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
 const manage = createRoute({
   getParentRoute: () => frame,
